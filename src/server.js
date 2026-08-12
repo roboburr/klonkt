@@ -49,6 +49,7 @@ import adminPaidRoutes from './routes/admin-paid.js';
 import adminPushRoutes from './routes/admin-push.js';
 import pushRoutes from './routes/push.js';
 import guardianRoutes from './routes/guardian.js';
+import wardRoutes from './routes/ward.js';
 import adminMediaRoutes from './routes/admin-media.js';
 import circleRoutes from './routes/circle.js';
 import epkRoutes from './routes/epk.js';
@@ -428,6 +429,7 @@ app.use('/', langRoutes); // /lang/:code — interface-taal kiezen (vóór de ca
 app.use('/paid', paidRoutes);   // paid-posts patron/passkey flow (before the /:slug catch-all)
 app.use('/push', pushRoutes);   // web-push subscribe/test (before the /:slug catch-all)
 app.use('/guardian', guardianRoutes);   // the Guardian PWA (FEP-633c): losse guardians, meekijken, follow-gating, wave, invite (was guardian2, v1 verwijderd)
+app.use('/ward', wardRoutes);          // de Ward PWA (FEP-633c): de ward-kant van hetzelfde vangnet, in de browser
 app.use('/', postsRoutes);
 
 app.get('/manifest.webmanifest', (req, res) => {
