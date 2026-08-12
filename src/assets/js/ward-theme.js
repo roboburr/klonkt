@@ -42,19 +42,20 @@ export function loadColor() {
 
 /**
  * De kleur toepassen: het accent dat de knoppen, de bubbels en de (+) dragen,
- * plus een zachte tint over de donkere achtergrond zodat de hele hemel de
+ * plus een zachte tint over de LICHTE achtergrond zodat de hele hemel de
  * gekozen kleur ademt. De tekst-op-accent volgt de luminantie.
  */
 export function applyColor(rgb) {
   const root = document.documentElement.style;
   root.setProperty('--accent', hex(rgb));
   root.setProperty('--on-accent', onSky(rgb));
-  // De achtergrond blijft donker (leesbaar), maar krijgt een vleugje van de
-  // kleur: een verticale gradient van de getinte nacht naar bijna zwart.
+  // De achtergrond is LICHT (Robins wens 12-8) maar krijgt een vleugje van de
+  // kleur: een verticale gradient van een lichte tint naar bijna wit. De kleur
+  // wordt sterk richting wit gemengd, zodat de tekst leesbaar blijft.
   const r = (rgb >> 16) & 0xff, g = (rgb >> 8) & 0xff, b = rgb & 0xff;
-  const tint = (f) => `rgb(${Math.round(r * f + 20 * (1 - f))},${Math.round(g * f + 26 * (1 - f))},${Math.round(b * f + 36 * (1 - f))})`;
-  root.setProperty('--bg-top', tint(0.22));
-  root.setProperty('--bg-bottom', tint(0.06));
+  const tint = (f) => `rgb(${Math.round(r * f + 255 * (1 - f))},${Math.round(g * f + 255 * (1 - f))},${Math.round(b * f + 255 * (1 - f))})`;
+  root.setProperty('--bg-top', tint(0.10));
+  root.setProperty('--bg-bottom', tint(0.03));
 }
 
 export function saveColor(rgb) {
