@@ -18,6 +18,7 @@
   <main id="app">
     <div class="topbar">
       <h1><%= state.strings.title %></h1>
+      <button id="theme-open" type="button" class="icon-btn" aria-label="<%= state.strings.theme %>">🎨</button>
       <button id="mode" type="button" aria-pressed="false"><%= state.strings.toSky %></button>
     </div>
 
@@ -138,6 +139,22 @@
         <button id="help-send" value="send" class="primary"><%= state.strings.helpSend %></button>
       </menu>
     </form>
+  </dialog>
+
+  <!-- De mini-speler: één blijvende <audio> buiten de feed, zodat het geluid
+       een herteken en een wissel naar de hemel overleeft. -->
+  <div id="mini-player" hidden>
+    <audio id="mini-audio" preload="none"></audio>
+    <button id="mini-toggle" type="button" aria-label="<%= state.strings.playPause %>">▶</button>
+    <span id="mini-title"></span>
+    <button id="mini-close" type="button" aria-label="<%= state.strings.close %>">✕</button>
+  </div>
+
+  <!-- De themakiezer (SkyPalette): acht kleuren, de keuze kleurt de hele ward. -->
+  <dialog id="theme-dialog">
+    <h2><%= state.strings.theme %></h2>
+    <div id="theme-swatches" class="swatches"></div>
+    <button id="theme-close" type="button"><%= state.strings.cancel %></button>
   </dialog>
 
   <!-- De begintoestand reist als JSON mee, zodat de pagina meteen compleet is

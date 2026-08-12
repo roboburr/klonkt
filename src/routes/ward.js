@@ -126,6 +126,8 @@ function wardState(site, L) {
       posted: i18nT(L, 'ward.posted'),
       uploading: i18nT(L, 'ward.uploading'),
       tooBig: i18nT(L, 'ward.too_big'),
+      theme: i18nT(L, 'ward.theme'),
+      playPause: i18nT(L, 'ward.play_pause'),
     },
   };
 }
