@@ -310,3 +310,22 @@ test('een vreemde kan niet uploaden', async () => {
     assert.notEqual(r.status, 201);
   } finally { server.close(); }
 });
+
+test('elke ge-importeerde module wordt ook geserveerd', async () => {
+  // app.js importeert sky.js en theme.js. Zonder een route valt de hele module
+  // stil op een 404 en doet de pagina niets (Robins dev-check, 12-8: theme.js
+  // gaf 404). Dit bewaakt de koppeling die je aan een screenshot niet ziet.
+  const fs = await import('node:fs');
+  const app = fs.readFileSync(new URL('../src/assets/js/ward.js', import.meta.url), 'utf8');
+  const imports = [...app.matchAll(/from '\/ward\/([\w.-]+)'/g)].map((m) => m[1]);
+  assert.ok(imports.includes('sky.js') && imports.includes('theme.js'), 'verwachtte sky.js + theme.js imports');
+
+  const { server, port } = await listen(appWith({ user: { id: 'u1' } }));
+  try {
+    for (const asset of imports) {
+      const r = await fetch(`http://127.0.0.1:${port}/ward/${asset}`);
+      assert.equal(r.status, 200, `/ward/${asset} werd niet geserveerd`);
+      assert.match(r.headers.get('content-type') || '', /javascript/);
+    }
+  } finally { server.close(); }
+});

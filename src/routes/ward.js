@@ -483,6 +483,9 @@ function pwaAsset(rel, type) {
 router.get('/app.js', pwaAsset('js/ward.js', 'application/javascript'));
 // De hemel is een eigen module, zodat model en renderer los staan van de rest.
 router.get('/sky.js', pwaAsset('js/ward-sky.js', 'application/javascript'));
+// De themamodule (SkyPalette): app.js importeert hem, dus zonder deze route
+// valt de hele module om op een 404.
+router.get('/theme.js', pwaAsset('js/ward-theme.js', 'application/javascript'));
 router.get('/app.css', pwaAsset('css/ward.css', 'text/css'));
 
 router.get('/manifest.webmanifest', (req, res) => {
