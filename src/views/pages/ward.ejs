@@ -20,6 +20,12 @@
       <p class="hint" id="help-hint"></p>
     </section>
 
+    <section id="feed">
+      <h2><%= state.strings.feed %></h2>
+      <div class="cards" id="card-list"></div>
+      <p class="empty" id="feed-empty" hidden><%= state.strings.feedEmpty %></p>
+    </section>
+
     <section id="guardians">
       <h2><%= state.strings.guardians %></h2>
       <ul class="list" id="guardian-list"></ul>
@@ -36,6 +42,24 @@
       <ul class="list" id="waiting-list"></ul>
     </section>
   </main>
+
+  <!-- De reddingsboei zweeft boven de pagina en is sleepbaar, net als in
+       Shaer. Een knop, geen plaatje: dan werkt hij ook met een toetsenbord en
+       leest een schermlezer hem voor. -->
+  <button id="buoy" type="button" aria-describedby="buoy-hint">🛟</button>
+  <p id="buoy-hint" class="sr-only"><%= state.strings.buoyHint %></p>
+
+  <dialog id="help-dialog">
+    <form method="dialog">
+      <h2 id="help-title"></h2>
+      <label for="help-words"><%= state.strings.helpWords %></label>
+      <textarea id="help-words" rows="3" maxlength="500"></textarea>
+      <menu>
+        <button value="cancel"><%= state.strings.cancel %></button>
+        <button id="help-send" value="send" class="primary"><%= state.strings.helpSend %></button>
+      </menu>
+    </form>
+  </dialog>
 
   <!-- De begintoestand reist als JSON mee, zodat de pagina meteen compleet is
        en niet eerst leeg staat te wachten op een fetch. Geen inline script:
