@@ -10,8 +10,16 @@
   <link rel="stylesheet" href="/ward/app.css">
 </head>
 <body>
+  <!-- De hemel ligt ACHTER alles en draait altijd, ook in kaartenstand: de
+       kaarten vallen straks weg en dan is hij er gewoon nog, precies zoals in
+       Shaer. Aria-hidden want hij is decor tot je hem aanzet. -->
+  <canvas id="sky" aria-hidden="true"></canvas>
+
   <main id="app">
-    <h1><%= state.strings.title %></h1>
+    <div class="topbar">
+      <h1><%= state.strings.title %></h1>
+      <button id="mode" type="button" aria-pressed="false"><%= state.strings.toSky %></button>
+    </div>
 
     <!-- De hulpknop staat BOVENAAN en niet onderaan bij de instellingen.
          Als je hem nodig hebt, moet je niet hoeven zoeken. -->
@@ -66,6 +74,7 @@
        CSP staat dat niet toe, dus het gaat als data door een script-tag met
        een type dat de browser niet uitvoert. -->
   <script type="application/json" id="ward-state"><%- JSON.stringify(state) %></script>
-  <script src="/ward/app.js" defer></script>
+  <!-- Module, zodat app.js het hemelmodel kan importeren. -->
+  <script type="module" src="/ward/app.js"></script>
 </body>
 </html>

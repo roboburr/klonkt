@@ -85,3 +85,17 @@ dialog#help-dialog button.primary { background: var(--accent); color: #fff; font
   position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
   overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
 }
+
+/* ── De hemel ─────────────────────────────────────────────────────────── */
+/* Ligt achter alles en draait altijd. In kaartenstand is hij decor; in
+   berichtenstand vallen de kaarten weg en is hij de interface. */
+#sky { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 0; }
+#app { position: relative; z-index: 1; }
+.topbar { display: flex; align-items: center; gap: 12px; }
+.topbar h1 { margin: 8px 0 20px; }
+.topbar #mode {
+  margin-left: auto; border: 0; border-radius: 999px; padding: 8px 16px;
+  background: #2a3342; color: var(--ink); font: inherit;
+}
+/* De kaarten vallen weg, de hemel blijft: dezelfde beweging als in de app. */
+body.messages-mode .help, body.messages-mode .cards { display: none; }
