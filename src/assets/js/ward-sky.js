@@ -173,6 +173,14 @@ export class SkyRenderer {
     this._resize();
   }
 
+  /** Publiek mikken, voor de zwaai-hand: zelfde rekensom als een tik. */
+  pick(px, py) {
+    return nearestFace(px, py, this.spots, {
+      cx: this.w / 2, cy: this.h / 2, cell: CELL, scale: this.scale,
+      panX: this.panX, panY: this.panY,
+    });
+  }
+
   start() { if (!this.running) { this.running = true; this._loop(); } }
   stop() { this.running = false; }
 
