@@ -77,6 +77,14 @@
     </form>
   </section>
 
+  <!-- De vriendenkiezer achter de (+): aan wie wil je iets sturen? -->
+  <dialog id="friends-dialog">
+    <h2><%= state.strings.newTitle %></h2>
+    <ul id="friends-list" class="list"></ul>
+    <p class="empty" id="friends-empty" hidden><%= state.strings.noFriends %></p>
+    <button id="friends-cancel" type="button"><%= state.strings.cancel %></button>
+  </dialog>
+
   <!-- Het zwaai-paneel: de tekst die je kiest IS het bericht. -->
   <dialog id="wave-dialog">
     <h2 id="wave-title"></h2>

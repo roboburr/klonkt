@@ -109,6 +109,8 @@ function wardState(site, L) {
       waveThanks: i18nT(L, 'ward.wave_thanks'),
       notNow: i18nT(L, 'ward.not_now'),
       waveTo: i18nT(L, 'ward.wave_to'),
+      newTitle: i18nT(L, 'ward.new_title'),
+      noFriends: i18nT(L, 'ward.no_friends'),
     },
   };
 }
@@ -338,6 +340,24 @@ router.post('/api/message', requireAuth, express.json({ limit: '8kb' }), async (
   }).catch(() => null);
   if (!sent) return res.status(502).json({ error: 'not_delivered' });
   res.json({ ok: true });
+});
+
+/**
+ * De vrienden, voor de (+): iedereen met een volgrelatie, welke kant op dan
+ * ook. Dezelfde bron als de Connect-pagina (listConnections), want de vraag
+ * is dezelfde: wie ken je. De hemel toont alleen met wie je al SPRAK; dit is
+ * de deur naar de rest.
+ */
+router.get('/api/friends', requireAuth, (req, res) => {
+  const site = siteForUser(req);
+  if (!site) return res.status(404).json({ error: 'no_site' });
+  const items = AP.listConnections(site.slug).map((c) => ({
+    uri: c.actor_uri,
+    name: c.name || c.handle || c.actor_uri,
+    handle: c.handle || c.actor_uri,
+    icon: c.icon || null,
+  }));
+  res.json({ items });
 });
 
 function pwaAsset(rel, type) {

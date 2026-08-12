@@ -151,10 +151,16 @@ export class SkyRenderer {
    * @param {HTMLCanvasElement} canvas
    * @param {(index:number)=>void} onPick  een gezicht aangetikt
    */
-  constructor(canvas, onPick) {
+  constructor(canvas, onPick, onNew) {
     this.canvas = canvas;
     this.g = canvas.getContext('2d');
     this.onPick = onPick;
+    // De (+) in het midden: de deur naar iemand NIEUW. Hij zit op de
+    // OORSPRONG van het veld en pant en zoomt met de gezichten mee, zodat hij
+    // altijd het midden van de vliegende avatars is, waar de hemel ook heen
+    // drijft. De plaatsing houdt daar bewust ruimte vrij (elk gezicht hangt
+    // minstens 1.4 cel naar buiten).
+    this.onNew = onNew;
     this.faces = [];
     this.spots = [];
     this.scale = 1;
@@ -211,6 +217,20 @@ export class SkyRenderer {
     const s = Math.min(Math.max(this.scale, 0.5), 1.6);
     const draw = FACE * s;
 
+    // De (+) eerst, dan de gezichten eroverheen als het krap wordt.
+    if (this.interactive && this.onNew) {
+      const px = cx + this.panX;
+      const py = cy + this.panY;
+      const pr = 22 * s;
+      g.beginPath(); g.arc(px, py, pr, 0, Math.PI * 2);
+      g.fillStyle = 'rgba(255,255,255,0.92)'; g.fill();
+      g.strokeStyle = '#11131a'; g.lineWidth = Math.max(2, 3 * s); g.lineCap = 'round';
+      g.beginPath();
+      g.moveTo(px - pr * 0.45, py); g.lineTo(px + pr * 0.45, py);
+      g.moveTo(px, py - pr * 0.45); g.lineTo(px, py + pr * 0.45);
+      g.stroke();
+    }
+
     for (let i = 0; i < this.spots.length; i++) {
       const wob = { x: Math.sin(phase + i * 0.9) * 7, y: Math.cos(phase + i * 1.3) * 7 };
       const x = cx + this.panX + (this.spots[i].x * CELL + wob.x) * this.scale;
@@ -247,11 +267,18 @@ export class SkyRenderer {
       // Nauwelijks bewogen? Dan was het een tik en geen sleep.
       if (moved < 6) {
         const r = c.getBoundingClientRect();
-        const hit = nearestFace(e.clientX - r.left, e.clientY - r.top, this.spots, {
+        const x = e.clientX - r.left;
+        const y = e.clientY - r.top;
+        const hit = nearestFace(x, y, this.spots, {
           cx: this.w / 2, cy: this.h / 2, cell: CELL, scale: this.scale,
           panX: this.panX, panY: this.panY,
         });
-        if (hit != null) this.onPick?.(hit);
+        if (hit != null) { this.onPick?.(hit); return; }
+        // Geen gezicht? Dan misschien de (+): zelfde middelpunt als getekend,
+        // met een raakzone die meeschaalt zodat mikken bij elke zoom klopt.
+        const s2 = Math.min(Math.max(this.scale, 0.5), 1.6);
+        const d = Math.hypot(x - (this.w / 2 + this.panX), y - (this.h / 2 + this.panY));
+        if (d <= 26 * s2) this.onNew?.();
       }
     };
     c.addEventListener('pointerup', end);
