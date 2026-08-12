@@ -211,3 +211,16 @@ test('een bericht sturen eist een echte ontvanger en echte tekst', async () => {
     assert.equal((await post({ to: 'https://elders.example/ap/users/vriend', text: '  ' })).status, 400);
   } finally { server.close(); }
 });
+
+test('hidden wint van elke display-regel in de stylesheet', async () => {
+  // De gespreks-overlay heeft display:flex; zonder een [hidden]-regel met
+  // !important verslaat die de browser-default en staat een "verborgen"
+  // overlay permanent over de pagina (Robins schermafdruk, 12-8). De CSS is
+  // hier de waarheid, dus die bewaken we, niet de DOM.
+  const fs = await import('node:fs');
+  const css = fs.readFileSync(new URL('../src/assets/css/ward.css', import.meta.url), 'utf8');
+  assert.match(css, /\[hidden\]\s*\{\s*display:\s*none\s*!important/, 'de [hidden]-regel ontbreekt');
+  // En hij moet VOOR de #thread-regel staan is niet nodig (important wint),
+  // maar de flex-regel moet er wel zijn, anders bewaakt deze test niets.
+  assert.match(css, /#thread\s*\{[^}]*display:\s*flex/);
+});

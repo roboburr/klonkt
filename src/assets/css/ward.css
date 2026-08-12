@@ -9,6 +9,11 @@
   --ok: #46c26a;
 }
 * { box-sizing: border-box; }
+/* Het hidden-attribuut wint ALTIJD. Zonder deze regel verslaat elke eigen
+   display-regel (zoals de flex van #thread) de browser-default display:none,
+   en dan staat een 'verborgen' overlay gewoon over de pagina heen. Dat was
+   precies de vastzittende gespreks-overlay van 12-8. */
+[hidden] { display: none !important; }
 body {
   margin: 0; padding: 16px calc(16px + env(safe-area-inset-right)) 32px calc(16px + env(safe-area-inset-left));
   background: var(--bg); color: var(--ink);
