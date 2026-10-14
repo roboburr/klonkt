@@ -135,7 +135,7 @@ const MOD_V = 115;
 const assetSuffix = locals.assetVersion ? '-' + locals.assetVersion : '';
 const fediAssets = !inPapManagement && (locals.canManageFedi || locals.isViewer || locals.dashboard);
 %><!DOCTYPE html>
-<html lang="<%- _e(lang) %>" data-palette="<%- _e((typeof palette !== 'undefined' && palette) ? palette : (safeSite.palette || 'klonkt')) %>">
+<html lang="<%- _e(lang) %>" data-palette="<%- _e((typeof palette !== 'undefined' && palette) ? palette : (safeSite.palette || 'klonkt')) %>" data-layout="<%- _e((typeof layoutTheme !== 'undefined' && layoutTheme) ? layoutTheme.id : 'top') %>">
 <head>
 <script defer src="/assets/js/live-views.js?v=<%= locals.assetVersion || '6' %>"></script>
 <%- include('partials/live-styles') %>
@@ -245,6 +245,13 @@ const _embedUrl = _postAudio
 <link rel="stylesheet" href="/assets/css/fediverse-dashboard.css?v=<%= locals.fediverseCssVersion %>">
 <link rel="modulepreload" href="/assets/js/mod/fediverse-dashboard.js?v=<%= MOD_V %><%= assetSuffix %>">
 <% } %>
+<%# De lay-outthema's (experimental/theme): de stylesheet van het thema dat de
+    site koos, plus die van een voorproefje voor wie de site beheert. Hun regels
+    gelden alleen onder <html data-layout="...">, dat de server hierboven al zet
+    -- dus geen script, geen flits, en geen bezoeker die iets anders kiest. %>
+<% if (typeof layoutSheets !== 'undefined' && layoutSheets) { layoutSheets.forEach(function (href) { %>
+<link rel="stylesheet" href="<%= href %>">
+<% }); } %>
 <script>
 /* iOS safe-area, built by hand. env(safe-area-inset-top) resolves to 0 on this iOS in
    BOTH Safari and the installed PWA (standalone), even with viewport-fit=cover, so the
@@ -514,6 +521,13 @@ const _embedUrl = _postAudio
     }
     if (typeof d.theme === 'string' && d.theme !== document.documentElement.dataset.siteTheme) {
       window.pcmsApplyTheme(d.theme);
+    }
+    // De lay-out van de NIEUWE pagina (experimental/theme). De <html> wordt bij
+    // htmx-navigatie niet opnieuw gerenderd, dus zonder dit hield het beheer de
+    // zijbalk van de pagina ervoor -- terwijl beheer altijd de gewone kop hoort
+    // te hebben. Zelfde vorm als een thema-id, dus niets anders kan erin.
+    if (typeof d.layout === 'string' && /^[a-z0-9][a-z0-9.-]{0,63}$/.test(d.layout)) {
+      document.documentElement.setAttribute('data-layout', d.layout);
     }
 
     // Welke modules deze pagina wil (shaer-bqr). De bootstrap hieronder leest

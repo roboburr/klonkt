@@ -22,6 +22,7 @@ import { getSetting, apEnabled } from '../services/SettingsService.js';
 import { isPremium as isPremiumInstance, premiumEnabled, premiumUnlocked } from '../services/PatreonService.js';
 import { emojiHtml, noteContentHtml, emojiName, parseQuote } from '../services/NoteRender.js';
 import ActivityPubService, { hasUnreadDirectMessages } from '../services/ActivityPubService.js';
+import ThemeService from '../services/ThemeService.js';
 import { imgProxyUrl } from '../services/ThumbnailService.js';
 import { audioEnabled as audioFeatureEnabled, papEnabled } from '../config/features.js';
 import { papManagementRole } from '../services/PapAccounts.js';
@@ -199,6 +200,18 @@ export async function renderPage(req, res, viewName, data = {}) {
     defaultLang: getSetting('default_lang'),
   });
 
+  // Lay-out (experimental/theme): wie de site beheert, mag met ?layout= een
+  // ander thema voorproeven; een bezoeker kiest niets.
+  const _canManageSite = !!(_u && (_role === 'god' || _role === 'admin' || userOwnsSite));
+  const _isAdminPage = String(viewName || '').startsWith('pages/admin')
+    || String(data.bodyClass || '').split(/\s+/).includes('on-admin');
+  const _preview = typeof req.query.layout === 'string' ? req.query.layout : null;
+  const _layout = ThemeService.resolveLayout(_site, { isAdminPage: _isAdminPage, canManage: _canManageSite, preview: _preview });
+  const _siteLayout = _site && _site.layout ? ThemeService.getLayout(_site.layout) : null;
+  const _previewLayout = (_canManageSite && _preview) ? ThemeService.getLayout(_preview) : null;
+  const _layoutSheets = [...new Set([_siteLayout, _previewLayout].filter(Boolean)
+    .map((m) => ThemeService.layoutStylesheetUrl(m)))];
+
   // Common locals
   const locals = {
     papManagement,
@@ -274,6 +287,15 @@ export async function renderPage(req, res, viewName, data = {}) {
     fediverseCssVersion,
     fediverseCssFallback: data.dashboard && isPartial && req.get('X-Klonkt-Fediverse-CSS') !== fediverseCssVersion,
     bodyClass: data.bodyClass || 'on-home',
+    // De lay-out van deze pagina (experimental/theme). null = de gewone kop.
+    // Beheerpagina's altijd de gewone kop; ?layout= alleen voor wie de site
+    // beheert (zie ThemeService.resolveLayout).
+    layoutTheme: _layout ? { id: _layout.id, name: _layout.name } : null,
+    // De stylesheets die mee moeten: die van de site en, bij een voorproefje,
+    // die van het voorproefje. Ze staan er ook op een pagina die zelf geen
+    // lay-out draagt (beheer): hun regels gelden alleen onder data-layout, en
+    // wie vanuit het beheer naar de site navigeert heeft ze dan al.
+    layoutSheets: _layoutSheets,
     // Welke module(s) deze pagina nodig heeft (shaer-bqr). De shell zet ze op
     // body[data-js]; de bootstrap daar importeert ze uit /assets/js/mod/.
     // Alleen kleine letters, cijfers, streepjes en spaties -- de naam wordt een
@@ -326,7 +348,7 @@ export async function renderPage(req, res, viewName, data = {}) {
       // altijd bij, want die komt bij elke navigatie opnieuw binnen.
       const _navJs = ('chrome ' + (locals.pageJs || '')).trim();
       const triggerJson = JSON.stringify({
-        pcmsNav: { bodyClass: locals.bodyClass, accent: _navAccent, palette: _navPalette, theme: _navTheme, js: _navJs },
+        pcmsNav: { bodyClass: locals.bodyClass, accent: _navAccent, palette: _navPalette, theme: _navTheme, js: _navJs, layout: locals.layoutTheme ? locals.layoutTheme.id : 'top' },
         pcmsPostSwap: data.post ? {
           title: data.post.title,
           slug: data.post.slug,

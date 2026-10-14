@@ -22,6 +22,7 @@ import path from 'path';
 import db, { NU_ISO, isoSql } from '../config/database.js';
 import { papEnabled } from '../config/features.js';
 import { papActorSuspended, papActorVisible, papFeedVisibilityChanged, papNoteSuspended, papSiteSuspended, papSiteVisible } from './PapAccounts.js';
+import ThemeService from './ThemeService.js';
 import HtmlSanitizerService from './HtmlSanitizerService.js';
 import AudioEmbedService from './AudioEmbedService.js';
 import EmbedResolver from './EmbedResolver.js';
@@ -432,6 +433,11 @@ export function buildActor(base, site) {
     // FEP-633c §2: shaer:guardians / shaer:isGuardian / shaer:queues
     // (guardianship module owns these).
     ...Guardianship.guardianshipActorProps(id, site.slug),
+    // Het thema dat de beheerder koos (experimental/theme). Shaer haalt het hier
+    // op in plaats van er zelf een te kiezen: één keuze kleedt de site en de app.
+    // Alleen als er een gekozen is; zonder staat er niets en houdt elke client
+    // zijn eigen standaard.
+    ...ThemeService.layoutActorProp(base, site),
     // C2S clients (Shaer apps) discover auth + upload here — no hardcoded paths.
     // All four are ActivityPub-spec `endpoints` terms. Dynamic client registration
     // (RFC 7591) is discovered via /.well-known/oauth-authorization-server, not here.

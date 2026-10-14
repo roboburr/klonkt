@@ -256,6 +256,9 @@ export function initializeDatabase() {
   // als JSON-lijst, precies zoals ze binnenkwamen -- een handtekening hangt aan
   // elke byte van de canonieke vorm, dus herschrijven zou hem breken.
   ensureColumn('sites', 'identity_proofs', 'TEXT');
+  // De lay-out die de beheerder koos (experimental/theme): het id van een
+  // thema in src/themes/, of leeg voor de gewone kop. Geen bezoekerskeuze.
+  ensureColumn('sites', 'layout', 'TEXT');
   ensureColumn('sites', 'show_search',     'INTEGER DEFAULT 1');
   ensureColumn('sites', 'show_archive_link', 'INTEGER DEFAULT 1');
   // Gated feature (FEP-633c): may external (non-fediverse) embeds be shown to

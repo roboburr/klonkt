@@ -190,6 +190,7 @@ router.get('/new', requireGod, (req, res) => {
     site: { slug: '', owner_id: validOwnerId(req.query.owner) || req.session.user.id, ...siteEditableFields() },
     users: listOwnerCandidates(),
     palettes: ThemeService.listPalettes(),
+    layouts: ThemeService.listLayouts(),
     accents: ThemeService.listAccents(),
     platforms: listPlatforms(),
     apAliases: '',
@@ -267,6 +268,7 @@ router.get('/:slug/edit', requireSiteManagerBySlug, (req, res) => {
     site,
     users: listOwnerCandidates(),
     palettes: ThemeService.listPalettes(),
+    layouts: ThemeService.listLayouts(),
     accents: ThemeService.listAccents(),
     platforms: listPlatforms(),
     apAliases,
@@ -333,6 +335,10 @@ router.post('/:slug/save', requireSiteManagerBySlug, async (req, res) => {
   // theme_override: only accept the three legal values. Empty string means
   // "Auto" — defer to user's prefers-color-scheme on first paint.
   const themeOverride = ['light', 'dark'].includes(f.theme_override) ? f.theme_override : '';
+  // layout: alleen een thema dat deze Klonkt kent (experimental/theme). Leeg
+  // is de gewone kop. Een onbekend id opslaan zou een site maken die naar
+  // niets verwijst, en die valt dan stil terug -- liever meteen leeg.
+  const layout = ThemeService.getLayout(f.layout) ? f.layout : null;
 
   // accent: only accept colors from the curated ACCENTS list. Falls back to
   // the orange default if the submitted value isn't recognised.
@@ -341,7 +347,7 @@ router.post('/:slug/save', requireSiteManagerBySlug, async (req, res) => {
   db.prepare(`
     UPDATE sites SET
       title = ?, description = ?, tagline = ?, language = ?,
-      palette = ?, accent = ?, theme_override = ?, profile_photo = ?,
+      palette = ?, accent = ?, theme_override = ?, layout = ?, profile_photo = ?,
       profile_enabled = ?,
       ap_aliases = ?,
       is_public = ?, robots_index = ?, require_login_to_comment = ?,
@@ -360,6 +366,7 @@ router.post('/:slug/save', requireSiteManagerBySlug, async (req, res) => {
     f.palette || 'klonkt',
     accent,
     themeOverride,
+    layout,
     f.profile_photo || null,
     f.profile_enabled ? 1 : 0,
     apAliasesJson,

@@ -1,0 +1,10 @@
+{
+  "id": "sidebar",
+  "name": "Zijbalk",
+  "description": "De identiteit van de site en de navigatie in een vaste kolom links; de inhoud ernaast. Alleen op een breed scherm -- smaller blijft het de gewone kop met de tabbalk.",
+  "version": "1.0.0",
+  "contract": 1,
+  "stylesheet": "layout.css",
+  "author": "Klonkt",
+  "license": "AGPL-3.0-or-later"
+}
