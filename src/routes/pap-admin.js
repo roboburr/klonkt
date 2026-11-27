@@ -1,16 +1,19 @@
 import express from 'express';
+import multer from 'multer';
 import db from '../config/database.js';
 import { requireAuth } from '../middleware/auth.js';
 import { renderPage } from '../middleware/render.js';
 import { createPendingAccount, papManagementRoleFor } from '../services/PapAccounts.js';
 import { moderateReportedPost, moderationPreview, reportTargets } from '../services/PapModeration.js';
 import { clearPapThumbnails, papStorageUsage } from '../services/PapStorage.js';
+import { getPapCommunity, savePapCommunity } from '../services/PapCommunity.js';
 
 const router = express.Router();
 const tabs = [
   ['accounts', 'Account review queue'], ['reports', 'Flagged posts'], ['users', 'User list'],
-  ['storage', 'Storage management'], ['stats', 'Stats'], ['updates', 'Updates'], ['manual', 'Manual'],
+  ['storage', 'Storage management'], ['community', 'Community'], ['stats', 'Stats'], ['updates', 'Updates'], ['manual', 'Manual'],
 ];
+const uploadGraphic = multer({ limits: { fileSize: 5 * 1024 * 1024, fieldSize: 24 * 1024, parts: 8 } }).single('graphic');
 
 router.use(requireAuth, (req, res, next) => {
   res.locals.managementRole = papManagementRoleFor(req.session.user.id);
@@ -122,6 +125,20 @@ router.get('/storage', administrator, async (req, res, next) => {
 router.post('/storage/thumbnails/clear', administrator, async (req, res, next) => {
   try { await clearPapThumbnails(); } catch (error) { return next(error); }
   res.redirect(303, '/admin/storage?cleared=1');
+});
+
+router.get('/community', administrator, (req, res) => show(req, res, 'community', {
+  community: getPapCommunity(), saved: req.query.saved === '1',
+}));
+
+router.post('/community', administrator, (req, res, next) => {
+  uploadGraphic(req, res, async (uploadError) => {
+    try {
+      const error = uploadError ? 'Choose one image up to 5 MB.' : await savePapCommunity(req.body, req.file);
+      if (error) return show(req, res.status(400), 'community', { community: getPapCommunity(), error, saved: false });
+      res.redirect(303, '/admin/community?saved=1');
+    } catch (error) { next(error); }
+  });
 });
 
 router.get('/stats', administrator, (req, res) => {

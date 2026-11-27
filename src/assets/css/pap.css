@@ -53,6 +53,60 @@
   justify-self: start;
 }
 
+.pap-form .pap-checkbox {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+}
+
+.pap-login-layout {
+  display: grid;
+  gap: clamp(1.5rem, 4vw, 3rem);
+  max-width: 420px;
+  margin: 3rem auto;
+}
+
+.pap-login-layout .auth-page {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+}
+
+.pap-community-intro {
+  align-self: start;
+  padding: clamp(1rem, 3vw, 1.5rem);
+  background: var(--paper-2);
+  border: 1px solid var(--rule);
+  border-radius: .75rem;
+  overflow-wrap: anywhere;
+}
+
+.pap-community-intro h2 {
+  margin: 0 0 .75rem;
+}
+
+.pap-community-graphic {
+  display: block;
+  width: 100%;
+  max-height: 20rem;
+  object-fit: contain;
+  border-radius: .375rem;
+}
+
+.pap-community-intro .pap-community-graphic {
+  margin-bottom: 1rem;
+}
+
+.pap-community-description { white-space: pre-line; }
+.pap-community-rules summary { cursor: pointer; font-weight: 600; }
+
+@media (min-width: 48rem) {
+  .pap-login-layout {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    max-width: none;
+  }
+}
+
 .pap-list {
   margin: .5rem 0 1.25rem;
   padding: 0;

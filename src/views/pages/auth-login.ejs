@@ -1,33 +1,55 @@
 <%
-  // The login page shows the admin username/password form. (Public listener
-  // login via Google was removed — interaction now runs via the fediverse.)
-  var _admin = (typeof adminLogin !== 'undefined' && adminLogin);
+  const isPapLogin = typeof community !== 'undefined' && community;
+  const hasCommunity = isPapLogin && (community.graphicUrl || community.description || community.rules);
+  const showPassword = typeof adminLogin !== 'undefined' && adminLogin;
 %>
-<div class="container auth-page">
-  <h1><%= _admin ? t('auth.admin_login_title') : t('nav.login') %></h1>
-  <% if (typeof success !== 'undefined' && success) { %><div class="alert alert-success"><%= success %></div><% } %>
-  <% if (error) { %><div class="alert alert-error"><%= error %></div><% } %>
+<div<% if (hasCommunity) { %> class="pap-login-layout"<% } %>>
+  <div class="container auth-page">
+    <h1><%= showPassword && !isPapLogin ? t('auth.admin_login_title') : t('nav.login') %></h1>
+    <% if (typeof success !== 'undefined' && success) { %><div class="alert alert-success" role="status"><%= success %></div><% } %>
+    <% if (error) { %><div class="alert alert-error" role="alert"><%= error %></div><% } %>
 
-  <% if (_admin) { %>
-    <%# Hidden admin login (password). %>
-    <form method="post" action="/auth/login" class="auth-form">
-      <% if (typeof next !== 'undefined' && next) { %>
-        <input type="hidden" name="next" value="<%= next %>">
+    <% if (showPassword) { %>
+      <form method="post" action="/auth/login" class="auth-form">
+        <% if (typeof next !== 'undefined' && next) { %>
+          <input type="hidden" name="next" value="<%= next %>">
+        <% } %>
+        <fieldset class="auth-fields">
+          <legend><%= t('nav.login') %></legend>
+          <label for="login-username">
+            <span><%= t('auth.username_or_email') %></span>
+            <input id="login-username" type="text" name="username" value="<%= username %>" required autofocus autocomplete="username">
+          </label>
+          <label for="login-password">
+            <span><%= t('auth.password') %></span>
+            <input id="login-password" type="password" name="password" required autocomplete="current-password">
+          </label>
+        </fieldset>
+        <button type="submit" class="btn btn-primary"><%= t('nav.login') %></button>
+        <p class="auth-link auth-link-muted"><a href="/auth/reset-request"><%= t('auth.forgot') %></a></p>
+        <% if (typeof signup !== 'undefined' && signup) { %>
+          <p class="auth-link"><a href="/auth/enroll?next=<%= encodeURIComponent(next || '/account') %>">Create an account</a></p>
+        <% } %>
+      </form>
+    <% } %>
+  </div>
+  <% if (hasCommunity) { %>
+    <section class="pap-community-intro" aria-labelledby="community-heading">
+      <% if (community.graphicUrl) { %>
+        <img class="pap-community-graphic" src="<%= community.graphicUrl %>" alt="<%= community.graphicAlt %>">
       <% } %>
-      <label>
-        <span><%= t('auth.username_or_email') %></span>
-        <input type="text" name="username" value="<%= username %>" required autofocus autocomplete="username">
-      </label>
-      <label>
-        <span><%= t('auth.password') %></span>
-        <input type="password" name="password" required autocomplete="current-password">
-      </label>
-      <button type="submit" class="btn btn-primary"><%= t('nav.login') %></button>
-      <p class="auth-link auth-link-muted"><a href="/auth/reset-request"><%= t('auth.forgot') %></a></p>
-      <% if (typeof signup !== 'undefined' && signup) { %>
-        <p class="auth-link"><a href="/auth/enroll?next=<%= encodeURIComponent(next || '/account') %>">Create an account</a></p>
+      <h2 id="community-heading"><%= t('pap.community_about') %></h2>
+      <% if (community.description) { %><p class="pap-community-description"><%= community.description %></p><% } %>
+      <% if (community.rules) { %>
+        <details class="pap-community-rules">
+          <summary><%= t('pap.community_rules') %></summary>
+          <ol>
+            <% for (const rule of community.rules.split(/\r?\n/).map(line => line.trim()).filter(Boolean)) { %>
+              <li><%= rule %></li>
+            <% } %>
+          </ol>
+        </details>
       <% } %>
-    </form>
+    </section>
   <% } %>
 </div>
-

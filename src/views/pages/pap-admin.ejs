@@ -56,6 +56,22 @@
       <button type="submit" class="btn">Clear generated thumbnails</button>
       <span class="pap-meta">Thumbnails are rebuilt as requested.</span>
     </form>
+  <% } else if (tab === 'community') { %>
+    <% if (saved) { %><p role="status">Community page updated.</p><% } %>
+    <p class="pap-meta">These details are shown on the public sign-in page.</p>
+    <form method="post" action="/admin/community" enctype="multipart/form-data" class="pap-form">
+      <% if (community.graphicUrl) { %>
+        <img class="pap-community-graphic" src="<%= community.graphicUrl %>" alt="<%= community.graphicAlt %>">
+        <label class="pap-checkbox"><input type="checkbox" name="removeGraphic" value="1"> Remove current graphic</label>
+      <% } %>
+      <label>Community graphic <input type="file" name="graphic" accept="image/jpeg,image/png,image/webp" aria-describedby="community-graphic-size"></label>
+      <small id="community-graphic-size" class="pap-meta">JPEG, PNG, or WebP up to 5 MB.</small>
+      <label>Image description <input name="graphicAlt" value="<%= community.graphicAlt %>" maxlength="300"></label>
+      <label>Community description <textarea name="description" rows="4" maxlength="2000"><%= community.description %></textarea></label>
+      <label>Community rules <textarea name="rules" rows="6" maxlength="6000" aria-describedby="community-rules-help"><%= community.rules %></textarea></label>
+      <small id="community-rules-help" class="pap-meta">Enter one rule per line.</small>
+      <button class="btn btn-primary" type="submit">Save community details</button>
+    </form>
   <% } else if (tab === 'stats') { %>
     <dl class="pap-metrics">
       <div><dt>Approved accounts</dt><dd><%= stats.approved %></dd></div>

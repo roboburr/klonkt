@@ -207,6 +207,9 @@ members. Moderators can review flagged local posts, apply a content warning,
 hide a post from feeds and ActivityPub, or delete it. PAP sends moderation
 updates to known followers. Media files are managed separately from posts.
 
+In **Community**, administrators can set the public sign-in page's graphic,
+description, and rules. Each field is optional.
+
 **Account** holds the Actor profile, photo, aliases, follow approvals,
 connected apps, and migration. Members can import or export their following
 list as a CSV and announce a Move after adding the old Actor as an alias at

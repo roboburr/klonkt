@@ -3,6 +3,7 @@ import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import { v4 as uuid } from 'uuid';
 import db from '../config/database.js';
+import { papEnabled } from '../config/features.js';
 import { renderPage } from '../middleware/render.js';
 import { loginLimiter, registerLimiter } from '../middleware/rate-limit.js';
 import { safeNext, requireAuth } from '../middleware/auth.js';
@@ -10,6 +11,7 @@ import { mailerConfigured, sendMail } from '../config/mailer.js';
 import { resolveLang, t } from '../services/i18n.js';
 import { setSetting } from '../services/SettingsService.js';
 import { createPendingAccount, enrollmentEnabled } from '../services/PapAccounts.js';
+import { getPapCommunity } from '../services/PapCommunity.js';
 
 const router = express.Router();
 
@@ -38,22 +40,24 @@ function isSetupMode() {
 }
 
 // ==================== LOGIN ====================
+function showPasswordLogin(req, res, data) {
+  return renderPage(req, res, 'pages/auth-login', {
+    bodyClass: 'on-special on-auth', adminLogin: true, username: '',
+    community: papEnabled() ? getPapCommunity() : null, ...data,
+  });
+}
+
 // Single login = admin/owner password (no public/listener login anymore; social
 // interaction happens via the fediverse). /login and /auth/admin both show it.
 router.get('/login', (req, res) => {
   const next = safeNext(req.query.next) || '';
   if (req.session.user) return res.redirect(next || '/');
   if (isSetupMode()) return res.redirect('/auth/register' + (next ? '?next=' + encodeURIComponent(next) : ''));
-  renderPage(req, res, 'pages/auth-login', {
+  showPasswordLogin(req, res, {
     pageTitle: 'Inloggen',
     signup: enrollmentEnabled(),
-    bodyClass: 'on-special on-auth',
     error: req.query.error || null,
-    gerr: null,
     success: req.query.success || null,
-    username: '',
-    adminLogin: true,
-    googleReady: false,
     next,
   });
 });
@@ -64,15 +68,10 @@ router.get('/admin', (req, res) => {
   const next = safeNext(req.query.next) || '';
   if (req.session.user) return res.redirect(next || '/');
   if (isSetupMode()) return res.redirect('/auth/register' + (next ? '?next=' + encodeURIComponent(next) : ''));
-  renderPage(req, res, 'pages/auth-login', {
+  showPasswordLogin(req, res, {
     pageTitle: 'Beheerder inloggen',
-    bodyClass: 'on-special on-auth',
     error: req.query.error || null,
-    gerr: null,
     success: req.query.success || null,
-    username: '',
-    adminLogin: true,
-    googleReady: false,
     next,
   });
 });
@@ -85,10 +84,8 @@ router.post('/login', loginLimiter, (req, res) => {
   // form (adminLogin:true), not the Google-only public page.
   const renderErr = (error, status = 400) => {
     res.status(status);
-    return renderPage(req, res, 'pages/auth-login', {
-      pageTitle: 'Beheerder inloggen', bodyClass: 'on-special on-auth',
-      error, gerr: null, success: null, username: username || '',
-      adminLogin: true, googleReady: false, next,
+    return showPasswordLogin(req, res, {
+      pageTitle: 'Beheerder inloggen', signup: enrollmentEnabled(), error, username: username || '', next,
     });
   };
 

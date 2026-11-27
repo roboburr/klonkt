@@ -114,6 +114,41 @@ test('PAP serves public Notes and media while the website is management-only', {
   const adminCookie = register.headers.get('set-cookie').split(';')[0];
   assert.match(adminCookie, /^pap\.sid=/);
   const admin = { Cookie: adminCookie };
+  const emptyLogin = await (await request('/auth/login')).text();
+  assert.match(emptyLogin, /<fieldset class="auth-fields">\s*<legend>/);
+  assert.match(emptyLogin, /<label for="login-username">[\s\S]*?<input id="login-username"/);
+  assert.match(emptyLogin, /<label for="login-password">[\s\S]*?<input id="login-password"/);
+  assert.match(emptyLogin, /\.auth-form \.btn \{ justify-content: center/);
+  assert.doesNotMatch(emptyLogin, /id="community-heading"/);
+  const image = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLttAAAAABJRU5ErkJggg==', 'base64');
+  const community = new FormData();
+  community.set('graphic', new Blob([image], { type: 'image/png' }), 'community.png');
+  community.set('graphicAlt', 'An illustration of a record');
+  community.set('description', 'A community for <music> listeners.');
+  community.set('rules', 'Credit artists.\n\nBe kind.');
+  const saveCommunity = () => request('/admin/community', { method: 'POST', headers: admin, body: community });
+  const savedCommunity = await saveCommunity();
+  assert.equal(savedCommunity.status, 303);
+  assert.equal(savedCommunity.headers.get('location'), '/admin/community?saved=1');
+  const featuredLogin = await (await request('/auth/login')).text();
+  assert.match(featuredLogin, /A community for &lt;music&gt; listeners\./);
+  assert.match(featuredLogin, /<li>Credit artists\.<\/li>\s*<li>Be kind\.<\/li>/);
+  const graphic = featuredLogin.match(/src="(\/media\/community\/[^"]+)" alt="An illustration of a record"/)?.[1];
+  assert.ok(graphic);
+  assert.deepEqual(Buffer.from(await (await request(graphic)).arrayBuffer()), image);
+  const retryLogin = await form('/auth/login', { username: 'admin', password: 'bad-password', next: '/account' });
+  assert.equal(retryLogin.status, 401);
+  const retryHtml = await retryLogin.text();
+  assert.match(retryHtml, /role="alert"/);
+  assert.match(retryHtml, /id="community-heading"/);
+  assert.match(retryHtml, /name="next" value="\/account"/);
+  const malformed = new FormData();
+  malformed.set('graphic', new Blob(['not an image'], { type: 'image/png' }), 'bad.png');
+  assert.equal((await request('/admin/community', { method: 'POST', headers: admin, body: malformed })).status, 400);
+  assert.equal((await request(graphic)).status, 200);
+  assert.equal((await form('/admin/community', { removeGraphic: '1' }, admin)).status, 303);
+  assert.equal((await request(graphic)).status, 404);
+  assert.doesNotMatch(await (await request('/auth/login')).text(), /id="community-heading"/);
   const redirectUri = 'com.klonkt.shaer:/oauth';
   const client = await send('/oauth/register', { client_name: 'Shaer', redirect_uris: [redirectUri] }, {
     'Content-Type': 'application/json',
@@ -254,7 +289,6 @@ test('PAP serves public Notes and media while the website is management-only', {
   }, alice)).status, 303);
   assert.deepEqual((await (await request(actor.id, { headers: remote })).json()).alsoKnownAs, ['https://old.example/users/alice']);
 
-  const image = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLttAAAAABJRU5ErkJggg==', 'base64');
   const upload = new FormData();
   upload.set('file', new Blob([image], { type: 'image/png' }), 'picture.png');
   const uploaded = await request(actor.endpoints.uploadMedia, { method: 'POST', headers: auth, body: upload });
@@ -339,12 +373,13 @@ test('PAP serves public Notes and media while the website is management-only', {
   const queueHtml = await queue.text();
   assert.match(queueHtml, /Please review this post/);
   assert.doesNotMatch(queueHtml, /Account-only report|Account review queue|User list|Storage management/);
-  for (const tab of ['accounts', 'users', 'storage', 'stats', 'updates', 'manual']) {
+  for (const tab of ['accounts', 'users', 'storage', 'community', 'stats', 'updates', 'manual']) {
     assert.equal((await request(`/admin/${tab}`, { headers: admin })).status, 200, tab);
     assert.equal((await request(`/admin/${tab}`, { headers: moderator })).status, 403, tab);
   }
   assert.equal((await form(roleUrl, { moderator: '0' }, moderator)).status, 403);
   assert.equal((await form('/admin/accounts', modAccount, moderator)).status, 403);
+  assert.equal((await request('/admin/community', { method: 'POST', headers: moderator, body: community })).status, 403);
   assert.equal((await form('/admin/reports/2/review', { seen: '1' }, moderator)).status, 404);
 
   const cacheDir = path.join(root, 'media', '.thumbs');
