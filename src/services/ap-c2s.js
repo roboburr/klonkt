@@ -50,6 +50,8 @@ export function wireC2S(deps) {
 // { status, id?, url?, error? }. Auth + site-ownership are checked by the route.
 const c2sIdOf = (x) => (typeof x === 'string' ? x : (x && (x.id || x.href))) || null;
 
+import { canFederate } from './PapAccounts.js';
+
 export async function ingestOutboxActivity(site, user, activity) {
   const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
   if (!base || !site || !activity || typeof activity !== 'object') return { status: 400, error: 'invalid_activity' };
@@ -59,6 +61,12 @@ export async function ingestOutboxActivity(site, user, activity) {
   let object = activity.object;
   if (type === 'Note' || type === 'Article') { object = activity; type = 'Create'; }
   if (Array.isArray(type)) type = type.find((t) => typeof t === 'string');
+  // Een account in de wachtrij mag volgen en leesposities opslaan.
+  const innerType = Array.isArray(object?.type) ? object.type.find((t) => typeof t === 'string') : object?.type;
+  if (!canFederate(user) && (user?.pap_status !== 'pending'
+    || !(type === 'Follow' || type === 'Read' || (type === 'Undo' && innerType === 'Follow')))) {
+    return { status: 403, error: 'account_pending' };
+  }
 
   // FEP-633c: the adoption handshake (Offer/Accept/Reject on a guardianship
   // Relationship) belongs to the guardianship module; anything else falls

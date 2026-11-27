@@ -21,6 +21,12 @@ import net from 'net';
 import db from '../config/database.js';
 import { actorId } from './ap-core.js';
 
+let actorOnInstance, deliverOnInstance;
+export function wireLocalTransport(actor, deliver) {
+  actorOnInstance = actor;
+  deliverOnInstance = deliver;
+}
+
 // ── SSRF guard for outbound fetches ───────────────────────────────
 // Remote URLs (actor/keyId/webfinger/inbox/inReplyTo) are attacker-controlled, so
 // every outbound fetch must refuse hosts that resolve to private/loopback ranges
@@ -135,6 +141,8 @@ export function getOrCreateKeys(slug) {
 // ── HTTP Signatures + delivery ────────────────────────────────────
 // Sign + POST an activity to a remote inbox (draft-cavage HTTP Signatures, RSA-SHA256).
 export async function deliver(inboxUrl, bodyObj, keyId, privatePem) {
+  const localStatus = deliverOnInstance?.(inboxUrl, bodyObj, keyId);
+  if (localStatus != null) return localStatus;
   const body = JSON.stringify(bodyObj);
   const u = new URL(inboxUrl);
   const date = new Date().toUTCString();
@@ -151,6 +159,8 @@ export async function deliver(inboxUrl, bodyObj, keyId, privatePem) {
 }
 
 export async function fetchActor(url, opts = {}) {
+  const local = actorOnInstance?.(url);
+  if (local) return local;
   // Authorized fetch (Mastodons secure mode): zo'n instance serveert zijn
   // actor-document -- en dus zijn publieke sleutel -- alleen aan een ONDERTEKEND
   // verzoek en antwoordt anders met 401. Zonder sleutel kunnen we een correct
@@ -525,6 +535,11 @@ export function signedGetHeaders(slug, url, accept = 'application/activity+json'
 }
 
 export async function signedGetJson(slug, url, onStatus) {
+  const local = actorOnInstance?.(url);
+  if (local) {
+    onStatus?.(200);
+    return local;
+  }
   try {
     const headers = signedGetHeaders(slug, url);
     if (!headers) return apGetJson(url);

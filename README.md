@@ -171,9 +171,11 @@ npm run start:pap
 ```
 
 Open `http://localhost:3001` to create the first administrator. Members can
-enroll from the login page during Shaer's OAuth flow. New members can connect
-an app and read while their application is pending. An administrator approves
-or rejects it under **Management → Accounts**. Set `PAP_ENROLLMENT=off` in
+enroll from the login page during Shaer's OAuth flow. While approval is pending,
+members see a starter feed of the instance's public posts and can follow actors.
+Approval replaces the starter feed with their personal feed and enables posting
+in the existing session. Review applications under **Management → Accounts**.
+Set `PAP_ENROLLMENT=off` in
 `.env.pap` to restrict account creation to administrators.
 
 **Account** holds the Actor profile, photo, aliases, follow approvals,

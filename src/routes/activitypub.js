@@ -32,6 +32,7 @@ import { randomUUID } from 'crypto';
 import { mediaDir } from '../config/paths.js';
 import { papEnabled } from '../config/features.js';
 import { enrollmentEnabled } from '../services/PapAccounts.js';
+import { starterFeed, starterCursor } from '../services/PapStarterFeed.js';
 
 const router = express.Router();
 
@@ -74,7 +75,8 @@ router.use('/ap/users/:slug', (req, res, next) => {
   const t = OAuth.inspectBearer(req.headers.authorization);
   if (!t) return next();
   const need = OAuth.needFor(req);
-  if (papEnabled() && (t.pap_status === 'rejected' || (need?.startsWith('write') && t.pap_status !== 'approved'))) {
+  const pendingOutbox = req.method === 'POST' && /^\/outbox\/?$/i.test(req.path);
+  if (papEnabled() && (t.pap_status === 'rejected' || (!pendingOutbox && need?.startsWith('write') && t.pap_status !== 'approved'))) {
     return res.status(403).json({ error: t.pap_status === 'rejected' ? 'account_rejected' : 'account_pending' });
   }
   if (!need || OAuth.scopeAllows(t.scope, need)) return next();
@@ -873,7 +875,7 @@ queueRoute('help', (id, slug) => Guardianship.helpCollection(id, slug));
 // scoped to this site) reads recent inbound posts (the timeline: accounts
 // they follow) as Create(Note) items, so an app (Shaer) can build a unified
 // feed. Anyone else gets 403; the inbox stays write-only for the public.
-router.get('/ap/users/:slug/inbox', async (req, res) => {
+router.get('/ap/users/:slug/inbox', async (req, res, next) => {
   const auth = OAuth.verifyBearer(req.headers.authorization, OAuth.needFor(req));
   if (!auth || auth.site.slug !== req.params.slug) return res.status(403).end();
   const base = baseUrl(req);
@@ -887,7 +889,16 @@ router.get('/ap/users/:slug/inbox', async (req, res) => {
   // de kaartvorm die uit de pas kan lopen, en scheelt het de client een tweede
   // ronde.
   const wachtS = Math.min(Math.max(parseInt(req.query.wait, 10) || 0, 0), 50);
-  if (req.query.since && wachtS > 0) {
+  if (papEnabled() && auth.user.pap_status === 'pending') {
+    const gates = gatesFor(auth.site);
+    try {
+      const caps = capabilitiesOf(gates, (col) => Guardianship.wardGateAllowed(auth.site[col], gates.isWard));
+      const result = await starterFeed(req, res, base, auth, gates, caps, wachtS);
+      if (result !== 'approved') return;
+    } catch (error) { return next(error); }
+  }
+  const fromStarter = papEnabled() && starterCursor(req.query.since);
+  if (!fromStarter && req.query.since && wachtS > 0) {
     const afbreken = new AbortController();
     res.on('close', () => afbreken.abort());   // client hing op: niet doorgaan met wachten
     const uit = await AP.waitForFeedChange(auth.site.slug, {
@@ -949,7 +960,7 @@ router.get('/ap/users/:slug/inbox', async (req, res) => {
   //
   // Het antwoord is een OrderedCollectionPage met partOf, want dat is wat het
   // IS -- een deel, geen collectie. Een generieke lezer ziet dat verschil ook.
-  if (req.query.changes && req.query.since) {
+  if (!fromStarter && req.query.changes && req.query.since) {
     const veranderd = AP.feedChangesSince(auth.site.slug, String(req.query.since));
     const levend = veranderd.filter((c) => c.kind !== 'deleted').map((c) => c.object_uri);
     const tl = new Map(AP.timelineRowsByIds(auth.site.slug, levend).map((r) => [r.id, r]));
@@ -1877,7 +1888,7 @@ router.post(['/ap/users/:slug/inbox', '/ap/inbox'], apInboxLimiter, apJson, asyn
 // consent), so it must match the slug in the URL. (Declared after apJson, which
 // this shares with the inbox handler.)
 router.post('/ap/users/:slug/outbox', apInboxLimiter, apJson, async (req, res) => {
-  const auth = OAuth.verifyBearer(req.headers.authorization, OAuth.needFor(req));
+  const auth = OAuth.verifyBearer(req.headers.authorization, OAuth.needFor(req), { pendingOutbox: true });
   if (!auth) { res.set('WWW-Authenticate', 'Bearer'); return res.status(401).json({ error: 'invalid_token' }); }
   if (auth.site.slug !== req.params.slug) return res.status(403).json({ error: 'wrong_site', detail: 'token is scoped to a different site' });
   if (auth.user.readonly) return res.status(403).json({ error: 'read_only_account' });

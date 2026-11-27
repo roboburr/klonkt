@@ -198,7 +198,7 @@ export function exchangeCode({ code, client_id, redirect_uri, code_verifier }) {
 // read + write, which only c2s gives: closed by default, so a route nobody
 // thought about refuses a narrow token instead of serving it. A token that
 // lacks the scope gets null, exactly like an unknown one.
-export function verifyBearer(authHeader, need = FULL) {
+export function verifyBearer(authHeader, need = FULL, { pendingOutbox = false } = {}) {
   const m = /^Bearer\s+([A-Za-z0-9_-]{20,})$/i.exec(String(authHeader || '').trim());
   if (!m) return null;
   const hash = b64url(sha256(m[1]));
@@ -210,7 +210,7 @@ export function verifyBearer(authHeader, need = FULL) {
   const site = db.prepare('SELECT * FROM sites WHERE slug = ?').get(row.site_slug);
   if (!user || !site) return null;
   if (papEnabled() && (site.owner_id !== user.id || user.pap_status === 'rejected'
-    || ([].concat(need).some((scope) => scope?.startsWith('write')) && !canFederate(user)))) return null;
+    || (!pendingOutbox && [].concat(need).some((scope) => scope?.startsWith('write')) && !canFederate(user)))) return null;
   return { user, site, scope: row.scope, client_id: row.client_id };
 }
 

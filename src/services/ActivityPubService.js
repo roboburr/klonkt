@@ -35,7 +35,7 @@ import { PUBLIC, AP_CONTEXT, safeUrl, actorId, noteId, guessMediaType, normalize
 import {
   safeFetch, getOrCreateKeys, deliver, fetchActor,
   enqueueDelivery, deliverWithRetry, deliverNowOrQueue, cancelUndelivered, processDeliveryQueue, startDeliveryWorker,
-  anySigningSlug, verifyRequest, signedGetHeaders, signedGetJson, apGetJson,
+  anySigningSlug, verifyRequest, signedGetHeaders, signedGetJson, apGetJson, wireLocalTransport,
 } from './ap-transport.js';
 export {
   safeFetch, getOrCreateKeys, deliver, fetchActor,
@@ -4428,6 +4428,33 @@ function localActor(actorUri) {
   const p = db.prepare('SELECT slug FROM sites WHERE is_primary = 1').get();
   try { return { ...buildActor(base, { ...site, primary_slug: p && p.slug }), local: true }; } catch { return null; }
 }
+
+// PAP bedient meerdere actors op één origin. Een lokale inbox gebruikt
+// dezelfde intake als federatieverkeer, met de eigen Actor als ondertekenaar.
+function papLocalActor(uri) {
+  const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
+  const prefix = `${base}/ap/users/`;
+  if (!base || typeof uri !== 'string' || !uri.startsWith(prefix)) return null;
+  const slug = uri.slice(prefix.length);
+  if (!/^[a-z0-9_-]+$/i.test(slug)) return null;
+  return localActor(uri);
+}
+
+function deliverPapLocal(inbox, body, keyId) {
+  const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
+  const shared = inbox === `${base}/ap/inbox`;
+  const target = !shared && typeof inbox === 'string' && inbox.endsWith('/inbox')
+    ? papLocalActor(inbox.slice(0, -'/inbox'.length)) : null;
+  if (!shared && !target) return null;
+  const sender = typeof keyId === 'string' ? papLocalActor(keyId.split('#')[0]) : null;
+  if (!sender || sender.publicKey.id !== keyId) return 401;
+  const origin = new URL(base);
+  return handleInbox({
+    body, headers: {}, ip: 'loopback', protocol: origin.protocol.slice(0, -1), get: () => origin.host,
+  }, target?.preferredUsername || null, sender);
+}
+
+if (papEnabled()) wireLocalTransport(papLocalActor, deliverPapLocal);
 // Which local site (if any) hosts this actor URI — used by the handshake to
 // apply the local side of a commit and to derive a ward's existing guardians.
 export function localSlugOf(actorUri) {

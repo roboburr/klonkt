@@ -175,15 +175,18 @@ test('PAP serves public Notes and media while the website is management-only', {
     return new URL(target.replaceAll('&amp;', '&')).searchParams;
   };
   assert.equal((await oauthCallback(await form('/oauth/authorize', grant, admin))).get('error'), 'access_denied');
-  const authorization = await form('/oauth/authorize', grant, alice);
-  const code = (await oauthCallback(authorization)).get('code');
-  assert.ok(code);
-  const tokenResult = await form('/oauth/token', {
-    grant_type: 'authorization_code', client_id: clientId, code,
-    redirect_uri: redirectUri, code_verifier: verifier,
-  });
-  assert.equal(tokenResult.status, 200);
-  const granted = await tokenResult.json();
+  const authorize = async (slug, headers) => {
+    const authorization = await form('/oauth/authorize', { ...grant, site_slug: slug }, headers);
+    const code = (await oauthCallback(authorization)).get('code');
+    assert.ok(code);
+    const tokenResult = await form('/oauth/token', {
+      grant_type: 'authorization_code', client_id: clientId, code,
+      redirect_uri: redirectUri, code_verifier: verifier,
+    });
+    assert.equal(tokenResult.status, 200);
+    return tokenResult.json();
+  };
+  const granted = await authorize('alice', alice);
   assert.equal(granted.actor, actor.id);
   assert.equal(granted.account_status, 'pending');
   const auth = { Authorization: 'Bearer ' + granted.access_token };
@@ -192,11 +195,55 @@ test('PAP serves public Notes and media while the website is management-only', {
   assert.equal((await pendingPost.json()).error, 'account_pending');
   assert.equal((await request(actor.endpoints.uploadMedia, { method: 'POST', headers: auth })).status, 403);
   assert.equal((await request(actor.outbox, { headers: auth })).status, 200);
+  const adminGrant = await authorize('admin', admin);
+  const adminAuth = { Authorization: 'Bearer ' + adminGrant.access_token };
+  const adminOutbox = adminGrant.actor + '/outbox';
+  const publicPost = await send(adminOutbox, { type: 'Note', content: 'Public on this instance', to: [publicAudience] }, adminAuth);
+  const quietPost = await send(adminOutbox, { type: 'Note', content: 'Quiet public', to: [adminGrant.actor + '/followers'], cc: [publicAudience] }, adminAuth);
+  const followersPost = await send(adminOutbox, { type: 'Note', content: 'Followers only', to: [adminGrant.actor + '/followers'] }, adminAuth);
+  assert.deepEqual([publicPost.status, quietPost.status, followersPost.status], [201, 201, 201]);
+  const intake = await request(actor.inbox, { headers: auth });
+  assert.equal(intake.status, 200, log);
+  const starter = await intake.json();
+  assert.equal(starter['shaer:feedMode'], 'starter');
+  assert.equal(starter['shaer:capabilities']['shaer:compose'], false);
+  assert.equal(starter['shaer:capabilities']['shaer:following'], true);
+  assert.deepEqual(new Set(starter.orderedItems.map(({ object }) => object.id)),
+    new Set([publicPost.headers.get('location'), quietPost.headers.get('location')]));
+  const firstPage = await (await request(actor.inbox + '?limit=1', { headers: auth })).json();
+  assert.equal(firstPage.orderedItems.length, 1);
+  const secondPage = await (await request(firstPage.next, { headers: auth })).json();
+  assert.equal(secondPage.type, 'OrderedCollectionPage');
+  assert.equal(secondPage.orderedItems.length, 1);
+  assert.notEqual(firstPage.orderedItems[0].object.id, secondPage.orderedItems[0].object.id);
+  assert.equal((await send(actor.outbox, { type: 'Follow', object: adminGrant.actor }, auth)).status, 202, log);
+  assert.equal((await send(actor.outbox, { type: 'Announce', object: publicPost.headers.get('location') }, auth)).status, 403);
+  const reviewFollow = await (await request('/account', { headers: admin })).text();
+  const pendingFollowId = reviewFollow.match(/name="id" value="([^"]+#follow-[^"]+)"/)?.[1];
+  assert.ok(pendingFollowId, log);
   const accounts = await (await request('/admin', { headers: admin })).text();
   const review = accounts.match(/action="(\/admin\/accounts\/[^"/]+\/review)"/)?.[1];
   assert.ok(review);
   assert.equal((await form(review, { status: 'approved' }, alice)).status, 403);
+  const since = new URLSearchParams({ since: starter['shaer:cursor'], changes: '1', wait: '3' });
+  const waiting = request(actor.inbox + '?' + since, { headers: auth });
   assert.equal((await form(review, { status: 'approved' }, admin)).status, 303);
+  const transitioned = await (await waiting).json();
+  assert.equal(transitioned.type, 'OrderedCollection');
+  assert.equal(transitioned['shaer:feedMode'], undefined);
+  assert.equal(transitioned['shaer:capabilities']['shaer:compose'], true);
+  assert.deepEqual(transitioned.orderedItems, []);
+  assert.equal((await form('/account/follow-requests', { id: pendingFollowId, decision: 'approve' }, admin)).status, 303);
+  const afterFollow = await send(adminOutbox, { type: 'Note', content: 'From a followed Actor', to: [publicAudience] }, adminAuth);
+  assert.equal(afterFollow.status, 201);
+  const followedUrl = afterFollow.headers.get('location');
+  let personal;
+  for (let attempt = 0; attempt < 30; attempt++) {
+    personal = await (await request(actor.inbox, { headers: auth })).json();
+    if (personal.orderedItems.some(({ object }) => object.id === followedUrl)) break;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  assert.ok(personal.orderedItems.some(({ object }) => object.id === followedUrl), log);
   assert.equal((await form('/account/follow-requests', approval, alice)).status, 303);
   const actorAccountPage = await (await request('/account', { headers: alice })).text();
   assert.match(actorAccountPage, /ActivityPub Actor/);

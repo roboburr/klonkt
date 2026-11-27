@@ -3,7 +3,7 @@
   <p><strong><%= papActor.handle %></strong></p>
   <p class="pap-meta"><a href="<%= papActor.actor.id %>">Actor document</a></p>
   <% if (account.pap_status === 'pending') { %>
-    <p role="status">Awaiting approval. You can connect Shaer now. Posting and migration unlock after approval.</p>
+    <p role="status">Awaiting approval. In Shaer you can read public posts from this instance and follow accounts. Posting and migration unlock after approval.</p>
   <% } else if (account.pap_status === 'rejected') { %>
     <p role="status">This account application was declined.</p>
   <% } %>
