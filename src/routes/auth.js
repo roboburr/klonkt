@@ -6,7 +6,7 @@ import db from '../config/database.js';
 import { papEnabled } from '../config/features.js';
 import { renderPage } from '../middleware/render.js';
 import { loginLimiter, registerLimiter } from '../middleware/rate-limit.js';
-import { safeNext, requireAuth } from '../middleware/auth.js';
+import { safeNext, requireAuth, hasExpectedOAuthActor } from '../middleware/auth.js';
 import { mailerConfigured, sendMail } from '../config/mailer.js';
 import { resolveLang, t } from '../services/i18n.js';
 import { setSetting } from '../services/SettingsService.js';
@@ -64,7 +64,7 @@ router.get('/login', (req, res) => {
   if (isSetupMode()) return res.redirect('/auth/register' + (next ? '?next=' + encodeURIComponent(next) : ''));
   showPasswordLogin(req, res, {
     pageTitle: 'Inloggen',
-    signup: enrollmentEnabled(),
+    signup: enrollmentEnabled() && !hasExpectedOAuthActor(next),
     error: req.query.error || null,
     success: req.query.success || null,
     next,
@@ -94,7 +94,7 @@ router.post('/login', loginLimiter, (req, res, handleError) => {
   const renderErr = (error, status = 400) => {
     res.status(status);
     return showPasswordLogin(req, res, {
-      pageTitle: 'Beheerder inloggen', signup: enrollmentEnabled(), error, username: username || '', next,
+      pageTitle: 'Beheerder inloggen', signup: enrollmentEnabled() && !hasExpectedOAuthActor(next), error, username: username || '', next,
     });
   };
 
@@ -120,12 +120,14 @@ router.post('/login', loginLimiter, (req, res, handleError) => {
 router.get('/enroll', (req, res) => {
   if (!enrollmentEnabled()) return res.sendStatus(404);
   const next = safeNext(req.query.next) || '/account';
+  if (hasExpectedOAuthActor(next)) return res.redirect('/auth/login?switch=1&next=' + encodeURIComponent(next));
   return renderPage(req, res, 'pages/pap-enroll', { pageTitle: 'Create account', next, error: null });
 });
 
 router.post('/enroll', registerLimiter, (req, res, handleError) => {
   if (!enrollmentEnabled()) return res.sendStatus(404);
   const next = safeNext(req.body.next) || '/account';
+  if (hasExpectedOAuthActor(next)) return res.redirect(303, '/auth/login?switch=1&next=' + encodeURIComponent(next));
   try {
     const result = createPendingAccount(req.body);
     if (result.error) {

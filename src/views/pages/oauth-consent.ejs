@@ -11,6 +11,7 @@
     <input type="hidden" name="code_challenge" value="<%= params.code_challenge %>">
     <input type="hidden" name="scope" value="<%= params.scope %>">
     <input type="hidden" name="state" value="<%= params.state %>">
+    <% if (params.expectedActor) { %><input type="hidden" name="expected_actor" value="<%= params.expectedActor %>"><% } %>
 
     <label class="oa-label"><%= t('oauth.post_as') %></label>
     <% if (sites.length === 1) { %>

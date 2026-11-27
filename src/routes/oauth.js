@@ -135,23 +135,38 @@ router.get('/oauth/authorize', requireAuth, (req, res) => {
   const gevraagd = OAuth.parseScope(scope);
   if (gevraagd.error) return authError(res, redirect_uri, state, gevraagd.error, gevraagd.error_description);
 
-  const sites = manageableSites(req.session.user);
+  const returnTo = papEnabled() ? safeNext(req.originalUrl) : null;
+  const expectedActor = papEnabled() ? req.query.expected_actor : undefined;
+  let sites = manageableSites(req.session.user);
+  if (expectedActor !== undefined) {
+    const base = baseUrl(req);
+    const prefix = actorId(base, '');
+    let slug = '';
+    if (typeof expectedActor === 'string' && expectedActor.startsWith(prefix)) {
+      try { slug = decodeURIComponent(expectedActor.slice(prefix.length)); } catch { /* Ongeldige actor-URL. */ }
+    }
+    const known = slug && db.prepare('SELECT 1 FROM sites WHERE slug = ? AND (COALESCE(is_public, 1) = 1 OR owner_id = ?)').get(slug, req.session.user.id);
+    if (!known || !returnTo || expectedActor !== actorId(base, slug)) {
+      return authError(res, redirect_uri, state, 'invalid_request', 'unknown account');
+    }
+    sites = sites.filter((site) => site.slug === slug);
+    if (!sites.length) return res.redirect('/auth/login?switch=1&next=' + encodeURIComponent(returnTo));
+  }
   if (papEnabled() && db.prepare('SELECT pap_status FROM users WHERE id = ?').get(req.session.user.id)?.pap_status === 'rejected') {
     return authError(res, redirect_uri, state, 'access_denied', 'account rejected');
   }
   if (!sites.length) return authError(res, redirect_uri, state, 'access_denied', 'no manageable sites for this account');
 
-  const returnTo = papEnabled() ? safeNext(req.originalUrl) : null;
   return renderPage(req, res, 'pages/oauth-consent', {
     pageTitleKey: 'oauth.title', bodyClass: 'on-special',
     client, sites, scopeLines: scopeLines(gevraagd.parts), returnTo,
-    mayEnroll: !!returnTo && enrollmentEnabled(),
-    params: { client_id, redirect_uri, code_challenge, scope: gevraagd.scope, state: state || '' },
+    mayEnroll: !!returnTo && expectedActor === undefined && enrollmentEnabled(),
+    params: { client_id, redirect_uri, code_challenge, scope: gevraagd.scope, state: state || '', expectedActor },
   });
 });
 
 router.post('/oauth/authorize', requireAuth, (req, res) => {
-  const { client_id, redirect_uri, code_challenge, scope, state, site_slug, decision } = req.body;
+  const { client_id, redirect_uri, code_challenge, scope, state, site_slug, decision, expected_actor } = req.body;
   const client = OAuth.getClient(client_id);
   if (!client || !client.redirect_uris.includes(String(redirect_uri || ''))) {
     return res.status(400).json({ error: 'invalid_request', error_description: 'client/redirect mismatch' });
@@ -160,6 +175,7 @@ router.post('/oauth/authorize', requireAuth, (req, res) => {
 
   const site = db.prepare('SELECT id, slug, owner_id FROM sites WHERE slug = ?').get(String(site_slug || ''));
   if (!site || !canAuthorizeSite(req.session.user, site)
+    || (papEnabled() && expected_actor !== undefined && expected_actor !== actorId(baseUrl(req), site.slug))
     || (papEnabled() && db.prepare('SELECT pap_status FROM users WHERE id = ?').get(req.session.user.id)?.pap_status === 'rejected')) {
     return authError(res, redirect_uri, state, 'access_denied', 'not allowed to post as this site');
   }

@@ -223,6 +223,20 @@ test('PAP serves public Notes and media while the website is management-only', {
   const consent = await request('/oauth/authorize?' + new URLSearchParams(params), { headers: alice });
   assert.equal(consent.status, 200);
   assert.match(await consent.text(), /name="site_slug" value="alice"/);
+  const fixedAccountPath = authorizationPath + '&' + new URLSearchParams({ expected_actor: actor.id });
+  const wrongAccount = await request(fixedAccountPath, { headers: admin });
+  assert.equal(wrongAccount.status, 302);
+  const fixedLogin = wrongAccount.headers.get('location');
+  assert.match(fixedLogin, /^\/auth\/login\?switch=1&next=/);
+  assert.doesNotMatch(await (await request(fixedLogin, { headers: admin })).text(), /\/auth\/enroll\?/);
+  const resumedFixedLogin = await form('/auth/login', { username: 'alice', password, next: fixedAccountPath });
+  assert.equal(resumedFixedLogin.headers.get('location'), fixedAccountPath);
+  const fixedConsent = await request(fixedAccountPath, { headers: alice });
+  assert.equal(fixedConsent.status, 200);
+  const fixedConsentHtml = await fixedConsent.text();
+  assert.match(fixedConsentHtml, /name="site_slug" value="alice"/);
+  assert.ok(fixedConsentHtml.includes(`name="expected_actor" value="${actor.id}"`));
+  assert.doesNotMatch(fixedConsentHtml, /\/auth\/enroll\?/);
   const grant = { ...params, site_slug: 'alice', decision: 'allow' };
   const oauthCallback = async (response) => {
     const target = (await response.text()).match(/href="(com\.klonkt\.shaer:[^"]+)"/)?.[1];
@@ -231,8 +245,11 @@ test('PAP serves public Notes and media while the website is management-only', {
   };
   assert.equal((await oauthCallback(await form('/oauth/authorize', grant, admin))).get('error'), 'access_denied');
   assert.equal((await oauthCallback(await form('/oauth/authorize', { ...grant, site_slug: 'admin' }, alice))).get('error'), 'access_denied');
-  const authorize = async (slug, headers) => {
-    const authorization = await form('/oauth/authorize', { ...grant, site_slug: slug }, headers);
+  assert.equal((await oauthCallback(await form('/oauth/authorize', {
+    ...grant, site_slug: 'admin', expected_actor: actor.id,
+  }, admin))).get('error'), 'access_denied');
+  const authorize = async (slug, headers, extra = {}) => {
+    const authorization = await form('/oauth/authorize', { ...grant, site_slug: slug, ...extra }, headers);
     const code = (await oauthCallback(authorization)).get('code');
     assert.ok(code);
     const tokenResult = await form('/oauth/token', {
@@ -242,7 +259,7 @@ test('PAP serves public Notes and media while the website is management-only', {
     assert.equal(tokenResult.status, 200);
     return tokenResult.json();
   };
-  const granted = await authorize('alice', alice);
+  const granted = await authorize('alice', alice, { expected_actor: actor.id });
   assert.equal(granted.actor, actor.id);
   assert.equal(granted.account_status, 'pending');
   const auth = { Authorization: 'Bearer ' + granted.access_token };
