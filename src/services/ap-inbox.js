@@ -693,8 +693,16 @@ export async function handleInbox(req, slugParam, preVerified = null) {
     const ot = act.object.type;
     if (ot === 'Follow') {
       const obj = act.object.object;
-      const slug = slugParam || slugFromActorUrl(typeof obj === 'string' ? obj : (obj && obj.id));
-      if (who && slug) { fStmts().del.run(slug, who); console.log('[AP] Unfollow', who, '→', slug); }
+      const target = typeof obj === 'string' ? obj : obj?.id;
+      const slug = slugFromActorUrl(target);
+      const originalActor = typeof act.object.actor === 'string' ? act.object.actor : act.object.actor?.id;
+      if (!who || !slug || target !== actorId(base, slug) || (slugParam && slugParam !== slug) || (originalActor && originalActor !== who)) return 202;
+      if (typeof act.object.id === 'string' && Guardianship.follows.withdrawPendingFollow(act.object.id, slug, who)) {
+        console.log('[AP] Follow retracted', who, '→', slug);
+      } else {
+        fStmts().del.run(slug, who);
+        console.log('[AP] Unfollow', who, '→', slug);
+      }
       return 202;
     }
     if (ot === 'Like' || ot === 'Announce') {
@@ -1120,7 +1128,9 @@ export async function handleInbox(req, slugParam, preVerified = null) {
     // onze eigen actor-URI.
     let mij = slugParam;
     if (!mij && act.object && typeof act.object === 'object') mij = slugFromActorUrl(act.object.actor);
-    if (!raak && mij && actorUri) {
+    // Een antwoord op een eerder ingetrokken Follow mag geen nieuw verzoek openen.
+    const klonktFollowId = mij && typeof fid === 'string' && fid.startsWith(`${actorId(base, mij)}#follow-`);
+    if (!raak && mij && actorUri && !klonktFollowId) {
       try { raak = fwStmts().accByActor.run(mij, actorUri).changes; } catch { /* ignore */ }
     }
     // Eerlijk loggen: zonder treffer is er niets geaccepteerd, en dat hoort te
@@ -1130,12 +1140,19 @@ export async function handleInbox(req, slugParam, preVerified = null) {
     // (Robins besluit, 30-7): delivery cannot reach into the past, so the
     // fresh follower pulls the outbox, signed, and the other side now serves
     // the friends-only posts too.
-    if (slugParam && actorUri) backfillFromOutbox(slugParam, actorUri).catch(() => { /* best-effort */ });
+    if (raak && mij && actorUri) backfillFromOutbox(mij, actorUri).catch(() => { /* best-effort */ });
     return 202;
   }
   if (type === 'Reject' && act.object) {
-    const who = actorUri;
-    if (who && slugParam) { try { fwStmts().del.run(slugParam, who); } catch { /* ignore */ } }
+    const fid = typeof act.object === 'string' ? act.object : (typeof act.object.id === 'string' ? act.object.id : null);
+    const originalActor = typeof act.object.actor === 'string' ? act.object.actor : act.object.actor?.id;
+    const slug = slugParam || (originalActor && slugFromActorUrl(originalActor));
+    if (actorUri && slug) {
+      const current = fwStmts().one.get(slug, actorUri);
+      if (current && (!fid || !fid.startsWith(`${actorId(base, slug)}#follow-`) || current.follow_id === fid)) {
+        fwStmts().del.run(slug, actorUri);
+      }
+    }
     return 202;
   }
 

@@ -35,13 +35,13 @@ let proposeGate, deriveHandle, resolveRemoteNote, deliverReply, markRead,
   postIdFromNoteUrl, sendInteraction, setReaction, gateOutgoingFollow,
   followActor, unfollowActor, blockTarget, unblock, deliverDelete,
   deliverOutboxDelete, bakePostContent, bakePostContentWithMentions,
-  deliverCreate, decideOwnerFollowRequest;
+  deliverCreate, decideOwnerFollowRequest, retractFollowRequest;
 export function wireC2S(deps) {
   ({ proposeGate, deriveHandle, resolveRemoteNote, deliverReply, markRead,
     postIdFromNoteUrl, sendInteraction, setReaction, gateOutgoingFollow,
     followActor, unfollowActor, blockTarget, unblock, deliverDelete,
     deliverOutboxDelete, bakePostContent, bakePostContentWithMentions,
-    deliverCreate, decideOwnerFollowRequest } = deps);
+    deliverCreate, decideOwnerFollowRequest, retractFollowRequest } = deps);
 }
 
 // ── ActivityPub Client-to-Server: ingest an activity POSTed to the outbox ──
@@ -354,7 +354,7 @@ export async function ingestOutboxActivity(site, user, activity) {
         // made a failed follow look exactly like a successful one.
         const r = await followActor(site, actorUri);
         if (r && r.error) return { status: 502, error: 'follow_failed', detail: r.error };
-        return { status: 202, url: actorUri };
+        return { status: 202, url: r?.actor || actorUri, id: r?.followId, state: r?.pending ? 'awaiting_recipient' : undefined };
       }
       // Shaer "in Orbit" = a real Block (FEP-c648 client side): lands in
       // ap_blocks, shows in the Block tab, and purges the actor's cached
@@ -371,7 +371,14 @@ export async function ingestOutboxActivity(site, user, activity) {
         let innerType = inner && inner.type;
         if (Array.isArray(innerType)) innerType = innerType.find((t) => typeof t === 'string');
         const innerTarget = c2sIdOf(inner && inner.object);
-        if (innerType === 'Follow') { await unfollowActor(site, innerTarget); return { status: 202, url: innerTarget }; }
+        if (innerType === 'Follow') {
+          if (activity['shaer:retractFollowRequest'] === true) {
+            if (site.owner_id !== user?.id) return { status: 403, error: 'follow_request_owner_required' };
+            return await retractFollowRequest(site, innerTarget, inner.id);
+          }
+          await unfollowActor(site, innerTarget);
+          return { status: 202, url: innerTarget };
+        }
         if (innerType === 'Block') {
           if (!innerTarget) return { status: 400, error: 'missing_object' };
           unblock(site, innerTarget).catch(() => {});   // release from Orbit

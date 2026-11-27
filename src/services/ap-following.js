@@ -42,7 +42,7 @@ export async function webfingerResolve(handle) {
   } catch { return null; }
 }
 
-let _insFw, _delFw, _listFw, _accFw, _accFwByActor, _oneFw, _setAB;
+let _insFw, _delFw, _listFw, _accFw, _accFwByActor, _oneFw, _setAB, _sentFw, _deleteSentFw;
 export function fwStmts() {
   if (!_insFw) {
     _insFw = db.prepare('INSERT OR REPLACE INTO ap_following (slug, actor_uri, handle, name, icon, url, inbox, follow_id, status, auto_boost, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP)');
@@ -55,10 +55,13 @@ export function fwStmts() {
     _accFwByActor = db.prepare("UPDATE ap_following SET status = 'accepted' WHERE slug = ? AND actor_uri = ? AND status = 'pending'");
     _oneFw = db.prepare('SELECT * FROM ap_following WHERE slug = ? AND actor_uri = ?');
     _setAB = db.prepare('UPDATE ap_following SET auto_boost = ? WHERE slug = ? AND actor_uri = ?');
+    _sentFw = db.prepare("SELECT * FROM ap_following WHERE slug = ? AND status = 'pending' AND follow_id IS NOT NULL ORDER BY created_at DESC");
+    _deleteSentFw = db.prepare("DELETE FROM ap_following WHERE slug = ? AND actor_uri = ? AND follow_id = ? AND status = 'pending'");
   }
   return { ins: _insFw, del: _delFw, list: _listFw, acc: _accFw, accByActor: _accFwByActor, one: _oneFw, setAB: _setAB };
 }
 export function listFollowing(slug) { return fwStmts().list.all(slug); }
+export function listSentFollowRequests(slug) { fwStmts(); return _sentFw.all(slug); }
 
 // Toggle auto-boost ("feature") on an account we already follow.
 export function setAutoBoost(slug, actorUri, on) {
@@ -129,6 +132,11 @@ export async function followActor(site, handle, autoBoost = false, { approved = 
   const actor = await signedGetJson(site.slug, actorUrl);
   if (!actor || !actor.id || !actor.inbox) return { error: 'unreachable' };
   const ai = actorInfo(actor, actor.id);
+  const existing = fwStmts().one.get(site.slug, actor.id);
+  if (existing?.follow_id) {
+    if (autoBoost && !existing.auto_boost) setAutoBoost(site.slug, actor.id, true);
+    return { ok: true, name: ai.name, handle: ai.handle, actor: actor.id, followId: existing.follow_id, pending: existing.status === 'pending' };
+  }
   const me = actorId(base, site.slug);
   const keys = getOrCreateKeys(site.slug);
   const followId = `${me}#follow-${Date.now()}-${rid()}`;
@@ -165,7 +173,8 @@ export async function followActor(site, handle, autoBoost = false, { approved = 
       console.log('[AP] follow notice →', guardians.length, 'guardian(s) of', site.slug);
     }
   } catch { /* geen guardians is geen fout */ }
-  return { ok: true, name: ai.name, handle: ai.handle, actor: actor.id };
+  const pending = fwStmts().one.get(site.slug, actor.id)?.status === 'pending';
+  return { ok: true, name: ai.name, handle: ai.handle, actor: actor.id, followId, pending };
 }
 
 // Resolve a profile URL or @handle to a followable remote actor (for the
@@ -192,18 +201,36 @@ export async function resolveRemoteActor(input, opts = {}) {
   return { actor_uri: actor.id, actor_name: ai.name, actor_handle: ai.handle, actor_url: ai.url, actor_icon: ai.icon, inbox: actor.inbox };
 }
 
-export async function unfollowActor(site, actorUri) {
+function deliverFollowUndo(site, row) {
   const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
   const me = actorId(base, site.slug);
   const keys = getOrCreateKeys(site.slug);
+  const undo = { '@context': AP_CONTEXT, id: `${me}/undo/${Date.now()}-${rid()}`, type: 'Undo', actor: me,
+    object: { id: row.follow_id, type: 'Follow', actor: me, object: row.actor_uri } };
+  return deliverWithRetry(site.slug, row.inbox, undo, `${me}#main-key`, keys.private_pem);
+}
+
+export async function retractFollowRequest(site, actorUri, followId) {
+  if (typeof actorUri !== 'string' || !actorUri || typeof followId !== 'string' || !followId) {
+    return { status: 400, error: 'invalid_follow_retraction' };
+  }
+  const row = fwStmts().one.get(site.slug, actorUri);
+  // Alleen dit openstaande verzoek mag weg, ook als de ontvanger het intussen heeft geaccepteerd.
+  if (row?.follow_id !== followId || !_deleteSentFw.run(site.slug, actorUri, followId).changes) {
+    return { status: 404, error: 'sent_follow_request_not_found' };
+  }
+  if (row.inbox) await deliverFollowUndo(site, row);
+  return { status: 202, url: actorUri };
+}
+
+export async function unfollowActor(site, actorUri) {
   const row = fwStmts().one.get(site.slug, actorUri);
   // Undo(Follow) MUST reference the original Follow's real id so the remote can correlate it
   // and drop the follow. The old `${me}#follow` fallback never matched anything → the unfollow
   // silently failed on the remote. With no stored follow id (legacy row), skip the network Undo
   // rather than send an unmatchable one. Deliver durably via the retry queue.
   if (row && row.inbox && row.follow_id) {
-    const undo = { '@context': AP_CONTEXT, id: `${me}/undo/${Date.now()}-${rid()}`, type: 'Undo', actor: me, object: { id: row.follow_id, type: 'Follow', actor: me, object: actorUri } };
-    deliverWithRetry(site.slug, row.inbox, undo, `${me}#main-key`, keys.private_pem);
+    deliverFollowUndo(site, row).catch(() => {});
   } else if (row && row.inbox) {
     console.warn('[AP] unfollow', site.slug, '→', actorUri, '— no stored follow id; removed locally only (legacy follow, remote may keep it)');
   }

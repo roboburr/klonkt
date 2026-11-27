@@ -24,6 +24,7 @@ function stmts() {
       approve: db.prepare('INSERT OR IGNORE INTO ap_pending_follow_approvals (follow_id, guardian_uri, decision, created_at) VALUES (?,?,?,CURRENT_TIMESTAMP)'),
       setStatus: db.prepare('UPDATE ap_pending_follows SET status = ? WHERE id = ?'),
       del: db.prepare('DELETE FROM ap_pending_follows WHERE id = ?'),
+      withdraw: db.prepare("DELETE FROM ap_pending_follows WHERE id = ? AND ward_slug = ? AND follower_uri = ? AND status = 'pending'"),
     };
   }
   return _s;
@@ -98,6 +99,12 @@ export function decide(id, guardianUri, decision, guardiansOfWard) {
 }
 
 export function remove(id) { stmts().del.run(id); }
+
+export const withdrawPendingFollow = db.transaction((id, slug, follower) => {
+  if (!stmts().withdraw.run(id, slug, follower).changes) return false;
+  db.prepare('DELETE FROM ap_pending_follow_approvals WHERE follow_id = ?').run(id);
+  return true;
+});
 
 // ── Guardian-side copy (cross-instance, modelled on the guardian offer): a
 //    gated follow on a REMOTE ward this account guards, forwarded here as an
@@ -175,7 +182,7 @@ export function listReviews(guardianSlug) { return rstmts().bySlug.all(guardianS
 export function removeReview(guardianSlug, id) { rstmts().del.run(guardianSlug, id); }
 
 export default {
-  recordPending, getPending, listForWard, decide, remove,
+  recordPending, getPending, listForWard, decide, remove, withdrawPendingFollow,
   recordReview, getReview, listReviews, removeReview,
   listReviewsByDirection, reviewQueueItem,
 };

@@ -14,7 +14,7 @@
 import express from 'express';
 import { readFileSync } from 'fs';
 import db, { isoSql } from '../config/database.js';
-import AP, { listOwnerFollowRequests } from '../services/ActivityPubService.js';
+import AP, { listOwnerFollowRequests, listSentFollowRequests } from '../services/ActivityPubService.js';
 import { apReadLimiter, apInboxLimiter } from '../middleware/rate-limit.js';
 import { apEnabled } from '../services/SettingsService.js';
 import OAuth from '../services/OAuthService.js';
@@ -836,6 +836,19 @@ router.get('/ap/users/:slug/follow-requests', (req, res) => {
     'shaer:followerIcon': request.follower_icon || undefined,
   }));
   AP.sendAP(res, AP.pagedCollection(`${actor}/follow-requests`, items, { page: paginaNr(req) }), 'private, no-store');
+});
+
+router.get('/ap/users/:slug/sent-follow-requests', (req, res) => {
+  const auth = OAuth.verifyBearer(req.headers.authorization, OAuth.needFor(req));
+  if (!auth || auth.site.slug !== req.params.slug || auth.site.owner_id !== auth.user.id) return res.sendStatus(403);
+  const actor = AP.actorId(baseUrl(req), auth.site.slug);
+  const items = listSentFollowRequests(auth.site.slug).map((request) => ({
+    id: request.follow_id, type: 'Follow', actor, object: request.actor_uri,
+    'shaer:targetName': request.name || undefined,
+    'shaer:targetHandle': request.handle || undefined,
+    'shaer:targetIcon': request.icon || undefined,
+  }));
+  AP.sendAP(res, AP.pagedCollection(`${actor}/sent-follow-requests`, items, { page: paginaNr(req) }), 'private, no-store');
 });
 
 // ── Guardian queues (owner only, FEP-633c, shaer:queues) ──────────

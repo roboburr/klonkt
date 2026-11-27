@@ -305,11 +305,54 @@ test('PAP serves public Notes and media while the website is management-only', {
   assert.equal(secondPage.type, 'OrderedCollectionPage');
   assert.equal(secondPage.orderedItems.length, 1);
   assert.notEqual(firstPage.orderedItems[0].object.id, secondPage.orderedItems[0].object.id);
-  assert.equal((await send(actor.outbox, { type: 'Follow', object: adminGrant.actor }, auth)).status, 202, log);
+  const sendFollow = async (target = adminGrant.actor) => {
+    const response = await send(actor.outbox, { type: 'Follow', object: target }, auth);
+    assert.equal(response.status, 202, log);
+    const follow = await response.json();
+    assert.equal(follow.state, 'awaiting_recipient');
+    return follow.id;
+  };
+  const retract = (id, target = adminGrant.actor) => ({
+    type: 'Undo', 'shaer:retractFollowRequest': true, object: { id, type: 'Follow', actor: actor.id, object: target },
+  });
+  const sentUrl = actor['shaer:sentFollowRequests'];
+  assert.equal(sentUrl, actor.id + '/sent-follow-requests');
+  assert.equal((await request(sentUrl)).status, 403);
+  assert.equal((await request(sentUrl, { headers: adminAuth })).status, 403);
+  const sentItems = async () => (await (await request(sentUrl, { headers: auth })).json()).orderedItems;
+  const recipientItems = async () => (await (await request(adminGrant.actor + '/follow-requests', { headers: adminAuth })).json()).orderedItems;
+  const sentId = await sendFollow();
+  assert.equal(await sendFollow(), sentId, 'herhaald volgen maakt geen tweede verzoek');
+  assert.deepEqual((await sentItems()).map(({ id, actor, object }) => ({ id, actor, object })), [
+    { id: sentId, actor: actor.id, object: adminGrant.actor },
+  ]);
+  assert.ok((await recipientItems()).some(({ id }) => id === sentId));
+  assert.ok(!(await ownRequests()).some(({ id }) => id === sentId));
+  const requesterPage = await (await request('/account', { headers: alice })).text();
+  const sentSection = requesterPage.match(/<section[^>]*id="sent-follow-requests"[^>]*>([\s\S]*?)<\/section>/)?.[1];
+  assert.match(sentSection, /\/account\/sent-follow-requests\/retract/);
+  assert.ok(sentSection.includes(sentId));
+  assert.doesNotMatch(sentSection, /value="(?:approve|reject)"/);
+  assert.equal((await send(adminOutbox, retract(sentId), adminAuth)).status, 404);
+  assert.equal((await send(actor.outbox, retract(sentId), auth)).status, 202);
+  assert.deepEqual(await sentItems(), []);
+  assert.ok(!(await recipientItems()).some(({ id }) => id === sentId));
+  assert.equal((await form('/account/follow-requests', { id: sentId, decision: 'approve' }, admin)).status, 404);
+
+  const webSentId = await sendFollow();
+  const webRetract = { id: webSentId, actor_uri: adminGrant.actor };
+  assert.equal((await form('/account/sent-follow-requests/retract', webRetract, admin)).status, 404);
+  assert.equal((await form('/account/sent-follow-requests/retract', webRetract, alice)).status, 303);
+  assert.deepEqual(await sentItems(), []);
+  assert.ok(!(await recipientItems()).some(({ id }) => id === webSentId));
+
+  const pendingFollowId = await sendFollow();
+  assert.notEqual(pendingFollowId, webSentId);
+  assert.equal((await send(actor.outbox, retract(webSentId), auth)).status, 404);
   assert.equal((await send(actor.outbox, { type: 'Announce', object: publicPost.headers.get('location') }, auth)).status, 403);
   const reviewFollow = await (await request('/account', { headers: admin })).text();
-  const pendingFollowId = reviewFollow.match(/name="id" value="([^"]+#follow-[^"]+)"/)?.[1];
-  assert.ok(pendingFollowId, log);
+  assert.ok(reviewFollow.includes(`name="id" value="${pendingFollowId}"`), log);
+  assert.match(reviewFollow, /value="approve"/);
   assert.equal((await request('/admin', { headers: admin })).headers.get('location'), '/admin/accounts');
   const accounts = await (await request('/admin/accounts', { headers: admin })).text();
   const review = accounts.match(/action="(\/admin\/accounts\/[^"/]+\/review)"/)?.[1];
@@ -334,6 +377,14 @@ test('PAP serves public Notes and media while the website is management-only', {
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
   assert.ok(personal.orderedItems.some(({ object }) => object.id === followedUrl), log);
+  assert.deepEqual(await sentItems(), []);
+  assert.equal((await send(actor.outbox, retract(pendingFollowId), auth)).status, 404);
+  const remoteSentId = await sendFollow(peerActor);
+  assert.equal((await send(actor.outbox, retract(remoteSentId, peerActor), auth)).status, 202);
+  await waitForDelivery('Undo', remoteSentId);
+  const withdrawal = deliveries.find(({ activity }) => activity.type === 'Undo' && activity.object.id === remoteSentId);
+  assert.equal(withdrawal.activity.object.object, peerActor);
+  assert.match(withdrawal.signature, /signature="/);
   assert.equal((await send(actor.outbox, reviewActivity('Reject', approval.id), auth)).status, 202);
   await waitForDelivery('Reject', approval.id);
   assert.deepEqual(await ownRequests(), []);

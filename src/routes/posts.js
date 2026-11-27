@@ -18,7 +18,7 @@ import { audioEnabled } from '../config/features.js';
 import { audioUrl } from '../services/AudioStreamService.js';
 import { toWebp } from '../services/ImageWebpService.js';
 import VideoCoverService from '../services/VideoCoverService.js';
-import ActivityPubService, { decideOwnerFollowRequest } from '../services/ActivityPubService.js';
+import ActivityPubService, { decideOwnerFollowRequest, listSentFollowRequests, retractFollowRequest } from '../services/ActivityPubService.js';
 import { deletePost } from '../services/PostDeletion.js';
 import * as Guardianship from '../services/guardianship/index.js';
 import * as HubInvite from '../services/hub-invite.js';
@@ -1344,6 +1344,7 @@ router.get('/connect', requireSiteManager, (req, res) => {
   renderPage(req, res, 'pages/connect', {
     pageTitle: 'Connect', bodyClass: 'on-special',
     connections, myGuardians, followRequests,
+    sentFollowRequests: site ? listSentFollowRequests(site.slug) : [],
     approveFollowers: !!(site && site.approve_followers),
     // [Add to HUB]: staat hij er al op, dan een bevestiging in plaats van de knop.
     hub: site ? { url: HubInvite.hubUrl(), onHub: HubInvite.onHub(site.slug), ward: myGuardians.length > 0 } : null,
@@ -1412,6 +1413,18 @@ router.post('/connect/add-to-hub', requireSiteManager, async (req, res) => {
   }
   HubInvite.invite(site.id);
   return res.redirect(303, `${hub}/?add=${encodeURIComponent(handle)}`);
+});
+
+router.post('/sent-follow-requests/retract', requireSiteManager, async (req, res, next) => {
+  const site = res.locals.site;
+  if (!site) return res.sendStatus(404);
+  try {
+    const result = await retractFollowRequest(site, req.body.actor_uri, req.body.id);
+    if (result.error) return res.sendStatus(result.status);
+    res.redirect(303, `${res.locals.siteUrlBase || ''}/connect#sent-follow-requests`);
+  } catch (error) {
+    next(error);
+  }
 });
 
 // De eigenaarspoort beslist (Robins wens, 18-8): accepteer of weiger een

@@ -115,6 +115,28 @@
     function arrow(dir) { return dir === 'mutual' ? '↔' : (dir === 'following' ? '→' : '←'); }
   %>
 
+  <% if (typeof sentFollowRequests !== 'undefined' && sentFollowRequests.length) { %>
+    <section id="sent-follow-requests">
+      <h2 class="conn-h"><%= t('tl.folreq_sent_title') %></h2>
+      <ul class="tl-foll-list">
+        <% sentFollowRequests.forEach(function (request) { var v = connView(request); %>
+          <li class="tl-foll">
+            <span class="tl-foll-av"><% if (request.icon) { %><img src="<%= avatar(request.icon, 96) %>" alt=""><% } else { %><%= v.initial %><% } %></span>
+            <span class="tl-foll-meta">
+              <a href="<%= v.profileUrl %>" target="_blank" rel="nofollow noopener"><%= v.display %></a>
+              <% if (v.display !== v.handle) { %><span class="conn-sub"><%= v.handle %></span><% } %>
+            </span>
+            <form method="post" action="/sent-follow-requests/retract">
+              <input type="hidden" name="actor_uri" value="<%= request.actor_uri %>">
+              <input type="hidden" name="id" value="<%= request.follow_id %>">
+              <button type="submit" class="tl-unfollow"><%= t('tl.folreq_retract') %></button>
+            </form>
+          </li>
+        <% }); %>
+      </ul>
+    </section>
+  <% } %>
+
   <% if (reachable.length) { %>
     <ul class="tl-foll-list">
       <% reachable.forEach(function (c) { var v = connView(c); %>

@@ -29,7 +29,7 @@ import { toWebp } from '../services/ImageWebpService.js';
 import { SUPPORTED } from '../services/i18n.js';
 import { mediaDir } from '../config/paths.js';
 import { papEnabled } from '../config/features.js';
-import { decideOwnerFollowRequest, deliverActorUpdate, listOwnerFollowRequests } from '../services/ActivityPubService.js';
+import { decideOwnerFollowRequest, deliverActorUpdate, listOwnerFollowRequests, listSentFollowRequests, retractFollowRequest } from '../services/ActivityPubService.js';
 import { canFederate } from '../services/PapAccounts.js';
 import papActorRoutes, { actorSettings } from './pap-actor.js';
 
@@ -77,7 +77,7 @@ router.get('/', requireAuth, (req, res) => {
   if (account) { delete account.password_hash; delete account.google_sub; } // don't leak to the view
 
   const editableSite = ownedSite(req.session.user);
-  const followRequests = papEnabled() && editableSite?.owner_id === req.session.user.id ? listOwnerFollowRequests(editableSite.slug) : [];
+  const ownsPapActor = papEnabled() && editableSite?.owner_id === req.session.user.id;
   renderPage(req, res, 'pages/account', {
     pageTitle: 'Account',
     bodyClass: 'on-special',
@@ -90,7 +90,8 @@ router.get('/', requireAuth, (req, res) => {
     hasPassword,
     editableSite,
     papActor: papEnabled() ? actorSettings(account.id) : null,
-    followRequests,
+    followRequests: ownsPapActor ? listOwnerFollowRequests(editableSite.slug) : [],
+    sentFollowRequests: ownsPapActor ? listSentFollowRequests(editableSite.slug) : [],
     // Display fallback: when you have no own account avatar, show your site's photo.
     siteAvatar: editableSite ? editableSite.profile_photo : null,
     // OAuth apps (C2S) this user has authorized, so they can revoke them here.
@@ -108,6 +109,18 @@ if (papEnabled()) router.post('/follow-requests', requireAuth, async (req, res, 
     const result = await decideOwnerFollowRequest(site, req.body.id, req.body.decision);
     if (result.error) return res.sendStatus(result.status);
     res.redirect(303, '/account#follow-requests');
+  } catch (error) {
+    next(error);
+  }
+});
+
+if (papEnabled()) router.post('/sent-follow-requests/retract', requireAuth, async (req, res, next) => {
+  const site = ownedSite(req.session.user);
+  if (site?.owner_id !== req.session.user.id) return res.sendStatus(403);
+  try {
+    const result = await retractFollowRequest(site, req.body.actor_uri, req.body.id);
+    if (result.error) return res.sendStatus(result.status);
+    res.redirect(303, '/account#sent-follow-requests');
   } catch (error) {
     next(error);
   }

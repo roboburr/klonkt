@@ -91,11 +91,11 @@ export {
 // wireFollowing krijgt onderaan zijn zes werktuigen.
 import {
   fwStmts, wireFollowing,
-  webfingerResolve, listFollowing, setAutoBoost,
+  webfingerResolve, listFollowing, listSentFollowRequests, retractFollowRequest, setAutoBoost,
   followActor, resolveRemoteActor, unfollowActor,
 } from './ap-following.js';
 export {
-  webfingerResolve, listFollowing, setAutoBoost,
+  webfingerResolve, listFollowing, listSentFollowRequests, retractFollowRequest, setAutoBoost,
   followActor, resolveRemoteActor, unfollowActor,
 };
 // Stap 8 (shaer-drc): de peilingen wonen in ap-polls.js. parsePoll,
@@ -381,6 +381,7 @@ export function buildActor(base, site) {
     following: `${id}/following`,
     // De eigenaar vindt hier eigen volgverzoeken die op een besluit wachten.
     'shaer:followRequests': `${id}/follow-requests`,
+    'shaer:sentFollowRequests': `${id}/sent-follow-requests`,
     featured: `${id}/featured`,
     // AS2-kern `streams`: "supplementary Collections which may be of
     // interest" -- precies wat de playlist-lijst is (shaer-ayc, stap 2).
@@ -1576,6 +1577,7 @@ export function selfAuthor(base, site) {
 export function listConnections(slug) {
   const byUri = new Map();
   for (const f of listFollowing(slug)) {
+    if (f.status === 'pending') continue;
     byUri.set(f.actor_uri, {
       actor_uri: f.actor_uri, name: f.name || null, handle: f.handle || null,
       icon: f.icon || null, url: f.url || null, auto_boost: f.auto_boost ? 1 : 0,
@@ -4651,7 +4653,7 @@ wireC2S({
   postIdFromNoteUrl, sendInteraction, setReaction, gateOutgoingFollow,
   followActor, unfollowActor, blockTarget, unblock, deliverDelete,
   deliverOutboxDelete, bakePostContent, bakePostContentWithMentions,
-  deliverCreate, decideOwnerFollowRequest,
+  deliverCreate, decideOwnerFollowRequest, retractFollowRequest,
 });
 // En de tijdlijn-leeskant zijn ene werktuig (stap 5): liked/boosted komen
 // sinds stap 6 uit ap-reactions, maar de koppeling blijft HIER lopen -- twee
