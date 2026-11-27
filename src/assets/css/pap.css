@@ -1,0 +1,81 @@
+.pap {
+  min-height: 100vh;
+}
+
+.pap-header,
+.pap-main {
+  width: min(100% - 2rem, 52rem);
+  margin-inline: auto;
+}
+
+.pap-header,
+.pap-header nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .75rem 1.25rem;
+}
+
+.pap-header {
+  justify-content: space-between;
+  padding-block: 1.25rem;
+  border-bottom: 1px solid var(--border, #666);
+}
+
+.pap-brand {
+  font-weight: 750;
+  color: var(--ink);
+}
+
+.pap-main {
+  padding-block: clamp(1.5rem, 4vw, 3.5rem);
+}
+
+.pap-panel {
+  margin-top: 1.5rem;
+  padding: clamp(1rem, 3vw, 1.5rem);
+  border: 1px solid var(--border, #666);
+  border-radius: .75rem;
+}
+
+.pap-form {
+  display: grid;
+  gap: .75rem;
+  max-width: 24rem;
+}
+
+.pap-form label {
+  display: grid;
+  gap: .25rem;
+}
+
+.pap-form button {
+  justify-self: start;
+}
+
+.pap-list {
+  margin: .5rem 0 1.25rem;
+  padding: 0;
+  list-style: none;
+}
+
+.pap-list li {
+  padding-block: .75rem;
+  border-bottom: 1px solid var(--border, #666);
+}
+
+.pap-meta {
+  color: var(--ink-soft, #777);
+  overflow-wrap: anywhere;
+}
+
+.pap-report {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.pap-error {
+  color: var(--ink);
+  border-inline-start: .25rem solid #b74934;
+  padding-inline-start: .75rem;
+}

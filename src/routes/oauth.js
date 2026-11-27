@@ -18,6 +18,7 @@ import { requireAuth } from '../middleware/auth.js';
 import { renderPage } from '../middleware/render.js';
 import PermissionsService from '../services/PermissionsService.js';
 import { apEnabled } from '../services/SettingsService.js';
+import { papEnabled } from '../config/features.js';
 
 const router = express.Router();
 router.use((req, res, next) => { if (!apEnabled()) return next('router'); next(); });
@@ -25,10 +26,14 @@ router.use((req, res, next) => { if (!apEnabled()) return next('router'); next()
 const baseUrl = (req) => (process.env.PUBLIC_BASE_URL || `${req.protocol}://${req.get('host')}`).replace(/\/+$/, '');
 
 // Sites this user may post as (owner or co-admin). The consent screen lists these.
+function canAuthorizeSite(user, site) {
+  return papEnabled() ? site.owner_id === user.id : PermissionsService.canAdminSite(user, site);
+}
+
 function manageableSites(user) {
   return db.prepare('SELECT id, slug, title, owner_id FROM sites ORDER BY created_at')
     .all()
-    .filter((s) => PermissionsService.canAdminSite(user, s));
+    .filter((s) => canAuthorizeSite(user, s));
 }
 
 // Append query params to a redirect URI WITHOUT re-serializing it: native custom
@@ -146,7 +151,7 @@ router.post('/oauth/authorize', requireAuth, (req, res) => {
   if (decision !== 'allow') return authError(res, redirect_uri, state, 'access_denied');
 
   const site = db.prepare('SELECT id, slug, owner_id FROM sites WHERE slug = ?').get(String(site_slug || ''));
-  if (!site || !PermissionsService.canAdminSite(req.session.user, site)) {
+  if (!site || !canAuthorizeSite(req.session.user, site)) {
     return authError(res, redirect_uri, state, 'access_denied', 'not allowed to post as this site');
   }
   const out = OAuth.createCode({

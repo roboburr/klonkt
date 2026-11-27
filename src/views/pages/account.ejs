@@ -164,6 +164,24 @@
   </style>
   <% } %>
 
+  <% if (canMutate && typeof followRequests !== 'undefined' && followRequests.length) { %>
+    <section class="ax-card" id="follow-requests">
+      <h2 class="ax-card-title"><%= t('tl.folreq_title') %></h2>
+      <ul class="ax-oauth-list">
+        <% for (const request of followRequests) { %>
+          <li class="ax-oauth-item">
+            <strong><%= request.follower_handle || request.follower_uri %></strong>
+            <form method="post" action="/account/follow-requests">
+              <input type="hidden" name="id" value="<%= request.id %>">
+              <button type="submit" class="ax-btn" name="decision" value="approve"><%= t('tl.folreq_accept') %></button>
+              <button type="submit" class="ax-btn" name="decision" value="reject"><%= t('tl.folreq_deny') %></button>
+            </form>
+          </li>
+        <% } %>
+      </ul>
+    </section>
+  <% } %>
+
   <%# ── PASSWORD ──────────────────────────────────────────── %>
   <%# In viewer mode there is no password section (nothing to change). %>
   <%# ── CONNECTED APPS (OAuth C2S) ─────────────────────────── %>

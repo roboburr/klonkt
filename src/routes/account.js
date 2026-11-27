@@ -28,6 +28,9 @@ import { requireAuth } from '../middleware/auth.js';
 import { toWebp } from '../services/ImageWebpService.js';
 import { SUPPORTED } from '../services/i18n.js';
 import { mediaDir } from '../config/paths.js';
+import { papEnabled } from '../config/features.js';
+import { acceptGatedFollow, actorId, rejectGatedFollow } from '../services/ActivityPubService.js';
+import * as Guardianship from '../services/guardianship/index.js';
 
 const AVATAR_DIR = mediaDir('AVATAR_PATH', 'avatars');
 fs.mkdirSync(AVATAR_DIR, { recursive: true });
@@ -66,6 +69,10 @@ router.get('/', requireAuth, (req, res) => {
   if (account) { delete account.password_hash; delete account.google_sub; } // don't leak to the view
 
   const editableSite = ownedSite(req.session.user);
+  const followRequests = papEnabled() && editableSite?.owner_id === req.session.user.id
+    && !Guardianship.listGuardians(editableSite.slug).length
+    ? Guardianship.follows.listForWard(editableSite.slug).filter((request) => request.quorum === 'owner')
+    : [];
   renderPage(req, res, 'pages/account', {
     pageTitle: 'Account',
     bodyClass: 'on-special',
@@ -77,6 +84,7 @@ router.get('/', requireAuth, (req, res) => {
     account,
     hasPassword,
     editableSite,
+    followRequests,
     // Display fallback: when you have no own account avatar, show your site's photo.
     siteAvatar: editableSite ? editableSite.profile_photo : null,
     // OAuth apps (C2S) this user has authorized, so they can revoke them here.
@@ -84,6 +92,30 @@ router.get('/', requireAuth, (req, res) => {
     success: req.query.success || null,
     error: req.query.error || null,
   });
+});
+
+if (papEnabled()) router.post('/follow-requests', requireAuth, async (req, res, next) => {
+  const site = ownedSite(req.session.user);
+  if (site?.owner_id !== req.session.user.id || Guardianship.listGuardians(site.slug).length) {
+    return res.sendStatus(403);
+  }
+  const { decision, id } = req.body;
+  if (!['approve', 'reject'].includes(decision) || typeof id !== 'string') return res.sendStatus(400);
+  const request = Guardianship.follows.getPending(id);
+  if (request?.ward_slug !== site.slug || request.quorum !== 'owner' || request.status !== 'pending') {
+    return res.sendStatus(404);
+  }
+  // Beslis synchroon, zodat een tweede formulier dezelfde aanvraag niet opnieuw afhandelt.
+  const owner = actorId((process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, ''), site.slug);
+  const { outcome } = Guardianship.follows.decide(id, owner, decision, [owner]);
+  try {
+    if (outcome === 'approved') await acceptGatedFollow(request);
+    if (outcome === 'rejected') await rejectGatedFollow(request);
+    Guardianship.follows.remove(id);
+    res.redirect(303, '/account#follow-requests');
+  } catch (error) {
+    next(error);
+  }
 });
 
 // ==================== REVOKE AN OAUTH APP AUTHORIZATION ====================

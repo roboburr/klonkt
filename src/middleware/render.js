@@ -21,7 +21,7 @@ import { isPremium as isPremiumInstance, premiumEnabled, premiumUnlocked } from 
 import { emojiHtml, emojiName, parseQuote } from '../services/NoteRender.js';
 import ActivityPubService from '../services/ActivityPubService.js';
 import { imgProxyUrl } from '../services/ThumbnailService.js';
-import { audioEnabled as audioFeatureEnabled } from '../config/features.js';
+import { audioEnabled as audioFeatureEnabled, papEnabled } from '../config/features.js';
 
 // Add the per-request CSP nonce to every <script> tag that doesn't already have one, so the
 // strict script-src (nonce + 'strict-dynamic') allows them — including scripts in htmx
@@ -121,7 +121,8 @@ export const formatDateTime = (iso) => {
 
 export async function renderPage(req, res, viewName, data = {}) {
   // Decide: partial (HTMX) or full?
-  const isPartial = req.headers['hx-request'] === 'true' || req.query.partial === '1';
+  const isPap = papEnabled();
+  const isPartial = !isPap && (req.headers['hx-request'] === 'true' || req.query.partial === '1');
 
   // Prevent the browser from caching an htmx PARTIAL (only #pcms-main, without <head>/CSS)
   // under the same URL and serving it as a full page on "back" → unstyled HTML.
@@ -324,7 +325,8 @@ export async function renderPage(req, res, viewName, data = {}) {
 
     // Full: wrap content in shell (rendered to a string so we can inject the CSP nonce).
     locals.pageContent = pageContent;
-    const shellHtml = await ejs.renderFile(path.join(VIEWS_DIR, 'shell.ejs'), locals, { async: false });
+    const shell = isPap ? 'pap-shell.ejs' : 'shell.ejs';
+    const shellHtml = await ejs.renderFile(path.join(VIEWS_DIR, shell), locals, { async: false });
     res.send(injectCspNonce(shellHtml, res.locals.cspNonce));
   } catch (err) {
     console.error('[renderPage] Error rendering', viewName, err);

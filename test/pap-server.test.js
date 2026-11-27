@@ -1,0 +1,241 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { createHash, generateKeyPairSync, sign } from 'node:crypto';
+import { once } from 'node:events';
+import { mkdtemp, rm } from 'node:fs/promises';
+import http from 'node:http';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+
+const publicAudience = 'https://www.w3.org/ns/activitystreams#Public';
+const apType = 'application/activity+json';
+
+function signedActivity(inbox, keyId, privateKey, activity) {
+  const url = new URL(inbox);
+  const body = JSON.stringify(activity);
+  const date = new Date().toUTCString();
+  const digest = 'SHA-256=' + createHash('sha256').update(body).digest('base64');
+  const signed = `(request-target): post ${url.pathname}\nhost: ${url.host}\ndate: ${date}\ndigest: ${digest}`;
+  const signature = sign('sha256', Buffer.from(signed), privateKey).toString('base64');
+  return fetch(inbox, {
+    method: 'POST', body,
+    headers: {
+      'Content-Type': apType, Date: date, Digest: digest,
+      Signature: `keyId="${keyId}",headers="(request-target) host date digest",signature="${signature}"`,
+    },
+  });
+}
+
+test('PAP serves public Notes and media while the website is management-only', { timeout: 20000 }, async (t) => {
+  const listener = net.createServer().listen(0, '127.0.0.1');
+  await once(listener, 'listening');
+  const { port } = listener.address();
+  await new Promise((resolve) => listener.close(resolve));
+
+  const root = await mkdtemp(path.join(os.tmpdir(), 'klonkt-pap-test-'));
+  const database = path.join(root, 'db.sqlite');
+  const base = `http://127.0.0.1:${port}`;
+  const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const deliveries = [];
+  const peer = http.createServer(async (req, res) => {
+    if (req.method === 'GET' && req.url === '/actor') {
+      res.setHeader('content-type', apType);
+      res.end(JSON.stringify({
+        id: peerActor, type: 'Person', preferredUsername: 'reader', inbox: peerInbox,
+        publicKey: { id: peerKeyId, owner: peerActor, publicKeyPem: publicKey.export({ type: 'spki', format: 'pem' }) },
+      }));
+    } else if (req.method === 'POST' && req.url === '/inbox') {
+      const body = [];
+      for await (const chunk of req) body.push(chunk);
+      deliveries.push({ activity: JSON.parse(Buffer.concat(body)), signature: req.headers.signature });
+      res.writeHead(202).end();
+    } else {
+      res.writeHead(404).end();
+    }
+  }).listen(0, '127.0.0.1');
+  await once(peer, 'listening');
+  const peerHost = `127.0.0.1:${peer.address().port}`;
+  const peerActor = `http://${peerHost}/actor`;
+  const peerInbox = `http://${peerHost}/inbox`;
+  const peerKeyId = peerActor + '#main-key';
+  const child = spawn(process.execPath, ['src/server-pap.js'], {
+    env: {
+      ...process.env,
+      NODE_ENV: 'development',
+      HOST: '127.0.0.1',
+      PORT: String(port),
+      PUBLIC_BASE_URL: base,
+      DOTENV_CONFIG_PATH: path.join(root, '.env.pap'),
+      DATABASE_PATH: database,
+      MEDIA_PATH: path.join(root, 'media'),
+      AUDIO_PATH: path.join(root, 'audio'),
+      AP_ALLOW_HOSTS: peerHost,
+    },
+  });
+  let log = '';
+  child.stdout.on('data', (data) => { log += data; });
+  child.stderr.on('data', (data) => { log += data; });
+  t.after(async () => {
+    if (child.exitCode === null && child.signalCode === null) {
+      const exited = once(child, 'exit');
+      child.kill();
+      await exited;
+    }
+    await new Promise((resolve) => peer.close(resolve));
+    await rm(root, { recursive: true, force: true });
+  });
+
+  const request = (url, opts) => fetch(new URL(url, base), { redirect: 'manual', ...opts });
+  const form = (url, fields, headers) => request(url, {
+    method: 'POST', headers, body: new URLSearchParams(fields),
+  });
+  const send = (url, data, headers) => request(url, {
+    method: 'POST', headers: { 'Content-Type': apType, ...headers }, body: JSON.stringify(data),
+  });
+
+  let home;
+  for (let attempt = 0; attempt < 100; attempt++) {
+    home = await request('/').catch(() => null);
+    if (home || child.exitCode !== null) break;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  assert.equal(home?.headers.get('location'), '/auth/login', log);
+  const setup = await request('/auth/register');
+  assert.equal(setup.status, 200);
+  assert.match(await setup.text(), /Klonkt-PAP/);
+
+  const password = 'example-password';
+  const register = await form('/auth/register', {
+    username: 'admin', email: 'admin@example.test', password, siteName: 'Admin',
+  });
+  const adminCookie = register.headers.get('set-cookie').split(';')[0];
+  assert.match(adminCookie, /^pap\.sid=/);
+  const admin = { Cookie: adminCookie };
+  const member = { username: 'alice', email: 'alice@example.test', password };
+  assert.equal((await form('/admin/accounts', member, admin)).status, 303);
+  assert.equal((await form('/admin/accounts', member, admin)).status, 409);
+
+  const login = await form('/auth/login', { username: member.username, password });
+  const alice = { Cookie: login.headers.get('set-cookie').split(';')[0] };
+  assert.equal((await request('/admin', { headers: alice })).status, 403);
+  assert.equal((await request('/account', { headers: alice })).status, 200);
+
+  const fingerprint = await request('/.well-known/webfinger?' + new URLSearchParams({
+    resource: `acct:alice@127.0.0.1:${port}`,
+  }));
+  assert.equal(fingerprint.status, 200);
+  const { links } = await fingerprint.json();
+  assert.ok(!links.some((link) => link.type === 'text/html'));
+  const actorUrl = links.find((link) => link.rel === 'self').href;
+  const remote = { Accept: apType };
+  const actor = await (await request(actorUrl, { headers: remote })).json();
+  assert.equal(actor.url[0].href, actor.id);
+  assert.equal(actor.preferredUsername, 'alice');
+  const follow = await signedActivity(actor.inbox, peerKeyId, privateKey, {
+    id: peerActor + '#follow', type: 'Follow', actor: peerActor, object: actor.id,
+  });
+  assert.equal(follow.status, 202, log);
+  const accountPage = await (await request('/account', { headers: alice })).text();
+  assert.ok(accountPage.includes(peerActor + '#follow'));
+  const approval = { id: peerActor + '#follow', decision: 'approve' };
+  assert.equal((await form('/account/follow-requests', approval, admin)).status, 404);
+  assert.equal((await form('/account/follow-requests', approval, alice)).status, 303);
+
+  const redirectUri = 'com.klonkt.shaer:/oauth';
+  const client = await send('/oauth/register', { client_name: 'Shaer', redirect_uris: [redirectUri] }, {
+    'Content-Type': 'application/json',
+  });
+  assert.equal(client.status, 201);
+  const { client_id: clientId } = await client.json();
+  const verifier = 'x'.repeat(43);
+  const params = {
+    client_id: clientId,
+    redirect_uri: redirectUri,
+    response_type: 'code',
+    code_challenge_method: 'S256',
+    code_challenge: createHash('sha256').update(verifier).digest('base64url'),
+    scope: 'c2s',
+    state: 'test',
+  };
+  const consent = await request('/oauth/authorize?' + new URLSearchParams(params), { headers: alice });
+  assert.equal(consent.status, 200);
+  assert.match(await consent.text(), /name="site_slug" value="alice"/);
+  const grant = { ...params, site_slug: 'alice', decision: 'allow' };
+  const oauthCallback = async (response) => {
+    const target = (await response.text()).match(/href="(com\.klonkt\.shaer:[^"]+)"/)?.[1];
+    assert.ok(target, 'the authorization page links back into Shaer');
+    return new URL(target.replaceAll('&amp;', '&')).searchParams;
+  };
+  assert.equal((await oauthCallback(await form('/oauth/authorize', grant, admin))).get('error'), 'access_denied');
+  const authorization = await form('/oauth/authorize', grant, alice);
+  const code = (await oauthCallback(authorization)).get('code');
+  assert.ok(code);
+  const tokenResult = await form('/oauth/token', {
+    grant_type: 'authorization_code', client_id: clientId, code,
+    redirect_uri: redirectUri, code_verifier: verifier,
+  });
+  assert.equal(tokenResult.status, 200);
+  const auth = { Authorization: 'Bearer ' + (await tokenResult.json()).access_token };
+
+  const image = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLttAAAAABJRU5ErkJggg==', 'base64');
+  const upload = new FormData();
+  upload.set('file', new Blob([image], { type: 'image/png' }), 'picture.png');
+  const uploaded = await request(actor.endpoints.uploadMedia, { method: 'POST', headers: auth, body: upload });
+  assert.equal(uploaded.status, 201);
+  const attachment = await uploaded.json();
+  assert.match(attachment.url, /[0-9a-f-]{36}\.png$/);
+
+  const published = await send(actor.outbox, {
+    type: 'Create', object: {
+      type: 'Note', to: [publicAudience], content: '<p>Hello federation</p>',
+      attachment: [{ type: 'Image', ...attachment }],
+    },
+  }, auth);
+  assert.equal(published.status, 201);
+  const noteUrl = published.headers.get('location');
+  const note = await (await request(noteUrl, { headers: remote })).json();
+  assert.equal(note.id, noteUrl);
+  assert.equal(note.url, note.id);
+  assert.ok(note.to.includes(publicAudience));
+  assert.match(note.content, /Hello federation/);
+  let delivery;
+  for (let attempt = 0; attempt < 50; attempt++) {
+    delivery = deliveries.find(({ activity }) => activity.type === 'Create' && activity.object.id === noteUrl);
+    if (delivery) break;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  assert.ok(delivery, log);
+  assert.match(delivery.signature, /signature="/);
+  assert.equal(delivery.activity.object.attachment[0].url, note.attachment[0].url);
+  const media = await request(delivery.activity.object.attachment[0].url);
+  assert.equal(media.status, 200);
+  assert.equal(media.headers.get('content-type'), 'image/png');
+  assert.deepEqual(Buffer.from(await media.arrayBuffer()), image);
+  const outbox = await (await request(actor.outbox + '?page=1', { headers: remote })).json();
+  assert.ok(outbox.orderedItems.some((item) => item.object?.id === note.id));
+  const privatePost = await send(actor.outbox, {
+    type: 'Note', to: [actor.followers], content: '<p>Followers only</p>',
+  }, auth);
+  assert.equal(privatePost.status, 201);
+  assert.equal((await request(privatePost.headers.get('location'), { headers: remote })).status, 404);
+
+  const webPost = '/n-' + note.id.split('/').pop().slice(0, 8);
+  for (const url of [webPost, '/feed.xml', '/timeline', '/search', '/sw.js', '/user/alice', '/admin/posts', actorUrl + '/follow']) {
+    assert.equal((await request(url, { headers: { ...admin, Accept: 'text/html' } })).status, 404, url);
+  }
+
+  const report = await signedActivity(actor.inbox, peerKeyId, privateKey, {
+    id: peerActor + '#report', type: 'Flag', actor: peerActor,
+    object: [noteUrl], content: 'Please review this post.',
+  });
+  assert.equal(report.status, 202, log);
+  const dashboard = await (await request('/admin', { headers: admin })).text();
+  assert.match(dashboard, /Please review this post\./);
+  assert.ok(dashboard.includes(noteUrl));
+  assert.equal((await form('/admin/reports/1/review', { seen: '1' }, alice)).status, 403);
+  assert.equal((await form('/admin/reports/1/review', { seen: '1' }, admin)).status, 303);
+  const reviewed = await (await request('/admin', { headers: admin })).text();
+  assert.match(reviewed, /value="0"[^>]*>Reopen/);
+});

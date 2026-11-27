@@ -19,6 +19,7 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import db, { NU_ISO, isoSql } from '../config/database.js';
+import { papEnabled } from '../config/features.js';
 import HtmlSanitizerService from './HtmlSanitizerService.js';
 import AudioEmbedService from './AudioEmbedService.js';
 import EmbedResolver from './EmbedResolver.js';
@@ -245,6 +246,7 @@ function pickLink(url, test) {
  * link die iemand anders' muziek belooft.
  */
 export function channelUrls(base, site) {
+  if (papEnabled()) return [{ type: 'Link', href: actorId(base, site.slug), mediaType: 'application/activity+json' }];
   const isPrimair = site.slug === site.primary_slug;
   const pagina = `${base}/${isPrimair ? '' : 'user/' + encodeURIComponent(site.slug)}`;
   const uit = [{ type: 'Link', href: pagina, mediaType: 'text/html' }];
@@ -381,7 +383,7 @@ export function buildActor(base, site) {
     // AS2-kern `streams`: "supplementary Collections which may be of
     // interest" -- precies wat de playlist-lijst is (shaer-ayc, stap 2).
     // Geen eigen vocabulaire nodig, en wie het niet kent negeert het.
-    streams: [`${id}/tracks`, `${id}/playlists`],
+    ...(papEnabled() ? {} : { streams: [`${id}/tracks`, `${id}/playlists`] }),
     // AP §5.6: the private blocked collection (owner-only GET). The server
     // list is the source of truth for Shaer's "in Orbit"; clients keep no
     // separate state.
@@ -552,6 +554,7 @@ function mixtapeAttachment(base, site, post) {
 
 // A single post as an AS2 Note (the object), and as a Create activity (for outbox/delivery).
 export function buildNote(base, site, post, opts = {}) {
+  const id = noteId(base, post.id);
   // Replies are Notes too. buildNote is the single entry point for ALL Notes; a reply is
   // (for now) the simple flavor: pre-baked content, no title/cover/image/audio/embed
   // machinery, addressed to the parent actor + thread. This early branch keeps that output
@@ -575,7 +578,7 @@ export function buildNote(base, site, post, opts = {}) {
       }
     } catch { /* malformed attachments never block the Note */ }
     return {
-      id: noteId(base, post.id),
+      id,
       type: 'Note',
       attributedTo: meR,
       inReplyTo: post.in_reply_to || undefined,
@@ -587,7 +590,7 @@ export function buildNote(base, site, post, opts = {}) {
       // Reply language (rich replies): the AS2 language map next to `content`.
       contentMap: post.language ? { [post.language]: post.content } : undefined,
       attachment: replyAtt,
-      url: post.post_slug ? `${base}/${encodeURIComponent(post.post_slug)}` : undefined,
+      url: papEnabled() ? id : post.post_slug ? `${base}/${encodeURIComponent(post.post_slug)}` : undefined,
       published: toISO(post.created_at),
       // A direct note (private mention, shaer-tqc) addresses ONLY its
       // recipients: no Public anywhere, so it cannot be boosted and never
@@ -613,9 +616,8 @@ export function buildNote(base, site, post, opts = {}) {
       ],
     };
   }
-  const id = noteId(base, post.id);
   const aId = actorId(base, site.slug);
-  const human = `${base}/${encodeURIComponent(post.slug)}`;
+  const permalink = papEnabled() ? id : `${base}/${encodeURIComponent(post.slug)}`;
   // Mastodon ignores a Note's `name`, so put the title INTO the content (bold
   // first line) — the standard blog→fediverse convention. post.content is
   // already sanitized HTML; the title is plain text, so escape it.
@@ -649,8 +651,8 @@ export function buildNote(base, site, post, opts = {}) {
       id,
       type: 'Note',
       attributedTo: aId,
-      content: `${titleHtml}<p>${esc(rawTeaser)}${rawTeaser ? '…' : ''}</p><p><a href="${human}">Lees de volledige post (supporters)</a></p>`,
-      url: human,
+      content: `${titleHtml}<p>${esc(rawTeaser)}${rawTeaser ? '…' : ''}</p><p><a href="${permalink}">Lees de volledige post (supporters)</a></p>`,
+      url: permalink,
       published: toISO(post.published_at || post.created_at || Date.now()),
       ...(openBijlagen.length ? { attachment: openBijlagen } : {}),
       to: [PUBLIC],
@@ -801,7 +803,7 @@ export function buildNote(base, site, post, opts = {}) {
     // Elke titel als eigen link naar zijn anker; een titel zonder id (een
     // albumnaam zonder tracks) blijft gewone tekst.
     const lbl = audioLabels.slice(0, 4)
-      .map((a) => (a.id ? `<a href="${human}#track-${esc(a.id)}">${esc(a.titel)}</a>` : esc(a.titel)))
+      .map((a) => (a.id && !papEnabled() ? `<a href="${permalink}#track-${esc(a.id)}">${esc(a.titel)}</a>` : esc(a.titel)))
       .join(', ');
     if (trackEmbedLinks.length) {
       // Link-only track(s): emit the external link(s). Mastodon cards the first (Spotify → its
@@ -813,7 +815,7 @@ export function buildNote(base, site, post, opts = {}) {
       // sees a NEW card URL and re-crawls it (fresh SQUARE player card) instead of
       // reusing the cached landscape one. Invisible: the link TEXT stays clean, the
       // page ignores the param. Bump FEDI_CARD_VER when the card dimensions change.
-      const listenHref = playable ? `${human}?fc=${FEDI_CARD_VER}` : human;
+      const listenHref = playable && !papEnabled() ? `${permalink}?fc=${FEDI_CARD_VER}` : permalink;
       body += `<p>🎵 ${lbl ? `<strong>${lbl}</strong> — ` : ''}<a href="${listenHref}">listen on ${esc(site.title || 'the site')}</a></p>`;
     }
   }
@@ -861,7 +863,7 @@ export function buildNote(base, site, post, opts = {}) {
     type: 'Note',
     attributedTo: aId,
     content: titleHtml + body,
-    url: human,
+    url: permalink,
     published: new Date(post.published_at || post.created_at || Date.now()).toISOString(),
     // fan_only = "fans only" → followers-only visibility (delivered to your followers
     // but not addressed to Public, so Mastodon shows it only to them and can't boost it).
@@ -903,7 +905,7 @@ export function buildNote(base, site, post, opts = {}) {
   // getting the audio file — the anti-steal posture is untouched. `embedUrl` is a real
   // standard field name (not a Klonkt invention); if Mastodon's apps honour it on a Note we
   // make it JSON-LD-clean with a context term, otherwise it degrades to the player card.
-  if (playable) note.embedUrl = `${base}/embed?post=${encodeURIComponent(post.slug)}`;
+  if (playable && !papEnabled()) note.embedUrl = `${base}/embed?post=${encodeURIComponent(post.slug)}`;
   // Content language → AS2 contentMap (a BCP-47-keyed copy of the content). Mastodon reads the
   // language from its key for the timeline language filter + the translate button. Emitted
   // alongside `content` (Mastodon sends both); a plain receiver just uses `content`.
@@ -1556,7 +1558,7 @@ export function selfAuthor(base, site) {
   const out = {
     name: site.title || site.slug,
     handle: `@${site.slug}@${String(base).replace(/^https?:\/\//, '')}`,
-    url: `${base}/${site.slug === site.primary_slug ? '' : 'user/' + encodeURIComponent(site.slug)}`,
+    url: channelUrls(base, site)[0].href,
   };
   if (site.profile_photo) {
     out.icon = /^https?:/.test(site.profile_photo) ? site.profile_photo : `${base}${site.profile_photo.startsWith('/') ? '' : '/'}${site.profile_photo}`;

@@ -164,6 +164,23 @@ and create your admin. The **first user automatically becomes the administrator*
 registration then closes. Lost your password?
 `npm run reset-admin` (Docker: `docker compose exec klonkt npm run reset-admin`).
 
+### Klonkt-PAP (ActivityPub and web administration)
+
+```bash
+npm run start:pap
+```
+
+Open `http://localhost:3001` to create the first administrator. The management
+page creates member accounts with their own ActivityPub actor and lets the
+administrator review federation reports. Members can approve follow requests
+on their account page and authorize Shaer to use their actor. Public posts and media are available through
+ActivityPub. The local web interface serves account and instance management.
+
+PAP reads `.env.pap` and defaults to `./storage/pap` for its database and media.
+For federation, give PAP its own HTTPS hostname in `PUBLIC_BASE_URL` and point
+the reverse proxy at port 3001. Use dedicated database and media paths if you
+override the defaults.
+
 ## Configuration (`.env`)
 
 | Variable | Required | What |

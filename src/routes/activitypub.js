@@ -30,6 +30,7 @@ import path from 'path';
 import fs from 'fs';
 import { randomUUID } from 'crypto';
 import { mediaDir } from '../config/paths.js';
+import { papEnabled } from '../config/features.js';
 
 const router = express.Router();
 
@@ -234,10 +235,10 @@ router.get('/.well-known/webfinger', (req, res) => {
   const profileUrl = baseUrl(req) + (site.slug === primarySlug() ? '/' : `/user/${encodeURIComponent(site.slug)}`);
   res.send(JSON.stringify({
     subject: `acct:${site.slug}@${hostOf(req)}`,
-    aliases: [actorUri, profileUrl],
+    aliases: papEnabled() ? [actorUri] : [actorUri, profileUrl],
     links: [
       { rel: 'self', type: 'application/activity+json', href: actorUri },
-      { rel: 'http://webfinger.net/rel/profile-page', type: 'text/html', href: profileUrl },
+      ...(papEnabled() ? [] : [{ rel: 'http://webfinger.net/rel/profile-page', type: 'text/html', href: profileUrl }]),
       // FEP-61cf: hier stuurt een doelsite deze gebruiker heen om zich te
       // bewijzen. Zonder deze regel valt zo'n site terug op /magic geraden --
       // wat toevallig klopt, maar raden is geen afspraak.
@@ -250,7 +251,7 @@ router.get('/.well-known/webfinger', (req, res) => {
 router.get('/ap/users/:slug', (req, res) => {
   const site = publicSite(req.params.slug);
   if (!site) return res.status(404).end();
-  if (!AP.apWants(req)) {
+  if (!papEnabled() && !AP.apWants(req)) {
     // A browser hit the AP actor URL → send them to the human profile.
     const human = site.slug === primarySlug() ? '/' : `/user/${encodeURIComponent(site.slug)}`;
     return res.redirect(302, baseUrl(req) + human);
@@ -360,6 +361,7 @@ router.get('/ap/users/:slug/outbox', async (req, res) => {
 // Public on purpose: it encodes only the public handle, and the app's plain
 // image loaders carry no bearer.
 router.get('/ap/users/:slug/follow-qr.png', async (req, res) => {
+  if (papEnabled()) return res.sendStatus(404);
   const site = db.prepare('SELECT slug FROM sites WHERE slug = ?').get(req.params.slug);
   if (!site) return res.status(404).end();
   try {
@@ -377,6 +379,7 @@ router.get('/ap/users/:slug/follow-qr.png', async (req, res) => {
 // The interstitial the QR opens: one big button into Shaer, and the handle
 // in plain sight for whoever has no Shaer (yet).
 router.get('/ap/users/:slug/follow', (req, res) => {
+  if (papEnabled()) return res.sendStatus(404);
   const site = db.prepare('SELECT slug, title FROM sites WHERE slug = ?').get(req.params.slug);
   if (!site) return res.status(404).end();
   const host = new URL(baseUrl(req)).host;
@@ -1668,7 +1671,7 @@ router.get('/ap/notes/:id', async (req, res) => {
     }
     const note = AP.getOutboxNote(baseUrl(req), req.params.id);
     if (!note) return res.status(404).end();
-    if (!AP.apWants(req)) {
+    if (!papEnabled() && !AP.apWants(req)) {
       // A browser hit a reply's AP URL → send them to the source it replies to
       // (where the post + its reactions live), falling back to the site home.
       const src = (typeof note.inReplyTo === 'string' && /^https?:\/\//i.test(note.inReplyTo))
@@ -1680,7 +1683,7 @@ router.get('/ap/notes/:id', async (req, res) => {
   const site = db.prepare('SELECT * FROM sites WHERE id = ?').get(post.site_id);
   if (!site) return res.status(404).end();
   const note = AP.buildNote(baseUrl(req), site, post);
-  if (!AP.apWants(req)) {
+  if (!papEnabled() && !AP.apWants(req)) {
     // A browser hit a post's AP note URL → send them to the human post page
     // (which shows the post + its "from the fediverse" reactions).
     return res.redirect(302, note.url || (baseUrl(req) + '/'));
@@ -1839,7 +1842,7 @@ router.get('/nodeinfo/2.1', (req, res) => {
     services: { inbound: [], outbound: [] },
     openRegistrations: false,
     usage: { users: { total: users }, localPosts: posts },
-    metadata: { nodeName: 'Klonkt' },
+    metadata: { nodeName: papEnabled() ? 'Klonkt-PAP' : 'Klonkt' },
   }));
 });
 

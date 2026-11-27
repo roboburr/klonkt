@@ -1,0 +1,39 @@
+<h1>Instance management</h1>
+<% if (error) { %><p role="alert" class="pap-error"><%= error %></p><% } %>
+<section class="pap-panel" id="accounts">
+  <h2>Accounts</h2>
+  <ul class="pap-list">
+    <% for (const account of accounts) { %>
+      <li>
+        <strong><%= account.username %></strong>
+        <% if (account.slug) { %><span class="pap-meta">@<%= account.slug %>@<%= new URL(ogOrigin).host %></span><% } %>
+        <% if (account.role === 'god') { %><span class="pap-meta">Administrator</span><% } %>
+      </li>
+    <% } %>
+  </ul>
+  <form method="post" action="/admin/accounts" class="pap-form">
+    <h3>Create account</h3>
+    <label>Username <input name="username" required pattern="[a-zA-Z0-9_-]{3,32}" maxlength="32" autocomplete="off"></label>
+    <label>Email <input name="email" type="email" required maxlength="254" autocomplete="off"></label>
+    <label>Initial password <input name="password" type="password" required minlength="8" maxlength="72" autocomplete="new-password"></label>
+    <button class="btn btn-primary" type="submit">Create account</button>
+  </form>
+</section>
+<section class="pap-panel" id="reports">
+  <h2>Federation reports</h2>
+  <% if (!reports.length) { %><p class="pap-meta">No reports.</p><% } %>
+  <ul class="pap-list">
+    <% for (const report of reports) { %>
+      <li>
+        <strong>@<%= report.slug %></strong>
+        <span class="pap-meta"><%= formatDateTime(report.created_at) %> · <%= report.seen ? 'Reviewed' : 'Pending' %></span>
+        <p>Reported by <%= report.actor_handle || report.actor_uri || 'unknown actor' %></p>
+        <% if (report.content) { %><p class="pap-report"><%= report.content %></p><% } %>
+        <% for (const object of report.objects) { %><p class="pap-meta"><code><%= object %></code></p><% } %>
+        <form method="post" action="/admin/reports/<%= report.id %>/review">
+          <button type="submit" class="btn" name="seen" value="<%= report.seen ? 0 : 1 %>"><%= report.seen ? 'Reopen' : 'Mark reviewed' %></button>
+        </form>
+      </li>
+    <% } %>
+  </ul>
+</section>

@@ -10,3 +10,7 @@
 export function audioEnabled() {
   return String(process.env.KLONKT_AUDIO ?? 'on').toLowerCase() !== 'off';
 }
+
+export function papEnabled() {
+  return process.env.KLONKT_MODE === 'pap';
+}
