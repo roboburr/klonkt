@@ -14,7 +14,7 @@
 import express from 'express';
 import db from '../config/database.js';
 import OAuth from '../services/OAuthService.js';
-import { requireAuth } from '../middleware/auth.js';
+import { requireAuth, safeNext } from '../middleware/auth.js';
 import { renderPage } from '../middleware/render.js';
 import PermissionsService from '../services/PermissionsService.js';
 import { apEnabled } from '../services/SettingsService.js';
@@ -141,9 +141,11 @@ router.get('/oauth/authorize', requireAuth, (req, res) => {
   }
   if (!sites.length) return authError(res, redirect_uri, state, 'access_denied', 'no manageable sites for this account');
 
+  const returnTo = papEnabled() ? safeNext(req.originalUrl) : null;
   return renderPage(req, res, 'pages/oauth-consent', {
     pageTitleKey: 'oauth.title', bodyClass: 'on-special',
-    client, sites, scopeLines: scopeLines(gevraagd.parts),
+    client, sites, scopeLines: scopeLines(gevraagd.parts), returnTo,
+    mayEnroll: !!returnTo && enrollmentEnabled(),
     params: { client_id, redirect_uri, code_challenge, scope: gevraagd.scope, state: state || '' },
   });
 });

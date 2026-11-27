@@ -169,12 +169,32 @@ test('PAP serves public Notes and media while the website is management-only', {
   const loginRedirect = await request(authorizationPath);
   const loginPage = await request(loginRedirect.headers.get('location'));
   assert.match(await loginPage.text(), /Create an account/);
-  const enrollmentPage = await request('/auth/enroll?' + new URLSearchParams({ next: authorizationPath }));
+  const existingLogin = await form('/auth/login', { username: 'admin', password });
+  const existingBrowser = { Cookie: existingLogin.headers.get('set-cookie').split(';')[0] };
+  const existingConsent = await (await request(authorizationPath, { headers: existingBrowser })).text();
+  assert.match(existingConsent, /name="site_slug" value="admin"/);
+  const switchLink = existingConsent.match(/href="(\/auth\/login\?switch=1&amp;next=[^"]+)"/)?.[1]?.replaceAll('&amp;', '&');
+  assert.ok(switchLink);
+  const switchPage = await request(switchLink, { headers: existingBrowser });
+  assert.equal(switchPage.status, 200);
+  assert.match(await switchPage.text(), /id="login-username"/);
+  const enrollmentLink = existingConsent.match(/href="(\/auth\/enroll\?next=[^"]+)"/)?.[1];
+  assert.ok(enrollmentLink);
+  const enrollmentPage = await request(enrollmentLink, { headers: existingBrowser });
   assert.equal(enrollmentPage.status, 200);
+  assert.match(await enrollmentPage.text(), /@admin/);
+  const duplicateEnrollment = await form('/auth/enroll', {
+    username: 'admin', email: 'admin@example.test', password, next: authorizationPath,
+  }, existingBrowser);
+  assert.equal(duplicateEnrollment.status, 409);
+  assert.equal(duplicateEnrollment.headers.get('location'), null);
   const member = { username: 'alice', email: 'alice@example.test', password };
-  const enrolled = await form('/auth/enroll', { ...member, next: authorizationPath });
+  const enrolled = await form('/auth/enroll', { ...member, next: authorizationPath }, existingBrowser);
+  assert.equal(enrolled.status, 303);
   assert.equal(enrolled.headers.get('location'), authorizationPath);
   const alice = { Cookie: enrolled.headers.get('set-cookie').split(';')[0] };
+  assert.notEqual(alice.Cookie, existingBrowser.Cookie);
+  assert.equal((await request('/admin', { headers: existingBrowser })).status, 302);
   assert.equal((await form('/admin/accounts', member, admin)).status, 409);
   assert.equal((await request('/admin', { headers: alice })).status, 403);
   assert.match(await (await request('/account', { headers: alice })).text(), /Awaiting approval/);
@@ -210,6 +230,7 @@ test('PAP serves public Notes and media while the website is management-only', {
     return new URL(target.replaceAll('&amp;', '&')).searchParams;
   };
   assert.equal((await oauthCallback(await form('/oauth/authorize', grant, admin))).get('error'), 'access_denied');
+  assert.equal((await oauthCallback(await form('/oauth/authorize', { ...grant, site_slug: 'admin' }, alice))).get('error'), 'access_denied');
   const authorize = async (slug, headers) => {
     const authorization = await form('/oauth/authorize', { ...grant, site_slug: slug }, headers);
     const code = (await oauthCallback(authorization)).get('code');
@@ -233,6 +254,9 @@ test('PAP serves public Notes and media while the website is management-only', {
   const adminGrant = await authorize('admin', admin);
   const adminAuth = { Authorization: 'Bearer ' + adminGrant.access_token };
   const adminOutbox = adminGrant.actor + '/outbox';
+  const mismatchedOutbox = await send(adminOutbox, { type: 'Note', content: 'Wrong account', to: [publicAudience] }, auth);
+  assert.equal(mismatchedOutbox.status, 403);
+  assert.equal((await mismatchedOutbox.json()).error, 'wrong_site');
   const publicPost = await send(adminOutbox, { type: 'Note', content: 'Public on this instance', to: [publicAudience] }, adminAuth);
   const quietPost = await send(adminOutbox, { type: 'Note', content: 'Quiet public', to: [adminGrant.actor + '/followers'], cc: [publicAudience] }, adminAuth);
   const followersPost = await send(adminOutbox, { type: 'Note', content: 'Followers only', to: [adminGrant.actor + '/followers'] }, adminAuth);
