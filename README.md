@@ -46,8 +46,8 @@ platform (PaaS)**. **Not** on classic shared PHP hosting. The database (SQLite)
 creates itself on first start.
 
 > **Requires [Node.js](https://nodejs.org/) 20 or newer.** The one-command VPS
-> installer and the Docker image include it; only a manual install needs you to
-> provide it.
+> installer includes Node 20 and the Docker image includes Node 24 LTS. Only a
+> manual install needs you to provide Node.js.
 
 ### Option A — One-command VPS installer (recommended)
 
@@ -72,21 +72,43 @@ so `klonkt-update` never pulls work-in-progress. Want the bleeding edge instead?
 
 ### Option B — Docker
 
-**Good if:** you already use Docker, or want everything bundled in one isolated
-container. Node, ffmpeg and cwebp are inside the image — you only need Docker +
-Docker Compose.
+Both deployments use the same image, with Node.js 24 LTS, ffmpeg and cwebp
+included. Run the commands from the Klonkt checkout with Docker Compose v2 or
+newer.
+
+**Stand-alone Klonkt**
 
 ```bash
 git clone https://github.com/roboburr/klonkt.git
 cd klonkt
-cp .env.example .env          # works as-is; optionally set PUBLIC_BASE_URL to your domain
-docker compose up -d
+cp .env.example .env
+docker compose up -d --build --wait
 ```
 
-`SESSION_SECRET` is auto-generated on first start, so the defaults work as-is.
-Klonkt runs on port 3000 — put your own reverse proxy in front for HTTPS (see
-step 5 of Option C). Data (database + media) stays in the `klonkt-data` volume,
-even across updates. Update: `git pull && docker compose up -d --build`.
+**Klonkt-PAP**
+
+```bash
+cp .env.pap.example .env.pap
+docker compose -f docker-compose.pap.yml up -d --build --wait
+```
+
+Stand-alone Klonkt listens on host port `3000` and uses the `klonkt-data`
+volume. PAP listens on `3001` and uses the `klonkt-pap-data` volume. You can
+run both on the same host. If a port is taken, set `KLONKT_HOST_PORT` or
+`KLONKT_PAP_HOST_PORT` in your shell before running Compose. Each instance
+generates its own session secret on first boot.
+
+To put an instance into service, set `PUBLIC_BASE_URL` in its env file to its
+own HTTPS hostname. Point a [reverse proxy](#https-docker--bare-node) at the
+corresponding loopback port and create the first administrator at
+`/auth/register`. Browser sign-in in production uses secure cookies and needs
+HTTPS. Use PAP's own hostname before creating accounts so its ActivityPub actor
+URLs stay stable.
+
+To update, pull the new source and rerun the `up` command for each deployment
+you use. The named volume holds SQLite, media and generated secrets. Stop the
+deployment before taking a filesystem copy of the volume so SQLite and uploads
+stay consistent. Compose keeps the volume when recreating the container.
 
 ### Option C — manual (Node 20+), step by step
 
@@ -165,6 +187,8 @@ registration then closes. Lost your password?
 `npm run reset-admin` (Docker: `docker compose exec klonkt npm run reset-admin`).
 
 ### Klonkt-PAP (ActivityPub and web administration)
+
+For containers, see [Option B](#option-b--docker). To run PAP directly with Node.js:
 
 ```bash
 npm run start:pap

@@ -12,7 +12,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
       - run: npm ci
       - run: npm test
@@ -21,5 +21,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      # Build the self-host image so a broken Dockerfile is caught immediately.
-      - run: docker build -t klonkt:ci .
+      - run: docker build -t klonkt:latest .
+      - name: Smoke-test both Compose deployments
+        run: |
+          cp .env.example .env
+          cp .env.pap.example .env.pap
+          docker compose up -d --no-build --pull never --wait --wait-timeout 90
+          docker compose -f docker-compose.pap.yml up -d --no-build --pull never --wait --wait-timeout 90
+          curl -fsS http://127.0.0.1:3000/manifest.webmanifest | jq -e '.display == "standalone"'
+          test "$(curl -fsS -o /dev/null -w '%{redirect_url}' http://127.0.0.1:3001/)" = http://127.0.0.1:3001/auth/login
+      - name: Show Compose logs
+        if: failure()
+        run: |
+          docker compose logs
+          docker compose -f docker-compose.pap.yml logs

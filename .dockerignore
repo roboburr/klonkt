@@ -3,6 +3,10 @@ node_modules
 npm-debug.log*
 .git
 .gitignore
+.agents
+.aws
+.claude
+.codex
 .env
 .env.*
 !.env.example
@@ -11,6 +15,6 @@ storage
 test
 *.md
 Dockerfile
-docker-compose.yml
+docker-compose*.yml
 .dockerignore
 .github
