@@ -271,6 +271,19 @@ test('PAP serves public Notes and media while the website is management-only', {
   const adminGrant = await authorize('admin', admin);
   const adminAuth = { Authorization: 'Bearer ' + adminGrant.access_token };
   const adminOutbox = adminGrant.actor + '/outbox';
+  const ownRequestsUrl = actor['shaer:followRequests'];
+  assert.equal(ownRequestsUrl, actor.id + '/follow-requests');
+  assert.equal((await request(ownRequestsUrl)).status, 403);
+  assert.equal((await request(ownRequestsUrl, { headers: adminAuth })).status, 403);
+  const ownRequests = async () => (await (await request(ownRequestsUrl, { headers: auth })).json()).orderedItems;
+  assert.deepEqual((await ownRequests()).map(({ id, actor: follower, object }) => ({ id, follower, object })), [
+    { id: approval.id, follower: peerActor, object: actor.id },
+  ]);
+  const reviewActivity = (type, object) => ({ type, object, 'shaer:ownerFollowRequest': true });
+  const pendingFollowDecision = await send(actor.outbox, reviewActivity('Accept', approval.id), auth);
+  assert.equal(pendingFollowDecision.status, 403);
+  assert.equal((await pendingFollowDecision.json()).error, 'account_pending');
+  assert.equal((await send(adminOutbox, reviewActivity('Accept', approval.id), adminAuth)).status, 404);
   const mismatchedOutbox = await send(adminOutbox, { type: 'Note', content: 'Wrong account', to: [publicAudience] }, auth);
   assert.equal(mismatchedOutbox.status, 403);
   assert.equal((await mismatchedOutbox.json()).error, 'wrong_site');
@@ -321,7 +334,22 @@ test('PAP serves public Notes and media while the website is management-only', {
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
   assert.ok(personal.orderedItems.some(({ object }) => object.id === followedUrl), log);
-  assert.equal((await form('/account/follow-requests', approval, alice)).status, 303);
+  assert.equal((await send(actor.outbox, reviewActivity('Reject', approval.id), auth)).status, 202);
+  await waitForDelivery('Reject', approval.id);
+  assert.deepEqual(await ownRequests(), []);
+  const acceptId = peerActor + '#follow-again';
+  assert.equal((await signedActivity(actor.inbox, peerKeyId, privateKey, {
+    id: acceptId, type: 'Follow', actor: peerActor, object: actor.id,
+  })).status, 202);
+  const paginatedRequests = await (await request(ownRequestsUrl + '?page=1', { headers: auth })).json();
+  assert.equal(paginatedRequests.type, 'OrderedCollectionPage');
+  assert.equal(paginatedRequests.orderedItems[0].id, acceptId);
+  assert.equal((await send(actor.outbox, reviewActivity('Accept', acceptId), auth)).status, 202);
+  await waitForDelivery('Accept', acceptId);
+  assert.deepEqual(await ownRequests(), []);
+  assert.equal((await send(actor.outbox, reviewActivity('Accept', acceptId), auth)).status, 404);
+  const followers = await (await request(actor.followers, { headers: auth })).json();
+  assert.ok(followers.orderedItems.includes(peerActor));
   const actorAccountPage = await (await request('/account', { headers: alice })).text();
   assert.match(actorAccountPage, /ActivityPub Actor/);
   assert.match(actorAccountPage, /Migration/);

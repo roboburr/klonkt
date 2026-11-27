@@ -379,6 +379,8 @@ export function buildActor(base, site) {
     outbox: `${id}/outbox`,
     followers: `${id}/followers`,
     following: `${id}/following`,
+    // De eigenaar vindt hier eigen volgverzoeken die op een besluit wachten.
+    'shaer:followRequests': `${id}/follow-requests`,
     featured: `${id}/featured`,
     // AS2-kern `streams`: "supplementary Collections which may be of
     // interest" -- precies wat de playlist-lijst is (shaer-ayc, stap 2).
@@ -4055,6 +4057,35 @@ export async function rejectGatedFollow(pending) {
   return { ok: true };
 }
 
+export function listOwnerFollowRequests(slug) {
+  if (Guardianship.listGuardians(slug).length) return [];
+  return Guardianship.follows.listForWard(slug).filter((request) => request.quorum === 'owner');
+}
+
+const claimOwnerFollowRequest = db.transaction((site, id, decision) => {
+  if (Guardianship.listGuardians(site.slug).length) return { status: 403, error: 'guardian_approval_required' };
+  const request = Guardianship.follows.getPending(id);
+  if (request?.ward_slug !== site.slug || request.quorum !== 'owner' || request.status !== 'pending') {
+    return { status: 404, error: 'follow_request_not_found' };
+  }
+  const owner = actorId((process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, ''), site.slug);
+  const { outcome } = Guardianship.follows.decide(id, owner, decision, [owner]);
+  return { request, outcome };
+});
+
+export async function decideOwnerFollowRequest(site, id, decision) {
+  if (typeof id !== 'string' || !id || !['approve', 'reject'].includes(decision)) {
+    return { status: 400, error: 'invalid_follow_decision' };
+  }
+  // Web en C2S claimen dezelfde aanvraag voordat federatie iets kan onderbreken.
+  const result = claimOwnerFollowRequest.immediate(site, id, decision);
+  if (result.error) return result;
+  if (result.outcome === 'approved') await acceptGatedFollow(result.request);
+  if (result.outcome === 'rejected') await rejectGatedFollow(result.request);
+  Guardianship.follows.remove(id);
+  return { status: 202 };
+}
+
 // ── Cross-instance follow-approval (FEP-633c §5.3, modelled on the guardian
 //    offer). Inbound: an Offer(Follow) forwarded by a ward to a guardian (leg
 //    2), or a guardian's Accept/Reject coming back to the ward (leg 4). ──────
@@ -4620,7 +4651,7 @@ wireC2S({
   postIdFromNoteUrl, sendInteraction, setReaction, gateOutgoingFollow,
   followActor, unfollowActor, blockTarget, unblock, deliverDelete,
   deliverOutboxDelete, bakePostContent, bakePostContentWithMentions,
-  deliverCreate,
+  deliverCreate, decideOwnerFollowRequest,
 });
 // En de tijdlijn-leeskant zijn ene werktuig (stap 5): liked/boosted komen
 // sinds stap 6 uit ap-reactions, maar de koppeling blijft HIER lopen -- twee

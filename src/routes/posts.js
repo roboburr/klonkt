@@ -18,7 +18,7 @@ import { audioEnabled } from '../config/features.js';
 import { audioUrl } from '../services/AudioStreamService.js';
 import { toWebp } from '../services/ImageWebpService.js';
 import VideoCoverService from '../services/VideoCoverService.js';
-import ActivityPubService from '../services/ActivityPubService.js';
+import ActivityPubService, { decideOwnerFollowRequest } from '../services/ActivityPubService.js';
 import { deletePost } from '../services/PostDeletion.js';
 import * as Guardianship from '../services/guardianship/index.js';
 import * as HubInvite from '../services/hub-invite.js';
@@ -1430,9 +1430,14 @@ router.post('/follow-requests/:decision', requireSiteManager, async (req, res) =
   if (!pending || pending.ward_slug !== site.slug || pending.status !== 'pending') {
     return res.redirect(`${base}/connect?error=` + encodeURIComponent('Verzoek niet gevonden'));
   }
-  if (decision === 'approve') await ActivityPubService.acceptGatedFollow(pending);
-  else await ActivityPubService.rejectGatedFollow(pending);
-  Guardianship.follows.remove(pending.id);
+  if (pending.quorum === 'owner') {
+    const result = await decideOwnerFollowRequest(site, pending.id, decision === 'approve' ? 'approve' : 'reject');
+    if (result.error) return res.redirect(`${base}/connect?error=` + encodeURIComponent('Verzoek niet gevonden'));
+  } else {
+    if (decision === 'approve') await ActivityPubService.acceptGatedFollow(pending);
+    else await ActivityPubService.rejectGatedFollow(pending);
+    Guardianship.follows.remove(pending.id);
+  }
   return res.redirect(`${base}/connect?success=` + encodeURIComponent(
     decision === 'approve' ? 'Volger geaccepteerd' : 'Verzoek geweigerd'));
 });

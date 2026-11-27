@@ -29,8 +29,7 @@ import { toWebp } from '../services/ImageWebpService.js';
 import { SUPPORTED } from '../services/i18n.js';
 import { mediaDir } from '../config/paths.js';
 import { papEnabled } from '../config/features.js';
-import { acceptGatedFollow, actorId, deliverActorUpdate, rejectGatedFollow } from '../services/ActivityPubService.js';
-import * as Guardianship from '../services/guardianship/index.js';
+import { decideOwnerFollowRequest, deliverActorUpdate, listOwnerFollowRequests } from '../services/ActivityPubService.js';
 import { canFederate } from '../services/PapAccounts.js';
 import papActorRoutes, { actorSettings } from './pap-actor.js';
 
@@ -78,10 +77,7 @@ router.get('/', requireAuth, (req, res) => {
   if (account) { delete account.password_hash; delete account.google_sub; } // don't leak to the view
 
   const editableSite = ownedSite(req.session.user);
-  const followRequests = papEnabled() && editableSite?.owner_id === req.session.user.id
-    && !Guardianship.listGuardians(editableSite.slug).length
-    ? Guardianship.follows.listForWard(editableSite.slug).filter((request) => request.quorum === 'owner')
-    : [];
+  const followRequests = papEnabled() && editableSite?.owner_id === req.session.user.id ? listOwnerFollowRequests(editableSite.slug) : [];
   renderPage(req, res, 'pages/account', {
     pageTitle: 'Account',
     bodyClass: 'on-special',
@@ -107,22 +103,10 @@ router.get('/', requireAuth, (req, res) => {
 if (papEnabled()) router.post('/follow-requests', requireAuth, async (req, res, next) => {
   const site = ownedSite(req.session.user);
   if (!canFederate(db.prepare('SELECT pap_status FROM users WHERE id = ?').get(req.session.user.id))) return res.sendStatus(403);
-  if (site?.owner_id !== req.session.user.id || Guardianship.listGuardians(site.slug).length) {
-    return res.sendStatus(403);
-  }
-  const { decision, id } = req.body;
-  if (!['approve', 'reject'].includes(decision) || typeof id !== 'string') return res.sendStatus(400);
-  const request = Guardianship.follows.getPending(id);
-  if (request?.ward_slug !== site.slug || request.quorum !== 'owner' || request.status !== 'pending') {
-    return res.sendStatus(404);
-  }
-  // Beslis synchroon, zodat een tweede formulier dezelfde aanvraag niet opnieuw afhandelt.
-  const owner = actorId((process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, ''), site.slug);
-  const { outcome } = Guardianship.follows.decide(id, owner, decision, [owner]);
+  if (site?.owner_id !== req.session.user.id) return res.sendStatus(403);
   try {
-    if (outcome === 'approved') await acceptGatedFollow(request);
-    if (outcome === 'rejected') await rejectGatedFollow(request);
-    Guardianship.follows.remove(id);
+    const result = await decideOwnerFollowRequest(site, req.body.id, req.body.decision);
+    if (result.error) return res.sendStatus(result.status);
     res.redirect(303, '/account#follow-requests');
   } catch (error) {
     next(error);

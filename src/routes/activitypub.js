@@ -14,7 +14,7 @@
 import express from 'express';
 import { readFileSync } from 'fs';
 import db, { isoSql } from '../config/database.js';
-import AP from '../services/ActivityPubService.js';
+import AP, { listOwnerFollowRequests } from '../services/ActivityPubService.js';
 import { apReadLimiter, apInboxLimiter } from '../middleware/rate-limit.js';
 import { apEnabled } from '../services/SettingsService.js';
 import OAuth from '../services/OAuthService.js';
@@ -822,6 +822,20 @@ router.get('/ap/users/:slug/blocked', async (req, res) => {
     totalItems: items.length,
     orderedItems: items,
   }, 'private, no-store');
+});
+
+// ── Eigen volgverzoeken (alleen voor de eigenaar) ──────────
+router.get('/ap/users/:slug/follow-requests', (req, res) => {
+  const auth = OAuth.verifyBearer(req.headers.authorization, OAuth.needFor(req));
+  if (!auth || auth.site.slug !== req.params.slug || auth.site.owner_id !== auth.user.id) return res.sendStatus(403);
+  const actor = AP.actorId(baseUrl(req), auth.site.slug);
+  const items = listOwnerFollowRequests(auth.site.slug).map((request) => ({
+    id: request.id, type: 'Follow', actor: request.follower_uri, object: actor,
+    'shaer:followerName': request.follower_name || undefined,
+    'shaer:followerHandle': request.follower_handle || undefined,
+    'shaer:followerIcon': request.follower_icon || undefined,
+  }));
+  AP.sendAP(res, AP.pagedCollection(`${actor}/follow-requests`, items, { page: paginaNr(req) }), 'private, no-store');
 });
 
 // ── Guardian queues (owner only, FEP-633c, shaer:queues) ──────────

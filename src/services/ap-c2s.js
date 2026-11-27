@@ -35,13 +35,13 @@ let proposeGate, deriveHandle, resolveRemoteNote, deliverReply, markRead,
   postIdFromNoteUrl, sendInteraction, setReaction, gateOutgoingFollow,
   followActor, unfollowActor, blockTarget, unblock, deliverDelete,
   deliverOutboxDelete, bakePostContent, bakePostContentWithMentions,
-  deliverCreate;
+  deliverCreate, decideOwnerFollowRequest;
 export function wireC2S(deps) {
   ({ proposeGate, deriveHandle, resolveRemoteNote, deliverReply, markRead,
     postIdFromNoteUrl, sendInteraction, setReaction, gateOutgoingFollow,
     followActor, unfollowActor, blockTarget, unblock, deliverDelete,
     deliverOutboxDelete, bakePostContent, bakePostContentWithMentions,
-    deliverCreate } = deps);
+    deliverCreate, decideOwnerFollowRequest } = deps);
 }
 
 // ── ActivityPub Client-to-Server: ingest an activity POSTed to the outbox ──
@@ -67,6 +67,15 @@ export async function ingestOutboxActivity(site, user, activity) {
   if (!canFederate(user) && (user?.pap_status !== 'pending'
     || !(type === 'Follow' || type === 'Read' || (type === 'Undo' && innerType === 'Follow')))) {
     return { status: 403, error: 'account_pending' };
+  }
+
+  if ((type === 'Accept' || type === 'Reject') && activity['shaer:ownerFollowRequest'] === true) {
+    if (site.owner_id !== user?.id) return { status: 403, error: 'follow_request_owner_required' };
+    try { return await decideOwnerFollowRequest(site, c2sIdOf(object), type === 'Accept' ? 'approve' : 'reject'); }
+    catch (error) {
+      console.warn('[AP] Volgverzoek afhandelen:', error.message);
+      return { status: 502, error: 'follow_decision_failed' };
+    }
   }
 
   // FEP-633c: the adoption handshake (Offer/Accept/Reject on a guardianship
