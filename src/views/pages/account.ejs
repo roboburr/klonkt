@@ -40,7 +40,7 @@
         <% if (account.created_at) { %>
           <div class="ax-profile-joined"><%= t('acct.member_since') %> <%= formatDate(account.created_at) %></div>
         <% } %>
-        <% if (canMutate) { %>
+        <% if (canMutate && (typeof papActor === 'undefined' || !papActor)) { %>
           <div class="ax-profile-joined"><%- t('acct.photo_site_hint') %></div>
         <% } %>
       </div>
@@ -94,17 +94,28 @@
   </section>
   <% } %>
 
+  <% if (typeof papActor !== 'undefined' && papActor) { %>
+    <%- include('../partials/pap-actor-settings') %>
+  <% } %>
   <%# ── SITE (owner may update their site name) ─────────── %>
   <% if (typeof editableSite !== 'undefined' && editableSite && canMutate) { %>
   <section class="ax-card">
-    <div class="ax-card-title"><%= t('acct.site') %></div>
+    <div class="ax-card-title"><%= typeof papActor !== 'undefined' && papActor ? 'Actor profile' : t('acct.site') %></div>
     <form action="/account/site" method="post" class="ax-form">
       <label class="ax-field">
-        <span><%= t('acct.site_name') %> <small><%= t('acct.site_name_hint') %></small></span>
+        <% if (typeof papActor !== 'undefined' && papActor) { %>
+          <span>Display name</span>
+        <% } else { %>
+          <span><%= t('acct.site_name') %> <small><%= t('acct.site_name_hint') %></small></span>
+        <% } %>
         <input type="text" name="site_title" value="<%= editableSite.title || '' %>" maxlength="200" required>
       </label>
       <label class="ax-field">
-        <span><%= t('acct.tagline') %> <small><%= t('acct.tagline_hint') %></small></span>
+        <% if (typeof papActor !== 'undefined' && papActor) { %>
+          <span>Actor bio</span>
+        <% } else { %>
+          <span><%= t('acct.tagline') %> <small><%= t('acct.tagline_hint') %></small></span>
+        <% } %>
         <input type="text" name="site_tagline" value="<%= editableSite.tagline || '' %>" maxlength="200">
       </label>
       <div class="ax-form-actions">

@@ -31,6 +31,7 @@ import fs from 'fs';
 import { randomUUID } from 'crypto';
 import { mediaDir } from '../config/paths.js';
 import { papEnabled } from '../config/features.js';
+import { enrollmentEnabled } from '../services/PapAccounts.js';
 
 const router = express.Router();
 
@@ -73,6 +74,9 @@ router.use('/ap/users/:slug', (req, res, next) => {
   const t = OAuth.inspectBearer(req.headers.authorization);
   if (!t) return next();
   const need = OAuth.needFor(req);
+  if (papEnabled() && (t.pap_status === 'rejected' || (need?.startsWith('write') && t.pap_status !== 'approved'))) {
+    return res.status(403).json({ error: t.pap_status === 'rejected' ? 'account_rejected' : 'account_pending' });
+  }
   if (!need || OAuth.scopeAllows(t.scope, need)) return next();
   return OAuth.clientNotAuthorized(res, { clientId: t.client_id, need });
 });
@@ -1840,7 +1844,7 @@ router.get('/nodeinfo/2.1', (req, res) => {
     software: { name: 'klonkt', version: _ver, repository: 'https://github.com/roboburr/klonkt' },
     protocols: ['activitypub'],
     services: { inbound: [], outbound: [] },
-    openRegistrations: false,
+    openRegistrations: enrollmentEnabled(),
     usage: { users: { total: users }, localPosts: posts },
     metadata: { nodeName: papEnabled() ? 'Klonkt-PAP' : 'Klonkt' },
   }));

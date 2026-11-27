@@ -1,0 +1,48 @@
+<section class="ax-card" id="actor">
+  <h2 class="ax-card-title">ActivityPub Actor</h2>
+  <p><strong><%= papActor.handle %></strong></p>
+  <p class="pap-meta"><a href="<%= papActor.actor.id %>">Actor document</a></p>
+  <% if (account.pap_status === 'pending') { %>
+    <p role="status">Awaiting approval. You can connect Shaer now. Posting and migration unlock after approval.</p>
+  <% } else if (account.pap_status === 'rejected') { %>
+    <p role="status">This account application was declined.</p>
+  <% } %>
+  <% if (canMutate) { %>
+    <form action="/account/avatar" method="post" enctype="multipart/form-data" class="ax-form">
+      <label class="ax-field">Actor photo <input type="file" name="avatar" accept="image/png,image/jpeg,image/webp,image/gif" required></label>
+      <button class="ax-btn" type="submit">Upload photo</button>
+    </form>
+    <% if (papActor.profile_photo) { %>
+      <form action="/account/avatar/remove" method="post"><button type="submit" class="ax-btn">Remove photo</button></form>
+    <% } %>
+  <% } %>
+</section>
+<section class="ax-card" id="migration">
+  <h2 class="ax-card-title">Migration</h2>
+  <% if (account.pap_status === 'approved' && canMutate) { %>
+    <form action="/account/actor/settings" method="post" class="ax-form">
+      <label class="ax-field">
+        Former Actor URLs or fediverse handles
+        <textarea name="aliases" rows="3"><%= (papActor.actor.alsoKnownAs || []).join('\n') %></textarea>
+      </label>
+      <label><input type="checkbox" name="approve_followers" value="1" <%= papActor.approve_followers ? 'checked' : '' %>> Require approval for new followers</label>
+      <button class="ax-btn" type="submit">Save Actor settings</button>
+    </form>
+    <% if (papActor.actor.movedTo) { %>
+      <p>Moved to <a href="<%= papActor.actor.movedTo %>"><%= papActor.actor.movedTo %></a>.</p>
+    <% } else { %>
+      <form action="/account/actor/move" method="post" class="ax-form">
+        <label class="ax-field">Destination Actor URL or fediverse handle <input name="target" required></label>
+        <label><input type="checkbox" name="confirm" value="1" required> Announce the move and redirect followers to this Actor</label>
+        <button class="ax-btn" type="submit">Move account</button>
+      </form>
+    <% } %>
+    <form action="/account/actor/following" method="post" enctype="multipart/form-data" class="ax-form">
+      <label class="ax-field">Following list <input type="file" name="csvfile" accept=".csv,text/csv" required></label>
+      <div>
+        <button class="ax-btn" type="submit">Import following CSV</button>
+        <a class="ax-btn" href="/account/actor/following.csv">Export following CSV</a>
+      </div>
+    </form>
+  <% } %>
+</section>

@@ -29,8 +29,10 @@ import { toWebp } from '../services/ImageWebpService.js';
 import { SUPPORTED } from '../services/i18n.js';
 import { mediaDir } from '../config/paths.js';
 import { papEnabled } from '../config/features.js';
-import { acceptGatedFollow, actorId, rejectGatedFollow } from '../services/ActivityPubService.js';
+import { acceptGatedFollow, actorId, deliverActorUpdate, rejectGatedFollow } from '../services/ActivityPubService.js';
 import * as Guardianship from '../services/guardianship/index.js';
+import { canFederate } from '../services/PapAccounts.js';
+import papActorRoutes, { actorSettings } from './pap-actor.js';
 
 const AVATAR_DIR = mediaDir('AVATAR_PATH', 'avatars');
 fs.mkdirSync(AVATAR_DIR, { recursive: true });
@@ -58,13 +60,20 @@ const avatarUpload = multer({
 });
 
 const router = express.Router();
+if (papEnabled()) router.use('/actor', papActorRoutes);
+
+function announceActor(site) {
+  const user = db.prepare('SELECT pap_status FROM users WHERE id = ?').get(site.owner_id);
+  if (canFederate(user)) deliverActorUpdate(db.prepare('SELECT * FROM sites WHERE id = ?').get(site.id)).catch(() => {});
+}
 
 // ==================== GET account page ====================
 router.get('/', requireAuth, (req, res) => {
   const account = db.prepare(`
-    SELECT id, username, email, role, bio, avatar_url, created_at, password_hash, google_sub, lang
+    SELECT id, username, email, role, bio, avatar_url, created_at, password_hash, google_sub, lang, pap_status
     FROM users WHERE id = ?
   `).get(req.session.user.id);
+  if (!account) return res.sendStatus(404);
   const hasPassword = !!(account && account.password_hash && account.password_hash !== '!google-oauth');
   if (account) { delete account.password_hash; delete account.google_sub; } // don't leak to the view
 
@@ -84,6 +93,7 @@ router.get('/', requireAuth, (req, res) => {
     account,
     hasPassword,
     editableSite,
+    papActor: papEnabled() ? actorSettings(account.id) : null,
     followRequests,
     // Display fallback: when you have no own account avatar, show your site's photo.
     siteAvatar: editableSite ? editableSite.profile_photo : null,
@@ -96,6 +106,7 @@ router.get('/', requireAuth, (req, res) => {
 
 if (papEnabled()) router.post('/follow-requests', requireAuth, async (req, res, next) => {
   const site = ownedSite(req.session.user);
+  if (!canFederate(db.prepare('SELECT pap_status FROM users WHERE id = ?').get(req.session.user.id))) return res.sendStatus(403);
   if (site?.owner_id !== req.session.user.id || Guardianship.listGuardians(site.slug).length) {
     return res.sendStatus(403);
   }
@@ -164,6 +175,7 @@ router.post('/site', requireAuth, (req, res) => {
   const tagline = (req.body.site_tagline || '').toString().slice(0, 200).trim();
   db.prepare('UPDATE sites SET title = ?, tagline = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?')
     .run(title, tagline || null, site.id);
+  if (papEnabled()) announceActor(site);
   res.redirect('/account?success=' + encodeURIComponent('Site-naam bijgewerkt'));
 });
 
@@ -179,6 +191,7 @@ router.post('/links', requireAuth, (req, res) => {
   }
   db.prepare('UPDATE sites SET profile_links = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?')
     .run(buildProfileLinks(req.body), site.id);
+  if (papEnabled()) announceActor(site);
   res.redirect('/account?success=' + encodeURIComponent('Links bijgewerkt') + '#links');
 });
 
@@ -265,6 +278,8 @@ router.post('/password', requireAuth, (req, res) => {
 
 // ==================== UPLOAD AVATAR ====================
 router.post('/avatar', requireAuth, (req, res) => {
+  const site = papEnabled() ? ownedSite(req.session.user) : null;
+  if (papEnabled() && site?.owner_id !== req.session.user.id) return res.sendStatus(403);
   avatarUpload.single('avatar')(req, res, (err) => {
     if (err) {
       return res.redirect('/account?error=' + encodeURIComponent(err.message));
@@ -274,6 +289,11 @@ router.post('/avatar', requireAuth, (req, res) => {
     }
 
     const url = `/media/avatars/${toWebp(req.file)}`;
+    if (site) {
+      db.prepare('UPDATE sites SET profile_photo = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?').run(url, site.id);
+      announceActor(site);
+      return res.redirect('/account#actor');
+    }
 
     // Remove the old avatar file (if it lives in our avatar dir)
     const old = db.prepare('SELECT avatar_url FROM users WHERE id = ?').get(req.session.user.id)?.avatar_url;
@@ -292,6 +312,13 @@ router.post('/avatar', requireAuth, (req, res) => {
 
 // ==================== REMOVE AVATAR ====================
 router.post('/avatar/remove', requireAuth, (req, res) => {
+  if (papEnabled()) {
+    const site = ownedSite(req.session.user);
+    if (site?.owner_id !== req.session.user.id) return res.sendStatus(403);
+    db.prepare('UPDATE sites SET profile_photo = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?').run(site.id);
+    announceActor(site);
+    return res.redirect('/account#actor');
+  }
   const old = db.prepare('SELECT avatar_url FROM users WHERE id = ?').get(req.session.user.id)?.avatar_url;
   if (old && old.startsWith('/media/avatars/')) {
     const oldPath = path.join(AVATAR_DIR, path.basename(old));

@@ -24,6 +24,9 @@
       </label>
       <button type="submit" class="btn btn-primary"><%= t('nav.login') %></button>
       <p class="auth-link auth-link-muted"><a href="/auth/reset-request"><%= t('auth.forgot') %></a></p>
+      <% if (typeof signup !== 'undefined' && signup) { %>
+        <p class="auth-link"><a href="/auth/enroll?next=<%= encodeURIComponent(next || '/account') %>">Create an account</a></p>
+      <% } %>
     </form>
   <% } %>
 </div>

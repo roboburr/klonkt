@@ -39,11 +39,12 @@ test('PAP serves public Notes and media while the website is management-only', {
   const base = `http://127.0.0.1:${port}`;
   const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
   const deliveries = [];
+  let destinationAliases = [];
   const peer = http.createServer(async (req, res) => {
     if (req.method === 'GET' && req.url === '/actor') {
       res.setHeader('content-type', apType);
       res.end(JSON.stringify({
-        id: peerActor, type: 'Person', preferredUsername: 'reader', inbox: peerInbox,
+        id: peerActor, type: 'Person', preferredUsername: 'reader', inbox: peerInbox, alsoKnownAs: destinationAliases,
         publicKey: { id: peerKeyId, owner: peerActor, publicKeyPem: publicKey.export({ type: 'spki', format: 'pem' }) },
       }));
     } else if (req.method === 'POST' && req.url === '/inbox') {
@@ -113,14 +114,35 @@ test('PAP serves public Notes and media while the website is management-only', {
   const adminCookie = register.headers.get('set-cookie').split(';')[0];
   assert.match(adminCookie, /^pap\.sid=/);
   const admin = { Cookie: adminCookie };
+  const redirectUri = 'com.klonkt.shaer:/oauth';
+  const client = await send('/oauth/register', { client_name: 'Shaer', redirect_uris: [redirectUri] }, {
+    'Content-Type': 'application/json',
+  });
+  assert.equal(client.status, 201);
+  const { client_id: clientId } = await client.json();
+  const verifier = 'x'.repeat(43);
+  const params = {
+    client_id: clientId,
+    redirect_uri: redirectUri,
+    response_type: 'code',
+    code_challenge_method: 'S256',
+    code_challenge: createHash('sha256').update(verifier).digest('base64url'),
+    scope: 'c2s',
+    state: 'test',
+  };
+  const authorizationPath = '/oauth/authorize?' + new URLSearchParams(params);
+  const loginRedirect = await request(authorizationPath);
+  const loginPage = await request(loginRedirect.headers.get('location'));
+  assert.match(await loginPage.text(), /Create an account/);
+  const enrollmentPage = await request('/auth/enroll?' + new URLSearchParams({ next: authorizationPath }));
+  assert.equal(enrollmentPage.status, 200);
   const member = { username: 'alice', email: 'alice@example.test', password };
-  assert.equal((await form('/admin/accounts', member, admin)).status, 303);
+  const enrolled = await form('/auth/enroll', { ...member, next: authorizationPath });
+  assert.equal(enrolled.headers.get('location'), authorizationPath);
+  const alice = { Cookie: enrolled.headers.get('set-cookie').split(';')[0] };
   assert.equal((await form('/admin/accounts', member, admin)).status, 409);
-
-  const login = await form('/auth/login', { username: member.username, password });
-  const alice = { Cookie: login.headers.get('set-cookie').split(';')[0] };
   assert.equal((await request('/admin', { headers: alice })).status, 403);
-  assert.equal((await request('/account', { headers: alice })).status, 200);
+  assert.match(await (await request('/account', { headers: alice })).text(), /Awaiting approval/);
 
   const fingerprint = await request('/.well-known/webfinger?' + new URLSearchParams({
     resource: `acct:alice@127.0.0.1:${port}`,
@@ -141,24 +163,8 @@ test('PAP serves public Notes and media while the website is management-only', {
   assert.ok(accountPage.includes(peerActor + '#follow'));
   const approval = { id: peerActor + '#follow', decision: 'approve' };
   assert.equal((await form('/account/follow-requests', approval, admin)).status, 404);
-  assert.equal((await form('/account/follow-requests', approval, alice)).status, 303);
+  assert.equal((await form('/account/follow-requests', approval, alice)).status, 403);
 
-  const redirectUri = 'com.klonkt.shaer:/oauth';
-  const client = await send('/oauth/register', { client_name: 'Shaer', redirect_uris: [redirectUri] }, {
-    'Content-Type': 'application/json',
-  });
-  assert.equal(client.status, 201);
-  const { client_id: clientId } = await client.json();
-  const verifier = 'x'.repeat(43);
-  const params = {
-    client_id: clientId,
-    redirect_uri: redirectUri,
-    response_type: 'code',
-    code_challenge_method: 'S256',
-    code_challenge: createHash('sha256').update(verifier).digest('base64url'),
-    scope: 'c2s',
-    state: 'test',
-  };
   const consent = await request('/oauth/authorize?' + new URLSearchParams(params), { headers: alice });
   assert.equal(consent.status, 200);
   assert.match(await consent.text(), /name="site_slug" value="alice"/);
@@ -177,7 +183,28 @@ test('PAP serves public Notes and media while the website is management-only', {
     redirect_uri: redirectUri, code_verifier: verifier,
   });
   assert.equal(tokenResult.status, 200);
-  const auth = { Authorization: 'Bearer ' + (await tokenResult.json()).access_token };
+  const granted = await tokenResult.json();
+  assert.equal(granted.actor, actor.id);
+  assert.equal(granted.account_status, 'pending');
+  const auth = { Authorization: 'Bearer ' + granted.access_token };
+  const pendingPost = await send(actor.outbox, { type: 'Note', content: 'Too early', to: [publicAudience] }, auth);
+  assert.equal(pendingPost.status, 403);
+  assert.equal((await pendingPost.json()).error, 'account_pending');
+  assert.equal((await request(actor.endpoints.uploadMedia, { method: 'POST', headers: auth })).status, 403);
+  assert.equal((await request(actor.outbox, { headers: auth })).status, 200);
+  const accounts = await (await request('/admin', { headers: admin })).text();
+  const review = accounts.match(/action="(\/admin\/accounts\/[^"/]+\/review)"/)?.[1];
+  assert.ok(review);
+  assert.equal((await form(review, { status: 'approved' }, alice)).status, 403);
+  assert.equal((await form(review, { status: 'approved' }, admin)).status, 303);
+  assert.equal((await form('/account/follow-requests', approval, alice)).status, 303);
+  const actorAccountPage = await (await request('/account', { headers: alice })).text();
+  assert.match(actorAccountPage, /ActivityPub Actor/);
+  assert.match(actorAccountPage, /Migration/);
+  assert.equal((await form('/account/actor/settings', {
+    aliases: 'https://old.example/users/alice', approve_followers: '1',
+  }, alice)).status, 303);
+  assert.deepEqual((await (await request(actor.id, { headers: remote })).json()).alsoKnownAs, ['https://old.example/users/alice']);
 
   const image = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLttAAAAABJRU5ErkJggg==', 'base64');
   const upload = new FormData();
@@ -238,4 +265,13 @@ test('PAP serves public Notes and media while the website is management-only', {
   assert.equal((await form('/admin/reports/1/review', { seen: '1' }, admin)).status, 303);
   const reviewed = await (await request('/admin', { headers: admin })).text();
   assert.match(reviewed, /value="0"[^>]*>Reopen/);
+
+  const move = { target: peerActor, confirm: '1' };
+  const refused = await form('/account/actor/move', move, alice);
+  assert.match(new URL(refused.headers.get('location'), base).searchParams.get('error'), /alias/);
+  destinationAliases = [actor.id];
+  const moved = await form('/account/actor/move', move, alice);
+  assert.equal(new URL(moved.headers.get('location'), base).searchParams.get('success'), 'Account move announced.');
+  assert.equal((await (await request(actor.id, { headers: remote })).json()).movedTo, peerActor);
+  assert.ok(deliveries.some(({ activity }) => activity.type === 'Move' && activity.target === peerActor));
 });

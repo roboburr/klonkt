@@ -9,6 +9,7 @@ import { safeNext, requireAuth } from '../middleware/auth.js';
 import { mailerConfigured, sendMail } from '../config/mailer.js';
 import { resolveLang, t } from '../services/i18n.js';
 import { setSetting } from '../services/SettingsService.js';
+import { createPendingAccount, enrollmentEnabled } from '../services/PapAccounts.js';
 
 const router = express.Router();
 
@@ -45,6 +46,7 @@ router.get('/login', (req, res) => {
   if (isSetupMode()) return res.redirect('/auth/register' + (next ? '?next=' + encodeURIComponent(next) : ''));
   renderPage(req, res, 'pages/auth-login', {
     pageTitle: 'Inloggen',
+    signup: enrollmentEnabled(),
     bodyClass: 'on-special on-auth',
     error: req.query.error || null,
     gerr: null,
@@ -105,6 +107,32 @@ router.post('/login', loginLimiter, (req, res) => {
     readonly: !!user.readonly,
   };
   res.redirect(next || '/');
+});
+
+router.get('/enroll', (req, res) => {
+  if (!enrollmentEnabled()) return res.sendStatus(404);
+  const next = safeNext(req.query.next) || '/account';
+  if (req.session.user) return res.redirect(next);
+  return renderPage(req, res, 'pages/pap-enroll', { pageTitle: 'Create account', next, error: null });
+});
+
+router.post('/enroll', registerLimiter, (req, res, handleError) => {
+  if (!enrollmentEnabled()) return res.sendStatus(404);
+  const next = safeNext(req.body.next) || '/account';
+  if (req.session.user) return res.redirect(303, next);
+  try {
+    const result = createPendingAccount(req.body);
+    if (result.error) {
+      return renderPage(req, res.status(result.status), 'pages/pap-enroll', {
+        pageTitle: 'Create account', next, error: result.error,
+      });
+    }
+    return req.session.regenerate((error) => {
+      if (error) return handleError(error);
+      req.session.user = result.user;
+      res.redirect(303, next);
+    });
+  } catch (error) { return handleError(error); }
 });
 
 // ==================== FIRST-TIME SETUP (create admin account) ====================

@@ -1,0 +1,12 @@
+<div class="container auth-page">
+  <h1>Create a Klonkt-PAP account</h1>
+  <p>An administrator must approve your account before you can post.</p>
+  <% if (error) { %><p role="alert" class="pap-error"><%= error %></p><% } %>
+  <form method="post" action="/auth/enroll" class="auth-form">
+    <input type="hidden" name="next" value="<%= next %>">
+    <label>Username <input name="username" required pattern="[a-zA-Z0-9_\-]{3,30}" maxlength="30" autocomplete="username"></label>
+    <label>Email <input name="email" type="email" required maxlength="254" autocomplete="email"></label>
+    <label>Password <input name="password" type="password" required minlength="8" maxlength="72" autocomplete="new-password"></label>
+    <button class="btn btn-primary" type="submit">Request an account</button>
+  </form>
+</div>

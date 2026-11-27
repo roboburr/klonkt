@@ -8,12 +8,19 @@
         <strong><%= account.username %></strong>
         <% if (account.slug) { %><span class="pap-meta">@<%= account.slug %>@<%= new URL(ogOrigin).host %></span><% } %>
         <% if (account.role === 'god') { %><span class="pap-meta">Administrator</span><% } %>
+        <% if (account.pap_status === 'pending') { %>
+          <p>Awaiting approval · <%= account.email %></p>
+          <form method="post" action="/admin/accounts/<%= account.id %>/review">
+            <button type="submit" class="btn btn-primary" name="status" value="approved">Approve</button>
+            <button type="submit" class="btn" name="status" value="rejected">Reject</button>
+          </form>
+        <% } else if (account.pap_status === 'rejected') { %><span class="pap-meta">Rejected</span><% } %>
       </li>
     <% } %>
   </ul>
   <form method="post" action="/admin/accounts" class="pap-form">
     <h3>Create account</h3>
-    <label>Username <input name="username" required pattern="[a-zA-Z0-9_-]{3,32}" maxlength="32" autocomplete="off"></label>
+    <label>Username <input name="username" required pattern="[a-zA-Z0-9_\-]{3,30}" maxlength="30" autocomplete="off"></label>
     <label>Email <input name="email" type="email" required maxlength="254" autocomplete="off"></label>
     <label>Initial password <input name="password" type="password" required minlength="8" maxlength="72" autocomplete="new-password"></label>
     <button class="btn btn-primary" type="submit">Create account</button>

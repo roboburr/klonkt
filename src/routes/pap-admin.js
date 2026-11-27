@@ -1,9 +1,8 @@
-import { randomUUID } from 'node:crypto';
-import bcrypt from 'bcryptjs';
 import express from 'express';
 import db from '../config/database.js';
 import { requireAuth } from '../middleware/auth.js';
 import { renderPage } from '../middleware/render.js';
+import { createPendingAccount } from '../services/PapAccounts.js';
 
 const router = express.Router();
 
@@ -15,9 +14,9 @@ router.use(requireAuth, (req, res, next) => {
 
 function showDashboard(req, res, error = null) {
   const accounts = db.prepare(`
-    SELECT users.username, users.role, sites.slug
+    SELECT users.id, users.username, users.role, users.email, users.pap_status, sites.slug
     FROM users LEFT JOIN sites ON sites.owner_id = users.id
-    ORDER BY users.username COLLATE NOCASE
+    ORDER BY (users.pap_status = 'pending') DESC, users.username COLLATE NOCASE
   `).all();
   const reports = db.prepare(`
     SELECT id, slug, actor_uri, actor_handle, content, objects, seen, created_at
@@ -34,32 +33,20 @@ function showDashboard(req, res, error = null) {
 
 router.get('/', (req, res) => showDashboard(req, res));
 
-// Een account en zijn actor ontstaan samen, zodat OAuth altijd een actor vindt.
-const createAccount = db.transaction(({ username, email, passwordHash }) => {
-  const userId = randomUUID();
-  const siteId = randomUUID();
-  db.prepare('INSERT INTO users (id, username, email, password_hash) VALUES (?, ?, ?, ?)')
-    .run(userId, username, email, passwordHash);
-  db.prepare('INSERT INTO sites (id, slug, title, owner_id, enable_audio_player) VALUES (?, ?, ?, ?, 0)')
-    .run(siteId, username, username, userId);
-  db.prepare("INSERT INTO site_members (site_id, user_id, role) VALUES (?, ?, 'admin')")
-    .run(siteId, userId);
+router.post('/accounts', (req, res, next) => {
+  try {
+    const result = createPendingAccount(req.body);
+    if (result.error) return showDashboard(req, res.status(result.status), result.error);
+  } catch (error) { return next(error); }
+  res.redirect(303, '/admin#accounts');
 });
 
-router.post('/accounts', (req, res, next) => {
-  const username = String(req.body.username || '').trim().toLowerCase();
-  const email = String(req.body.email || '').trim().toLowerCase();
-  const password = req.body.password;
-  if (!/^[a-z0-9_-]{3,32}$/.test(username) || email.length > 254 || !/^[^\s@]+@[^\s@]+$/.test(email)
-    || typeof password !== 'string' || password.length < 8 || Buffer.byteLength(password) > 72) {
-    return showDashboard(req, res.status(400), 'Enter a valid username, email, and password.');
-  }
-  try {
-    createAccount({ username, email, passwordHash: bcrypt.hashSync(password, 10) });
-  } catch (error) {
-    if (error.code !== 'SQLITE_CONSTRAINT_UNIQUE') return next(error);
-    return showDashboard(req, res.status(409), 'That username or email is already in use.');
-  }
+router.post('/accounts/:id/review', (req, res) => {
+  const status = req.body.status;
+  if (!['approved', 'rejected'].includes(status)) return res.sendStatus(400);
+  const updated = db.prepare("UPDATE users SET pap_status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND pap_status = 'pending'")
+    .run(status, req.params.id);
+  if (!updated.changes) return res.sendStatus(404);
   res.redirect(303, '/admin#accounts');
 });
 

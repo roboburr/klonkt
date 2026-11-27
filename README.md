@@ -170,11 +170,16 @@ registration then closes. Lost your password?
 npm run start:pap
 ```
 
-Open `http://localhost:3001` to create the first administrator. The management
-page creates member accounts with their own ActivityPub actor and lets the
-administrator review federation reports. Members can approve follow requests
-on their account page and authorize Shaer to use their actor. Public posts and media are available through
-ActivityPub. The local web interface serves account and instance management.
+Open `http://localhost:3001` to create the first administrator. Members can
+enroll from the login page during Shaer's OAuth flow. New members can connect
+an app and read while their application is pending. An administrator approves
+or rejects it under **Management → Accounts**. Set `PAP_ENROLLMENT=off` in
+`.env.pap` to restrict account creation to administrators.
+
+**Account** holds the Actor profile, photo, aliases, follow approvals,
+connected apps, and migration. Members can import or export their following
+list as a CSV and announce a Move after adding the old Actor as an alias at
+the destination. Public posts and media are available through ActivityPub.
 
 PAP reads `.env.pap` and defaults to `./storage/pap` for its database and media.
 For federation, give PAP its own HTTPS hostname in `PUBLIC_BASE_URL` and point

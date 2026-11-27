@@ -63,6 +63,7 @@ export function initializeDatabase() {
 
   // Additive column migrations — safe to run every boot.
   // SQLite throws if the column already exists; we swallow that.
+  ensureColumn('users', 'pap_status', "TEXT NOT NULL DEFAULT 'approved'");
   ensureColumn('sites', 'enable_audio_player', 'INTEGER DEFAULT 1');
   // Eigenaarspoort (Robins wens, 18-8-2026): volgers niet automatisch
   // accepteren maar door de eigenaar laten beslissen, op z'n fediverse.

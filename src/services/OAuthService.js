@@ -130,11 +130,17 @@ export function needFor(req) {
   return lezen ? 'read' : 'write';
 }
 
+import { papEnabled } from '../config/features.js';
+import { canFederate } from './PapAccounts.js';
+
 /** Het token achter een header, zonder iets te controleren of bij te werken. */
 export function inspectBearer(authHeader) {
   const m = /^Bearer\s+([A-Za-z0-9_-]{20,})$/i.exec(String(authHeader || '').trim());
   if (!m) return null;
-  const row = db.prepare('SELECT scope, client_id FROM oauth_tokens WHERE token_hash = ?').get(b64url(sha256(m[1])));
+  const hash = b64url(sha256(m[1]));
+  const row = papEnabled()
+    ? db.prepare('SELECT t.scope, t.client_id, u.pap_status FROM oauth_tokens t JOIN users u ON u.id = t.user_id WHERE t.token_hash = ?').get(hash)
+    : db.prepare('SELECT scope, client_id FROM oauth_tokens WHERE token_hash = ?').get(hash);
   return row || null;
 }
 
@@ -203,6 +209,8 @@ export function verifyBearer(authHeader, need = FULL) {
   const user = db.prepare('SELECT * FROM users WHERE id = ?').get(row.user_id);
   const site = db.prepare('SELECT * FROM sites WHERE slug = ?').get(row.site_slug);
   if (!user || !site) return null;
+  if (papEnabled() && (site.owner_id !== user.id || user.pap_status === 'rejected'
+    || ([].concat(need).some((scope) => scope?.startsWith('write')) && !canFederate(user)))) return null;
   return { user, site, scope: row.scope, client_id: row.client_id };
 }
 

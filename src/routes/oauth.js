@@ -19,6 +19,8 @@ import { renderPage } from '../middleware/render.js';
 import PermissionsService from '../services/PermissionsService.js';
 import { apEnabled } from '../services/SettingsService.js';
 import { papEnabled } from '../config/features.js';
+import { enrollmentEnabled } from '../services/PapAccounts.js';
+import { actorId } from '../services/ap-core.js';
 
 const router = express.Router();
 router.use((req, res, next) => { if (!apEnabled()) return next('router'); next(); });
@@ -107,6 +109,7 @@ router.get('/.well-known/oauth-authorization-server', (req, res) => {
     code_challenge_methods_supported: ['S256'],
     token_endpoint_auth_methods_supported: ['none'],
     scopes_supported: OAuth.SCOPES_SUPPORTED,
+    ...(enrollmentEnabled() ? { account_enrollment_endpoint: `${base}/auth/enroll` } : {}),
   });
 });
 
@@ -133,6 +136,9 @@ router.get('/oauth/authorize', requireAuth, (req, res) => {
   if (gevraagd.error) return authError(res, redirect_uri, state, gevraagd.error, gevraagd.error_description);
 
   const sites = manageableSites(req.session.user);
+  if (papEnabled() && db.prepare('SELECT pap_status FROM users WHERE id = ?').get(req.session.user.id)?.pap_status === 'rejected') {
+    return authError(res, redirect_uri, state, 'access_denied', 'account rejected');
+  }
   if (!sites.length) return authError(res, redirect_uri, state, 'access_denied', 'no manageable sites for this account');
 
   return renderPage(req, res, 'pages/oauth-consent', {
@@ -151,7 +157,8 @@ router.post('/oauth/authorize', requireAuth, (req, res) => {
   if (decision !== 'allow') return authError(res, redirect_uri, state, 'access_denied');
 
   const site = db.prepare('SELECT id, slug, owner_id FROM sites WHERE slug = ?').get(String(site_slug || ''));
-  if (!site || !canAuthorizeSite(req.session.user, site)) {
+  if (!site || !canAuthorizeSite(req.session.user, site)
+    || (papEnabled() && db.prepare('SELECT pap_status FROM users WHERE id = ?').get(req.session.user.id)?.pap_status === 'rejected')) {
     return authError(res, redirect_uri, state, 'access_denied', 'not allowed to post as this site');
   }
   const out = OAuth.createCode({
@@ -173,6 +180,15 @@ router.post('/oauth/token', (req, res) => {
     redirect_uri: req.body.redirect_uri, code_verifier: req.body.code_verifier,
   });
   if (out.error) return res.status(400).json(out);
+  if (papEnabled()) {
+    const auth = OAuth.verifyBearer('Bearer ' + out.access_token, []);
+    if (!auth) {
+      OAuth.revokeToken(out.access_token);
+      return res.status(400).json({ error: 'invalid_grant' });
+    }
+    out.actor = actorId(baseUrl(req), auth.site.slug);
+    out.account_status = auth.user.pap_status;
+  }
   return res.json(out);
 });
 
