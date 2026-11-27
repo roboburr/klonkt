@@ -18,6 +18,7 @@ import fs from 'fs';
 import path from 'path';
 import db from '../config/database.js';
 import HtmlSanitizerService from './HtmlSanitizerService.js';
+import { deletePost } from './PostDeletion.js';
 import * as Guardianship from './guardianship/index.js';
 import { PUBLIC, actorId, hashtagsIn, tagKey } from './ap-core.js';
 
@@ -392,11 +393,7 @@ export async function ingestOutboxActivity(site, user, activity) {
           if (post) {
             if (post.site_id !== site.id) return { status: 403, error: 'not_your_note' };
             if (post.status === 'published') deliverDelete(site, post).catch(() => { /* best-effort */ });
-            db.transaction(() => {
-              db.prepare('DELETE FROM comments WHERE post_id = ?').run(post.id);
-              try { db.prepare('DELETE FROM posts_fts WHERE post_id = ?').run(post.id); } catch { /* FTS optional */ }
-              db.prepare('DELETE FROM posts WHERE id = ?').run(post.id);
-            })();
+            deletePost(post.id);
             return { status: 202, url: targetUri };
           }
           // Same /ap/notes/ namespace: one of our outbound replies/messages.

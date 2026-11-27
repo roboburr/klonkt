@@ -182,6 +182,28 @@ test('zonder wachtrij gaat direct versturen gewoon direct', async () => {
   assert.deepEqual(alle(), []);
 });
 
+test('PAP bezorgt na verbergen geen wachtende Create of Update meer', async () => {
+  leeg();
+  const mod = process.env.KLONKT_MODE;
+  process.env.KLONKT_MODE = 'pap';
+  try {
+    const object = { id: 'https://test.example/ap/notes/verborgen', type: 'Note' };
+    const create = { id: object.id + '#create', type: 'Create', object };
+    const update = { id: object.id + '#update', type: 'Update', object };
+    zet(url(hostA), create);
+    db.prepare(`INSERT INTO pap_moderation_actions (report_id, post_id, slug, moderator_id, action)
+      VALUES (1, 'verborgen', 'kind', 'moderator', 'hide')`).run();
+    await T.processDeliveryQueue();
+    T.enqueueDelivery('kind', url(hostA), update);
+    await T.deliverWithRetry('kind', url(hostB), update, 'unused', 'unused');
+    assert.deepEqual(alle(), []);
+    assert.deepEqual(ontvangen, []);
+  } finally {
+    if (mod === undefined) delete process.env.KLONKT_MODE;
+    else process.env.KLONKT_MODE = mod;
+  }
+});
+
 test('rijen van voor de host-kolom krijgen hun host bij het opstarten', () => {
   leeg();
   db.prepare("INSERT INTO ap_delivery (slug, inbox, body) VALUES ('kind', ?, '{}')").run(url(hostB, '/oud'));

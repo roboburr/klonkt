@@ -198,9 +198,14 @@ Open `http://localhost:3001` to create the first administrator. Members can
 enroll from the login page during Shaer's OAuth flow. While approval is pending,
 members see a starter feed of the instance's public posts and can follow actors.
 Approval replaces the starter feed with their personal feed and enables posting
-in the existing session. Review applications under **Management → Accounts**.
+in the existing session. Review applications under **Management → Account review queue**.
 Set `PAP_ENROLLMENT=off` in
 `.env.pap` to restrict account creation to administrators.
+
+In **User list**, administrators can grant post moderator access to approved
+members. Moderators can review flagged local posts, apply a content warning,
+hide a post from feeds and ActivityPub, or delete it. PAP sends moderation
+updates to known followers. Media files are managed separately from posts.
 
 **Account** holds the Actor profile, photo, aliases, follow approvals,
 connected apps, and migration. Members can import or export their following

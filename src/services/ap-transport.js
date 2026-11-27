@@ -19,7 +19,8 @@ import fs from 'fs';
 import dns from 'dns';
 import net from 'net';
 import db from '../config/database.js';
-import { actorId } from './ap-core.js';
+import { papEnabled } from '../config/features.js';
+import { actorId, canonicalLocalNoteId } from './ap-core.js';
 
 let actorOnInstance, deliverOnInstance;
 export function wireLocalTransport(actor, deliver) {
@@ -274,12 +275,23 @@ function deliveryStmts() {
 // proberen (deliverNowOrQueue bij een wachtende inbox of server) zegt nee.
 export function enqueueDelivery(slug, inbox, activity, { tried = true } = {}) {
   if (!slug || !inbox || !activity) return;
-  try { deliveryStmts().ins.run(slug, inbox, inboxHost(inbox), JSON.stringify(activity), tried ? 1 : 0); } catch { /* ignore */ }
+  try {
+    if (withdrawnPost(slug, activity)) return;
+    deliveryStmts().ins.run(slug, inbox, inboxHost(inbox), JSON.stringify(activity), tried ? 1 : 0);
+  } catch { /* ignore */ }
 }
 
 function objectIdOf(activity) {
   const o = activity && activity.object;
   return typeof o === 'string' ? o : (o && typeof o.id === 'string' ? o.id : null);
+}
+
+// Een vertraagde Create of Update mag een door PAP ingetrokken post niet opnieuw bezorgen.
+function withdrawnPost(slug, activity) {
+  if (!papEnabled() || (activity?.type !== 'Create' && activity?.type !== 'Update')) return false;
+  const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
+  const id = canonicalLocalNoteId(base, objectIdOf(activity));
+  return id && !!db.prepare("SELECT 1 FROM pap_moderation_actions WHERE slug = ? AND post_id = ? AND action IN ('hide', 'delete') LIMIT 1").get(slug, id);
 }
 
 /**
@@ -340,6 +352,7 @@ function markFollowerDelivery(slug, inbox, ok) {
 // heen (zie cancelUndelivered).
 export async function deliverNowOrQueue(slug, inbox, activity, keyId, privPem) {
   if (!inbox) return 'queued';
+  if (withdrawnPost(slug, activity)) return 'cancelled';
   if (activity && activity.type === 'Delete') {
     const r = cancelUndelivered(inbox, objectIdOf(activity));
     if (r.cancelled && !r.mayHaveArrived) return 'cancelled';
@@ -376,8 +389,10 @@ export async function processDeliveryQueue() {
       if (host && down.has(host)) { skipped.push(row); continue; }
       let ok = false, network = false;
       try {
+        const activity = JSON.parse(row.body);
+        if (withdrawnPost(row.slug, activity)) { deliveryStmts().del.run(row.id); continue; }
         const keys = getOrCreateKeys(row.slug);
-        const st = await deliver(row.inbox, JSON.parse(row.body), `${actorId(base, row.slug)}#main-key`, keys.private_pem);
+        const st = await deliver(row.inbox, activity, `${actorId(base, row.slug)}#main-key`, keys.private_pem);
         answered = true;
         ok = st >= 200 && st < 300;
       } catch (e) { network = isNetworkError(e); }

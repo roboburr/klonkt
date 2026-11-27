@@ -19,6 +19,7 @@ import { audioUrl } from '../services/AudioStreamService.js';
 import { toWebp } from '../services/ImageWebpService.js';
 import VideoCoverService from '../services/VideoCoverService.js';
 import ActivityPubService from '../services/ActivityPubService.js';
+import { deletePost } from '../services/PostDeletion.js';
 import * as Guardianship from '../services/guardianship/index.js';
 import * as HubInvite from '../services/hub-invite.js';
 import { premiumUnlocked } from '../services/PatreonService.js';
@@ -648,12 +649,7 @@ router.post('/posts/:slug/delete', requireAuth, (req, res) => {
   // Cascade: comments + FTS row, THEN the post itself.
   // FK constraints are ON (config/database.js), so a bare DELETE on posts
   // fails when comments still reference it.
-  const cascade = db.transaction(() => {
-    db.prepare('DELETE FROM comments WHERE post_id = ?').run(post.id);
-    try { db.prepare('DELETE FROM posts_fts WHERE post_id = ?').run(post.id); } catch {}
-    db.prepare('DELETE FROM posts WHERE id = ?').run(post.id);
-  });
-  cascade();
+  deletePost(post.id);
 
   if (req.headers['hx-request']) {
     res.setHeader('HX-Redirect', res.locals.siteUrlBase || '/');

@@ -22,6 +22,7 @@ import { emojiHtml, emojiName, parseQuote } from '../services/NoteRender.js';
 import ActivityPubService from '../services/ActivityPubService.js';
 import { imgProxyUrl } from '../services/ThumbnailService.js';
 import { audioEnabled as audioFeatureEnabled, papEnabled } from '../config/features.js';
+import { papManagementRole } from '../services/PapAccounts.js';
 
 // Add the per-request CSP nonce to every <script> tag that doesn't already have one, so the
 // strict script-src (nonce + 'strict-dynamic') allows them — including scripts in htmx
@@ -133,7 +134,7 @@ export async function renderPage(req, res, viewName, data = {}) {
   // A full HTML page must always be revalidated so an online visitor gets the
   // fresh site, never a heuristically-cached copy. no-cache (not no-store) still
   // allows bfcache and conditional requests. Partials stay no-store (see above).
-  res.setHeader('Cache-Control', isPartial ? 'no-store' : 'no-cache');
+  res.setHeader('Cache-Control', isPartial || data.noStore ? 'no-store' : 'no-cache');
 
   // Does this (non-god) user own a site? Determines whether they see an "Admin"
   // entry (artist self-manage). god always sees admin (by role).
@@ -141,8 +142,8 @@ export async function renderPage(req, res, viewName, data = {}) {
   // Refresh avatar + role from the DB so a stale session (e.g. after an
   // avatar change or role switch) heals itself without a new login.
   if (_u && _u.id) {
-    const _fresh = db.prepare('SELECT role, lang FROM users WHERE id = ?').get(_u.id);
-    if (_fresh) _u = { ..._u, role: _fresh.role, lang: _fresh.lang };
+    const _fresh = db.prepare('SELECT role, lang, readonly, pap_moderator, pap_status FROM users WHERE id = ?').get(_u.id);
+    if (_fresh) _u = { ..._u, role: _fresh.role, lang: _fresh.lang, papManagementRole: isPap && papManagementRole(_fresh) };
     // ONE image: a user's avatar everywhere (nav, account, comments) is simply their SITE
     // photo — there is no separate account avatar. Falls back to the initial-letter
     // placeholder when the site has no photo yet.

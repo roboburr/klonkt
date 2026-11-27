@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
@@ -221,7 +221,8 @@ test('PAP serves public Notes and media while the website is management-only', {
   const reviewFollow = await (await request('/account', { headers: admin })).text();
   const pendingFollowId = reviewFollow.match(/name="id" value="([^"]+#follow-[^"]+)"/)?.[1];
   assert.ok(pendingFollowId, log);
-  const accounts = await (await request('/admin', { headers: admin })).text();
+  assert.equal((await request('/admin', { headers: admin })).headers.get('location'), '/admin/accounts');
+  const accounts = await (await request('/admin/accounts', { headers: admin })).text();
   const review = accounts.match(/action="(\/admin\/accounts\/[^"/]+\/review)"/)?.[1];
   assert.ok(review);
   assert.equal((await form(review, { status: 'approved' }, alice)).status, 403);
@@ -305,13 +306,86 @@ test('PAP serves public Notes and media while the website is management-only', {
     object: [noteUrl], content: 'Please review this post.',
   });
   assert.equal(report.status, 202, log);
-  const dashboard = await (await request('/admin', { headers: admin })).text();
+  const dashboard = await (await request('/admin/reports', { headers: admin })).text();
   assert.match(dashboard, /Please review this post\./);
   assert.ok(dashboard.includes(noteUrl));
+  assert.match(dashboard, /Hello federation/);
+  assert.match(dashboard, /<img[^>]+reply-media/);
   assert.equal((await form('/admin/reports/1/review', { seen: '1' }, alice)).status, 403);
-  assert.equal((await form('/admin/reports/1/review', { seen: '1' }, admin)).status, 303);
-  const reviewed = await (await request('/admin', { headers: admin })).text();
+
+  const accountOnlyFlag = await signedActivity(actor.inbox, peerKeyId, privateKey, {
+    id: peerActor + '#actor-report', type: 'Flag', actor: peerActor,
+    object: [actor.id], content: 'Account-only report.',
+  });
+  assert.equal(accountOnlyFlag.status, 202);
+  assert.match(await (await request('/admin/reports', { headers: admin })).text(), /Account-only report/);
+
+  const modAccount = { username: 'mod', email: 'mod@example.test', password };
+  assert.equal((await form('/admin/accounts', modAccount, admin)).status, 303);
+  const pending = await (await request('/admin/accounts', { headers: admin })).text();
+  const modId = pending.match(/action="\/admin\/accounts\/([^"/]+)\/review"/)?.[1];
+  assert.ok(modId);
+  const roleUrl = `/admin/users/${modId}/moderator`;
+  assert.equal((await form(roleUrl, { moderator: '1' }, admin)).status, 404);
+  assert.equal((await form(`/admin/accounts/${modId}/review`, { status: 'approved' }, admin)).status, 303);
+  const modSignIn = await form('/auth/login', { username: 'mod', password });
+  const moderator = { Cookie: modSignIn.headers.get('set-cookie').split(';')[0] };
+  assert.equal((await request('/admin/reports', { headers: moderator })).status, 403);
+  assert.equal((await form(roleUrl, { moderator: '1' }, admin)).status, 303);
+  assert.equal((await request('/admin', { headers: moderator })).headers.get('location'), '/admin/reports');
+  const queue = await request('/admin/reports', { headers: moderator });
+  assert.equal(queue.status, 200);
+  assert.equal(queue.headers.get('cache-control'), 'no-store');
+  const queueHtml = await queue.text();
+  assert.match(queueHtml, /Please review this post/);
+  assert.doesNotMatch(queueHtml, /Account-only report|Account review queue|User list|Storage management/);
+  for (const tab of ['accounts', 'users', 'storage', 'stats', 'updates', 'manual']) {
+    assert.equal((await request(`/admin/${tab}`, { headers: admin })).status, 200, tab);
+    assert.equal((await request(`/admin/${tab}`, { headers: moderator })).status, 403, tab);
+  }
+  assert.equal((await form(roleUrl, { moderator: '0' }, moderator)).status, 403);
+  assert.equal((await form('/admin/accounts', modAccount, moderator)).status, 403);
+  assert.equal((await form('/admin/reports/2/review', { seen: '1' }, moderator)).status, 404);
+
+  const cacheDir = path.join(root, 'media', '.thumbs');
+  await mkdir(cacheDir, { recursive: true });
+  await writeFile(path.join(cacheDir, 'generated.webp'), 'thumbnail');
+  assert.equal((await form('/admin/storage/thumbnails/clear', {}, moderator)).status, 403);
+  assert.equal((await form('/admin/storage/thumbnails/clear', {}, admin)).status, 303);
+  await assert.rejects(readFile(path.join(cacheDir, 'generated.webp')), { code: 'ENOENT' });
+  assert.equal((await request(attachment.url)).status, 200);
+
+  const actionUrl = '/admin/reports/1/posts/' + noteUrl.split('/').pop();
+  const unflagged = '/admin/reports/1/posts/' + privatePost.headers.get('location').split('/').pop();
+  assert.equal((await form(unflagged, { action: 'hide' }, moderator)).status, 404);
+  assert.equal((await form(actionUrl, { action: 'warning', warning: 'Flashing images' }, moderator)).status, 303);
+  const warned = await (await request(noteUrl, { headers: remote })).json();
+  assert.equal(warned.sensitive, true);
+  assert.equal(warned.summary, 'Flashing images');
+  await waitForDelivery('Update', noteUrl);
+  assert.equal((await form(actionUrl, { action: 'hide' }, moderator)).status, 303);
+  assert.equal((await request(noteUrl, { headers: remote })).status, 404);
+  const hiddenOutbox = await (await request(actor.outbox + '?page=1', { headers: remote })).json();
+  assert.ok(!hiddenOutbox.orderedItems.some((item) => item.object?.id === noteUrl));
+  await waitForDelivery('Delete', noteUrl);
+  assert.match(await (await request('/admin/reports', { headers: moderator })).text(), /Post hidden by mod/);
+  assert.equal((await form(actionUrl, { action: 'delete' }, moderator)).status, 400);
+  assert.equal((await form(actionUrl, { action: 'delete', confirm: '1' }, moderator)).status, 303);
+  assert.equal((await form('/admin/reports/1/review', { seen: '1' }, moderator)).status, 303);
+  const reviewed = await (await request('/admin/reports', { headers: moderator })).text();
   assert.match(reviewed, /value="0"[^>]*>Reopen/);
+  assert.match(reviewed, /Post deleted by mod/);
+  assert.doesNotMatch(reviewed, /Hello federation/);
+  assert.equal((await form(roleUrl, { moderator: '0' }, admin)).status, 303);
+  assert.equal((await request('/admin/reports', { headers: moderator })).status, 403);
+
+  async function waitForDelivery(type, id) {
+    for (let attempt = 0; attempt < 50; attempt++) {
+      if (deliveries.some(({ activity }) => activity.type === type && activity.object.id === id)) return;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    assert.fail(`${type} was not delivered for ${id}\n${log}`);
+  }
 
   const move = { target: peerActor, confirm: '1' };
   const refused = await form('/account/actor/move', move, alice);

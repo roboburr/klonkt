@@ -34,6 +34,7 @@ import adminListenersRoutes from './routes/admin-listeners.js';
 import adminSitesRoutes from './routes/admin-sites.js';
 import adminUsersRoutes from './routes/admin-users.js';
 import papAdminRoutes from './routes/pap-admin.js';
+import { papManagementRoleFor } from './services/PapAccounts.js';
 import adminSettingsRoutes from './routes/admin-settings.js';
 import adminSeoRoutes from './routes/admin-seo.js';
 import audioRoutes from './routes/audio.js';
@@ -424,7 +425,7 @@ if (isPap) {
   app.use(langRoutes);
   app.get('/', (req, res) => {
     const user = req.session.user;
-    res.redirect(!user ? '/auth/login' : user.role === 'god' ? '/admin' : '/account');
+    res.redirect(!user ? '/auth/login' : papManagementRoleFor(user.id) ? '/admin' : '/account');
   });
 } else {
   // NB: /notifications is the fediverse notifications page (in postsRoutes). The old

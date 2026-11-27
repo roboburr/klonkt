@@ -12,6 +12,18 @@ export function canFederate(user) {
   return !papEnabled() || user?.pap_status === 'approved';
 }
 
+export function papManagementRole(account) {
+  if (account?.role === 'god') return 'administrator';
+  if (account?.pap_moderator && account.pap_status === 'approved' && account.role === 'member' && !account.readonly) {
+    return 'moderator';
+  }
+  return null;
+}
+
+export function papManagementRoleFor(userId) {
+  return papManagementRole(db.prepare('SELECT role, readonly, pap_moderator, pap_status FROM users WHERE id = ?').get(userId));
+}
+
 export function createPendingAccount(fields) {
   const username = String(fields.username || '').trim().toLowerCase();
   const email = String(fields.email || '').trim().toLowerCase();

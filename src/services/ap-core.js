@@ -144,6 +144,15 @@ export const safeUrl = (u) => { const s = String(u == null ? '' : u).trim(); ret
 export function actorId(base, slug) { return `${base}/ap/users/${encodeURIComponent(slug)}`; }
 export function noteId(base, postId) { return `${base}/ap/notes/${encodeURIComponent(postId)}`; }
 
+export function canonicalLocalNoteId(base, uri) {
+  if (!base || typeof uri !== 'string') return null;
+  try {
+    const url = new URL(uri);
+    const id = decodeURIComponent(/^\/ap\/notes\/([^/]+)$/.exec(url.pathname)?.[1] || '');
+    return id && url.href === new URL(noteId(base, id)).href ? id : null;
+  } catch { return null; }
+}
+
 /**
  * mediaType raden uit een bestandsnaam. Stond twee keer functie-lokaal in dit
  * bestand, met een commentaar dat ze "dezelfde afleiding" waren -- en dat was

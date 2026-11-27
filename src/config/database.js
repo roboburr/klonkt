@@ -64,6 +64,7 @@ export function initializeDatabase() {
   // Additive column migrations — safe to run every boot.
   // SQLite throws if the column already exists; we swallow that.
   ensureColumn('users', 'pap_status', "TEXT NOT NULL DEFAULT 'approved'");
+  ensureColumn('users', 'pap_moderator', 'INTEGER NOT NULL DEFAULT 0');
   ensureColumn('sites', 'enable_audio_player', 'INTEGER DEFAULT 1');
   // Eigenaarspoort (Robins wens, 18-8-2026): volgers niet automatisch
   // accepteren maar door de eigenaar laten beslissen, op z'n fediverse.
@@ -931,6 +932,16 @@ export function initializeDatabase() {
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP
     );
     CREATE INDEX IF NOT EXISTS idx_ap_reports_slug ON ap_reports(slug, created_at);
+    CREATE TABLE IF NOT EXISTS pap_moderation_actions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      report_id INTEGER NOT NULL,
+      post_id TEXT NOT NULL,
+      slug TEXT NOT NULL,
+      moderator_id TEXT NOT NULL,
+      action TEXT NOT NULL,
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX IF NOT EXISTS idx_pap_moderation_post ON pap_moderation_actions(slug, post_id, id);
   `);
   // De bezorgwachtrij per SERVER en per INBOX (shaer-xzab.3). `host` zodat één
   // mislukking naar een server al zijn rijen opschuift, in plaats van dertig

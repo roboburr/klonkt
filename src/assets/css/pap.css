@@ -79,3 +79,75 @@
   border-inline-start: .25rem solid #b74934;
   padding-inline-start: .75rem;
 }
+
+.pap-tabs,
+.pap-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem .75rem;
+}
+
+.pap-tabs a {
+  padding: .5rem .75rem;
+  color: var(--ink);
+  border-bottom: .15rem solid transparent;
+}
+
+.pap-tabs [aria-current="page"] {
+  font-weight: 700;
+  border-color: currentColor;
+}
+
+.pap-actions {
+  margin-block: .75rem;
+}
+
+.pap-flagged-post {
+  margin-block: 1rem;
+  padding: 1rem;
+  border: 1px solid var(--border, #666);
+  border-radius: .5rem;
+  overflow-wrap: anywhere;
+}
+
+.pap-preview summary,
+.pap-delete summary {
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.pap-preview-body {
+  margin-block: .75rem;
+  display: flow-root;
+  overflow: auto;
+}
+
+.pap-preview-body :is(img, video, audio) {
+  max-width: 100%;
+}
+
+.pap-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 1rem;
+}
+
+.pap-metrics dd,
+.pap-manual dd {
+  margin-inline-start: 0;
+}
+
+.pap-metrics dd,
+.pap-manual dt {
+  font-weight: 700;
+}
+
+.pap-manual dd {
+  margin-block-end: 1rem;
+}
+
+.pap-command {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

@@ -2,60 +2,141 @@ import express from 'express';
 import db from '../config/database.js';
 import { requireAuth } from '../middleware/auth.js';
 import { renderPage } from '../middleware/render.js';
-import { createPendingAccount } from '../services/PapAccounts.js';
+import { createPendingAccount, papManagementRoleFor } from '../services/PapAccounts.js';
+import { moderateReportedPost, moderationPreview, reportTargets } from '../services/PapModeration.js';
+import { clearPapThumbnails, papStorageUsage } from '../services/PapStorage.js';
 
 const router = express.Router();
+const tabs = [
+  ['accounts', 'Account review queue'], ['reports', 'Flagged posts'], ['users', 'User list'],
+  ['storage', 'Storage management'], ['stats', 'Stats'], ['updates', 'Updates'], ['manual', 'Manual'],
+];
 
 router.use(requireAuth, (req, res, next) => {
-  const account = db.prepare('SELECT role FROM users WHERE id = ?').get(req.session.user.id);
-  if (account?.role !== 'god') return res.sendStatus(403);
+  res.locals.managementRole = papManagementRoleFor(req.session.user.id);
+  if (!res.locals.managementRole) return res.sendStatus(403);
   next();
 });
 
-function showDashboard(req, res, error = null) {
-  const accounts = db.prepare(`
-    SELECT users.id, users.username, users.role, users.email, users.pap_status, sites.slug
-    FROM users LEFT JOIN sites ON sites.owner_id = users.id
-    ORDER BY (users.pap_status = 'pending') DESC, users.username COLLATE NOCASE
-  `).all();
-  const reports = db.prepare(`
-    SELECT id, slug, actor_uri, actor_handle, content, objects, seen, created_at
-    FROM ap_reports ORDER BY seen, created_at DESC, id DESC LIMIT 100
-  `).all();
-  for (const report of reports) {
-    try { report.objects = JSON.parse(report.objects); } catch { report.objects = null; }
-    if (!Array.isArray(report.objects)) report.objects = [];
-  }
+function administrator(req, res, next) {
+  if (res.locals.managementRole !== 'administrator') return res.sendStatus(403);
+  next();
+}
+
+function show(req, res, tab, data = {}) {
+  const visibleTabs = res.locals.managementRole === 'administrator' ? tabs : tabs.filter(([key]) => key === 'reports');
   return renderPage(req, res, 'pages/pap-admin', {
-    pageTitle: 'Instance management', accounts, reports, error,
+    pageTitle: tabs.find(([key]) => key === tab)[1], noStore: true, tabs: visibleTabs, tab, error: null, ...data,
   });
 }
 
-router.get('/', (req, res) => showDashboard(req, res));
+router.get('/', (req, res) => res.redirect(res.locals.managementRole === 'administrator' ? '/admin/accounts' : '/admin/reports'));
 
-router.post('/accounts', (req, res, next) => {
-  try {
-    const result = createPendingAccount(req.body);
-    if (result.error) return showDashboard(req, res.status(result.status), result.error);
-  } catch (error) { return next(error); }
-  res.redirect(303, '/admin#accounts');
+router.get('/accounts', administrator, (req, res) => show(req, res, 'accounts', {
+  accounts: db.prepare("SELECT id, username, email, created_at FROM users WHERE pap_status = 'pending' ORDER BY created_at, id").all(),
+}));
+
+function showUsers(req, res, error = null) {
+  return show(req, res, 'users', {
+    error,
+    accounts: db.prepare(`SELECT id, username, email, role, readonly, pap_moderator, pap_status,
+      (SELECT slug FROM sites WHERE owner_id = users.id ORDER BY is_primary DESC, created_at LIMIT 1) AS slug
+      FROM users ORDER BY username COLLATE NOCASE`).all(),
+  });
+}
+
+router.get('/users', administrator, (req, res) => showUsers(req, res));
+
+router.post('/accounts', administrator, (req, res) => {
+  const result = createPendingAccount(req.body);
+  if (result.error) return showUsers(req, res.status(result.status), result.error);
+  res.redirect(303, '/admin/accounts');
 });
 
-router.post('/accounts/:id/review', (req, res) => {
-  const status = req.body.status;
+router.post('/accounts/:id/review', administrator, (req, res) => {
+  const { status } = req.body;
   if (!['approved', 'rejected'].includes(status)) return res.sendStatus(400);
   const updated = db.prepare("UPDATE users SET pap_status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND pap_status = 'pending'")
     .run(status, req.params.id);
   if (!updated.changes) return res.sendStatus(404);
-  res.redirect(303, '/admin#accounts');
+  res.redirect(303, '/admin/accounts');
+});
+
+router.post('/users/:id/moderator', administrator, (req, res) => {
+  const { moderator } = req.body;
+  if (moderator !== '0' && moderator !== '1') return res.sendStatus(400);
+  const updated = db.prepare(`UPDATE users SET pap_moderator = ?, updated_at = CURRENT_TIMESTAMP
+    WHERE id = ? AND role = 'member' AND pap_status = 'approved' AND NOT COALESCE(readonly, 0)`).run(Number(moderator), req.params.id);
+  if (!updated.changes) return res.sendStatus(404);
+  res.redirect(303, '/admin/users');
+});
+
+function baseUrl(req) {
+  return (process.env.PUBLIC_BASE_URL || `${req.protocol}://${req.get('host')}`).replace(/\/+$/, '');
+}
+
+router.get('/reports', (req, res) => {
+  const base = baseUrl(req);
+  const reports = [];
+  const moderator = res.locals.managementRole === 'moderator';
+  const candidates = db.prepare('SELECT * FROM ap_reports ORDER BY seen, created_at DESC, id DESC').iterate();
+  for (const report of candidates) {
+    const targets = reportTargets(report, base);
+    if (moderator && !targets.length) continue;
+    reports.push({ ...report, targets: targets.map(({ post, site, ...target }) => ({
+      ...target, post, preview: post && moderationPreview(post, base),
+    })) });
+    if (reports.length === 100) break;
+  }
+  return show(req, res, 'reports', { reports });
 });
 
 router.post('/reports/:id/review', (req, res) => {
-  const seen = req.body.seen;
+  const { seen } = req.body;
   if (seen !== '0' && seen !== '1') return res.sendStatus(400);
-  const result = db.prepare('UPDATE ap_reports SET seen = ? WHERE id = ?').run(Number(seen), req.params.id);
-  if (!result.changes) return res.sendStatus(404);
-  res.redirect(303, '/admin#reports');
+  const report = db.prepare('SELECT * FROM ap_reports WHERE id = ?').get(req.params.id);
+  if (!report || (res.locals.managementRole === 'moderator' && !reportTargets(report, baseUrl(req)).length)) return res.sendStatus(404);
+  db.prepare('UPDATE ap_reports SET seen = ? WHERE id = ?').run(Number(seen), report.id);
+  res.redirect(303, '/admin/reports');
 });
+
+router.post('/reports/:id/posts/:postId', (req, res) => {
+  const { action } = req.body;
+  if (!['warning', 'hide', 'delete'].includes(action)) return res.sendStatus(400);
+  const warning = typeof req.body.warning === 'string' ? req.body.warning.trim().slice(0, 500) : '';
+  if (action === 'warning' && !warning) return res.sendStatus(400);
+  if (action === 'delete' && req.body.confirm !== '1') return res.sendStatus(400);
+  const report = db.prepare('SELECT * FROM ap_reports WHERE id = ?').get(req.params.id);
+  const target = report && reportTargets(report, baseUrl(req)).find(({ id, post }) => id === req.params.postId && post);
+  if (!target) return res.sendStatus(404);
+  if (target.post.status !== 'published' && action !== 'delete') return res.sendStatus(409);
+  moderateReportedPost(target, report, req.session.user.id, action, warning);
+  res.redirect(303, `/admin/reports#report-${report.id}`);
+});
+
+router.get('/storage', administrator, async (req, res, next) => {
+  try { return await show(req, res, 'storage', { storage: await papStorageUsage(), cleared: req.query.cleared === '1' }); }
+  catch (error) { return next(error); }
+});
+
+router.post('/storage/thumbnails/clear', administrator, async (req, res, next) => {
+  try { await clearPapThumbnails(); } catch (error) { return next(error); }
+  res.redirect(303, '/admin/storage?cleared=1');
+});
+
+router.get('/stats', administrator, (req, res) => {
+  const stats = db.prepare(`SELECT
+    (SELECT COUNT(*) FROM users WHERE pap_status = 'approved') AS approved,
+    (SELECT COUNT(*) FROM users WHERE pap_status = 'pending') AS pending,
+    (SELECT COUNT(*) FROM posts WHERE status = 'published') AS published,
+    (SELECT COUNT(*) FROM posts WHERE status = 'moderated') AS hidden,
+    (SELECT COUNT(*) FROM ap_reports WHERE NOT seen) AS reports,
+    (SELECT COUNT(*) FROM ap_delivery) AS deliveries`).get();
+  return show(req, res, 'stats', { stats });
+});
+
+for (const tab of ['updates', 'manual']) {
+  router.get(`/${tab}`, administrator, (req, res) => show(req, res, tab));
+}
 
 export default router;

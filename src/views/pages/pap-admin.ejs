@@ -1,46 +1,84 @@
-<h1>Instance management</h1>
+<h1><%= user.papManagementRole === 'administrator' ? 'Instance management' : 'Moderation' %></h1>
+<nav class="pap-tabs" aria-label="Instance management">
+  <% for (const [key, label] of tabs) { %>
+    <a href="/admin/<%= key %>"<% if (key === tab) { %> aria-current="page"<% } %>><%= label %></a>
+  <% } %>
+</nav>
 <% if (error) { %><p role="alert" class="pap-error"><%= error %></p><% } %>
-<section class="pap-panel" id="accounts">
-  <h2>Accounts</h2>
-  <ul class="pap-list">
-    <% for (const account of accounts) { %>
-      <li>
-        <strong><%= account.username %></strong>
-        <% if (account.slug) { %><span class="pap-meta">@<%= account.slug %>@<%= new URL(ogOrigin).host %></span><% } %>
-        <% if (account.role === 'god') { %><span class="pap-meta">Administrator</span><% } %>
-        <% if (account.pap_status === 'pending') { %>
-          <p>Awaiting approval · <%= account.email %></p>
-          <form method="post" action="/admin/accounts/<%= account.id %>/review">
+
+<section class="pap-panel">
+  <h2><%= pageTitle %></h2>
+  <% if (tab === 'accounts') { %>
+    <% if (!accounts.length) { %><p class="pap-meta">No accounts awaiting review.</p><% } %>
+    <ul class="pap-list">
+      <% for (const account of accounts) { %>
+        <li>
+          <strong><%= account.username %></strong> <span class="pap-meta"><%= account.email %> · <%= formatDateTime(account.created_at) %></span>
+          <form method="post" action="/admin/accounts/<%= account.id %>/review" class="pap-actions">
             <button type="submit" class="btn btn-primary" name="status" value="approved">Approve</button>
             <button type="submit" class="btn" name="status" value="rejected">Reject</button>
           </form>
-        <% } else if (account.pap_status === 'rejected') { %><span class="pap-meta">Rejected</span><% } %>
-      </li>
-    <% } %>
-  </ul>
-  <form method="post" action="/admin/accounts" class="pap-form">
-    <h3>Create account</h3>
-    <label>Username <input name="username" required pattern="[a-zA-Z0-9_\-]{3,30}" maxlength="30" autocomplete="off"></label>
-    <label>Email <input name="email" type="email" required maxlength="254" autocomplete="off"></label>
-    <label>Initial password <input name="password" type="password" required minlength="8" maxlength="72" autocomplete="new-password"></label>
-    <button class="btn btn-primary" type="submit">Create account</button>
-  </form>
-</section>
-<section class="pap-panel" id="reports">
-  <h2>Federation reports</h2>
-  <% if (!reports.length) { %><p class="pap-meta">No reports.</p><% } %>
-  <ul class="pap-list">
-    <% for (const report of reports) { %>
-      <li>
-        <strong>@<%= report.slug %></strong>
-        <span class="pap-meta"><%= formatDateTime(report.created_at) %> · <%= report.seen ? 'Reviewed' : 'Pending' %></span>
-        <p>Reported by <%= report.actor_handle || report.actor_uri || 'unknown actor' %></p>
-        <% if (report.content) { %><p class="pap-report"><%= report.content %></p><% } %>
-        <% for (const object of report.objects) { %><p class="pap-meta"><code><%= object %></code></p><% } %>
-        <form method="post" action="/admin/reports/<%= report.id %>/review">
-          <button type="submit" class="btn" name="seen" value="<%= report.seen ? 0 : 1 %>"><%= report.seen ? 'Reopen' : 'Mark reviewed' %></button>
-        </form>
-      </li>
-    <% } %>
-  </ul>
+        </li>
+      <% } %>
+    </ul>
+  <% } else if (tab === 'reports') { %>
+    <%- include('../partials/pap-reports', { reports }) %>
+  <% } else if (tab === 'users') { %>
+    <ul class="pap-list">
+      <% for (const account of accounts) { %>
+        <li>
+          <strong><%= account.username %></strong>
+          <span class="pap-meta"><%= account.role === 'god' ? 'Administrator' : account.pap_moderator ? 'Post moderator' : 'Member' %> · <%= account.pap_status %></span>
+          <p class="pap-meta"><%= account.email %><% if (account.slug) { %> · @<%= account.slug %>@<%= new URL(ogOrigin).host %><% } %></p>
+          <% if (account.role === 'member' && account.pap_status === 'approved' && !account.readonly) { %>
+            <form method="post" action="/admin/users/<%= account.id %>/moderator" class="pap-actions">
+              <button type="submit" class="btn" name="moderator" value="<%= account.pap_moderator ? 0 : 1 %>"><%= account.pap_moderator ? 'Remove moderator access' : 'Make post moderator' %></button>
+            </form>
+          <% } %>
+        </li>
+      <% } %>
+    </ul>
+    <form method="post" action="/admin/accounts" class="pap-form">
+      <h3>Create account</h3>
+      <label>Username <input name="username" required pattern="[a-zA-Z0-9_\-]{3,30}" maxlength="30" autocomplete="off"></label>
+      <label>Email <input name="email" type="email" required maxlength="254" autocomplete="off"></label>
+      <label>Initial password <input name="password" type="password" required minlength="8" maxlength="72" autocomplete="new-password"></label>
+      <button class="btn btn-primary" type="submit">Create account</button>
+    </form>
+  <% } else if (tab === 'storage') { %>
+    <% if (cleared) { %><p role="status">Thumbnail cache cleared.</p><% } %>
+    <dl class="pap-metrics">
+      <% for (const { label, count, bytes } of storage) { %>
+        <div><dt><%= label %></dt><dd><%= (bytes / (1024 * 1024)).toLocaleString(lang, { maximumFractionDigits: 2 }) %> MiB · <%= count %> files</dd></div>
+      <% } %>
+    </dl>
+    <form method="post" action="/admin/storage/thumbnails/clear" class="pap-actions">
+      <button type="submit" class="btn">Clear generated thumbnails</button>
+      <span class="pap-meta">Thumbnails are rebuilt as requested.</span>
+    </form>
+  <% } else if (tab === 'stats') { %>
+    <dl class="pap-metrics">
+      <div><dt>Approved accounts</dt><dd><%= stats.approved %></dd></div>
+      <div><dt>Accounts awaiting review</dt><dd><%= stats.pending %></dd></div>
+      <div><dt>Published posts</dt><dd><%= stats.published %></dd></div>
+      <div><dt>Hidden posts</dt><dd><%= stats.hidden %></dd></div>
+      <div><dt>Open reports</dt><dd><%= stats.reports %></dd></div>
+      <div><dt>Queued deliveries</dt><dd><%= stats.deliveries %></dd></div>
+    </dl>
+  <% } else if (tab === 'updates') { %>
+    <p>Installed version <strong><%= appVersion || 'Unknown' %></strong></p>
+    <p>Stop PAP and back up the data volume before upgrading. In a Docker deployment, update the Klonkt checkout, then rebuild and recreate PAP.</p>
+    <pre class="pap-command"><code>docker compose -f docker-compose.pap.yml up -d --build --wait</code></pre>
+  <% } else if (tab === 'manual') { %>
+    <dl class="pap-manual">
+      <dt>Accounts</dt>
+      <dd>Review new sign-ups in Account review queue. Approved members can publish from their existing Shaer session. Create accounts and grant post moderator access in User list.</dd>
+      <dt>Flagged posts</dt>
+      <dd>Open a report to see the post and reason. Add a content warning, hide the post from timelines and the ActivityPub API, or delete it. Hiding or deleting asks known followers’ servers to remove their copies. Mark the report reviewed when finished.</dd>
+      <dt>Storage</dt>
+      <dd>Back up the database, media and generated keys together. Stop the instance before copying its data volume.</dd>
+      <dt>Actor settings</dt>
+      <dd>Use Account for your ActivityPub profile, follower approvals, connected apps and migration.</dd>
+    </dl>
+  <% } %>
 </section>
