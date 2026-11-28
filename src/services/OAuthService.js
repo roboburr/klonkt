@@ -139,7 +139,7 @@ export function inspectBearer(authHeader) {
   if (!m) return null;
   const hash = b64url(sha256(m[1]));
   const row = papEnabled()
-    ? db.prepare('SELECT t.scope, t.client_id, u.pap_status FROM oauth_tokens t JOIN users u ON u.id = t.user_id WHERE t.token_hash = ?').get(hash)
+    ? db.prepare('SELECT t.scope, t.client_id, u.pap_status, u.pap_suspended_at FROM oauth_tokens t JOIN users u ON u.id = t.user_id WHERE t.token_hash = ?').get(hash)
     : db.prepare('SELECT scope, client_id FROM oauth_tokens WHERE token_hash = ?').get(hash);
   return row || null;
 }
@@ -209,7 +209,7 @@ export function verifyBearer(authHeader, need = FULL, { pendingOutbox = false } 
   const user = db.prepare('SELECT * FROM users WHERE id = ?').get(row.user_id);
   const site = db.prepare('SELECT * FROM sites WHERE slug = ?').get(row.site_slug);
   if (!user || !site) return null;
-  if (papEnabled() && (site.owner_id !== user.id || user.pap_status === 'rejected'
+  if (papEnabled() && (site.owner_id !== user.id || user.pap_status === 'rejected' || user.pap_suspended_at
     || (!pendingOutbox && [].concat(need).some((scope) => scope?.startsWith('write')) && !canFederate(user)))) return null;
   return { user, site, scope: row.scope, client_id: row.client_id };
 }

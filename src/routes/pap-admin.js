@@ -3,7 +3,7 @@ import multer from 'multer';
 import db from '../config/database.js';
 import { requireAuth } from '../middleware/auth.js';
 import { renderPage } from '../middleware/render.js';
-import { createPendingAccount, papManagementRoleFor } from '../services/PapAccounts.js';
+import { createPendingAccount, papManagementRoleFor, setPapAccountSuspended } from '../services/PapAccounts.js';
 import { moderateReportedPost, moderationPreview, reportTargets } from '../services/PapModeration.js';
 import { clearPapThumbnails, papStorageUsage } from '../services/PapStorage.js';
 import { getPapCommunity, savePapCommunity } from '../services/PapCommunity.js';
@@ -36,13 +36,13 @@ function show(req, res, tab, data = {}) {
 router.get('/', (req, res) => res.redirect(res.locals.managementRole === 'administrator' ? '/admin/accounts' : '/admin/reports'));
 
 router.get('/accounts', administrator, (req, res) => show(req, res, 'accounts', {
-  accounts: db.prepare("SELECT id, username, email, created_at FROM users WHERE pap_status = 'pending' ORDER BY created_at, id").all(),
+  accounts: db.prepare("SELECT id, username, email, created_at FROM users WHERE pap_status = 'pending' AND pap_suspended_at IS NULL ORDER BY created_at, id").all(),
 }));
 
 function showUsers(req, res, error = null) {
   return show(req, res, 'users', {
     error,
-    accounts: db.prepare(`SELECT id, username, email, role, readonly, pap_moderator, pap_status,
+    accounts: db.prepare(`SELECT id, username, email, role, readonly, pap_moderator, pap_status, pap_suspended_at,
       (SELECT slug FROM sites WHERE owner_id = users.id ORDER BY is_primary DESC, created_at LIMIT 1) AS slug
       FROM users ORDER BY username COLLATE NOCASE`).all(),
   });
@@ -59,7 +59,7 @@ router.post('/accounts', administrator, (req, res) => {
 router.post('/accounts/:id/review', administrator, (req, res) => {
   const { status } = req.body;
   if (!['approved', 'rejected'].includes(status)) return res.sendStatus(400);
-  const updated = db.prepare("UPDATE users SET pap_status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND pap_status = 'pending'")
+  const updated = db.prepare("UPDATE users SET pap_status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND pap_status = 'pending' AND pap_suspended_at IS NULL")
     .run(status, req.params.id);
   if (!updated.changes) return res.sendStatus(404);
   res.redirect(303, '/admin/accounts');
@@ -69,9 +69,16 @@ router.post('/users/:id/moderator', administrator, (req, res) => {
   const { moderator } = req.body;
   if (moderator !== '0' && moderator !== '1') return res.sendStatus(400);
   const updated = db.prepare(`UPDATE users SET pap_moderator = ?, updated_at = CURRENT_TIMESTAMP
-    WHERE id = ? AND role = 'member' AND pap_status = 'approved' AND NOT COALESCE(readonly, 0)`).run(Number(moderator), req.params.id);
+    WHERE id = ? AND role = 'member' AND pap_status = 'approved' AND pap_suspended_at IS NULL AND NOT COALESCE(readonly, 0)`).run(Number(moderator), req.params.id);
   if (!updated.changes) return res.sendStatus(404);
   res.redirect(303, '/admin/users');
+});
+
+router.post('/users/:id/suspension', administrator, (req, res) => {
+  const { action } = req.body;
+  if (action !== 'suspend' && action !== 'restore') return res.sendStatus(400);
+  const status = setPapAccountSuspended.immediate(req.params.id, action === 'suspend');
+  return status === 303 ? res.redirect(303, '/admin/users') : res.sendStatus(status);
 });
 
 function baseUrl(req) {
@@ -143,8 +150,9 @@ router.post('/community', administrator, (req, res, next) => {
 
 router.get('/stats', administrator, (req, res) => {
   const stats = db.prepare(`SELECT
-    (SELECT COUNT(*) FROM users WHERE pap_status = 'approved') AS approved,
-    (SELECT COUNT(*) FROM users WHERE pap_status = 'pending') AS pending,
+    (SELECT COUNT(*) FROM users WHERE pap_status = 'approved' AND pap_suspended_at IS NULL) AS approved,
+    (SELECT COUNT(*) FROM users WHERE pap_status = 'pending' AND pap_suspended_at IS NULL) AS pending,
+    (SELECT COUNT(*) FROM users WHERE pap_suspended_at IS NOT NULL) AS suspended,
     (SELECT COUNT(*) FROM posts WHERE status = 'published') AS published,
     (SELECT COUNT(*) FROM posts WHERE status = 'moderated') AS hidden,
     (SELECT COUNT(*) FROM ap_reports WHERE NOT seen) AS reports,

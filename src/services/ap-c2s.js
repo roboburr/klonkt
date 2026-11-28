@@ -51,11 +51,12 @@ export function wireC2S(deps) {
 // { status, id?, url?, error? }. Auth + site-ownership are checked by the route.
 const c2sIdOf = (x) => (typeof x === 'string' ? x : (x && (x.id || x.href))) || null;
 
-import { canFederate } from './PapAccounts.js';
+import { canFederate, papSiteSuspended } from './PapAccounts.js';
 
 export async function ingestOutboxActivity(site, user, activity) {
   const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
   if (!base || !site || !activity || typeof activity !== 'object') return { status: 400, error: 'invalid_activity' };
+  if (papSiteSuspended(site.slug)) return { status: 403, error: 'account_suspended' };
 
   // AP §6: a client MAY POST a bare object; the server wraps it in a Create.
   let type = activity.type;

@@ -5,6 +5,24 @@ import { AUDIO_ROOT, MEDIA_ROOT } from '../config/paths.js';
 
 const thumbnails = path.join(MEDIA_ROOT, '.thumbs');
 
+export function recordPapMediaOwner(relativePath, userId) {
+  db.prepare('INSERT INTO pap_media_owners (path, user_id) VALUES (?, ?)').run(relativePath, userId);
+}
+
+export function papMediaSuspended(requestPath) {
+  let relative;
+  try { relative = path.posix.normalize(decodeURIComponent(requestPath)).replace(/^\/+/, ''); }
+  catch { return false; }
+  const file = relative.replace(/^thumb\/\d+\//, '').replace(/\.poster\.(jpg|png)$/, '');
+  if (db.prepare(`SELECT 1 FROM pap_media_owners m JOIN users u ON u.id = m.user_id
+    WHERE m.path = ? AND u.pap_suspended_at IS NOT NULL`).get(file)) return true;
+  // De bestaande profieluploads hadden al een eigenaar via de opgeslagen profiel-URL.
+  if (!file.startsWith('avatars/')) return false;
+  const url = `/media/${file}`;
+  return !!db.prepare(`SELECT 1 FROM users u WHERE u.pap_suspended_at IS NOT NULL AND
+    (u.avatar_url = ? OR EXISTS (SELECT 1 FROM sites s WHERE s.owner_id = u.id AND s.profile_photo = ?))`).get(url, url);
+}
+
 async function stat(file) {
   try { return await fs.lstat(file); } catch (error) {
     if (error.code !== 'ENOENT') throw error;

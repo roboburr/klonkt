@@ -20,6 +20,7 @@ import fs from 'fs';
 import path from 'path';
 import db, { NU_ISO, isoSql } from '../config/database.js';
 import { papEnabled } from '../config/features.js';
+import { papActorSuspended, papActorVisible, papFeedVisibilityChanged, papNoteSuspended, papSiteSuspended, papSiteVisible } from './PapAccounts.js';
 import HtmlSanitizerService from './HtmlSanitizerService.js';
 import AudioEmbedService from './AudioEmbedService.js';
 import EmbedResolver from './EmbedResolver.js';
@@ -27,7 +28,7 @@ import Push from './PushService.js';
 import { t as i18nT } from './i18n.js';
 import Blocklist from './BlocklistService.js';
 import * as Guardianship from './guardianship/index.js';
-import { PUBLIC, AP_CONTEXT, safeUrl, actorId, noteId, guessMediaType, normalizeTags, tagParts, hashtagTags, buildHashtagList, pagedCollection, PAGINA_GROOTTE, artiestUrl } from './ap-core.js';
+import { PUBLIC, AP_CONTEXT, safeUrl, actorId, noteId, canonicalLocalNoteId, guessMediaType, normalizeTags, tagParts, hashtagTags, buildHashtagList, pagedCollection, PAGINA_GROOTTE, artiestUrl } from './ap-core.js';
 // Stap 3 van de opsplitsing (shaer-drc): het transport -- de SSRF-poort, de
 // sleutels, HTTP Signatures, de bezorging met wachtrij en de ondertekende
 // GET -- woont in ap-transport.js. Hier her-geëxporteerd zodat elke bestaande
@@ -216,7 +217,7 @@ export function sendMaybe304(req, res, obj, { cacheControl, contentType } = {}) 
 export function sendAP(res, obj, cacheControl) {
   res.type(AP_CONTENT_TYPE);
   // A per-caller (e.g. guardian-widened) view must not be publicly cached.
-  res.set('Cache-Control', cacheControl || 'public, max-age=120');
+  res.set('Cache-Control', cacheControl || (papEnabled() ? 'public, no-cache' : 'public, max-age=120'));
   res.send(JSON.stringify(obj));
 }
 
@@ -926,8 +927,9 @@ export function buildNote(base, site, post, opts = {}) {
 export function getReplyUris(base, postId) {
   const out = [];
   try {
-    for (const r of db.prepare("SELECT object_uri FROM ap_interactions WHERE kind = 'reply' AND post_id = ? AND object_uri != '' ORDER BY created_at").all(postId)) out.push(r.object_uri);
-    for (const r of db.prepare('SELECT id FROM ap_outbox WHERE post_id = ? ORDER BY rowid').all(postId)) out.push(`${base}/ap/notes/${r.id}`);
+    for (const r of db.prepare(`SELECT object_uri FROM ap_interactions i WHERE kind = 'reply' AND post_id = ? AND object_uri != ''
+      AND ${papActorVisible('i.actor_uri')} ORDER BY created_at`).all(postId)) out.push(r.object_uri);
+    for (const r of db.prepare(`SELECT id FROM ap_outbox o WHERE post_id = ? AND ${papSiteVisible('o.site_slug')} ORDER BY rowid`).all(postId)) out.push(`${base}/ap/notes/${r.id}`);
   } catch { /* non-fatal */ }
   return out;
 }
@@ -1699,7 +1701,12 @@ export function setInteractionLiked(id, on) {
   db.prepare('UPDATE ap_interactions SET acted_like = ? WHERE id = ?').run(on ? 1 : 0, id);
 }
 
-const localPostExists = (id) => { try { return !!db.prepare('SELECT 1 FROM posts WHERE id = ?').get(id); } catch { return false; } };
+const localPostExists = (id) => {
+  try {
+    return !!db.prepare(`SELECT 1 FROM posts p WHERE id = ?
+      AND ${papSiteVisible('(SELECT slug FROM sites WHERE id = p.site_id)')}`).get(id);
+  } catch { return false; }
+};
 // Extract our local post id from a note URL, but only if it's ours (base match).
 // One host, two spellings (Barts WebFinger-les, 2-8): a URL the client hands
 // back may carry the punycoded host (every URL parser silently punycodes)
@@ -1721,6 +1728,12 @@ function postIdFromNoteUrl(url, base) {
   if (base) { const a = asciiOrigin(s); if (!a || a !== asciiOrigin(base)) return null; }
   const m = s.match(/\/ap\/notes\/([^/?#]+)/);
   return m ? decodeURIComponent(m[1]) : null;
+}
+
+function suspendedNoteUri(uri) {
+  if (!papEnabled()) return false;
+  const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
+  return papNoteSuspended(canonicalLocalNoteId(base, uri));
 }
 export function deriveHandle(actorUri) {
   try { const u = new URL(actorUri); const seg = u.pathname.split('/').filter(Boolean).pop() || ''; return `@${seg}@${u.host}`; } catch { return String(actorUri || ''); }
@@ -1769,9 +1782,15 @@ function findThreadTarget(inReplyTo, base) {
   const seg = postIdFromNoteUrl(inReplyTo, base); // our /ap/notes/<id> segment (if ours)
   if (seg && localPostExists(seg)) return { post_id: seg, parent_uri: inReplyTo };
   if (seg) {
-    try { const o = db.prepare('SELECT post_id FROM ap_outbox WHERE id = ?').get(seg); if (o && o.post_id) return { post_id: o.post_id, parent_uri: inReplyTo }; } catch { /* ignore */ }
+    try {
+      const o = db.prepare(`SELECT post_id FROM ap_outbox o WHERE id = ? AND ${papSiteVisible('o.site_slug')}`).get(seg);
+      if (o?.post_id && (!papEnabled() || localPostExists(o.post_id))) return { post_id: o.post_id, parent_uri: inReplyTo };
+    } catch { /* ignore */ }
   }
-  try { const row = db.prepare("SELECT post_id FROM ap_interactions WHERE object_uri = ? AND kind = 'reply' LIMIT 1").get(inReplyTo); if (row && row.post_id) return { post_id: row.post_id, parent_uri: inReplyTo }; } catch { /* ignore */ }
+  try {
+    const row = db.prepare(`SELECT post_id FROM ap_interactions i WHERE object_uri = ? AND kind = 'reply' AND ${papActorVisible('i.actor_uri')} LIMIT 1`).get(inReplyTo);
+    if (row?.post_id && (!papEnabled() || localPostExists(row.post_id))) return { post_id: row.post_id, parent_uri: inReplyTo };
+  } catch { /* ignore */ }
   return null;
 }
 
@@ -1896,7 +1915,7 @@ export function localMentionSlugs(tags, base) {
     if (!t || t.type !== 'Mention' || typeof t.href !== 'string') continue;
     if (!t.href.startsWith(base + '/ap/users/')) continue;
     const slug = slugFromActorUrl(t.href);
-    if (!slug || seen.has(slug)) continue; seen.add(slug);
+    if (!slug || seen.has(slug) || papSiteSuspended(slug)) continue; seen.add(slug);
     try { if (db.prepare('SELECT 1 FROM sites WHERE slug = ?').get(slug)) out.push(slug); } catch { /* ignore */ }
   }
   return out;
@@ -2495,7 +2514,7 @@ export function getSentNotes(base, site, limit = 60) {
 // Resolve one of our outbound reply Notes by id (for /ap/notes/:id fallback).
 export function getOutboxNote(base, id) {
   const row = iStmts().getO.get(id);
-  if (!row) return null;
+  if (!row || papSiteSuspended(row.site_slug)) return null;
   const site = db.prepare('SELECT * FROM sites WHERE slug = ?').get(row.site_slug);
   if (!site) return null;
   return buildReplyNote(base, site, row);
@@ -2704,7 +2723,7 @@ function localNoteObject(url, forSlug) {
   const post = db.prepare("SELECT * FROM posts WHERE id = ? AND status = 'published'").get(id);
   if (post) {
     const site = db.prepare('SELECT * FROM sites WHERE id = ?').get(post.site_id);
-    if (!site) return null;
+    if (!site || papSiteSuspended(site.slug)) return null;
     const nonPublic = post.fan_only || post.ap_visibility === 'friends' || post.ap_visibility === 'direct';
     if (nonPublic && (!forSlug || forSlug !== site.slug)) return null;
     return buildNote(base, site, post);
@@ -2713,7 +2732,7 @@ function localNoteObject(url, forSlug) {
 }
 // The own actor document, same shortcut, same reason.
 function localActorObject(uri) {
-  if (!isOwnUrl(uri)) return null;
+  if (!isOwnUrl(uri) || papActorSuspended(uri)) return null;
   const m = String(uri).match(/\/ap\/users\/([^/?#]+)/);
   const site = m ? db.prepare('SELECT * FROM sites WHERE slug = ?').get(decodeURIComponent(m[1])) : null;
   return site ? buildActor((process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, ''), site) : null;
@@ -2810,9 +2829,15 @@ function readerNote(o, actorUri, authorDoc, parentFallback = null) {
  * een blokkade is onzichtbaar, ook als getal.
  */
 export async function getThread(slug, objectUri) {
+  if (suspendedNoteUri(objectUri)) return { notes: [], found: false, sourceStatus: 404 };
   const key = `${slug}|${objectUri}`;
   const hit = threadViewCache.get(key);
-  if (hit && Date.now() - hit.at < THREAD_VIEW_TTL_MS) return hit.out;
+  if (hit && Date.now() - hit.at < THREAD_VIEW_TTL_MS && !papFeedVisibilityChanged(slug, hit.cursor)) {
+    if (!papEnabled()) return hit.out;
+    if (papActorSuspended(hit.rootActor)) return { notes: [], found: false, sourceStatus: 404 };
+    return { ...hit.out, notes: hit.out.notes.filter((note) => !papActorSuspended(actorUriOf(note.attributedTo))) };
+  }
+  const cursor = papEnabled() ? feedCursor(slug) : null;
 
   // De status waarmee de BRON antwoordde op de note zelf. 401/403/404/410 is
   // een besluit van die server (niet gedeeld, of weg); alles daarbuiten -- ook
@@ -2821,6 +2846,8 @@ export async function getThread(slug, objectUri) {
   let sourceStatus = 0;
   const get = (u) => localNoteObject(u, slug) || signedGetJson(slug, u, (st) => { sourceStatus = st; });
   const note = await get(objectUri);
+  const rootActor = actorUriOf(note?.attributedTo);
+  if (papActorSuspended(rootActor)) return { notes: [], found: false, sourceStatus: 404 };
   const repliesRef = note && note.replies;
   let coll = null;
   if (typeof repliesRef === 'string') coll = await signedGetJson(slug, repliesRef);
@@ -2873,12 +2900,13 @@ export async function getThread(slug, objectUri) {
     .sort((a, b) => String(a.published || '').localeCompare(String(b.published || '')));
 
   const out = { notes, found: !!note, sourceStatus };
-  threadViewCache.set(key, { at: Date.now(), out });
+  threadViewCache.set(key, { at: Date.now(), out, rootActor, cursor });
   if (threadViewCache.size > THREAD_VIEW_CACHE_MAX) {
     const oldest = [...threadViewCache.entries()].sort((a, b) => a[1].at - b[1].at)[0];
     if (oldest) threadViewCache.delete(oldest[0]);
   }
-  return out;
+  if (papActorSuspended(rootActor)) return { notes: [], found: false, sourceStatus: 404 };
+  return papEnabled() ? { ...out, notes: notes.filter((note) => !papActorSuspended(actorUriOf(note.attributedTo))) } : out;
 }
 
 /**
@@ -2894,12 +2922,13 @@ export async function getThread(slug, objectUri) {
  * status als een bron die nee zegt -- een blokkade hoort onzichtbaar te zijn.
  */
 export async function getObject(slug, objectUri) {
+  if (suspendedNoteUri(objectUri)) return { note: null, found: false, sourceStatus: 404 };
   let sourceStatus = 0;
   const o = localNoteObject(objectUri, slug)
     || await signedGetJson(slug, objectUri, (st) => { sourceStatus = st; });
   if (!o || !o.id || !o.attributedTo) return { note: null, found: false, sourceStatus };
   const actorUri = actorUriOf(o.attributedTo);
-  if (!actorUri || isBlockedAny(actorUri)) return { note: null, found: false, sourceStatus: 404 };
+  if (!actorUri || isBlockedAny(actorUri) || papActorSuspended(actorUri)) return { note: null, found: false, sourceStatus: 404 };
   const author = localActorObject(actorUri) || await signedGetJson(slug, actorUri).catch(() => null);
   return { note: readerNote(o, actorUri, author), found: true, sourceStatus };
 }
@@ -3336,6 +3365,7 @@ export function previewObject(embedJson, { playback = false } = {}) {
 export function quoteObject(quoteJson) {
   const q = timelineQuote(quoteJson);
   if (!q) return undefined;
+  if (papActorSuspended(q.author?.url) || suspendedNoteUri(q.url)) return undefined;
   const note = { type: 'Note', id: q.url, url: q.url };
   if (q.content) note.content = q.content;
   if (q.published) note.published = q.published;
@@ -4061,13 +4091,13 @@ export async function rejectGatedFollow(pending) {
 
 export function listOwnerFollowRequests(slug) {
   if (Guardianship.listGuardians(slug).length) return [];
-  return Guardianship.follows.listForWard(slug).filter((request) => request.quorum === 'owner');
+  return Guardianship.follows.listForWard(slug).filter((request) => request.quorum === 'owner' && !papActorSuspended(request.follower_uri));
 }
 
 const claimOwnerFollowRequest = db.transaction((site, id, decision) => {
   if (Guardianship.listGuardians(site.slug).length) return { status: 403, error: 'guardian_approval_required' };
   const request = Guardianship.follows.getPending(id);
-  if (request?.ward_slug !== site.slug || request.quorum !== 'owner' || request.status !== 'pending') {
+  if (request?.ward_slug !== site.slug || request.quorum !== 'owner' || request.status !== 'pending' || papActorSuspended(request.follower_uri)) {
     return { status: 404, error: 'follow_request_not_found' };
   }
   const owner = actorId((process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, ''), site.slug);
@@ -4452,7 +4482,7 @@ Guardianship.wireDelivery({
  */
 function localActor(actorUri) {
   const slug = localSlugOf(actorUri);
-  if (!slug) return null;
+  if (!slug || papSiteSuspended(slug)) return null;
   const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
   const site = db.prepare('SELECT * FROM sites WHERE slug = ?').get(slug);
   if (!site) return null;
@@ -4476,8 +4506,9 @@ function papLocalActor(uri) {
 function deliverPapLocal(inbox, body, keyId) {
   const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
   const shared = inbox === `${base}/ap/inbox`;
-  const target = !shared && typeof inbox === 'string' && inbox.endsWith('/inbox')
-    ? papLocalActor(inbox.slice(0, -'/inbox'.length)) : null;
+  const targetUri = !shared && typeof inbox === 'string' && inbox.endsWith('/inbox') ? inbox.slice(0, -'/inbox'.length) : null;
+  if (papActorSuspended(targetUri)) return 404;
+  const target = targetUri ? papLocalActor(targetUri) : null;
   if (!shared && !target) return null;
   const sender = typeof keyId === 'string' ? papLocalActor(keyId.split('#')[0]) : null;
   if (!sender || sender.publicKey.id !== keyId) return 401;

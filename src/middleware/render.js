@@ -142,7 +142,7 @@ export async function renderPage(req, res, viewName, data = {}) {
   // Refresh avatar + role from the DB so a stale session (e.g. after an
   // avatar change or role switch) heals itself without a new login.
   if (_u && _u.id) {
-    const _fresh = db.prepare('SELECT role, lang, readonly, pap_moderator, pap_status FROM users WHERE id = ?').get(_u.id);
+    const _fresh = db.prepare('SELECT role, lang, readonly, pap_moderator, pap_status, pap_suspended_at FROM users WHERE id = ?').get(_u.id);
     if (_fresh) _u = { ..._u, role: _fresh.role, lang: _fresh.lang, papManagementRole: isPap && papManagementRole(_fresh) };
     // ONE image: a user's avatar everywhere (nav, account, comments) is simply their SITE
     // photo — there is no separate account avatar. Falls back to the initial-letter

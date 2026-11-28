@@ -9,10 +9,11 @@ export function enrollmentEnabled() {
 }
 
 export function canFederate(user) {
-  return !papEnabled() || user?.pap_status === 'approved';
+  return !papEnabled() || (user?.pap_status === 'approved' && !user.pap_suspended_at);
 }
 
 export function papManagementRole(account) {
+  if (account?.pap_suspended_at) return null;
   if (account?.role === 'god') return 'administrator';
   if (account?.pap_moderator && account.pap_status === 'approved' && account.role === 'member' && !account.readonly) {
     return 'moderator';
@@ -21,8 +22,75 @@ export function papManagementRole(account) {
 }
 
 export function papManagementRoleFor(userId) {
-  return papManagementRole(db.prepare('SELECT role, readonly, pap_moderator, pap_status FROM users WHERE id = ?').get(userId));
+  return papManagementRole(db.prepare('SELECT role, readonly, pap_moderator, pap_status, pap_suspended_at FROM users WHERE id = ?').get(userId));
 }
+
+function localActorSlug(uri) {
+  const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
+  const prefix = `${base}/ap/users/`;
+  if (!base || typeof uri !== 'string' || !uri.startsWith(prefix)) return null;
+  try {
+    const path = uri.slice(prefix.length);
+    const slug = decodeURIComponent(path);
+    return slug && encodeURIComponent(slug) === path ? slug : null;
+  } catch { return null; }
+}
+
+db.function('pap_local_actor_slug', localActorSlug);
+
+export function papAccountSuspended(userId) {
+  return papEnabled() && !!db.prepare('SELECT 1 FROM users WHERE id = ? AND pap_suspended_at IS NOT NULL').get(userId);
+}
+
+export function papSiteVisible(slugColumn) {
+  return papEnabled() ? `NOT EXISTS (SELECT 1 FROM sites pap_site JOIN users pap_user ON pap_user.id = pap_site.owner_id
+    WHERE pap_site.slug = ${slugColumn} AND pap_user.pap_suspended_at IS NOT NULL)` : '1';
+}
+
+export function papActorVisible(uriColumn) {
+  return papSiteVisible(`pap_local_actor_slug(${uriColumn})`);
+}
+
+export function papSiteSuspended(slug) {
+  return papEnabled() && !!slug && !db.prepare(`SELECT ${papSiteVisible('?')} AS visible`).get(slug).visible;
+}
+
+export function papActorSuspended(uri) {
+  return papEnabled() && papSiteSuspended(localActorSlug(uri));
+}
+
+export function papNoteSuspended(id) {
+  return papEnabled() && !!id && !!db.prepare(`SELECT 1 FROM sites s JOIN users u ON u.id = s.owner_id
+    WHERE u.pap_suspended_at IS NOT NULL AND (
+      s.id = (SELECT site_id FROM posts WHERE id = ?) OR s.slug = (SELECT site_slug FROM ap_outbox WHERE id = ?)
+    ) LIMIT 1`).get(id, id);
+}
+
+const visibilityChange = 'pap:account-visibility';
+
+export function papFeedVisibilityChanged(slug, cursor) {
+  return papEnabled() && !!db.prepare('SELECT 1 FROM ap_feed_state WHERE slug = ? AND object_uri = ? AND rev > ?')
+    .get(slug, visibilityChange, Number.parseInt(cursor, 10) || 0);
+}
+
+export const setPapAccountSuspended = db.transaction((id, suspend) => {
+  const account = db.prepare('SELECT role, pap_suspended_at FROM users WHERE id = ?').get(id);
+  if (!account) return 404;
+  if (account.role === 'god') return 403;
+  if (!!account.pap_suspended_at === suspend) return 303;
+  db.prepare('UPDATE users SET pap_suspended_at = CASE WHEN ? THEN CURRENT_TIMESTAMP END, updated_at = CURRENT_TIMESTAMP WHERE id = ?')
+    .run(Number(suspend), id);
+  if (suspend) {
+    db.prepare("DELETE FROM sessions WHERE json_valid(data) AND json_extract(data, '$.user.id') = ?").run(id);
+    db.prepare('DELETE FROM oauth_codes WHERE user_id = ?').run(id);
+  }
+  // De volgende inboxlezing moet de lokale kopie op het toestel kunnen vervangen.
+  db.prepare('UPDATE ap_feed_rev SET n = n + 1').run();
+  db.prepare(`INSERT INTO ap_feed_state (slug, object_uri, rev, kind)
+    SELECT slug, ?, (SELECT n FROM ap_feed_rev), 'updated' FROM sites WHERE 1
+    ON CONFLICT(slug, object_uri) DO UPDATE SET rev = excluded.rev, at = CURRENT_TIMESTAMP`).run(visibilityChange);
+  return 303;
+});
 
 export function createPendingAccount(fields) {
   const username = String(fields.username || '').trim().toLowerCase();

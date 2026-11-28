@@ -65,6 +65,11 @@ export function initializeDatabase() {
   // SQLite throws if the column already exists; we swallow that.
   ensureColumn('users', 'pap_status', "TEXT NOT NULL DEFAULT 'approved'");
   ensureColumn('users', 'pap_moderator', 'INTEGER NOT NULL DEFAULT 0');
+  ensureColumn('users', 'pap_suspended_at', 'TEXT');
+  db.exec(`CREATE TABLE IF NOT EXISTS pap_media_owners (
+    path TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE
+  )`);
   ensureColumn('sites', 'enable_audio_player', 'INTEGER DEFAULT 1');
   // Eigenaarspoort (Robins wens, 18-8-2026): volgers niet automatisch
   // accepteren maar door de eigenaar laten beslissen, op z'n fediverse.

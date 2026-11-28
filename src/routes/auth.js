@@ -106,6 +106,7 @@ router.post('/login', loginLimiter, (req, res, handleError) => {
   const usable = !!(user && user.password_hash && user.password_hash !== '!google-oauth');
   const ok = bcrypt.compareSync(password, usable ? user.password_hash : DUMMY_HASH);
   if (!usable || !ok) return renderErr('Ongeldige inloggegevens', 401);
+  if (papEnabled() && user.pap_suspended_at) return renderErr('This account is suspended.', 403);
 
   const sessionUser = {
     id: user.id, username: user.username, email: user.email, role: user.role,

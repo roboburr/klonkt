@@ -31,8 +31,9 @@ import fs from 'fs';
 import { randomUUID } from 'crypto';
 import { mediaDir } from '../config/paths.js';
 import { papEnabled } from '../config/features.js';
-import { enrollmentEnabled } from '../services/PapAccounts.js';
+import { enrollmentEnabled, papActorSuspended, papActorVisible, papFeedVisibilityChanged, papNoteSuspended, papSiteSuspended, papSiteVisible } from '../services/PapAccounts.js';
 import { starterFeed, starterCursor } from '../services/PapStarterFeed.js';
+import { recordPapMediaOwner } from '../services/PapStorage.js';
 
 const router = express.Router();
 
@@ -73,6 +74,8 @@ router.use(['/ap', '/.well-known', '/nodeinfo'], apReadLimiter);
 // controleren daarna zelf nog eens met dezelfde needFor.
 router.use('/ap/users/:slug', (req, res, next) => {
   const t = OAuth.inspectBearer(req.headers.authorization);
+  if (t?.pap_suspended_at) return res.set('Cache-Control', 'no-store').status(403).json({ error: 'account_suspended' });
+  if (papSiteSuspended(req.params.slug)) return res.set('Cache-Control', 'no-store').sendStatus(404);
   if (!t) return next();
   const need = OAuth.needFor(req);
   const pendingOutbox = req.method === 'POST' && /^\/outbox\/?$/i.test(req.path);
@@ -87,7 +90,7 @@ try { _ver = JSON.parse(readFileSync(new URL('../../package.json', import.meta.u
 
 const baseUrl = (req) => (process.env.PUBLIC_BASE_URL || `${req.protocol}://${req.get('host')}`).replace(/\/+$/, '');
 const hostOf = (req) => { try { return new URL(baseUrl(req)).host; } catch { return req.get('host'); } };
-const publicSite = (slug) => db.prepare('SELECT * FROM sites WHERE slug = ? AND (is_public IS NULL OR is_public = 1)').get(slug);
+const publicSite = (slug) => db.prepare(`SELECT * FROM sites s WHERE slug = ? AND (is_public IS NULL OR is_public = 1) AND ${papSiteVisible('s.slug')}`).get(slug);
 // The primary site, via the one source of truth in middleware/site.js — which
 // falls back to the oldest site when nothing carries the is_primary flag. This
 // route used to keep its own is_primary-only copy, so a fresh instance whose
@@ -175,6 +178,7 @@ function isEigenWortel(resource, req) {
 }
 
 router.get('/.well-known/webfinger', (req, res) => {
+  if (papEnabled()) res.set('Cache-Control', 'no-store');
   if (isEigenWortel(req.query.resource, req)) {
     res.type('application/jrd+json; charset=utf-8');
     res.set('Cache-Control', 'public, max-age=300');
@@ -204,7 +208,8 @@ router.get('/.well-known/webfinger', (req, res) => {
   if (IdentityProof.publicKeyFromDidKey(did)) {
     const base = baseUrl(req);
     // De LIKE voorselecteert alleen; base58 bevat geen % of _.
-    const actors = db.prepare('SELECT * FROM sites WHERE identity_proofs LIKE ? AND (is_public IS NULL OR is_public = 1) ORDER BY slug')
+    const actors = db.prepare(`SELECT * FROM sites s WHERE identity_proofs LIKE ? AND (is_public IS NULL OR is_public = 1)
+      AND ${papSiteVisible('s.slug')} ORDER BY slug`)
       .all(`%${did}%`)
       .filter((site) => {
         const me = AP.actorId(base, site.slug);
@@ -214,7 +219,7 @@ router.get('/.well-known/webfinger', (req, res) => {
     if (!actors.length) return res.status(404).end();
     res.type('application/jrd+json; charset=utf-8');
     // Korter dan bij acct:: wie een sleutel net weghaalde, hoort dat snel terug te zien.
-    res.set('Cache-Control', 'public, max-age=60');
+    res.set('Cache-Control', papEnabled() ? 'public, no-cache' : 'public, max-age=60');
     return res.send(JSON.stringify({
       subject: did,
       aliases: actors,
@@ -236,7 +241,7 @@ router.get('/.well-known/webfinger', (req, res) => {
   }
   if (!site) return res.status(404).end();
   res.type('application/jrd+json; charset=utf-8');
-  res.set('Cache-Control', 'public, max-age=300');
+  res.set('Cache-Control', papEnabled() ? 'public, no-cache' : 'public, max-age=300');
   const actorUri = AP.actorId(baseUrl(req), site.slug);
   const profileUrl = baseUrl(req) + (site.slug === primarySlug() ? '/' : `/user/${encodeURIComponent(site.slug)}`);
   res.send(JSON.stringify({
@@ -285,6 +290,7 @@ router.get('/ap/users/:slug/outbox', async (req, res) => {
     const verified = await AP.verifyRequest(req).catch(() => null);
     verifiedActor = verified && verified.id;
   }
+  if (papSiteSuspended(site.slug)) return res.set('Cache-Control', 'no-store').sendStatus(404);
   const audience = AP.outboxAudience(req.params.slug, {
     bearerSlug: bearer ? bearer.site.slug : null,
     verifiedActor,
@@ -709,7 +715,7 @@ function conversationItems(req, auth, refs) {
 router.get('/ap/users/:slug/conversations', (req, res) => {
   const auth = OAuth.verifyBearer(req.headers.authorization, OAuth.needFor(req));
   if (!auth || auth.site.slug !== req.params.slug) return res.status(403).end();
-  const heads = AP.conversationHeads(auth.site.slug);
+  const heads = AP.conversationHeads(auth.site.slug).filter(({ other }) => !papActorSuspended(other));
   const pairs = conversationItems(req, auth, heads);
   const items = pairs.map((x) => x.item);
   // Ongelezen per gesprek (shaer-frontend-3tx): een COUNT, geen bijgehouden
@@ -760,6 +766,7 @@ router.get('/ap/users/:slug/messages', (req, res) => {
   }
   const other = ConversationKey.conversationKey(withs);
   if (!other) return res.status(400).json({ error: 'with must be one or more actor URIs' });
+  if (papActorSuspended(other)) return res.set('Cache-Control', 'no-store').sendStatus(404);
   const page = AP.conversationHistory(auth.site.slug, other, {
     before: req.query.before ? String(req.query.before) : null,
     limit: req.query.limit,
@@ -932,6 +939,7 @@ router.get('/ap/users/:slug/inbox', async (req, res, next) => {
       since: String(req.query.since), waitMs: wachtS * 1000, signal: afbreken.signal,
     });
     if (res.writableEnded || afbreken.signal.aborted) return undefined;
+    if (papSiteSuspended(auth.site.slug)) return res.set('Cache-Control', 'no-store').status(403).json({ error: 'account_suspended' });
     // Niets veranderd? Dan een LEEG antwoord (Barts punt): de hele collectie
     // terugsturen terwijl er niets gebeurd is, is elke 25 seconden een tijdlijn
     // over de mobiele verbinding voor niets. Met 304 kost stilte niets en kost
@@ -987,7 +995,7 @@ router.get('/ap/users/:slug/inbox', async (req, res, next) => {
   //
   // Het antwoord is een OrderedCollectionPage met partOf, want dat is wat het
   // IS -- een deel, geen collectie. Een generieke lezer ziet dat verschil ook.
-  if (!fromStarter && req.query.changes && req.query.since) {
+  if (!fromStarter && req.query.changes && req.query.since && !papFeedVisibilityChanged(auth.site.slug, req.query.since)) {
     const veranderd = AP.feedChangesSince(auth.site.slug, String(req.query.since));
     const levend = veranderd.filter((c) => c.kind !== 'deleted').map((c) => c.object_uri);
     const tl = new Map(AP.timelineRowsByIds(auth.site.slug, levend).map((r) => [r.id, r]));
@@ -1341,7 +1349,7 @@ router.put('/ap/users/:slug/openDoors', express.json({ limit: '4kb', type: ['app
   AP.sendAP(res, DoorWatch.buildCollection(base, auth.site.slug));
 });
 
-router.post('/ap/users/:slug/uploadMedia', (req, res) => {
+router.post('/ap/users/:slug/uploadMedia', (req, res, next) => {
   const auth = OAuth.verifyBearer(req.headers.authorization, OAuth.needFor(req));
   if (!auth || auth.site.slug !== req.params.slug) return res.status(403).end();
   apMediaUpload.single('file')(req, res, (err) => {
@@ -1364,6 +1372,17 @@ router.post('/ap/users/:slug/uploadMedia', (req, res) => {
     if (req.file.size > maxBytes) {
       try { fs.unlinkSync(req.file.path); } catch { /* best effort */ }
       return res.status(413).json({ error: 'File too large', limit: maxBytes });
+    }
+    if (papEnabled()) {
+      if (papSiteSuspended(auth.site.slug)) {
+        try { fs.unlinkSync(req.file.path); } catch { /* best effort */ }
+        return res.status(403).json({ error: 'account_suspended' });
+      }
+      try { recordPapMediaOwner('reply-media/' + req.file.filename, auth.user.id); }
+      catch (error) {
+        try { fs.unlinkSync(req.file.path); } catch { /* best effort */ }
+        return next(error);
+      }
     }
     // A video gets a poster frame next to it (shaer-zowq), best-effort and
     // out of band: ffmpeg pulls one frame at 1s into <name>.poster.jpg. On a
@@ -1433,16 +1452,16 @@ router.get('/ap/users/:slug/followers', (req, res) => {
   const site = owner ? auth.site : publicSite(req.params.slug);
   if (!site) return res.status(404).end();
   if (owner) {
-    const uris = db.prepare('SELECT actor_uri FROM ap_followers WHERE slug = ? ORDER BY created_at').all(site.slug).map((r) => r.actor_uri);
+    const uris = db.prepare(`SELECT actor_uri FROM ap_followers f WHERE slug = ? AND ${papActorVisible('f.actor_uri')} ORDER BY created_at`).all(site.slug).map((r) => r.actor_uri);
     // Default = bare references; enrich only when the client asks (FEP-9876).
     const enrich = wantsEnriched(req, res);
     const items = enrich ? uris.map((u) => AP.buildActorRef(site.slug, u)) : uris;
     // Wie naam en avatar vraagt, krijgt wat er staat -- en daarna worden oude
     // rijen op de achtergrond ververst (shaer-xc4g), hooguit eens per uur.
     if (enrich) AP.refreshStaleDisplaysSoon(site.slug);
-    return AP.sendAP(res, AP.buildFollowers(baseUrl(req), site, items.length, items, { page: paginaNr(req) }));
+    return AP.sendAP(res, AP.buildFollowers(baseUrl(req), site, items.length, items, { page: paginaNr(req) }), 'private, no-store');
   }
-  const n = db.prepare('SELECT COUNT(*) n FROM ap_followers WHERE slug = ?').get(site.slug).n;
+  const n = db.prepare(`SELECT COUNT(*) n FROM ap_followers f WHERE slug = ? AND ${papActorVisible('f.actor_uri')}`).get(site.slug).n;
   AP.sendAP(res, AP.buildFollowers(baseUrl(req), site, n, null, { page: paginaNr(req) }));
 });
 
@@ -1467,14 +1486,14 @@ router.get('/ap/users/:slug/following', (req, res) => {
     const enrich = wantsEnriched(req, res);   // FEP-9876 opt-in
     let items = [];
     try {
-      const uris = db.prepare("SELECT actor_uri FROM ap_following WHERE slug = ? AND status = 'accepted' ORDER BY created_at").all(site.slug).map((r) => r.actor_uri);
+      const uris = db.prepare(`SELECT actor_uri FROM ap_following f WHERE slug = ? AND status = 'accepted' AND ${papActorVisible('f.actor_uri')} ORDER BY created_at`).all(site.slug).map((r) => r.actor_uri);
       items = enrich ? uris.map((u) => AP.buildActorRef(site.slug, u)) : uris;
       if (enrich) AP.refreshStaleDisplaysSoon(site.slug);   // shaer-xc4g
     } catch { /* table may not exist */ }
-    return AP.sendAP(res, AP.buildFollowing(baseUrl(req), site, items.length, items, { page: paginaNr(req) }));
+    return AP.sendAP(res, AP.buildFollowing(baseUrl(req), site, items.length, items, { page: paginaNr(req) }), 'private, no-store');
   }
   let n = 0;
-  try { n = db.prepare("SELECT COUNT(*) n FROM ap_following WHERE slug = ? AND status = 'accepted'").get(site.slug).n; } catch { /* table may not exist */ }
+  try { n = db.prepare(`SELECT COUNT(*) n FROM ap_following f WHERE slug = ? AND status = 'accepted' AND ${papActorVisible('f.actor_uri')}`).get(site.slug).n; } catch { /* table may not exist */ }
   AP.sendAP(res, AP.buildFollowing(baseUrl(req), site, n, null, { page: paginaNr(req) }));
 });
 
@@ -1661,6 +1680,8 @@ router.get('/ap/users/:slug/playlists/:id', async (req, res) => {
 
 // ── Note ──────────────────────────────────────────────────────────
 router.get('/ap/notes/:id', async (req, res) => {
+  if (papEnabled()) res.set('Cache-Control', 'no-store');
+  if (papNoteSuspended(req.params.id)) return res.status(404).end();
   // No fan_only filter in the SELECT anymore: a friends-only post is not
   // absent, it is GATED. The old route hid it from EVERYONE, also from the
   // follower whose friendship earns it — so the signed resolution the reply
@@ -1702,7 +1723,7 @@ router.get('/ap/notes/:id', async (req, res) => {
     // 404 als bij een id dat niet bestaat, en ook geen doorverwijzing naar de
     // ouder.
     const rij = AP.getSentRow(req.params.id);
-    if (!rij) return res.status(404).end();
+    if (!rij || papSiteSuspended(rij.site_slug)) return res.status(404).end();
     if (rij.visibility === 'direct' || rij.visibility === 'friends') {
       try {
         const eigen = OAuth.verifyBearer(req.headers.authorization, OAuth.needFor(req));
@@ -1723,7 +1744,7 @@ router.get('/ap/notes/:id', async (req, res) => {
     return AP.sendAP(res, { '@context': AP.AP_CONTEXT, ...note });
   }
   const site = db.prepare('SELECT * FROM sites WHERE id = ?').get(post.site_id);
-  if (!site) return res.status(404).end();
+  if (!site || papSiteSuspended(site.slug)) return res.status(404).end();
   const note = AP.buildNote(baseUrl(req), site, post);
   if (!papEnabled() && !AP.apWants(req)) {
     // A browser hit a post's AP note URL → send them to the human post page
@@ -1860,6 +1881,7 @@ router.get('/ap/users/:slug/object', async (req, res) => {
 
 router.get('/ap/notes/:id/replies', (req, res) => {
   const base = baseUrl(req);
+  if (papNoteSuspended(req.params.id)) return res.set('Cache-Control', 'no-store').sendStatus(404);
   const items = AP.getReplyUris(base, req.params.id);
   AP.sendAP(res, AP.pagedCollection(`${base}/ap/notes/${req.params.id}/replies`, items));
 });
@@ -1873,8 +1895,8 @@ router.get('/.well-known/nodeinfo', (req, res) => {
 router.get('/nodeinfo/2.1', (req, res) => {
   let users = 0; let posts = 0;
   // "users" = public AP actors (sites), not the admin/member account rows.
-  try { users = db.prepare('SELECT COUNT(*) c FROM sites WHERE (is_public IS NULL OR is_public = 1)').get().c; } catch { /* */ }
-  try { posts = db.prepare("SELECT COUNT(*) c FROM posts WHERE status = 'published'").get().c; } catch { /* */ }
+  try { users = db.prepare(`SELECT COUNT(*) c FROM sites s WHERE (is_public IS NULL OR is_public = 1) AND ${papSiteVisible('s.slug')}`).get().c; } catch { /* */ }
+  try { posts = db.prepare(`SELECT COUNT(*) c FROM posts p JOIN sites s ON s.id = p.site_id WHERE p.status = 'published' AND ${papSiteVisible('s.slug')}`).get().c; } catch { /* */ }
   res.type('application/json; charset=utf-8');
   res.set('Cache-Control', 'public, max-age=600');
   res.send(JSON.stringify({

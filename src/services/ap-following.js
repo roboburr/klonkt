@@ -14,6 +14,7 @@
  */
 import db from '../config/database.js';
 import * as Guardianship from './guardianship/index.js';
+import { papActorVisible } from './PapAccounts.js';
 import { safeUrl, actorId, AP_CONTEXT } from './ap-core.js';
 import { safeFetch, signedGetJson, fetchActor, getOrCreateKeys, deliverWithRetry } from './ap-transport.js';
 
@@ -55,7 +56,8 @@ export function fwStmts() {
     _accFwByActor = db.prepare("UPDATE ap_following SET status = 'accepted' WHERE slug = ? AND actor_uri = ? AND status = 'pending'");
     _oneFw = db.prepare('SELECT * FROM ap_following WHERE slug = ? AND actor_uri = ?');
     _setAB = db.prepare('UPDATE ap_following SET auto_boost = ? WHERE slug = ? AND actor_uri = ?');
-    _sentFw = db.prepare("SELECT * FROM ap_following WHERE slug = ? AND status = 'pending' AND follow_id IS NOT NULL ORDER BY created_at DESC");
+    _sentFw = db.prepare(`SELECT * FROM ap_following f WHERE slug = ? AND status = 'pending' AND follow_id IS NOT NULL
+      AND ${papActorVisible('f.actor_uri')} ORDER BY created_at DESC`);
     _deleteSentFw = db.prepare("DELETE FROM ap_following WHERE slug = ? AND actor_uri = ? AND follow_id = ? AND status = 'pending'");
   }
   return { ins: _insFw, del: _delFw, list: _listFw, acc: _accFw, accByActor: _accFwByActor, one: _oneFw, setAB: _setAB };

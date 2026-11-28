@@ -8,6 +8,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import Database from 'better-sqlite3';
 
 const publicAudience = 'https://www.w3.org/ns/activitystreams#Public';
 const apType = 'application/activity+json';
@@ -481,6 +482,12 @@ test('PAP serves public Notes and media while the website is management-only', {
   assert.ok(modId);
   const roleUrl = `/admin/users/${modId}/moderator`;
   assert.equal((await form(roleUrl, { moderator: '1' }, admin)).status, 404);
+  const modSuspension = `/admin/users/${modId}/suspension`;
+  assert.equal((await form(modSuspension, { action: 'suspend' }, admin)).status, 303);
+  assert.equal((await form(`/admin/accounts/${modId}/review`, { status: 'approved' }, admin)).status, 404);
+  assert.equal((await request('/ap/users/mod', { headers: remote })).status, 404);
+  assert.equal((await form(modSuspension, { action: 'restore' }, admin)).status, 303);
+  assert.match(await (await request('/admin/accounts', { headers: admin })).text(), /mod@example\.test/);
   assert.equal((await form(`/admin/accounts/${modId}/review`, { status: 'approved' }, admin)).status, 303);
   const modSignIn = await form('/auth/login', { username: 'mod', password });
   const moderator = { Cookie: modSignIn.headers.get('set-cookie').split(';')[0] };
@@ -501,6 +508,79 @@ test('PAP serves public Notes and media while the website is management-only', {
   assert.equal((await form('/admin/accounts', modAccount, moderator)).status, 403);
   assert.equal((await request('/admin/community', { method: 'POST', headers: moderator, body: community })).status, 403);
   assert.equal((await form('/admin/reports/2/review', { seen: '1' }, moderator)).status, 404);
+
+  const aliceSuspension = review.replace('/accounts/', '/users/').replace('/review', '/suspension');
+  const adminFollowers = async () => (await (await request(adminGrant.actor + '/followers', { headers: adminAuth })).json()).orderedItems;
+  assert.ok((await adminFollowers()).includes(actor.id));
+  assert.match(await (await request('/admin/users', { headers: admin })).text(), /aria-label="Suspend alice"/);
+  assert.equal((await form(aliceSuspension, { action: 'suspend' }, moderator)).status, 403);
+  assert.equal((await form(aliceSuspension, { action: 'anything' }, admin)).status, 400);
+  const lookup = new Database(database, { readonly: true });
+  const adminId = lookup.prepare("SELECT id FROM users WHERE username = 'admin'").get().id;
+  lookup.close();
+  assert.equal((await form(`/admin/users/${adminId}/suspension`, { action: 'suspend' }, admin)).status, 403);
+
+  const adminFollow = await send(adminOutbox, { type: 'Follow', object: actor.id }, adminAuth);
+  assert.equal(adminFollow.status, 202);
+  assert.equal((await send(actor.outbox, reviewActivity('Accept', (await adminFollow.json()).id), auth)).status, 202);
+  const fixturePost = await send(actor.outbox, { type: 'Note', to: [publicAudience], content: 'Suspension test post' }, auth);
+  assert.equal(fixturePost.status, 201);
+  const fixtureNote = fixturePost.headers.get('location');
+  const adminInbox = adminGrant.actor + '/inbox';
+  const readAdminFeed = async (query = '') => (await (await request(adminInbox + query, { headers: adminAuth })).json());
+  const includesFixture = (feed) => feed.orderedItems.some(({ object }) => object.id === fixtureNote);
+  let beforeSuspension;
+  for (let attempt = 0; attempt < 30; attempt++) {
+    beforeSuspension = await readAdminFeed();
+    if (includesFixture(beforeSuspension)) break;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  assert.ok(includesFixture(beforeSuspension), log);
+  const deltaFrom = (feed) => '?' + new URLSearchParams({ since: feed['shaer:cursor'], changes: '1' });
+  const unusedCode = (await oauthCallback(await form('/oauth/authorize', grant, alice))).get('code');
+  assert.ok(unusedCode);
+
+  assert.equal((await form(aliceSuspension, { action: 'suspend' }, admin)).status, 303);
+  assert.match(await (await request('/admin/users', { headers: admin })).text(), /aria-label="Restore alice"/);
+  assert.equal((await request('/account', { headers: alice })).status, 302);
+  const suspendedLogin = await form('/auth/login', { username: 'alice', password });
+  assert.equal(suspendedLogin.status, 403);
+  assert.match(await suspendedLogin.text(), /account is suspended/i);
+  for (const url of [actor.id, actor.outbox, actor.followers, actor.inbox, noteUrl, noteUrl + '/replies', attachment.url,
+    `/media/thumb/128/${attachment.url.slice('/media/'.length)}`, '/.well-known/webfinger?' + new URLSearchParams({ resource: `acct:alice@127.0.0.1:${port}` })]) {
+    assert.equal((await request(url, { headers: remote })).status, 404, url);
+  }
+  const blockedWrite = await send(actor.outbox, { type: 'Note', to: [publicAudience], content: 'Cannot be published' }, auth);
+  assert.equal(blockedWrite.status, 403);
+  assert.equal((await blockedWrite.json()).error, 'account_suspended');
+  assert.equal((await request(actor.inbox, { headers: auth })).status, 403);
+  assert.equal((await request(actor.endpoints.uploadMedia, { method: 'POST', headers: auth })).status, 403);
+  assert.equal((await signedActivity(actor.inbox, peerKeyId, privateKey, {
+    id: peerActor + '#follow-suspended', type: 'Follow', actor: peerActor, object: actor.id,
+  })).status, 404);
+  assert.equal((await signedActivity(base + '/ap/inbox', peerKeyId, privateKey, {
+    id: peerActor + '#shared-follow-suspended', type: 'Follow', actor: peerActor, object: actor.id,
+  })).status, 404);
+  assert.ok(!(await adminFollowers()).includes(actor.id));
+  const duringSuspension = await readAdminFeed(deltaFrom(beforeSuspension));
+  assert.equal(duringSuspension.type, 'OrderedCollection');
+  assert.ok(!includesFixture(duringSuspension));
+
+  assert.equal((await form(aliceSuspension, { action: 'restore' }, admin)).status, 303);
+  assert.equal((await request(actor.id, { headers: remote })).status, 200);
+  assert.equal((await request(noteUrl, { headers: remote })).status, 200);
+  assert.equal((await request(attachment.url)).status, 200);
+  assert.equal((await request(actor.inbox, { headers: auth })).status, 200);
+  const staleToken = await form('/oauth/token', {
+    grant_type: 'authorization_code', client_id: clientId, code: unusedCode, redirect_uri: redirectUri, code_verifier: verifier,
+  });
+  assert.equal(staleToken.status, 400);
+  assert.equal((await staleToken.json()).error, 'invalid_grant');
+  assert.ok((await adminFollowers()).includes(actor.id));
+  assert.ok(includesFixture(await readAdminFeed(deltaFrom(duringSuspension))));
+  const restoredLogin = await form('/auth/login', { username: 'alice', password });
+  assert.equal(restoredLogin.status, 302);
+  alice.Cookie = restoredLogin.headers.get('set-cookie').split(';')[0];
 
   const cacheDir = path.join(root, 'media', '.thumbs');
   await mkdir(cacheDir, { recursive: true });

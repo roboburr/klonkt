@@ -30,7 +30,8 @@ import { SUPPORTED } from '../services/i18n.js';
 import { mediaDir } from '../config/paths.js';
 import { papEnabled } from '../config/features.js';
 import { decideOwnerFollowRequest, deliverActorUpdate, listOwnerFollowRequests, listSentFollowRequests, retractFollowRequest } from '../services/ActivityPubService.js';
-import { canFederate } from '../services/PapAccounts.js';
+import { canFederate, papAccountSuspended } from '../services/PapAccounts.js';
+import { recordPapMediaOwner } from '../services/PapStorage.js';
 import papActorRoutes, { actorSettings } from './pap-actor.js';
 
 const AVATAR_DIR = mediaDir('AVATAR_PATH', 'avatars');
@@ -62,7 +63,7 @@ const router = express.Router();
 if (papEnabled()) router.use('/actor', papActorRoutes);
 
 function announceActor(site) {
-  const user = db.prepare('SELECT pap_status FROM users WHERE id = ?').get(site.owner_id);
+  const user = db.prepare('SELECT pap_status, pap_suspended_at FROM users WHERE id = ?').get(site.owner_id);
   if (canFederate(user)) deliverActorUpdate(db.prepare('SELECT * FROM sites WHERE id = ?').get(site.id)).catch(() => {});
 }
 
@@ -103,7 +104,7 @@ router.get('/', requireAuth, (req, res) => {
 
 if (papEnabled()) router.post('/follow-requests', requireAuth, async (req, res, next) => {
   const site = ownedSite(req.session.user);
-  if (!canFederate(db.prepare('SELECT pap_status FROM users WHERE id = ?').get(req.session.user.id))) return res.sendStatus(403);
+  if (!canFederate(db.prepare('SELECT pap_status, pap_suspended_at FROM users WHERE id = ?').get(req.session.user.id))) return res.sendStatus(403);
   if (site?.owner_id !== req.session.user.id) return res.sendStatus(403);
   try {
     const result = await decideOwnerFollowRequest(site, req.body.id, req.body.decision);
@@ -274,7 +275,7 @@ router.post('/password', requireAuth, (req, res) => {
 });
 
 // ==================== UPLOAD AVATAR ====================
-router.post('/avatar', requireAuth, (req, res) => {
+router.post('/avatar', requireAuth, (req, res, next) => {
   const site = papEnabled() ? ownedSite(req.session.user) : null;
   if (papEnabled() && site?.owner_id !== req.session.user.id) return res.sendStatus(403);
   avatarUpload.single('avatar')(req, res, (err) => {
@@ -285,8 +286,18 @@ router.post('/avatar', requireAuth, (req, res) => {
       return res.redirect('/account?error=' + encodeURIComponent('No file uploaded'));
     }
 
-    const url = `/media/avatars/${toWebp(req.file)}`;
+    if (site && papAccountSuspended(req.session.user.id)) {
+      try { fs.unlinkSync(req.file.path); } catch { /* best effort */ }
+      return res.sendStatus(403);
+    }
+    const relativePath = `avatars/${toWebp(req.file)}`;
+    const url = `/media/${relativePath}`;
     if (site) {
+      try { recordPapMediaOwner(relativePath, req.session.user.id); }
+      catch (error) {
+        try { fs.unlinkSync(path.join(AVATAR_DIR, path.basename(relativePath))); } catch { /* best effort */ }
+        return next(error);
+      }
       db.prepare('UPDATE sites SET profile_photo = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?').run(url, site.id);
       announceActor(site);
       return res.redirect('/account#actor');

@@ -13,6 +13,7 @@
  * wireTimeline, hetzelfde injectiepatroon als guardianship en ap-c2s.
  */
 import db, { isoSql, NU_ISO } from '../config/database.js';
+import { papActorVisible } from './PapAccounts.js';
 
 // De helper woont sinds shaer-a937 in config/database.js: elke plek die
 // sorteert had hem nodig, en twee kopieen van dezelfde regel lopen uit elkaar.
@@ -32,7 +33,8 @@ export function tlStmts() {
     // visibility als laatste (shaer-7jkp): wat de afzender ervan zei, zodat
     // de openbare Cirkel geen vriendenpost van een ander laat zien.
     _insTl = db.prepare(`INSERT OR IGNORE INTO ap_timeline (id, slug, author_uri, author_name, author_handle, author_icon, author_url, content, url, published, media_json, nsfw, cw, visibility, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,${NU_ISO})`);
-    _listTl = db.prepare(`SELECT * FROM ap_timeline WHERE slug = ? ORDER BY ${STEMPEL('COALESCE(published, created_at)')} DESC LIMIT ? OFFSET ?`);
+    _listTl = db.prepare(`SELECT * FROM ap_timeline t WHERE slug = ? AND ${papActorVisible('t.author_uri')}
+      ORDER BY ${STEMPEL('COALESCE(published, created_at)')} DESC LIMIT ? OFFSET ?`);
     _delTl = db.prepare('DELETE FROM ap_timeline WHERE id = ?');
   }
   return { ins: _insTl, list: _listTl, del: _delTl };
@@ -95,7 +97,7 @@ export function replyRowsByUri(slug, uris) {
     return db.prepare(`SELECT ${REPLY_COLUMNS} FROM ap_interactions i
                         JOIN posts p ON p.id = i.post_id
                         JOIN sites s ON s.id = p.site_id
-                       WHERE s.slug = ? AND i.kind = 'reply' AND i.object_uri IN (${holes})`)
+                       WHERE s.slug = ? AND i.kind = 'reply' AND i.object_uri IN (${holes}) AND ${papActorVisible('i.actor_uri')}`)
       .all(slug, ...list);
   } catch { return []; }
 }
@@ -106,7 +108,7 @@ export function timelineRowsByIds(slug, ids) {
   if (!list.length) return [];
   try {
     const holes = list.map(() => '?').join(',');
-    const rows = db.prepare(`SELECT * FROM ap_timeline WHERE slug = ? AND id IN (${holes})`).all(slug, ...list);
+    const rows = db.prepare(`SELECT * FROM ap_timeline t WHERE slug = ? AND id IN (${holes}) AND ${papActorVisible('t.author_uri')}`).all(slug, ...list);
     const reacties = getReactionsFor(slug, rows.map((r) => r.id));
     for (const r of rows) {
       const x = reacties.get(r.id);
@@ -124,7 +126,7 @@ export function getReplyMessages(slug, limit) {
       FROM ap_interactions i
       JOIN posts p ON p.id = i.post_id
       JOIN sites s ON s.id = p.site_id
-      WHERE s.slug = ? AND i.kind = 'reply'
+      WHERE s.slug = ? AND i.kind = 'reply' AND ${papActorVisible('i.actor_uri')}
       ORDER BY ${STEMPEL('COALESCE(i.published, i.created_at)')} DESC LIMIT ?`).all(slug, limit || 60);
   } catch { return []; }
 }
@@ -264,7 +266,7 @@ const CONVERSATION_UNION = `
          ${STEMPEL('COALESCE(m.published, m.created_at)')} AS stamp,
          'in' AS direction, m.object_uri AS ref
     FROM ap_mentions m
-   WHERE m.slug = @slug AND m.actor_uri IS NOT NULL AND m.actor_uri <> ''
+   WHERE m.slug = @slug AND m.actor_uri IS NOT NULL AND m.actor_uri <> '' AND ${papActorVisible('m.actor_uri')}
   UNION ALL
   SELECT o.conv AS other, ${STEMPEL('o.created_at')} AS stamp,
          'out' AS direction, o.id AS ref
@@ -373,16 +375,16 @@ export function conversationHistory(slug, other, { before = null, limit = 60 } =
  */
 const INBOX_UNION = `
   SELECT 'timeline' AS leg, t.id AS ref, ${STEMPEL('COALESCE(t.published, t.created_at)')} AS stamp
-    FROM ap_timeline t WHERE t.slug = @slug
+    FROM ap_timeline t WHERE t.slug = @slug AND ${papActorVisible('t.author_uri')}
   UNION ALL
   SELECT 'message', m.object_uri, ${STEMPEL('COALESCE(m.published, m.created_at)')}
     FROM ap_mentions m
-   WHERE m.slug = @slug
+   WHERE m.slug = @slug AND ${papActorVisible('m.actor_uri')}
      AND NOT EXISTS (SELECT 1 FROM ap_timeline t WHERE t.slug = m.slug AND t.id = m.object_uri)
   UNION ALL
   SELECT 'reply', i.object_uri, ${STEMPEL('COALESCE(i.published, i.created_at)')}
     FROM ap_interactions i JOIN posts p ON p.id = i.post_id JOIN sites s ON s.id = p.site_id
-   WHERE s.slug = @slug AND i.kind = 'reply'
+   WHERE s.slug = @slug AND i.kind = 'reply' AND ${papActorVisible('i.actor_uri')}
   UNION ALL
   SELECT 'sent', o.id, ${STEMPEL('o.created_at')}
     FROM ap_outbox o WHERE o.site_slug = @slug`;
@@ -415,14 +417,14 @@ export function inboxPage(slug, { before = null, limit = 60 } = {}) {
  */
 export function inboxRandomPage(slug, { limit = 60, rnd = Math.random } = {}) {
   try {
-    const { n } = db.prepare('SELECT COUNT(*) AS n FROM ap_timeline WHERE slug = ?').get(slug);
+    const { n } = db.prepare(`SELECT COUNT(*) AS n FROM ap_timeline t WHERE slug = ? AND ${papActorVisible('t.author_uri')}`).get(slug);
     const k = n ? Math.min(Math.floor(rnd() * n), n - 1) : 0;
     if (k === 0) return { ...inboxPage(slug, { limit }), start: null };
     // De rij er net boven: de pagina begint direct daaronder, met het anker
     // als eerste post. Zelfde stempel en volgorde als de unie.
     const boven = db.prepare(`
       SELECT id AS ref, ${STEMPEL('COALESCE(published, created_at)')} AS stamp
-        FROM ap_timeline WHERE slug = ?
+        FROM ap_timeline t WHERE slug = ? AND ${papActorVisible('t.author_uri')}
        ORDER BY stamp DESC, ref DESC LIMIT 1 OFFSET ?`).get(slug, k - 1);
     const start = cursorOf(boven);
     return { ...inboxPage(slug, { before: start, limit }), start };
@@ -444,7 +446,7 @@ export function messageRowsByUri(slug, uris) {
   try {
     const gaten = lijst.map(() => '?').join(',');
     return db.prepare(`SELECT ${MESSAGE_COLUMNS} FROM ap_mentions m
-                        WHERE m.slug = ? AND m.object_uri IN (${gaten})`).all(slug, ...lijst);
+                        WHERE m.slug = ? AND m.object_uri IN (${gaten}) AND ${papActorVisible('m.actor_uri')}`).all(slug, ...lijst);
   } catch { return []; }
 }
 
@@ -523,7 +525,7 @@ export function getDirectMessages(slug, limit) {
     return db.prepare(`
       SELECT ${MESSAGE_COLUMNS}
       FROM ap_mentions m
-      WHERE m.slug = ?
+      WHERE m.slug = ? AND ${papActorVisible('m.actor_uri')}
         AND NOT EXISTS (SELECT 1 FROM ap_timeline t WHERE t.slug = m.slug AND t.id = m.object_uri)
       ORDER BY ${STEMPEL('COALESCE(m.published, m.created_at)')} DESC LIMIT ?`).all(slug, limit || 60);
   } catch { return []; }

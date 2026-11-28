@@ -19,7 +19,7 @@ import { renderPage } from '../middleware/render.js';
 import PermissionsService from '../services/PermissionsService.js';
 import { apEnabled } from '../services/SettingsService.js';
 import { papEnabled } from '../config/features.js';
-import { enrollmentEnabled } from '../services/PapAccounts.js';
+import { enrollmentEnabled, papSiteSuspended } from '../services/PapAccounts.js';
 import { actorId } from '../services/ap-core.js';
 
 const router = express.Router();
@@ -146,7 +146,7 @@ router.get('/oauth/authorize', requireAuth, (req, res) => {
       try { slug = decodeURIComponent(expectedActor.slice(prefix.length)); } catch { /* Ongeldige actor-URL. */ }
     }
     const known = slug && db.prepare('SELECT 1 FROM sites WHERE slug = ? AND (COALESCE(is_public, 1) = 1 OR owner_id = ?)').get(slug, req.session.user.id);
-    if (!known || !returnTo || expectedActor !== actorId(base, slug)) {
+    if (!known || !returnTo || expectedActor !== actorId(base, slug) || papSiteSuspended(slug)) {
       return authError(res, redirect_uri, state, 'invalid_request', 'unknown account');
     }
     sites = sites.filter((site) => site.slug === slug);

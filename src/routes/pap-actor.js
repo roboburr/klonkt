@@ -24,7 +24,7 @@ function done(res, message, error = false) {
 }
 
 router.use(requireAuth, (req, res, next) => {
-  const user = db.prepare('SELECT pap_status FROM users WHERE id = ?').get(req.session.user.id);
+  const user = db.prepare('SELECT pap_status, pap_suspended_at FROM users WHERE id = ?').get(req.session.user.id);
   const site = db.prepare('SELECT * FROM sites WHERE owner_id = ? ORDER BY created_at LIMIT 1').get(req.session.user.id);
   if (!site) return res.sendStatus(404);
   if (req.method !== 'GET' && req.method !== 'HEAD' && !canFederate(user)) {
