@@ -76,6 +76,20 @@ export function wireInbox(deps) {
     refreshActorDisplay, ACTOR_TYPES } = deps);
 }
 
+export function plainModerationReason(content) {
+  if (typeof content !== 'string') return '';
+  const entities = { '&amp;': '&', '&lt;': '<', '&gt;': '>' };
+  return HtmlSanitizerService.toPlainText(content.replace(/<br\s*\/?>/gi, ' '))
+    .replace(/&(?:amp|lt|gt);/g, (entity) => entities[entity]).slice(0, 3000);
+}
+
+export function storeModerationReport(slug, reporterUri, reporter, reason, objectUris) {
+  const info = actorInfo(reporter, reporterUri);
+  db.prepare('INSERT INTO ap_reports (slug, actor_uri, actor_name, actor_handle, actor_icon, content, objects, created_at) VALUES (?,?,?,?,?,?,?,CURRENT_TIMESTAMP)')
+    .run(slug, reporterUri || null, info.name, info.handle, info.icon,
+      plainModerationReason(reason), JSON.stringify(objectUris.slice(0, 20)));
+}
+
 /**
  * Een DOORGESTUURDE activiteit alsnog verifiëren (shaer-s8k).
  *
@@ -482,10 +496,8 @@ export async function handleInbox(req, slugParam, preVerified = null) {
     }
     if (!targetSlug) return 202; // not about us / can't tell → drop
     // Flag is GATED, so `verified` is the signer's (reporter's) actor doc already.
-    const ai = actorInfo(verified || null, claimedActor);
     try {
-      db.prepare('INSERT INTO ap_reports (slug, actor_uri, actor_name, actor_handle, actor_icon, content, objects, created_at) VALUES (?,?,?,?,?,?,?,CURRENT_TIMESTAMP)')
-        .run(targetSlug, claimedActor || null, ai.name, ai.handle, ai.icon, HtmlSanitizerService.toPlainText(act.content || '').slice(0, 3000), JSON.stringify(objectUris.slice(0, 20)));
+      storeModerationReport(targetSlug, claimedActor, verified, act.content, objectUris);
       console.log('[AP] report received for', targetSlug, 'from', claimedActor);
     } catch { /* ignore */ }
     return 202;

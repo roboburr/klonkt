@@ -35,13 +35,13 @@ let proposeGate, deriveHandle, resolveRemoteNote, deliverReply, markRead,
   postIdFromNoteUrl, sendInteraction, setReaction, gateOutgoingFollow,
   followActor, unfollowActor, blockTarget, unblock, deliverDelete,
   deliverOutboxDelete, bakePostContent, bakePostContentWithMentions,
-  deliverCreate, decideOwnerFollowRequest, retractFollowRequest;
+  deliverCreate, decideOwnerFollowRequest, retractFollowRequest, reportPost;
 export function wireC2S(deps) {
   ({ proposeGate, deriveHandle, resolveRemoteNote, deliverReply, markRead,
     postIdFromNoteUrl, sendInteraction, setReaction, gateOutgoingFollow,
     followActor, unfollowActor, blockTarget, unblock, deliverDelete,
     deliverOutboxDelete, bakePostContent, bakePostContentWithMentions,
-    deliverCreate, decideOwnerFollowRequest, retractFollowRequest } = deps);
+    deliverCreate, decideOwnerFollowRequest, retractFollowRequest, reportPost } = deps);
 }
 
 // ── ActivityPub Client-to-Server: ingest an activity POSTed to the outbox ──
@@ -303,6 +303,14 @@ export async function ingestOutboxActivity(site, user, activity) {
         // Kennen we die note niet, dan is er niets gelezen om te onthouden.
         // Geen fout: een client mag best een oud bericht aanwijzen.
         return { status: uit ? 200 : 202 };
+      }
+      case 'Flag': {
+        const uri = c2sIdOf(object);
+        if (typeof uri !== 'string' || !/^https?:\/\//i.test(uri)
+          || (activity.content != null && typeof activity.content !== 'string')) {
+          return { status: 400, error: 'invalid_report' };
+        }
+        return await reportPost(site, uri, activity.content);
       }
       case 'Like':
       case 'Announce': {

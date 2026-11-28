@@ -114,7 +114,7 @@ export {
 };
 // Stap 9 (shaer-drc): de inbox woont in ap-inbox.js. De schakelkast krijgt
 // onderaan zijn vierendertig werktuigen via wireInbox.
-import { handleInbox, wireInbox } from './ap-inbox.js';
+import { handleInbox, plainModerationReason, storeModerationReport, wireInbox } from './ap-inbox.js';
 export { handleInbox };
 // Stap 10 (shaer-drc): de Cirkel woont in ap-cirkel.js. Geen wire: hij leest
 // alleen db.
@@ -4373,9 +4373,14 @@ export async function sendReport(site, { objectUri, actorUri, reason }) {
     else if (!targetActor) return { error: 'not_found' };
   }
   if (!targetActor || !/^https?:\/\//i.test(targetActor)) return { error: 'not_found' };
+  const { error } = await federateReport(site, base, targetActor, noteUri, reason);
+  return error ? { error } : { ok: true };
+}
+
+async function federateReport(site, base, targetActor, noteUri, reason) {
   const actor = await fetchActor(targetActor).catch(() => null);
   const inbox = actor && (actor.inbox || (actor.endpoints && actor.endpoints.sharedInbox)); // personal inbox → their moderators
-  if (!inbox) return { error: 'unreachable' };
+  if (!inbox) return { status: 502, error: 'unreachable' };
   const me = actorId(base, site.slug);
   const keys = getOrCreateKeys(site.slug);
   const object = [targetActor];
@@ -4389,8 +4394,43 @@ export async function sendReport(site, { objectUri, actorUri, reason }) {
     object, // [account, status?] — Mastodon's Flag shape
     to: [targetActor],
   };
-  deliverWithRetry(site.slug, inbox, flag, `${me}#main-key`, keys.private_pem);
-  return { ok: true };
+  const result = await deliverNowOrQueue(site.slug, inbox, flag, `${me}#main-key`, keys.private_pem);
+  if (result === 'cancelled') return { status: 403, error: 'account_suspended' };
+  return { status: 202, id: flag.id };
+}
+
+async function reportPost(site, uri, content) {
+  const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
+  const reporter = actorId(base, site.slug);
+  const reason = (content || '').slice(0, 16000);
+  const notFound = { status: 404, error: 'report_post_not_found' };
+  const ownPost = { status: 403, error: 'cannot_report_own_post' };
+  if (!asciiOrigin(uri)) return { status: 400, error: 'invalid_report' };
+
+  // Lokale posts komen meteen in dezelfde wachtrij als een gefedereerde Flag.
+  // Gebruik de auteur uit het bericht zelf en controleer eerst de leesrechten.
+  if (isOwnUrl(uri)) {
+    const id = canonicalLocalNoteId(base, uri);
+    if (!id) return notFound;
+    const post = db.prepare("SELECT * FROM posts WHERE id = ? AND status = 'published'").get(id);
+    if (!post) return notFound;
+    if (post.site_id === site.id) return ownPost;
+    const author = db.prepare('SELECT * FROM sites WHERE id = ?').get(post.site_id);
+    if (!author || papSiteSuspended(author.slug) || noteAudience(post) === 'direct'
+      || !mayReadNote(author, post, reporter)) return notFound;
+    storeModerationReport(author.slug, reporter, { preferredUsername: site.slug, name: site.title }, reason,
+      [actorId(base, author.slug), noteId(base, id)]);
+    return { status: 202 };
+  }
+
+  // Vraag een externe post op met de rechten van de melder, ook bij vriendenposts.
+  const note = await signedGetJson(site.slug, uri);
+  const noteUri = safeUrl(note?.id);
+  const author = safeUrl(actorUriOf(note?.attributedTo));
+  if (!asciiOrigin(noteUri) || isOwnUrl(noteUri) || !asciiOrigin(author)
+    || noteVisibility(note) === 'direct') return notFound;
+  if (isOwnUrl(author)) return author === reporter ? ownPost : notFound;
+  return federateReport(site, base, author, noteUri, escHtml(plainModerationReason(reason)));
 }
 
 export function isBlockedAny(actorUri) { return Blocklist.isBlockedAny(actorUri); }
@@ -4684,7 +4724,7 @@ wireC2S({
   postIdFromNoteUrl, sendInteraction, setReaction, gateOutgoingFollow,
   followActor, unfollowActor, blockTarget, unblock, deliverDelete,
   deliverOutboxDelete, bakePostContent, bakePostContentWithMentions,
-  deliverCreate, decideOwnerFollowRequest, retractFollowRequest,
+  deliverCreate, decideOwnerFollowRequest, retractFollowRequest, reportPost,
 });
 // En de tijdlijn-leeskant zijn ene werktuig (stap 5): liked/boosted komen
 // sinds stap 6 uit ap-reactions, maar de koppeling blijft HIER lopen -- twee

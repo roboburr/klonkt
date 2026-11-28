@@ -40,6 +40,7 @@ test('PAP serves public Notes and media while the website is management-only', {
   const base = `http://127.0.0.1:${port}`;
   const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
   const deliveries = [];
+  const remotePostReads = [];
   let destinationAliases = [];
   const peer = http.createServer(async (req, res) => {
     if (req.method === 'GET' && req.url === '/actor') {
@@ -48,6 +49,10 @@ test('PAP serves public Notes and media while the website is management-only', {
         id: peerActor, type: 'Person', preferredUsername: 'reader', inbox: peerInbox, alsoKnownAs: destinationAliases,
         publicKey: { id: peerKeyId, owner: peerActor, publicKeyPem: publicKey.export({ type: 'spki', format: 'pem' }) },
       }));
+    } else if (req.method === 'GET' && req.url === '/post') {
+      remotePostReads.push(req.headers.signature);
+      res.setHeader('content-type', apType);
+      res.end(JSON.stringify({ id: peerPost, type: 'Note', attributedTo: peerActor, to: [peerActor + '/followers'] }));
     } else if (req.method === 'POST' && req.url === '/inbox') {
       const body = [];
       for await (const chunk of req) body.push(chunk);
@@ -61,6 +66,7 @@ test('PAP serves public Notes and media while the website is management-only', {
   const peerHost = `127.0.0.1:${peer.address().port}`;
   const peerActor = `http://${peerHost}/actor`;
   const peerInbox = `http://${peerHost}/inbox`;
+  const peerPost = `http://${peerHost}/post`;
   const peerKeyId = peerActor + '#main-key';
   const child = spawn(process.execPath, ['src/server-pap.js'], {
     env: {
@@ -351,6 +357,7 @@ test('PAP serves public Notes and media while the website is management-only', {
   assert.notEqual(pendingFollowId, webSentId);
   assert.equal((await send(actor.outbox, retract(webSentId), auth)).status, 404);
   assert.equal((await send(actor.outbox, { type: 'Announce', object: publicPost.headers.get('location') }, auth)).status, 403);
+  assert.equal((await send(actor.outbox, { type: 'Flag', object: publicPost.headers.get('location') }, auth)).status, 403);
   const reviewFollow = await (await request('/account', { headers: admin })).text();
   assert.ok(reviewFollow.includes(`name="id" value="${pendingFollowId}"`), log);
   assert.match(reviewFollow, /value="approve"/);
@@ -474,6 +481,35 @@ test('PAP serves public Notes and media while the website is management-only', {
   });
   assert.equal(accountOnlyFlag.status, 202);
   assert.match(await (await request('/admin/reports', { headers: admin })).text(), /Account-only report/);
+
+  const flag = (object, content) => ({ type: 'Flag', object, content, actor: peerActor, to: [publicAudience] });
+  assert.equal((await send(adminOutbox, flag(noteUrl))).status, 401);
+  assert.equal((await send(actor.outbox, flag(noteUrl), auth)).status, 403);
+  assert.equal((await send(adminOutbox, flag(privatePost.headers.get('location')), adminAuth)).status, 404);
+  assert.equal((await send(adminOutbox, flag('file:///etc/passwd'), adminAuth)).status, 400);
+  const localFlag = await send(adminOutbox, flag(noteUrl, 'Review &lt;this&gt;<br>please.<script>ignore</script>'), adminAuth);
+  assert.equal(localFlag.status, 202, log);
+  const localReport = new Database(database, { readonly: true });
+  try {
+    const row = localReport.prepare('SELECT * FROM ap_reports WHERE id = 3').get();
+    assert.equal(row.slug, 'alice');
+    assert.equal(row.actor_uri, adminGrant.actor);
+    assert.equal(row.content, 'Review <this> please.');
+    assert.deepEqual(JSON.parse(row.objects), [actor.id, noteUrl]);
+  } finally {
+    localReport.close();
+  }
+  assert.ok(!deliveries.some(({ activity }) => activity.type === 'Flag'));
+  assert.match(await (await request('/admin/reports', { headers: admin })).text(), /Review &lt;this&gt; please\./);
+  const remoteFlag = await send(adminOutbox, flag(peerPost, 'Review &amp; follow up'), adminAuth);
+  assert.equal(remoteFlag.status, 202, log);
+  assert.match(remotePostReads[0], /keyId="[^"]+\/ap\/users\/admin#main-key"/);
+  const sentFlag = deliveries.find(({ activity }) => activity.type === 'Flag');
+  assert.match(sentFlag.signature, /signature="/);
+  assert.equal(sentFlag.activity.actor, adminGrant.actor);
+  assert.deepEqual(sentFlag.activity.object, [peerActor, peerPost]);
+  assert.deepEqual(sentFlag.activity.to, [peerActor]);
+  assert.equal(sentFlag.activity.content, 'Review &amp; follow up');
 
   const modAccount = { username: 'mod', email: 'mod@example.test', password };
   assert.equal((await form('/admin/accounts', modAccount, admin)).status, 303);
