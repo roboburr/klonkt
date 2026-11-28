@@ -3,14 +3,16 @@ import multer from 'multer';
 import db from '../config/database.js';
 import { requireAuth } from '../middleware/auth.js';
 import { renderPage } from '../middleware/render.js';
-import { createPendingAccount, papManagementRoleFor, setPapAccountSuspended } from '../services/PapAccounts.js';
-import { moderateReportedPost, moderationPreview, reportTargets } from '../services/PapModeration.js';
+import { createPendingAccount, papManagementRoleFor, reviewPapAccount, setPapAccountSuspended, setPapModerator } from '../services/PapAccounts.js';
+import { auditActionLabels, readPapAudit } from '../services/PapAudit.js';
+import { moderateReportedPost, moderationPreview, reportTargets, setPapReportReviewed } from '../services/PapModeration.js';
 import { clearPapThumbnails, papStorageUsage } from '../services/PapStorage.js';
 import { getPapCommunity, savePapCommunity } from '../services/PapCommunity.js';
 
 const router = express.Router();
 const tabs = [
   ['accounts', 'Account review queue'], ['reports', 'Flagged posts'], ['users', 'User list'],
+  ['audit', 'Audit log'],
   ['storage', 'Storage management'], ['community', 'Community'], ['stats', 'Stats'], ['updates', 'Updates'], ['manual', 'Manual'],
 ];
 const uploadGraphic = multer({ limits: { fileSize: 5 * 1024 * 1024, fieldSize: 24 * 1024, parts: 8 } }).single('graphic');
@@ -51,7 +53,7 @@ function showUsers(req, res, error = null) {
 router.get('/users', administrator, (req, res) => showUsers(req, res));
 
 router.post('/accounts', administrator, (req, res) => {
-  const result = createPendingAccount(req.body);
+  const result = createPendingAccount(req.body, req.session.user.id);
   if (result.error) return showUsers(req, res.status(result.status), result.error);
   res.redirect(303, '/admin/accounts');
 });
@@ -59,25 +61,21 @@ router.post('/accounts', administrator, (req, res) => {
 router.post('/accounts/:id/review', administrator, (req, res) => {
   const { status } = req.body;
   if (!['approved', 'rejected'].includes(status)) return res.sendStatus(400);
-  const updated = db.prepare("UPDATE users SET pap_status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND pap_status = 'pending' AND pap_suspended_at IS NULL")
-    .run(status, req.params.id);
-  if (!updated.changes) return res.sendStatus(404);
+  if (!reviewPapAccount.immediate(req.params.id, status, req.session.user.id)) return res.sendStatus(404);
   res.redirect(303, '/admin/accounts');
 });
 
 router.post('/users/:id/moderator', administrator, (req, res) => {
   const { moderator } = req.body;
   if (moderator !== '0' && moderator !== '1') return res.sendStatus(400);
-  const updated = db.prepare(`UPDATE users SET pap_moderator = ?, updated_at = CURRENT_TIMESTAMP
-    WHERE id = ? AND role = 'member' AND pap_status = 'approved' AND pap_suspended_at IS NULL AND NOT COALESCE(readonly, 0)`).run(Number(moderator), req.params.id);
-  if (!updated.changes) return res.sendStatus(404);
+  if (!setPapModerator.immediate(req.params.id, moderator === '1', req.session.user.id)) return res.sendStatus(404);
   res.redirect(303, '/admin/users');
 });
 
 router.post('/users/:id/suspension', administrator, (req, res) => {
   const { action } = req.body;
   if (action !== 'suspend' && action !== 'restore') return res.sendStatus(400);
-  const status = setPapAccountSuspended.immediate(req.params.id, action === 'suspend');
+  const status = setPapAccountSuspended.immediate(req.params.id, action === 'suspend', req.session.user.id);
   return status === 303 ? res.redirect(303, '/admin/users') : res.sendStatus(status);
 });
 
@@ -106,7 +104,7 @@ router.post('/reports/:id/review', (req, res) => {
   if (seen !== '0' && seen !== '1') return res.sendStatus(400);
   const report = db.prepare('SELECT * FROM ap_reports WHERE id = ?').get(req.params.id);
   if (!report || (res.locals.managementRole === 'moderator' && !reportTargets(report, baseUrl(req)).length)) return res.sendStatus(404);
-  db.prepare('UPDATE ap_reports SET seen = ? WHERE id = ?').run(Number(seen), report.id);
+  setPapReportReviewed.immediate(report.id, seen === '1', req.session.user.id);
   res.redirect(303, '/admin/reports');
 });
 
@@ -122,6 +120,19 @@ router.post('/reports/:id/posts/:postId', (req, res) => {
   if (target.post.status !== 'published' && action !== 'delete') return res.sendStatus(409);
   moderateReportedPost(target, report, req.session.user.id, action, warning);
   res.redirect(303, `/admin/reports#report-${report.id}`);
+});
+
+router.get('/audit', administrator, (req, res) => {
+  const page = readPapAudit(req.query);
+  if (!page) return res.sendStatus(400);
+  const latest = new URLSearchParams(page.auditCategory ? { category: page.auditCategory } : {});
+  const older = new URLSearchParams(latest);
+  if (page.auditBefore) older.set('before', page.auditBefore);
+  return show(req, res, 'audit', {
+    ...page, auditActionLabels,
+    auditLatestUrl: page.auditPaginated ? '/admin/audit' + (latest.size ? '?' + latest : '') : null,
+    auditOlderUrl: page.auditBefore ? '/admin/audit?' + older : null,
+  });
 });
 
 router.get('/storage', administrator, async (req, res, next) => {

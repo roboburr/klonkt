@@ -3,6 +3,7 @@ import AP from './ActivityPubService.js';
 import { canonicalLocalNoteId } from './ap-core.js';
 import { deletePost } from './PostDeletion.js';
 import HtmlSanitizer from './HtmlSanitizerService.js';
+import { recordPapAudit } from './PapAudit.js';
 
 function reportedNotes(report, base) {
   let objects;
@@ -54,6 +55,15 @@ export function moderationPreview(post, base) {
   };
 }
 
+export const setPapReportReviewed = db.transaction((reportId, reviewed, actorId) => {
+  const report = db.prepare('UPDATE ap_reports SET seen = ? WHERE id = ? AND COALESCE(seen, 0) <> ? RETURNING slug')
+    .get(Number(reviewed), reportId, Number(reviewed));
+  if (report) {
+    recordPapAudit(actorId, reviewed ? 'moderation.report.reviewed' : 'moderation.report.reopened',
+      String(reportId), report.slug, { reportId });
+  }
+});
+
 const applyAction = db.transaction((target, report, moderator, action, warning) => {
   const { post, uri } = target;
   if (action === 'warning') {
@@ -69,8 +79,11 @@ const applyAction = db.transaction((target, report, moderator, action, warning) 
     db.prepare('DELETE FROM ap_mentions WHERE object_uri = ?').run(uri);
     db.prepare('DELETE FROM ap_interactions WHERE object_uri = ?').run(uri);
   }
-  db.prepare('INSERT INTO pap_moderation_actions (report_id, post_id, slug, moderator_id, action) VALUES (?, ?, ?, ?, ?)')
+  const logged = db.prepare('INSERT INTO pap_moderation_actions (report_id, post_id, slug, moderator_id, action) VALUES (?, ?, ?, ?, ?)')
     .run(report.id, post.id, report.slug, moderator, action);
+  recordPapAudit(moderator, `moderation.post.${action}`, post.id, report.slug, {
+    reportId: report.id, moderationActionId: logged.lastInsertRowid,
+  });
 });
 
 export function moderateReportedPost(target, report, moderator, action, warning) {

@@ -499,8 +499,8 @@ test('PAP serves public Notes and media while the website is management-only', {
   assert.equal(queue.headers.get('cache-control'), 'no-store');
   const queueHtml = await queue.text();
   assert.match(queueHtml, /Please review this post/);
-  assert.doesNotMatch(queueHtml, /Account-only report|Account review queue|User list|Storage management/);
-  for (const tab of ['accounts', 'users', 'storage', 'community', 'stats', 'updates', 'manual']) {
+  assert.doesNotMatch(queueHtml, /Account-only report|Account review queue|User list|Audit log|Storage management/);
+  for (const tab of ['accounts', 'users', 'audit', 'storage', 'community', 'stats', 'updates', 'manual']) {
     assert.equal((await request(`/admin/${tab}`, { headers: admin })).status, 200, tab);
     assert.equal((await request(`/admin/${tab}`, { headers: moderator })).status, 403, tab);
   }
@@ -607,12 +607,45 @@ test('PAP serves public Notes and media while the website is management-only', {
   assert.equal((await form(actionUrl, { action: 'delete' }, moderator)).status, 400);
   assert.equal((await form(actionUrl, { action: 'delete', confirm: '1' }, moderator)).status, 303);
   assert.equal((await form('/admin/reports/1/review', { seen: '1' }, moderator)).status, 303);
+  assert.equal((await form('/admin/reports/1/review', { seen: '1' }, moderator)).status, 303);
   const reviewed = await (await request('/admin/reports', { headers: moderator })).text();
   assert.match(reviewed, /value="0"[^>]*>Reopen/);
   assert.match(reviewed, /Post deleted by mod/);
   assert.doesNotMatch(reviewed, /Hello federation/);
+  assert.equal((await form('/admin/reports/1/review', { seen: '0' }, moderator)).status, 303);
   assert.equal((await form(roleUrl, { moderator: '0' }, admin)).status, 303);
   assert.equal((await request('/admin/reports', { headers: moderator })).status, 403);
+
+  assert.equal((await form('/admin/accounts', { username: 'declined', email: 'declined@example.test', password }, admin)).status, 303);
+  const declinedPage = await (await request('/admin/accounts', { headers: admin })).text();
+  const declineUrl = declinedPage.match(/action="(\/admin\/accounts\/[^"/]+\/review)"/)?.[1];
+  assert.ok(declineUrl);
+  assert.equal((await form(declineUrl, { status: 'rejected' }, admin)).status, 303);
+
+  assert.equal((await request('/admin/audit')).status, 302);
+  assert.equal((await request('/admin/audit', { headers: alice })).status, 403);
+  assert.equal((await request('/admin/audit?category=incorrect', { headers: admin })).status, 400);
+  assert.equal((await request('/admin/audit?before=-1', { headers: admin })).status, 400);
+  const auditPage = await request('/admin/audit', { headers: admin });
+  assert.equal(auditPage.status, 200);
+  assert.equal(auditPage.headers.get('cache-control'), 'no-store');
+  const auditHtml = await auditPage.text();
+  for (const action of ['Account enrolled', 'Account created', 'Account approved', 'Account rejected', 'Account suspended', 'Account restored',
+    'Post moderator access granted', 'Post moderator access revoked', 'Report marked reviewed', 'Report reopened',
+    'Content warning applied', 'Post hidden', 'Post deleted']) {
+    assert.ok(auditHtml.includes(action), action);
+  }
+  assert.match(auditHtml, /Post deleted<\/strong>\s*<span[^>]*>· By mod/);
+  assert.match(auditHtml, /Account suspended<\/strong>\s*<span[^>]*>· By admin/);
+  assert.equal(auditHtml.match(/Report marked reviewed<\/strong>/g).length, 1);
+  assert.doesNotMatch(auditHtml, /Hello federation|Flashing images|@example\.test/);
+  assert.ok(!auditHtml.includes(password));
+  const accountAudit = await (await request('/admin/audit?category=account', { headers: admin })).text();
+  assert.match(accountAudit, /Account suspended/);
+  assert.doesNotMatch(accountAudit, /Post deleted<\/strong>/);
+  const moderationAudit = await (await request('/admin/audit?category=moderation', { headers: admin })).text();
+  assert.match(moderationAudit, /Post deleted<\/strong>/);
+  assert.doesNotMatch(moderationAudit, /Account suspended<\/strong>/);
 
   async function waitForDelivery(type, id) {
     for (let attempt = 0; attempt < 50; attempt++) {

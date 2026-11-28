@@ -54,6 +54,39 @@
       <label>Initial password <input name="password" type="password" required minlength="8" maxlength="72" autocomplete="new-password"></label>
       <button class="btn btn-primary" type="submit">Create account</button>
     </form>
+  <% } else if (tab === 'audit') { %>
+    <form method="get" action="/admin/audit" class="pap-actions">
+      <label for="audit-category">Show</label>
+      <select name="category" id="audit-category">
+        <option value=""<% if (!auditCategory) { %> selected<% } %>>All actions</option>
+        <option value="account"<% if (auditCategory === 'account') { %> selected<% } %>>Account actions</option>
+        <option value="moderation"<% if (auditCategory === 'moderation') { %> selected<% } %>>Moderation actions</option>
+      </select>
+      <button type="submit" class="btn">Filter</button>
+    </form>
+    <% if (!auditEntries.length) { %><p class="pap-meta">No audit entries to show.</p><% } %>
+    <ol class="pap-list">
+      <% for (const entry of auditEntries) { %>
+        <li>
+          <strong><%= auditActionLabels[entry.action] || entry.action %></strong>
+          <span class="pap-meta">· By <%= entry.actor_name || entry.actor_id %> · <time datetime="<%= entry.created_at %>"><%= formatDateTime(entry.created_at) %></time></span>
+          <p class="pap-meta">
+            <% if (entry.report_id) { %>
+              <a href="/admin/reports#report-<%= entry.report_id %>">Report #<%= entry.report_id %></a> · @<%= entry.target_name %>
+              <% if (entry.action.startsWith('moderation.post.')) { %> · Post <code><%= entry.target_id %></code><% } %>
+            <% } else { %>
+              @<%= entry.target_name %>
+            <% } %>
+          </p>
+        </li>
+      <% } %>
+    </ol>
+    <% if (auditLatestUrl || auditOlderUrl) { %>
+      <nav class="pap-actions" aria-label="Audit log pages">
+        <% if (auditLatestUrl) { %><a href="<%= auditLatestUrl %>">Latest entries</a><% } %>
+        <% if (auditOlderUrl) { %><a href="<%= auditOlderUrl %>">Older entries</a><% } %>
+      </nav>
+    <% } %>
   <% } else if (tab === 'storage') { %>
     <% if (cleared) { %><p role="status">Thumbnail cache cleared.</p><% } %>
     <dl class="pap-metrics">
@@ -102,6 +135,8 @@
       <dd>Suspend an account from User list to block sign-in and hide its ActivityPub profile and content on this instance. Restore returns the account to its prior approval status. Copies already held by other servers may still be visible there.</dd>
       <dt>Flagged posts</dt>
       <dd>Open a report to see the post and reason. Add a content warning, hide the post from timelines and the ActivityPub API, or delete it. Hiding or deleting asks known followers’ servers to remove their copies. Mark the report reviewed when finished.</dd>
+      <dt>Audit log</dt>
+      <dd>Instance administrators can see who created, reviewed, suspended, or restored an account, changed moderator access, or took action on a report or post.</dd>
       <dt>Storage</dt>
       <dd>Back up the database, media and generated keys together. Stop the instance before copying its data volume.</dd>
       <dt>Actor settings</dt>

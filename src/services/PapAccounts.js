@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import db from '../config/database.js';
 import { papEnabled } from '../config/features.js';
+import { recordPapAudit } from './PapAudit.js';
 
 export function enrollmentEnabled() {
   return papEnabled() && process.env.PAP_ENROLLMENT !== 'off'
@@ -73,8 +74,8 @@ export function papFeedVisibilityChanged(slug, cursor) {
     .get(slug, visibilityChange, Number.parseInt(cursor, 10) || 0);
 }
 
-export const setPapAccountSuspended = db.transaction((id, suspend) => {
-  const account = db.prepare('SELECT role, pap_suspended_at FROM users WHERE id = ?').get(id);
+export const setPapAccountSuspended = db.transaction((id, suspend, actorId) => {
+  const account = db.prepare('SELECT username, role, pap_suspended_at FROM users WHERE id = ?').get(id);
   if (!account) return 404;
   if (account.role === 'god') return 403;
   if (!!account.pap_suspended_at === suspend) return 303;
@@ -89,10 +90,30 @@ export const setPapAccountSuspended = db.transaction((id, suspend) => {
   db.prepare(`INSERT INTO ap_feed_state (slug, object_uri, rev, kind)
     SELECT slug, ?, (SELECT n FROM ap_feed_rev), 'updated' FROM sites WHERE 1
     ON CONFLICT(slug, object_uri) DO UPDATE SET rev = excluded.rev, at = CURRENT_TIMESTAMP`).run(visibilityChange);
+  recordPapAudit(actorId, suspend ? 'account.suspended' : 'account.restored', id, account.username);
   return 303;
 });
 
-export function createPendingAccount(fields) {
+export const reviewPapAccount = db.transaction((id, status, actorId) => {
+  const changed = db.prepare(`UPDATE users SET pap_status = ?, updated_at = CURRENT_TIMESTAMP
+    WHERE id = ? AND pap_status = 'pending' AND pap_suspended_at IS NULL RETURNING username`).get(status, id);
+  if (!changed) return false;
+  recordPapAudit(actorId, `account.${status}`, id, changed.username);
+  return true;
+});
+
+export const setPapModerator = db.transaction((id, moderator, actorId) => {
+  const account = db.prepare(`SELECT username, pap_moderator FROM users
+    WHERE id = ? AND role = 'member' AND pap_status = 'approved' AND pap_suspended_at IS NULL AND NOT COALESCE(readonly, 0)`).get(id);
+  if (!account) return false;
+  if (!!account.pap_moderator !== moderator) {
+    db.prepare('UPDATE users SET pap_moderator = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?').run(Number(moderator), id);
+    recordPapAudit(actorId, moderator ? 'account.moderator.granted' : 'account.moderator.revoked', id, account.username);
+  }
+  return true;
+});
+
+export function createPendingAccount(fields, createdBy = null) {
   const username = String(fields.username || '').trim().toLowerCase();
   const email = String(fields.email || '').trim().toLowerCase();
   const password = fields.password;
@@ -101,7 +122,7 @@ export function createPendingAccount(fields) {
     return { error: 'Enter a valid username, email address, and password.', status: 400 };
   }
   try {
-    return createAccount.immediate(username, email, bcrypt.hashSync(password, 10));
+    return createAccount.immediate(username, email, bcrypt.hashSync(password, 10), createdBy);
   } catch (error) {
     if (error.code !== 'SQLITE_CONSTRAINT_UNIQUE') throw error;
     return { error: 'That username or email is already in use.', status: 409 };
@@ -109,7 +130,7 @@ export function createPendingAccount(fields) {
 }
 
 // Account en actor worden in dezelfde transactie aangemaakt.
-const createAccount = db.transaction((username, email, passwordHash) => {
+const createAccount = db.transaction((username, email, passwordHash, createdBy) => {
   if (db.prepare('SELECT 1 FROM users WHERE lower(username) = ? OR lower(email) = ?').get(username, email)) {
     return { error: 'That username or email is already in use.', status: 409 };
   }
@@ -120,5 +141,6 @@ const createAccount = db.transaction((username, email, passwordHash) => {
   db.prepare('INSERT INTO sites (id, slug, title, owner_id, enable_audio_player) VALUES (?, ?, ?, ?, 0)')
     .run(siteId, username, username, id);
   db.prepare("INSERT INTO site_members (site_id, user_id, role) VALUES (?, ?, 'admin')").run(siteId, id);
+  recordPapAudit(createdBy || id, createdBy ? 'account.created' : 'account.enrolled', id, username);
   return { user: { id, username, email, role: 'member' } };
 });

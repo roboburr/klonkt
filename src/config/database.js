@@ -947,6 +947,24 @@ export function initializeDatabase() {
       created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
     CREATE INDEX IF NOT EXISTS idx_pap_moderation_post ON pap_moderation_actions(slug, post_id, id);
+    CREATE TABLE IF NOT EXISTS pap_audit_events (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      actor_id TEXT NOT NULL,
+      actor_name TEXT,
+      action TEXT NOT NULL,
+      target_id TEXT NOT NULL,
+      target_name TEXT NOT NULL,
+      report_id INTEGER,
+      moderation_action_id INTEGER UNIQUE,
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    INSERT OR IGNORE INTO pap_audit_events (actor_id, actor_name, action, target_id, target_name,
+      report_id, moderation_action_id, created_at)
+    SELECT m.moderator_id, u.username, 'moderation.post.' || m.action, m.post_id, m.slug,
+           m.report_id, m.id, m.created_at
+      FROM pap_moderation_actions m LEFT JOIN users u ON u.id = m.moderator_id
+     WHERE NOT EXISTS (SELECT 1 FROM pap_audit_events a WHERE a.moderation_action_id = m.id)
+     ORDER BY m.created_at, m.id;
   `);
   // De bezorgwachtrij per SERVER en per INBOX (shaer-xzab.3). `host` zodat één
   // mislukking naar een server al zijn rijen opschuift, in plaats van dertig
