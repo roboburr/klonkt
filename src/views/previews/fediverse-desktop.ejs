@@ -1,22 +1,28 @@
-<link rel="stylesheet" href="/assets/css/fediverse-dashboard.css?v=2">
+<link rel="stylesheet" href="/assets/css/fediverse-dashboard.css?v=3">
 <nav class="fd-jumps" aria-label="Op deze pagina"><a href="#krant">Krant</a><a href="#connect">Connect</a><a href="#berichten">Berichten</a></nav>
 <div class="fd-layout">
   <aside class="fd-network" tabindex="0" aria-label="Netwerk">
     <h2>Nieuwshub</h2>
     <a href="<%= moreBase %>/news">Huidige nieuwsfeed ↗</a>
     <section id="connect">
-      <h2>Connect</h2>
+      <% const allPostsUrl = feedUrl({ actor: '', filter: 'latest', q: '' }); %>
+      <div class="fd-connect-head">
+        <h2>Connect</h2>
+        <a class="btn" href="<%= allPostsUrl %>" hx-get="<%= allPostsUrl %>" hx-target="#reader-feed" hx-swap="outerHTML scroll:#krant:top show:#krant:top">Alle posts</a>
+      </div>
       <ul class="fd-contacts">
         <% for (const person of connections) { const handle = person.handle || '';
            const domainAt = handle.lastIndexOf('@');
            const name = person.name && person.name !== handle ? person.name :
              (domainAt > 0 ? handle.slice(0, domainAt) : handle) || person.actor_uri;
            const url = feedUrl({actor: person.actor_uri, filter: 'latest', q: ''}); %>
-          <li><a href="<%= url %>" hx-get="<%= url %>" hx-target="#reader-feed" hx-swap="outerHTML" title="Berichten van <%= name %>">
-            <span class="fd-avatar" aria-hidden="true"><% if(person.icon) { %><img src="<%= avatar(person.icon,96) %>" alt="" loading="lazy"><% } else { %><%= name.replace(/^@/, '').charAt(0).toUpperCase() %><% } %></span>
-            <b><%= name %></b>
-            <% if (handle && handle !== name) { %><small><% if (domainAt > 0) { %><%= handle.slice(0, domainAt) %><wbr><%= handle.slice(domainAt) %><% } else { %><%= handle %><% } %></small><% } %>
-          </a></li>
+          <li>
+            <a href="<%= url %>" hx-get="<%= url %>" hx-target="#reader-feed" hx-swap="outerHTML scroll:#krant:top show:#krant:top" title="Berichten van <%= name %>">
+              <span class="fd-avatar" aria-hidden="true"><% if(person.icon) { %><img src="<%= avatar(person.icon,96) %>" alt="" loading="lazy"><% } else { %><%= name.replace(/^@/, '').charAt(0).toUpperCase() %><% } %></span>
+              <b><%= name %></b>
+            </a>
+            <% if (handle) { %><small class="fd-handle"><% if (domainAt > 0) { %><%= handle.slice(0, domainAt) %><wbr><%= handle.slice(domainAt) %><% } else { %><%= handle %><% } %></small><% } %>
+          </li>
         <% } %>
       </ul>
       <a href="<%= moreBase %>/connect">Alle connecties ↗</a>

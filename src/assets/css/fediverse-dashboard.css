@@ -8,9 +8,14 @@
 .fd-layout .tl-title { font: 600 clamp(2.5rem,4vw,4.7rem)/1 var(--font-display); letter-spacing: -.05em; }
 .fd-layout .tl-wrap, .fd-layout .msg-wrap { max-width: none; margin: 0; padding: 0; }
 .fd-contacts { padding: 0; list-style: none;  }
+.fd-connect-head { padding-block: .35rem; }
+.fd-connect-head h2, .fd-contacts { margin: 0; }
+.fd-connect-head .btn { min-height: 26px; margin-top: .2rem; padding: .15rem .55rem; }
+.fd-contacts li { padding: .4rem 0; }
 .fd-contacts a { display: grid; grid-template-columns: 2rem minmax(0,1fr); align-items: center;
-  gap: .15rem .45rem; padding: .4rem 0; text-decoration: none; }
-.fd-contacts small { grid-column: 1 / -1; font-size: .78rem; font-weight: 500; color: var(--ink-soft); }
+  gap: .45rem; text-decoration: none; }
+.fd-handle { display: block; margin-top: .15rem; font: 500 .78rem var(--font-ui); color: var(--ink-soft); }
+.fd-handle, .fd-layout .tl-handle { cursor: text; -webkit-user-select: all; user-select: all; }
 .fd-avatar { height: 2rem; display: grid; place-items: center; overflow: hidden;
   border-radius: 50%; background: var(--paper-2); }
 .fd-avatar img { width: 100%; height: 100%; object-fit: cover; }
@@ -45,6 +50,10 @@
   .fd-story-body > .tl-media { float: left; width: min(40%, 16rem); margin: 0 1rem .5rem 0; }
   .tl-item:nth-child(even) .fd-story-body > .tl-media { float: right; margin: 0 0 .5rem 1rem; }
   .fd-story-body .tl-media-img img { max-height: 16rem; object-fit: contain; }
+  #krant .tl-media:has(> :nth-child(2)) { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); align-items: start; }
+  .fd-story-body > .tl-media:has(> :nth-child(2)) { width: min(42%, 18rem); }
+  .fd-story-body > .tl-media:has(> :nth-child(2)) .tl-media-img { aspect-ratio: 6 / 5; min-height: 0; }
+  .fd-story-body > .tl-media:has(> :nth-child(2)) img { height: 100%; }
   /* Ook ingeklapte tekst moet om de foto blijven lopen. */
   .fd-story-body > .tl-content.tl-clamp { overflow: clip; }
 }
@@ -66,6 +75,7 @@
 .fd-layout .tl-content, .fd-layout .msg-note { font-family: var(--font-body); }
 .fd-layout .tl-boost-by, .fd-layout .tl-id, .fd-layout .tl-time { font-family: var(--font-ui); }
 @media screen and (min-width: 1000px) {
+  .fd-connect-head { position: sticky; top: 0; z-index: 1; background: var(--paper); }
   body.on-fedi-desktop { height: 100dvh; min-height: 0; overflow: hidden; }
   body.on-fedi-desktop #pcms-main { min-height: 0; flex: 1 1 0; display: flex; padding: 0; }
   .on-fedi-desktop #pcms-chrome { flex: 0 0 auto; position: relative; z-index: 20; }

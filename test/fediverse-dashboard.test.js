@@ -16,8 +16,8 @@ for (const name of ['owner','peer']) {
   db.prepare('INSERT INTO sites (id,slug,title,owner_id,is_primary) VALUES (?,?,?,?,?)').run(name,name,name,name,Number(name==='owner'));
 }
 const avatarUrl = 'https://peer.example/profielfoto.png';
-db.prepare('INSERT INTO ap_following (slug,actor_uri,name,status,icon,display_at) VALUES (?,?,?,?,?,CURRENT_TIMESTAMP)')
-  .run('owner',actor,'Peer Studio','accepted',avatarUrl);
+db.prepare('INSERT INTO ap_following (slug,actor_uri,name,handle,status,icon,display_at) VALUES (?,?,?,?,?,?,CURRENT_TIMESTAMP)')
+  .run('owner',actor,'Peer Studio','@peer@dashboard.example','accepted',avatarUrl);
 db.prepare('INSERT INTO ap_following (slug,actor_uri,name,status,created_at) VALUES (?,?,?,?,?)')
   .run('owner','https://peer.example/pending','Openstaand verzoek','pending','2099-01-01');
 db.prepare('INSERT INTO ap_mentions (slug,object_uri,actor_uri,actor_name,content) VALUES (?,?,?,?,?)')
@@ -60,6 +60,7 @@ test('alleen de sitebeheerder ziet de echte krant, connecties en privéberichten
   assert.ok(avatarSrc, 'Connect toont de opgeslagen profielfoto');
   const contacts = html.match(/<ul class="fd-contacts">([\s\S]*?)<\/ul>/)[1];
   assert.match(contacts, /Peer Studio[\s\S]*Openstaand verzoek/);
+  assert.match(contacts, /<\/a>\s*<small class="fd-handle">@peer<wbr>@dashboard\.example<\/small>/);
   const photo = new URL(avatarSrc.replaceAll('&amp;', '&'), base);
   assert.equal(photo.searchParams.get('u'), avatarUrl);
   assert.ok(THUMB_SIZES.has(Number(photo.pathname.match(/^\/img\/a\/(\d+)$/)?.[1])), 'de beeldproxy ondersteunt deze maat');
@@ -89,6 +90,15 @@ test('een filterwissel vervangt alleen de krant en bewaart de berichteneditor',a
   assert.match(html,/Opname/);
   assert.doesNotMatch(html,/Vraag uit het atelier|Drukproef|pcms-chrome/);
   assert.equal(r.headers.get('HX-Trigger-After-Settle'),null);
+});
+
+test('Alle posts onder Connect opent de volledige krant vanuit een contactfilter', async () => {
+  const search = new URLSearchParams({ actor, filter: 'audio', q: 'Opname', offset: '72' });
+  const html = await (await get('/news/preview?' + search)).text();
+  const url = html.match(/<h2>Connect<\/h2>\s*<a[^>]* href="([^"]+)"[^>]*>Alle posts<\/a>/)?.[1];
+  assert.equal(url, '/news/preview');
+  const feed = await (await get(url, 'owner', { 'HX-Request': 'true', 'HX-Target': 'reader-feed' })).text();
+  for (const post of ['Opname', 'Film', 'Drukproef']) assert.ok(feed.includes(post), post);
 });
 
 test('privébericht vanuit het dashboard komt met de juiste ontvanger in de outbox',async()=>{
