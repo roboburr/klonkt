@@ -62,3 +62,41 @@ test('de zwaai-markering volgt alleen een ONTVANGEN zwaai', async () => {
   const eigen = draad({ messages: [{ type: 'sent', to_handle: '@bart@pruts.nl', wave: true, created_at: '2026-08-25T10:00:00Z' }] });
   assert.equal((await render(eigen)).includes('msg-thread-wave'), false, 'een eigen zwaai zet geen teken');
 });
+
+// ── Ingeklapt beginnen, met alleen het ongelezene (shaer-evoq) ─────────────
+
+test('een gesprek begint ingeklapt, en de knop zegt dat', async () => {
+  const html = await render(draad());
+  assert.match(html, /class="msg-item msg-thread is-collapsed/);
+  assert.match(html, /class="msg-thread-who" aria-expanded="false"/);
+});
+
+test('ongelezen is wat je ONTVING na je laatste bezoek, nooit wat je zelf stuurde', async () => {
+  const d = draad({
+    messages: [
+      { type: 'mention', name: 'GELEZEN', handle: '@a', created_at: '2026-08-25T09:00:00Z' },
+      { type: 'sent', name: 'EIGEN', created_at: '2026-08-25T10:30:00Z' },
+      { type: 'mention', name: 'NIEUW', handle: '@c', created_at: '2026-08-25T11:00:00Z' },
+    ],
+  });
+  const html = await ejs.renderFile(partial, { ...helpers, n: d, seen: Date.parse('2026-08-25T10:00:00Z') });
+  const li = (naam) => {
+    const i = html.indexOf(naam);
+    const start = html.lastIndexOf('<li class="msg-sub', i);
+    return html.slice(start, html.indexOf('>', start));
+  };
+  assert.match(li('NIEUW'), /is-new/, 'het ontvangen nieuwe bericht is ongelezen');
+  assert.doesNotMatch(li('GELEZEN'), /is-new/, 'van voor je laatste bezoek: gelezen');
+  assert.doesNotMatch(li('EIGEN'), /is-new/, 'je eigen bericht is nooit ongelezen');
+});
+
+test('een draad waarin alleen jij iets toevoegde, is niet nieuw', async () => {
+  const d = draad({
+    messages: [
+      { type: 'mention', name: 'OUD', handle: '@a', created_at: '2026-08-25T09:00:00Z' },
+      { type: 'sent', name: 'EIGEN', created_at: '2026-08-25T10:30:00Z' },
+    ],
+  });
+  const html = await ejs.renderFile(partial, { ...helpers, n: d, seen: Date.parse('2026-08-25T10:00:00Z') });
+  assert.doesNotMatch(html.slice(0, html.indexOf('>')), /is-new/);
+});

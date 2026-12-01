@@ -1,9 +1,11 @@
 <% if (n.type === 'thread') { %>
 <%
            var _tseen = (typeof seen !== 'undefined' && seen) ? seen : 0;
-           // Een draad is nieuw zodra EEN bericht erin nieuw is.
+           // Een draad is nieuw zodra EEN bericht erin nieuw is. Wat je zelf
+           // stuurde is nooit ongelezen (shaer-evoq): een draad waarin alleen jij
+           // iets toevoegde heeft niets nieuws voor je.
            var _tnew = !!_tseen && (n.messages || []).some(function (m) {
-             return m.created_at && Date.parse(m.created_at) > _tseen;
+             return m.type !== 'sent' && m.created_at && Date.parse(m.created_at) > _tseen;
            });
            var _tpeople = (n.people || []).map(function (p) { return p.name || p.handle || '?'; });
            // Alleen jij aan het woord: dan is de tegenpartij het adres waaraan
@@ -18,7 +20,7 @@
            // is geen uitnodiging aan jezelf.
            var _twave = (n.messages || []).some(function (m) { return m.type === 'mention' && m.wave; });
       %>
-        <li class="msg-item msg-thread<%= _tnew ? ' is-new' : '' %>" data-kind="conv" data-who="<%= (_tpeople.join(' ') + ' ' + (_tto || '')).toLowerCase() %>">
+        <li class="msg-item msg-thread is-collapsed<%= _tnew ? ' is-new' : '' %>" data-kind="conv" data-who="<%= (_tpeople.join(' ') + ' ' + (_tto || '')).toLowerCase() %>">
           <div class="msg-thread-head">
             <%# Tegenpartij en aantal in EEN uitsparing: het is een label bij het
                 gesprek, geen kop erboven. Zo houdt de inhoud de ruimte.
@@ -29,9 +31,12 @@
                 geen span met een klikhandler, want dan werkt hij ook met het
                 toetsenbord en leest een schermlezer de stand voor.
 
-                Zonder JavaScript doet hij niets, en dan staat het gesprek
-                gewoon open -- dat is ook de stand waar we mee beginnen. %>
-            <button type="button" class="msg-thread-who" aria-expanded="true">
+                INGEKLAPT BEGINNEN (Barts wens, 1-12, shaer-evoq): van elk
+                gesprek staat alleen wat nieuw is sinds je laatste bezoek, en
+                een gesprek zonder nieuws is alleen zijn kop. Zonder JavaScript
+                doet de knop niets; daarom zet een noscript-regel in
+                pages/messages alles dan weer open. %>
+            <button type="button" class="msg-thread-who" aria-expanded="false">
               <span class="msg-thread-name"><%= _tlabel %></span>
               <% if (n.count > 1) { %><span class="msg-thread-count"><%= n.count %></span><% } %>
               <svg class="msg-thread-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
@@ -120,7 +125,8 @@
 <%
            var _seen = (typeof seen !== 'undefined' && seen) ? seen : 0;
            var _t = n.type === 'announce' ? 'boost' : n.type; // reply|mention|report|like|boost|follow|sent
-           var _new = _seen && n.created_at ? (Date.parse(n.created_at) > _seen) : false;
+           // Je eigen bericht is nooit ongelezen (shaer-evoq).
+           var _new = _t !== 'sent' && _seen && n.created_at ? (Date.parse(n.created_at) > _seen) : false;
            var _who = n.name || n.handle || '';
            var _priv0 = (n.visibility === 'followers' || n.visibility === 'direct');
            // Emmers: Activiteit = likes/boosts/follows/polls, Moderatie =

@@ -122,16 +122,20 @@
   .msg-thread-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .msg-thread-chevron { width: 12px; height: 12px; flex: none; opacity: .55;
     transition: transform .18s ease; }
-  /* Ingeklapt: de bubbels en het antwoordveld verdwijnen, de uitsparing met de
-     naam en het AANTAL blijft staan -- dat aantal is juist ingeklapt het meest
-     waard. */
-  .msg-thread.is-collapsed .msg-thread-msgs,
+  /* Ingeklapt -- en dat is de beginstand (Barts wens, 1-12, shaer-evoq): van
+     de bubbels blijft alleen het ONGELEZENE staan, en een gesprek zonder nieuws
+     is alleen zijn kop. De uitsparing met de naam en het AANTAL blijft altijd
+     staan -- dat aantal is juist ingeklapt het meest waard. Het antwoordveld
+     komt pas bij het openklappen. */
+  .msg-thread.is-collapsed .msg-thread-msgs > .msg-sub:not(.is-new),
   .msg-thread.is-collapsed .msg-thread-actions { display: none; }
+  .msg-thread.is-collapsed .msg-thread-msgs:not(:has(> .is-new)) { display: none; }
   /* Tijdens het zoeken wint de treffer van de dichtgeklapte stand. */
-  .msg-thread.is-collapsed.is-search-open .msg-thread-msgs { display: flex; }
+  .msg-thread.is-collapsed.is-search-open .msg-thread-msgs,
+  .msg-thread.is-collapsed.is-search-open .msg-thread-msgs > .msg-sub { display: flex; }
   .msg-thread.is-collapsed.is-search-open .msg-thread-actions { display: flex; }
   .msg-thread.is-collapsed .msg-thread-chevron { transform: rotate(-90deg); }
-  .msg-thread.is-collapsed .msg-thread-head { margin-bottom: 0; }
+  .msg-thread.is-collapsed:not(:has(.msg-thread-msgs > .is-new)) .msg-thread-head { margin-bottom: 0; }
   @media (prefers-reduced-motion: reduce) { .msg-thread-chevron { transition: none; } }
   /* De zwaai in de kop: klein, en met dezelfde rust als het aantal ernaast.
      Hij staat er ook als het gesprek open is -- dan zegt de bubbel het al, maar
@@ -242,3 +246,11 @@
   .msg-bm summary { cursor: pointer; color: var(--ink-soft, #888); font-weight: 600; font-size: .88rem; }
   .msg-bm-help { color: var(--ink-soft, #888); font-size: .82rem; line-height: 1.5; margin: .5rem 0 .6rem; }
 </style>
+<%# Zonder JavaScript klapt niets open, dus dan staat alles open -- zoals het
+    was voor de ingeklapte beginstand (shaer-evoq). %>
+<noscript><style>
+  .msg-thread.is-collapsed .msg-thread-msgs,
+  .msg-thread.is-collapsed .msg-thread-msgs > .msg-sub,
+  .msg-thread.is-collapsed .msg-thread-actions { display: flex !important; }
+  .msg-thread.is-collapsed .msg-thread-chevron { display: none; }
+</style></noscript>

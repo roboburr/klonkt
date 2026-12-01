@@ -78,9 +78,10 @@
   }
 
   // In- en uitklappen door op de tegenpartij te tikken. De stand leeft alleen in
-  // deze pagina: standaard uitgeklapt, en na een herlading weer. Dat is bewust --
-  // een gesprek dat je gisteren dichtklapte stilhouden is niet hetzelfde als het
-  // opruimen van je scherm van nu.
+  // deze pagina: standaard INGEKLAPT, met alleen het ongelezene zichtbaar (Barts
+  // wens, 1-12, shaer-evoq), en na een herlading weer. Dat is bewust -- een
+  // gesprek dat je gisteren openklapte openhouden is niet hetzelfde als lezen
+  // wat er nu nieuw is.
   document.addEventListener('click', function (e) {
     var who = e.target.closest && e.target.closest('.msg-thread-who'); if (!who) return;
     var li = who.closest('.msg-thread'); if (!li) return;
