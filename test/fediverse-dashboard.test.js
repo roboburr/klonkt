@@ -9,12 +9,17 @@ initializeDatabase();
 const { default: posts } = await import('../src/routes/posts.js');
 const ap = (await import('../src/services/ActivityPubService.js')).default;
 const { dashboardTimeline } = await import('../src/services/ap-timeline.js');
+const { THUMB_SIZES } = await import('../src/services/ThumbnailService.js');
 const actor = ap.actorId(process.env.PUBLIC_BASE_URL, 'peer');
 for (const name of ['owner','peer']) {
   db.prepare('INSERT INTO users (id,username,email,password_hash) VALUES (?,?,?,?)').run(name,name,name+'@example.test','!');
   db.prepare('INSERT INTO sites (id,slug,title,owner_id,is_primary) VALUES (?,?,?,?,?)').run(name,name,name,name,Number(name==='owner'));
 }
-db.prepare('INSERT INTO ap_following (slug,actor_uri,name,status) VALUES (?,?,?,?)').run('owner',actor,'Peer Studio','accepted');
+const avatarUrl = 'https://peer.example/profielfoto.png';
+db.prepare('INSERT INTO ap_following (slug,actor_uri,name,status,icon,display_at) VALUES (?,?,?,?,?,CURRENT_TIMESTAMP)')
+  .run('owner',actor,'Peer Studio','accepted',avatarUrl);
+db.prepare('INSERT INTO ap_following (slug,actor_uri,name,status,created_at) VALUES (?,?,?,?,?)')
+  .run('owner','https://peer.example/pending','Openstaand verzoek','pending','2099-01-01');
 db.prepare('INSERT INTO ap_mentions (slug,object_uri,actor_uri,actor_name,content) VALUES (?,?,?,?,?)')
   .run('owner',actor+'/note',actor,'Peer Studio','<p>Vraag uit het atelier</p>');
 const insert = db.prepare('INSERT INTO ap_timeline (slug,id,author_uri,author_name,content,media_json,published) VALUES (?,?,?,?,?,?,?)');
@@ -51,6 +56,13 @@ test('alleen de sitebeheerder ziet de echte krant, connecties en privéberichten
   assert.equal(r.status,200);
   assert.match(r.headers.get('cache-control'),/private, no-store/);
   const html=await r.text();
+  const avatarSrc = html.match(/class="fd-avatar"[^>]*>\s*<img src="([^"]+)"/)?.[1];
+  assert.ok(avatarSrc, 'Connect toont de opgeslagen profielfoto');
+  const contacts = html.match(/<ul class="fd-contacts">([\s\S]*?)<\/ul>/)[1];
+  assert.match(contacts, /Peer Studio[\s\S]*Openstaand verzoek/);
+  const photo = new URL(avatarSrc.replaceAll('&amp;', '&'), base);
+  assert.equal(photo.searchParams.get('u'), avatarUrl);
+  assert.ok(THUMB_SIZES.has(Number(photo.pathname.match(/^\/img\/a\/(\d+)$/)?.[1])), 'de beeldproxy ondersteunt deze maat');
   for(const needle of ['Drukproef','Vraag uit het atelier','Peer Studio','Nieuw privébericht','news messages reply-editor']) assert.ok(html.includes(needle),needle);
   assert.ok(!html.includes('Andere tijdlijn'));
   assert.ok(!html.includes('met fictieve inhoud'));

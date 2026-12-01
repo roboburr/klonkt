@@ -1,5 +1,5 @@
 .fd-layout, .fd-jumps { width: calc(100% - clamp(16px,2.4vw,48px)); margin-inline: auto; }
-.fd-layout { display: grid; grid-template-columns: minmax(155px,.75fr) minmax(0,2.7fr) minmax(270px,1.35fr);
+.fd-layout { display: grid; grid-template-columns: minmax(205px,1.05fr) minmax(0,2.7fr) minmax(245px,1.05fr);
   align-items: start; gap: clamp(8px,1vw,18px); padding: .65rem 0 1rem; overflow-wrap: anywhere; }
 .fd-layout > * { min-width: 0; }
 .fd-layout #berichten { padding-left: clamp(12px,1.4vw,24px); border-left: 1px solid var(--rule); }
@@ -8,10 +8,10 @@
 .fd-layout .tl-title { font: 600 clamp(2.5rem,4vw,4.7rem)/1 var(--font-display); letter-spacing: -.05em; }
 .fd-layout .tl-wrap, .fd-layout .msg-wrap { max-width: none; margin: 0; padding: 0; }
 .fd-contacts { padding: 0; list-style: none;  }
-.fd-contacts a { display: flex; align-items: center; gap: .55rem; padding: .5rem 0; text-decoration: none; }
-.fd-contacts b, .fd-contacts small { display: block; }
-.fd-contacts small { font-size: .72rem; color: var(--ink-soft); }
-.fd-avatar { flex: 0 0 2.2rem; height: 2.2rem; display: grid; place-items: center; overflow: hidden;
+.fd-contacts a { display: grid; grid-template-columns: 2rem minmax(0,1fr); align-items: center;
+  gap: .15rem .45rem; padding: .4rem 0; text-decoration: none; }
+.fd-contacts small { grid-column: 1 / -1; font-size: .78rem; font-weight: 500; color: var(--ink-soft); }
+.fd-avatar { height: 2rem; display: grid; place-items: center; overflow: hidden;
   border-radius: 50%; background: var(--paper-2); }
 .fd-avatar img { width: 100%; height: 100%; object-fit: cover; }
 .fd-network section, .fd-block { display: block; margin-top: 1rem; }
@@ -41,13 +41,16 @@
 .fd-search button, .fd-unread button { cursor: pointer; text-decoration: underline; }
 .fd-jumps { display: none; }
 @media (min-width: 1000px) {
-  .fd-layout .tl-item:has(> .tl-media) { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); column-gap: 1.2rem; }
-  .fd-layout .tl-item:has(> .tl-media) > * { grid-column: 2; min-width: 0; }
-  .fd-layout .tl-item:has(> .tl-media) > .tl-media { grid-column: 1; grid-row: 1 / span 12; margin: 0; align-self: start; }
-  .fd-layout .tl-item:nth-child(even):has(> .tl-media) > * { grid-column: 1; }
-  .fd-layout .tl-item:nth-child(even):has(> .tl-media) > .tl-media { grid-column: 2; }
+  .fd-story-body { display: flow-root; }
+  .fd-story-body > .tl-media { float: left; width: min(40%, 16rem); margin: 0 1rem .5rem 0; }
+  .tl-item:nth-child(even) .fd-story-body > .tl-media { float: right; margin: 0 0 .5rem 1rem; }
+  .fd-story-body .tl-media-img img { max-height: 16rem; object-fit: contain; }
+  /* Ook ingeklapte tekst moet om de foto blijven lopen. */
+  .fd-story-body > .tl-content.tl-clamp { overflow: clip; }
 }
 @media (max-width: 999px) {
+  .fd-story-body { display: flex; flex-direction: column; align-items: flex-start; }
+  .fd-story-body > .tl-media { order: 1; width: 100%; }
   .fd-layout { grid-template-columns: minmax(0,1.7fr) minmax(245px,1fr); }
   .fd-network { grid-column: 1 / -1; grid-row: 2; border: 0; }
   .fd-jumps { display: flex; padding-top: .8rem; }
@@ -72,6 +75,16 @@
   .fd-layout > * { min-height: 0; overflow-y: auto; overscroll-behavior-y: contain;
     scrollbar-width: thin; scrollbar-gutter: stable; padding-right: .4rem; }
   .fd-layout > :focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-  .fd-layout .msg-wrap .msg-filters, .fd-layout .msg-wrap .msg-search { margin-bottom: .5rem; }
+  #berichten { font-size: .875rem; line-height: 1.4; }
+  #berichten .fd-compose { margin: .4rem 0 .65rem; }
+  #berichten .msg-filters { gap: .2rem; margin-bottom: .35rem; }
+  #berichten .msg-chip, #berichten .msg-thread-who { min-height: 26px; padding: .1rem .45rem; font-size: .78rem; }
+  #berichten .msg-search { padding: .25rem .45rem; margin-bottom: .45rem; }
+  #berichten .msg-item { padding: .35rem 0; gap: .4rem; }
+  #berichten .msg-thread-msgs { gap: .35rem; padding-inline-start: .4rem; }
+  #berichten .msg-sub { gap: .35rem; }
+  #berichten .msg-av { flex-basis: 26px; width: 26px; height: 26px; }
+  #berichten .msg-dot { width: 14px; height: 14px; }
+  #berichten .msg-content { margin-top: .2rem; padding: .25rem .45rem; border-radius: 6px; }
   .fd-layout .tl-feed { margin-top: .5rem; }
 }

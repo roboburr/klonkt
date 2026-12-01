@@ -1,4 +1,4 @@
-<link rel="stylesheet" href="/assets/css/fediverse-dashboard.css?v=1">
+<link rel="stylesheet" href="/assets/css/fediverse-dashboard.css?v=2">
 <nav class="fd-jumps" aria-label="Op deze pagina"><a href="#krant">Krant</a><a href="#connect">Connect</a><a href="#berichten">Berichten</a></nav>
 <div class="fd-layout">
   <aside class="fd-network" tabindex="0" aria-label="Netwerk">
@@ -7,11 +7,15 @@
     <section id="connect">
       <h2>Connect</h2>
       <ul class="fd-contacts">
-        <% for (const person of connections) { const name = person.name || person.handle || person.actor_uri;
+        <% for (const person of connections) { const handle = person.handle || '';
+           const domainAt = handle.lastIndexOf('@');
+           const name = person.name && person.name !== handle ? person.name :
+             (domainAt > 0 ? handle.slice(0, domainAt) : handle) || person.actor_uri;
            const url = feedUrl({actor: person.actor_uri, filter: 'latest', q: ''}); %>
           <li><a href="<%= url %>" hx-get="<%= url %>" hx-target="#reader-feed" hx-swap="outerHTML" title="Berichten van <%= name %>">
-            <span class="fd-avatar" aria-hidden="true"><% if(person.icon) { %><img src="<%= avatar(person.icon,80) %>" alt="" loading="lazy"><% } else { %><%= name.charAt(0) %><% } %></span>
-            <span><b><%= name %></b><small><%= person.handle %></small></span>
+            <span class="fd-avatar" aria-hidden="true"><% if(person.icon) { %><img src="<%= avatar(person.icon,96) %>" alt="" loading="lazy"><% } else { %><%= name.replace(/^@/, '').charAt(0).toUpperCase() %><% } %></span>
+            <b><%= name %></b>
+            <% if (handle && handle !== name) { %><small><% if (domainAt > 0) { %><%= handle.slice(0, domainAt) %><wbr><%= handle.slice(domainAt) %><% } else { %><%= handle %><% } %></small><% } %>
           </a></li>
         <% } %>
       </ul>

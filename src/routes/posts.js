@@ -1344,7 +1344,11 @@ router.get('/news/preview', requireSiteManager, (req, res) => {
   if (req.get('HX-Request') === 'true' && req.get('HX-Target') === 'reader-feed') {
     return renderPage(req, res, 'pages/news', { ...common, fragmentOnly: true });
   }
+  if (site) ActivityPubService.refreshStaleDisplaysSoon(site.slug);
   const connections = site ? ActivityPubService.listConnections(site.slug) : [];
+  // Toon bestaande contacten vóór nog onbeantwoorde uitgaande volgverzoeken.
+  const pendingOnly = (person) => !person.follower && person.status === 'pending';
+  connections.sort((a, b) => Number(pendingOnly(a)) - Number(pendingOnly(b)));
   return renderPage(req, res, 'previews/fediverse-desktop', {
     ...common, pageTitleKey: 'tl.title', bodyClass: 'on-special on-fedi-desktop',
     pageJs: 'news messages reply-editor', connections, mayReply: res.locals.mayReply,
@@ -1377,6 +1381,7 @@ router.get('/news', requireSiteManager, (req, res) => {
 // separate Following/Followers pages, which redirect here so old links keep working.
 router.get('/connect', requireSiteManager, (req, res) => {
   const site = res.locals.site;
+  if (site) ActivityPubService.refreshStaleDisplaysSoon(site.slug);
   const connections = site ? ActivityPubService.listConnections(site.slug) : [];
   // FEP-633c §2: the ward always sees who guards it, and §3.6 how available
   // each of them is. Connect is where "who am I connected to" belongs; a
