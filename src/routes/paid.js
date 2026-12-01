@@ -37,7 +37,7 @@ router.get('/link', (req, res) => {
   const slug = String(req.query.post || '').trim();
   const post = slug ? db.prepare('SELECT slug, paid, paid_min_cents FROM posts WHERE site_id = ? AND slug = ?').get(r.site.id, slug) : null;
   if (!post || !post.paid) return res.redirect((res.locals.siteUrlBase || '') + '/' + (slug || ''));
-  const cents = post.paid_min_cents || PaidPatreon.defaultMinCents(r.site.id);
+  const cents = PaidPatreon.requiredCents(r.site.id, post);
   const state = signBlob({ purpose: 'patron', siteId: r.site.id, cents, post: post.slug }, 900);
   const url = `${AUTHORIZE}?response_type=code&client_id=${encodeURIComponent(r.cfg.clientId)}`
     + `&redirect_uri=${encodeURIComponent(baseUrl(req) + '/paid/callback')}`
@@ -62,12 +62,18 @@ router.get('/callback', async (req, res) => {
     return renderPage(req, res, 'pages/paid-result', { pageTitleKey: 'pres.t', bodyClass: 'on-post', ok: false, reason: 'declined', postSlug: payload.post, patronUrl });
   }
   const membership = await PaidPatreon.verifyPatron(r.site.id, code, baseUrl(req) + '/paid/callback').catch(() => null);
-  const cents = membership ? (membership.cents || 0) : 0;
-  const active = membership && membership.status === 'active_patron';
-  if (!active || cents < payload.cents) {
+  // Weigeren (hierboven), mislukken en geen-lid-zijn zijn drie dingen, en
+  // geen van drieën is 0 betaald (shaer-e56n). Alleen een lid heeft een
+  // bedrag -- 0 voor wie (nog) niets betaalt, en dat opent een post van 0.
+  if (!membership || membership.failed) {
+    return renderPage(req, res, 'pages/paid-result', { pageTitleKey: 'pres.t', bodyClass: 'on-post', ok: false, reason: 'failed', postSlug: payload.post, patronUrl });
+  }
+  const cents = membership.member && Number.isFinite(membership.cents) ? membership.cents : null;
+  if (cents === null || cents < payload.cents) {
+    const active = membership.status === 'active_patron';
     return renderPage(req, res, 'pages/paid-result', {
       pageTitleKey: 'pres.t', bodyClass: 'on-post', ok: false,
-      reason: active ? 'tier' : 'notpatron', neededCents: payload.cents, haveCents: cents, postSlug: payload.post, patronUrl,
+      reason: active ? 'tier' : 'notpatron', neededCents: payload.cents, haveCents: cents || 0, postSlug: payload.post, patronUrl,
     });
   }
   // Supporter at the right tier. Hand out registration options + a signed blob
@@ -104,7 +110,7 @@ router.get('/challenge', async (req, res) => {
   const slug = String(req.query.post || '').trim();
   const post = slug ? db.prepare('SELECT slug, paid, paid_min_cents FROM posts WHERE site_id = ? AND slug = ?').get(r.site.id, slug) : null;
   if (!post || !post.paid) return res.status(404).json({ error: 'not_paid' });
-  const cents = post.paid_min_cents || PaidPatreon.defaultMinCents(r.site.id);
+  const cents = PaidPatreon.requiredCents(r.site.id, post);
   const options = await Passkey.authenticationOptions(baseUrl(req));
   const blob = signBlob({ purpose: 'auth', siteId: r.site.id, cents, post: post.slug, challenge: options.challenge }, 300);
   res.json({ options, blob });

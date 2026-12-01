@@ -500,7 +500,7 @@ export function importArchive(files, opts = {}) {
         poll_json: opties ? JSON.stringify({ multiple: Array.isArray(o.anyOf), options: opties.map((x) => ({ name: x.name })), endTime: o.endTime || null, closed: !!o.closed }) : null,
         quote_uri: o.quoteUrl || null, quote_actor: o['shaer:quoteActor'] || null,
         ap_visibility: o['shaer:apVisibility'] || null,
-        paid: o['shaer:paid'] ? 1 : 0, paid_min_cents: o['shaer:paidMinCents'] || null,
+        paid: o['shaer:paid'] ? 1 : 0, paid_min_cents: o['shaer:paidMinCents'] ?? null,
         view_count: o['shaer:viewCount'] || 0,
       });
       // De per-post audio-tak is weg. Tracks komen sinds v2 uit tracks.json,

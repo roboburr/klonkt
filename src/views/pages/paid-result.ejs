@@ -12,6 +12,9 @@
     <% } else if (reason === 'tier') { %>
       <h1 class="pr-h1"><%= t('pres.tier_h') %></h1>
       <p class="pr-sub"><%= t('pres.tier_p', { need: ((typeof neededCents !== 'undefined' ? neededCents : 0)/100).toFixed(2), have: ((typeof haveCents !== 'undefined' ? haveCents : 0)/100).toFixed(2) }) %></p>
+    <% } else if (reason === 'failed') { %>
+      <h1 class="pr-h1"><%= t('pres.failed_h') %></h1>
+      <p class="pr-sub"><%= t('pres.failed_p') %></p>
     <% } else if (reason === 'expired') { %>
       <h1 class="pr-h1"><%= t('pres.expired_h') %></h1>
       <p class="pr-sub"><%= t('pres.expired_p') %></p>

@@ -138,6 +138,15 @@ export async function creatorAccessToken(siteId, fetchImpl = fetch) {
 // identity?include=memberships.campaign response (JSON:API). Returns
 // { status, cents } or null.
 //
+// A MEMBER WHO PAYS NOTHING HAS PAID 0 (Barts wens, 1-12, shaer-e56n): a free
+// member, or a declined or former patron, is still a member of this campaign,
+// and a supporter post that asks 0 opens for them. Patreon leaves
+// currently_entitled_amount_cents out for a member who never paid; that
+// undefined is a 0 HERE, because there is a membership. Only an active patron
+// counts what they are entitled to: a declined patron can still carry their
+// old amount. No membership at all is null -- nothing was proven, and that is
+// never 0.
+//
 // STRICT match on campaignId only. Patreon's /identity returns ALL of the
 // visitor's memberships across every creator they back (verified: a tester had
 // 12), NOT just this creator's, so any fallback would grant access to someone
@@ -152,9 +161,20 @@ export function pickCampaignMembership(identity, campaignId) {
     const camp = it.relationships && it.relationships.campaign && it.relationships.campaign.data;
     if (!camp || String(camp.id) !== String(campaignId)) continue;
     const a = it.attributes || {};
-    return { status: a.patron_status || null, cents: a.currently_entitled_amount_cents || 0 };
+    const status = a.patron_status || null;
+    const entitled = Number.isFinite(a.currently_entitled_amount_cents) ? a.currently_entitled_amount_cents : 0;
+    return { status, cents: status === 'active_patron' ? Math.max(0, entitled) : 0 };
   }
   return null;
+}
+
+// What a paid post asks, in cents. NULL means the owner's default; 0 is a real
+// price (shaer-e56n). `paid_min_cents || default` turned a post set to 0 back
+// into the default, so it still asked the full amount.
+export function requiredCents(siteId, post) {
+  const c = post ? post.paid_min_cents : null;
+  if (c === null || c === undefined) return defaultMinCents(siteId);
+  return Math.max(0, Number(c) || 0);
 }
 
 // The campaign id owned by the creator token (i.e. the site owner's OWN
@@ -173,14 +193,20 @@ export async function fetchOwnerCampaignId(siteId, fetchImpl = fetch) {
 }
 
 // Exchange a patron's auth code and read their membership of the owner's
-// campaign. Returns { status, cents, diag } (status null = not a patron); the
-// `diag` string is a NON-identifying breadcrumb (campaign ids + status + cents)
-// so a stuck owner can see why. Returns null only on hard misconfig. The patron
-// token is used once and discarded here: nothing identifying is stored.
+// campaign. Returns { member, status, cents, failed, diag }; the `diag` string is
+// a NON-identifying breadcrumb (campaign ids + status + cents) so a stuck owner
+// can see why. Returns null only on hard misconfig. The patron token is used
+// once and discarded here: nothing identifying is stored.
+//
+// THREE OUTCOMES, KEPT APART (shaer-e56n). A member: `cents` is a number, 0 for
+// one who pays nothing. Permission granted but no membership of this campaign:
+// member false, cents null. Patreon failed (token, identity): failed true, cents
+// null. Only the first is an amount; the other two must never read as 0, or a
+// failure would open every post that asks 0.
 export async function verifyPatron(siteId, code, redirectUri, fetchImpl = fetch) {
   const c = getOwnerConfig(siteId);
   if (!c || !c.clientId || !c.clientSecret) return null;
-  const none = (diag) => ({ status: null, cents: 0, diag });
+  const none = (diag) => ({ member: false, status: null, cents: null, failed: true, diag });
   let tokenRes;
   try {
     tokenRes = await fetchImpl(TOKEN_URL, {
@@ -198,9 +224,13 @@ export async function verifyPatron(siteId, code, redirectUri, fetchImpl = fetch)
   const url = 'https://www.patreon.com/api/oauth2/v2/identity'
     + '?include=memberships.campaign'
     + '&fields%5Bmember%5D=patron_status,currently_entitled_amount_cents';
-  const idRes = await fetchImpl(url, { headers: { Authorization: `Bearer ${tok.access_token}` } });
+  let idRes;
+  try {
+    idRes = await fetchImpl(url, { headers: { Authorization: `Bearer ${tok.access_token}` } });
+  } catch { return none('identity_fetch_error'); }
   if (!idRes.ok) return none(`identity_http_${idRes.status}`);
-  const identity = await idRes.json();
+  const identity = await idRes.json().catch(() => null);
+  if (!identity) return none('identity_unreadable');
   // Authoritative campaign id: the one owned by the creator token. Beats a
   // mistyped admin value. Self-heal the stored config when they differ.
   const ownerCampaign = await fetchOwnerCampaignId(siteId, fetchImpl).catch(() => null);
@@ -218,7 +248,8 @@ export async function verifyPatron(siteId, code, redirectUri, fetchImpl = fetch)
     });
   const diag = `owner=${ownerCampaign || 'unknown'} config=${c.campaignId || 'none'} seen=[${seen.join(', ') || 'none'}] picked=${membership ? membership.status + '/' + membership.cents + 'c' : 'null'}`;
   if (!membership || membership.status !== 'active_patron') console.warn(`[paid] verifyPatron: ${diag}`);
-  return { status: membership ? membership.status : null, cents: membership ? membership.cents : 0, diag };
+  if (!membership) return { member: false, status: null, cents: null, failed: false, diag };
+  return { member: true, status: membership.status, cents: membership.cents, failed: false, diag };
 }
 
 function safeDecrypt(blob) {
@@ -228,5 +259,5 @@ function safeDecrypt(blob) {
 export default {
   getOwnerConfig, ownerStatus, saveOwnerConfig, disconnect,
   defaultMinCents, patreonUrl, needsRefresh, refreshCreatorToken, creatorAccessToken,
-  pickCampaignMembership, fetchOwnerCampaignId, verifyPatron,
+  pickCampaignMembership, requiredCents, fetchOwnerCampaignId, verifyPatron,
 };

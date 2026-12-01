@@ -22,7 +22,7 @@ import ActivityPubService from '../services/ActivityPubService.js';
 import * as Guardianship from '../services/guardianship/index.js';
 import * as HubInvite from '../services/hub-invite.js';
 import { premiumUnlocked } from '../services/PatreonService.js';
-import { defaultMinCents as paidDefaultMinCents, patreonUrl as paidPatronUrl } from '../services/PaidPatreonService.js';
+import { requiredCents as paidRequiredCents, patreonUrl as paidPatronUrl } from '../services/PaidPatreonService.js';
 import { verifyBlob } from '../services/CryptoBox.js';
 import { postEntry, listingRow, nietDirectSql } from '../services/PostAccessService.js';
 import * as OWA from '../services/OpenWebAuthService.js';
@@ -1671,7 +1671,7 @@ router.get('/:slug', (req, res, next) => {
       pgTitle: post.title || '',
       pgTeaser: paidTeaser(post),
       pgAudio,
-      pgCents: post.paid_min_cents || paidDefaultMinCents(site.id),
+      pgCents: paidRequiredCents(site.id, post),
       pgSlug: post.slug,
       pgPatronUrl: paidPatronUrl(site.id),
       newerPost,

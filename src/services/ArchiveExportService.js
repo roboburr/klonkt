@@ -336,7 +336,8 @@ function postObject(post, site, origin, attachments, audioKaart) {
     'shaer:noindex': post.noindex ? true : undefined,
     'shaer:fanOnly': post.fan_only ? true : undefined,
     'shaer:paid': post.paid ? true : undefined,
-    'shaer:paidMinCents': post.paid ? (post.paid_min_cents || undefined) : undefined,
+    // 0 is een prijs, geen 'niets' (shaer-e56n); null blijft weg.
+    'shaer:paidMinCents': post.paid ? (post.paid_min_cents ?? undefined) : undefined,
     'shaer:apVisibility': post.ap_visibility || undefined,
     'shaer:publishAt': toISO(post.publish_at) || undefined,
     'shaer:coverAlt': post.cover_alt || undefined,

@@ -126,3 +126,61 @@ test('deleteEntitlement removes the row (forget-passkey path)', () => {
   assert.equal(Passkey.deleteEntitlement('cred3'), true);
   assert.equal(Passkey.getEntitlement('cred3', 's1'), null);
 });
+
+// ── Een lid dat (nog) niets betaalt, heeft 0 betaald (shaer-e56n) ──────────
+
+test('pickCampaignMembership: a member without an amount has paid 0, not undefined', async () => {
+  const { pickCampaignMembership } = await import('../src/services/PaidPatreonService.js');
+  const m = pickCampaignMembership(identityWith('42', null, undefined), '42');
+  assert.equal(m.status, null);
+  assert.equal(m.cents, 0);
+});
+
+test('pickCampaignMembership: a declined or former patron counts 0, whatever amount lingers', async () => {
+  const { pickCampaignMembership } = await import('../src/services/PaidPatreonService.js');
+  assert.equal(pickCampaignMembership(identityWith('42', 'declined_patron', 500), '42').cents, 0);
+  assert.equal(pickCampaignMembership(identityWith('42', 'former_patron', 300), '42').cents, 0);
+});
+
+test('verifyPatron: a free member is a member with 0', async () => {
+  const fetchMock = async (url) => {
+    if (url.includes('/token')) return { ok: true, json: async () => ({ access_token: 'patron-tok' }) };
+    return { ok: true, json: async () => identityWith('42', null, undefined) };
+  };
+  const m = await PP.verifyPatron('s1', 'code', 'https://test.example/paid/callback', fetchMock);
+  assert.equal(m.member, true);
+  assert.equal(m.failed, false);
+  assert.equal(m.cents, 0);
+});
+
+test('verifyPatron: permission granted but no membership here is not 0', async () => {
+  const fetchMock = async (url) => {
+    if (url.includes('/token')) return { ok: true, json: async () => ({ access_token: 'patron-tok' }) };
+    return { ok: true, json: async () => identityWith('77', 'active_patron', 900) };
+  };
+  const m = await PP.verifyPatron('s1', 'code', 'https://test.example/paid/callback', fetchMock);
+  assert.equal(m.member, false);
+  assert.equal(m.failed, false);
+  assert.equal(m.cents, null);
+});
+
+test('verifyPatron: a failure is a failure, never 0', async () => {
+  const tokenDown = async () => ({ ok: false, status: 500, json: async () => ({}) });
+  const a = await PP.verifyPatron('s1', 'code', 'https://test.example/paid/callback', tokenDown);
+  assert.equal(a.failed, true);
+  assert.equal(a.cents, null);
+  const identityDown = async (url) => {
+    if (url.includes('/token')) return { ok: true, json: async () => ({ access_token: 'patron-tok' }) };
+    throw new Error('network');
+  };
+  const b = await PP.verifyPatron('s1', 'code', 'https://test.example/paid/callback', identityDown);
+  assert.equal(b.failed, true);
+  assert.equal(b.cents, null);
+});
+
+test('requiredCents: null is the owner default, 0 is a price', () => {
+  assert.equal(PP.requiredCents('s1', { paid_min_cents: null }), 300);
+  assert.equal(PP.requiredCents('s1', { paid_min_cents: undefined }), 300);
+  assert.equal(PP.requiredCents('s1', { paid_min_cents: 0 }), 0);
+  assert.equal(PP.requiredCents('s1', { paid_min_cents: 500 }), 500);
+});
