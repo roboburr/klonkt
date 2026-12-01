@@ -1,6 +1,6 @@
 <div class="msg-wrap">
-  <%- include('../partials/fedi-tabs', { active: 'berichten' }) %>
-  <h1 class="msg-title"><%= t('msg.title') %></h1>
+  <% if (!locals.dashboard) { %><%- include('../partials/fedi-tabs', { active: 'berichten' }) %>
+  <h1 class="msg-title"><%= t('msg.title') %></h1><% } %>
   <% if (typeof success !== 'undefined' && success) { %><div class="alert alert-success"><%= success === 'guardian_accepted' ? t('msg.guard_accepted') : (success === 'guardian_rejected' ? t('msg.guard_rejected') : (success === 'wave_sent' ? t('msg.wave_sent') : (success === 'reply_sent' ? t('msg.reply_sent') : success))) %></div><% } %>
   <% if (typeof error !== 'undefined' && error) { %><div class="alert alert-error"><%= error === 'guardianship' ? t('msg.guard_failed') : (error === 'reply_empty' ? t('msg.reply_empty') : ((error === 'reply_failed' || error === 'reply_target') ? t('msg.reply_failed') : error)) %></div><% } %>
 
@@ -14,7 +14,7 @@
         <strong><%= o['shaer:candidateHandle'] || o['shaer:candidate'] %></strong><br>
         <span><%= t('msg.guard_offer') %></span>
       </div>
-      <form method="post" action="<%= (typeof moreBase !== 'undefined' ? moreBase : '') %>/messages/guardianship" style="display:flex;gap:8px;">
+      <form method="post" action="<%= (typeof moreBase !== 'undefined' ? moreBase : '') %>/messages/guardianship<%= locals.dashboard ? '?dashboard=1' : '' %>" style="display:flex;gap:8px;">
         <input type="hidden" name="offer" value="<%= o.id %>">
         <button class="btn" type="submit" name="answer" value="accept"><%= t('msg.guard_accept') %></button>
         <button class="btn" type="submit" name="answer" value="reject" style="opacity:.7;"><%= t('msg.guard_reject') %></button>

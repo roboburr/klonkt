@@ -29,6 +29,15 @@
 <% var _reLang = (typeof defaultLang !== 'undefined' && defaultLang) || (typeof lang !== 'undefined' ? lang : 'en'); %>
 <form method="post" action="<%= action %>" class="re-form" data-re
       data-upload="/posts/upload-reply-media" data-upload-err="<%= t('re.attach_err') %>">
+  <% if (locals.recipientOptions) { %>
+    <label class="re-recipient"><%= t('re.to') %>
+      <select required name="to"><option value="">—</option>
+        <% for (const person of recipientOptions) { %>
+          <option value="<%= person.actor_uri %>"><%= person.name || person.handle || person.actor_uri %><%= person.name && person.handle ? ' · ' + person.handle : '' %></option>
+        <% } %>
+      </select>
+    </label>
+  <% } %>
   <% (typeof hiddenFields !== 'undefined' ? hiddenFields : []).forEach(function (h) { %>
     <input type="hidden" name="<%= h.name %>" value="<%= h.value %>">
   <% }); %>

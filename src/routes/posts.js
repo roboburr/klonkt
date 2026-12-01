@@ -7,6 +7,8 @@ import ejs from 'ejs';
 import db from '../config/database.js';
 import { POST_TYPES, KEUZE_TYPES } from '../config/post-types.js';
 import { requireAuth, requireSiteManager, isViewer } from '../middleware/auth.js';
+import { dashboardTimeline } from '../services/ap-timeline.js';
+import { getSetting } from '../services/SettingsService.js';
 import { renderPage } from '../middleware/render.js';
 import { recordPageview, recordPostView } from '../services/StatsService.js';
 import PermissionsService from '../services/PermissionsService.js';
@@ -1020,41 +1022,55 @@ router.post('/authorize_interaction', requireSiteManager, (req, res) => {
 // Manage / delete your own outbound fediverse replies (site owner only).
 // Messages = Reacties + Meldingen in ONE inbox (your sent replies join the stream).
 // The old /fediverse (manage) and /notifications pages redirect here.
+function inboxPageData(site, offset) {
+  const page = gateEmbeds(site, site ? ActivityPubService.getMessages(site.slug, FEED_PAGE + 1, offset) : []);
+  return {
+    items: page.slice(0, FEED_PAGE), hasMore: page.length > FEED_PAGE, nextOffset: offset + FEED_PAGE,
+    seenAt: site ? ActivityPubService.notificationsSeenAt(site.slug) : 0,
+  };
+}
+
+function pendingGuardianOffers(site) {
+  if (!site) return [];
+  const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
+  const me = ActivityPubService.actorId(base, site.slug);
+  return Guardianship.offersCollection(`${me}/queues/offers`, site.slug, me).orderedItems
+    .filter(o => o['shaer:ward'] === me && o['shaer:needsMyAccept']);
+}
+
 router.get('/messages', requireSiteManager, (req, res) => {
   const site = res.locals.site;
-  const append = req.query.append === '1';
   const offset = Math.max(0, parseInt(req.query.offset, 10) || 0);
-  const page = gateEmbeds(site, site ? ActivityPubService.getMessages(site.slug, FEED_PAGE + 1, offset) : []);
-  const hasMore = page.length > FEED_PAGE;
-  const items = page.slice(0, FEED_PAGE);
-  // Read the watermark BEFORE marking seen → unread dots on items newer than last visit.
-  const seenAt = site ? ActivityPubService.notificationsSeenAt(site.slug) : 0;
-  // Only stamp "seen" on the first page load (not on Load-more appends).
-  if (site && !append && !isViewer(req.session.user)) ActivityPubService.markNotificationsSeen(site.slug);
+  const inbox = inboxPageData(site, offset);
   const moreBase = res.locals.siteUrlBase || '';
-  if (append) {
-    return renderPage(req, res, 'partials/messages-append', { items, seen: seenAt, hasMore, nextOffset: offset + FEED_PAGE, moreBase });
+  if (req.query.append === '1') {
+    return renderPage(req, res, 'partials/messages-append', {
+      ...inbox, seen: inbox.seenAt, moreBase, dashboard: req.query.dashboard === '1',
+      privatePage: true, mayReply: res.locals.mayReply,
+    });
   }
-  // FEP-633c: pending guardianship offers TO this account (I am the ward)
-  // show as a special message with an accept button (Robins besluit: the kid
-  // answers in its own Klonkt; safety is out-of-band by the guardians).
-  const gBase = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
-  const gMe = site ? ActivityPubService.actorId(gBase, site.slug) : null;
-  const guardianOffers = (site
-    ? Guardianship.offersCollection(`${gMe}/queues/offers`, site.slug, gMe).orderedItems
-    : []).filter((o) => o['shaer:ward'] === gMe && o['shaer:needsMyAccept']);
+  if (site && !isViewer(req.session.user)) ActivityPubService.markNotificationsSeen(site.slug);
   renderPage(req, res, 'pages/messages', {
-    pageTitleKey: 'msg.title', bodyClass: 'on-special', pageJs: 'messages reply-editor', items, seenAt,
-    hasMore, nextOffset: offset + FEED_PAGE, moreBase, guardianOffers,
+    pageTitleKey: 'msg.title', bodyClass: 'on-special', pageJs: 'messages reply-editor',
+    ...inbox, moreBase, guardianOffers: pendingGuardianOffers(site),
     success: req.query.success || null, error: req.query.error || null,
   });
+});
+
+function messageReturn(req, res) {
+  return (res.locals.siteUrlBase || '') + (req.query.dashboard === '1' ? '/news/preview' : '/messages');
+}
+
+router.post('/messages/read', requireSiteManager, (req, res) => {
+  if (res.locals.site) ActivityPubService.markNotificationsSeen(res.locals.site.slug);
+  res.redirect(messageReturn(req, res) + '#berichten');
 });
 
 // The kid answers a guardianship offer from Berichten: the same C2S
 // Accept/Reject pipeline the Shaer apps use (one path, one behavior).
 router.post('/messages/guardianship', requireSiteManager, async (req, res) => {
   const site = res.locals.site;
-  const back = `${res.locals.siteUrlBase || ''}/messages`;
+  const back = messageReturn(req, res);
   const answer = req.body.answer === 'accept' ? 'Accept' : (req.body.answer === 'reject' ? 'Reject' : null);
   const offer = String(req.body.offer || '').trim();
   if (!site || !answer || !offer) return res.redirect(back + '?error=guardianship');
@@ -1070,7 +1086,7 @@ router.post('/messages/guardianship', requireSiteManager, async (req, res) => {
 // back to the sender (FEP-633c §5, shaer:wave reply). Same direct-note leg.
 router.post('/messages/quick-reply', requireSiteManager, express.urlencoded({ extended: false }), async (req, res) => {
   const site = res.locals.site;
-  const back = `${res.locals.siteUrlBase || ''}/messages`;
+  const back = messageReturn(req, res);
   const to = String(req.body.to || '').trim();
   const text = String(req.body.text || '').trim().slice(0, 200);
   // Zwaaien is een seintje, en een seintje hoort de pagina niet te herladen.
@@ -1096,7 +1112,7 @@ router.post('/messages/quick-reply', requireSiteManager, express.urlencoded({ ex
 // als enige stuurt).
 router.post('/messages/reply', requireSiteManager, async (req, res) => {
   const site = res.locals.site;
-  const back = `${res.locals.siteUrlBase || ''}/messages`;
+  const back = messageReturn(req, res);
   if (!site) return res.status(404).send('Site required');
   const text = String(req.body.text || '');
   const html = String(req.body.content || '');
@@ -1142,7 +1158,7 @@ router.post('/fediverse/:id/delete', requireSiteManager, async (req, res) => {
     try { await ActivityPubService.deliverOutboxDelete(site, req.params.id); }
     catch (e) { console.warn('[AP] outbox delete failed:', e.message); }
   }
-  res.redirect(req.get('Referer') || `${res.locals.siteUrlBase || ''}/fediverse`);
+  res.redirect(req.query.dashboard === '1' ? messageReturn(req, res) + '#berichten' : (req.get('Referer') || `${res.locals.siteUrlBase || ''}/fediverse`));
 });
 
 // Moderation: remove an INCOMING reply from your thread (owner only). Tombstones the
@@ -1186,7 +1202,7 @@ router.post('/fediverse/:id/edit', requireSiteManager, async (req, res) => {
       });
     } catch (e) { console.warn('[AP] outbox edit failed:', e.message); }
   }
-  res.redirect(req.get('Referer') || `${res.locals.siteUrlBase || ''}/fediverse`);
+  res.redirect(req.query.dashboard === '1' ? messageReturn(req, res) + '#berichten' : (req.get('Referer') || `${res.locals.siteUrlBase || ''}/fediverse`));
 });
 
 // ==================== FEDIVERSE CLIENT: home timeline + following ====================
@@ -1266,19 +1282,9 @@ function playbackAllowedFor(site) {
   return Guardianship.externalPlaybackAllowed(site.external_playback, isWardSite(site));
 }
 
-// Klikbaar ontwerp met uitsluitend fictieve gegevens.
-router.get('/news/preview', (req, res) => {
-  res.set({ 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow' });
-  res.render('previews/fediverse-desktop');
-});
-
-router.get('/news', requireSiteManager, (req, res) => {
-  const site = res.locals.site;
-  const append = req.query.append === '1';
-  const offset = Math.max(0, parseInt(req.query.offset, 10) || 0);
+function pageTimeline(site, res, rawRows) {
   const cspOrigins = new Set();
-  // Fetch one extra to know whether a "Load more" button belongs on this page.
-  const rows = gateEmbeds(site, site ? ActivityPubService.getTimeline(site.slug, FEED_PAGE + 1, offset) : []);
+  const rows = gateEmbeds(site, rawRows);
   const hasMore = rows.length > FEED_PAGE;
   // Players (a third party's engine inside our page) ride the playback gate;
   // a Klonkt site's own audio embed is ours and stays.
@@ -1307,6 +1313,52 @@ router.get('/news', requireSiteManager, (req, res) => {
       res.setHeader('Content-Security-Policy', String(csp).replace(/frame-src ([^;]*)/i, (m, g) => `frame-src ${g} ${extra}`));
     }
   }
+  return { timeline, hasMore };
+}
+
+const dashboardFilters = ['latest', 'today', 'yesterday', 'likes', 'video', 'audio', 'post'];
+router.get('/news/preview', requireSiteManager, (req, res) => {
+  const site = res.locals.site;
+  const filter = dashboardFilters.includes(req.query.filter) ? req.query.filter : 'latest';
+  const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 250) : '';
+  const actor = typeof req.query.actor === 'string' ? req.query.actor.slice(0, 2048) : '';
+  const rawOffset = Number(req.query.offset);
+  const offset = Number.isSafeInteger(rawOffset) && rawOffset > 0 ? rawOffset : 0;
+  const rows = site ? dashboardTimeline(site.slug, {
+    filter, q, actor, offset, limit: FEED_PAGE + 1, timezone: getSetting('timezone') || undefined,
+  }) : [];
+  const feed = pageTimeline(site, res, rows);
+  const moreBase = res.locals.siteUrlBase || '';
+  const feedUrl = (changes = {}) => {
+    const params = new URLSearchParams();
+    for (const [k,v] of Object.entries({ filter, q, actor, ...changes })) {
+      if (v && !(k === 'filter' && v === 'latest')) params.set(k, v);
+    }
+    return moreBase + '/news/preview' + (params.size ? '?' + params : '');
+  };
+  const common = {
+    ...feed, dashboard: true, privatePage: true, filter, q, actor, offset, pageSize: FEED_PAGE,
+    feedUrl, moreBase, success: null, error: null, movedTo: res.locals.movedTo || null,
+  };
+  res.set('X-Robots-Tag', 'noindex, nofollow');
+  if (req.get('HX-Request') === 'true' && req.get('HX-Target') === 'reader-feed') {
+    return renderPage(req, res, 'pages/news', { ...common, fragmentOnly: true });
+  }
+  const connections = site ? ActivityPubService.listConnections(site.slug) : [];
+  return renderPage(req, res, 'previews/fediverse-desktop', {
+    ...common, pageTitleKey: 'tl.title', bodyClass: 'on-special on-fedi-desktop',
+    pageJs: 'news messages reply-editor', connections, mayReply: res.locals.mayReply,
+    inbox: inboxPageData(site, 0), guardianOffers: pendingGuardianOffers(site),
+    messageSuccess: req.query.success || null, messageError: req.query.error || null,
+  });
+});
+
+router.get('/news', requireSiteManager, (req, res) => {
+  const site = res.locals.site;
+  const append = req.query.append === '1';
+  const offset = Math.max(0, parseInt(req.query.offset, 10) || 0);
+  const { timeline, hasMore } = pageTimeline(site, res,
+    site ? ActivityPubService.getTimeline(site.slug, FEED_PAGE + 1, offset) : []);
   const moreBase = res.locals.siteUrlBase || '';
   if (append) {
     return renderPage(req, res, 'partials/news-append', { timeline, hasMore, nextOffset: offset + FEED_PAGE, moreBase });

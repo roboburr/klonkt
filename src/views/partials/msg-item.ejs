@@ -80,7 +80,7 @@
                 <summary><%= t('fedi.reply') %></summary>
                 <div class="msg-reply-form">
                   <%- include('../partials/reply-editor', {
-                    action: (typeof siteUrlBase !== 'undefined' ? siteUrlBase : '') + '/messages/reply',
+                    action: (typeof siteUrlBase !== 'undefined' ? siteUrlBase : '') + '/messages/reply' + (locals.dashboard ? '?dashboard=1' : ''),
                     hiddenFields: [
                       { name: 'interaction_id', value: _rt.interactionId || '' },
                       { name: 'post_slug', value: _rt.postSlug || '' },
@@ -95,7 +95,7 @@
               <%# De zwaai blijft een eigen knop: het is geen antwoord maar een
                   seintje (FEP-633c), en die twee horen niet op een hoop. %>
               <% if (_rt.actorUri) { %>
-                <form method="post" action="<%= (typeof siteUrlBase !== 'undefined' ? siteUrlBase : '') %>/messages/quick-reply" class="msg-wave" data-sent="<%= t('msg.wave_sent') %>">
+                <form method="post" action="<%= (typeof siteUrlBase !== 'undefined' ? siteUrlBase : '') %>/messages/quick-reply<%= locals.dashboard ? '?dashboard=1' : '' %>" class="msg-wave" data-sent="<%= t('msg.wave_sent') %>">
                   <input type="hidden" name="to" value="<%= _rt.actorUri %>">
                   <button class="btn small" name="text" value="&#128075;" title="<%= t('msg.wave_back') %>">&#128075;</button>
                 </form>
@@ -211,7 +211,7 @@
             <% if (_t === 'report' && n.content) { %><div class="msg-content"><%= n.content %></div>
             <% } else if ((_t === 'reply' || _t === 'mention' || _t === 'sent') && n.content) { %><div class="msg-content msg-note"><%- include('../partials/note-body', { nb: n }) %></div>
               <% if (_t === 'mention' && n.wave && n.actorUri && canMutate) { %>
-                <form class="msg-quickreply" method="post" action="<%= (typeof siteUrlBase !== 'undefined' ? siteUrlBase : '') %>/messages/quick-reply" data-sent="<%= t('msg.wave_sent') %>" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
+                <form class="msg-quickreply" method="post" action="<%= (typeof siteUrlBase !== 'undefined' ? siteUrlBase : '') %>/messages/quick-reply<%= locals.dashboard ? '?dashboard=1' : '' %>" data-sent="<%= t('msg.wave_sent') %>" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
                   <input type="hidden" name="to" value="<%= n.actorUri %>">
                   <button class="btn small" name="text" value="<%= t('msg.wave_r1') %>"><%= t('msg.wave_r1') %></button>
                   <button class="btn small" name="text" value="<%= t('msg.wave_r2') %>"><%= t('msg.wave_r2') %></button>
@@ -230,13 +230,13 @@
               </div>
             <% } %>
 
-            <% if (_t === 'sent' && n.outboxId) { %>
+            <% if (_t === 'sent' && n.outboxId && canMutate) { %>
               <div class="msg-actions">
                 <details class="msg-edit">
                   <summary><%= t('fedi.edit') %></summary>
                   <div class="msg-edit-form">
                     <%- include('../partials/reply-editor', {
-                      action: '/fediverse/' + n.outboxId + '/edit',
+                      action: '/fediverse/' + n.outboxId + '/edit' + (locals.dashboard ? '?dashboard=1' : ''),
                       placeholder: t('fedi.reply_ph'),
                       submitLabel: t('fedi.save_edit'),
                       rows: 2,
@@ -247,7 +247,7 @@
                     }) %>
                   </div>
                 </details>
-                <form method="post" action="/fediverse/<%= n.outboxId %>/delete" data-confirm="<%= t('fedi.delete_confirm') %>">
+                <form method="post" action="/fediverse/<%= n.outboxId %>/delete<%= locals.dashboard ? '?dashboard=1' : '' %>" data-confirm="<%= t('fedi.delete_confirm') %>">
                   <button type="submit" class="msg-del"><%= t('comments.delete') %></button>
                 </form>
               </div>

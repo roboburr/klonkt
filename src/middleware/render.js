@@ -133,7 +133,7 @@ export async function renderPage(req, res, viewName, data = {}) {
   // A full HTML page must always be revalidated so an online visitor gets the
   // fresh site, never a heuristically-cached copy. no-cache (not no-store) still
   // allows bfcache and conditional requests. Partials stay no-store (see above).
-  res.setHeader('Cache-Control', isPartial ? 'no-store' : 'no-cache');
+  res.setHeader('Cache-Control', data.privatePage ? 'private, no-store' : (isPartial ? 'no-store' : 'no-cache'));
 
   // Does this (non-god) user own a site? Determines whether they see an "Admin"
   // entry (artist self-manage). god always sees admin (by role).
@@ -278,7 +278,7 @@ export async function renderPage(req, res, viewName, data = {}) {
       // chrome here (below) rebuilds the header for the DEFAULT bodyClass —
       // which, on a 'on-special' page like Messages, swaps in the full Klonkt
       // header that the page had hidden. So for an append, send content only.
-      if (req.query.append === '1') {
+      if (req.query.append === '1' || data.fragmentOnly) {
         return res.send(injectCspNonce(pageContent, res.locals.cspNonce));
       }
       // HTMX: just send the content. Set HX-Trigger for body class swap.

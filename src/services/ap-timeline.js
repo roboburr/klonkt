@@ -51,7 +51,10 @@ export function tlStmts() {
  * (dezelfde batch die de C2S-tijdlijn gebruikt) is dat niet waard.
  */
 export function getTimeline(slug, limit, offset) {
-  const rows = tlStmts().list.all(slug, limit || 50, offset || 0);
+  return withReactions(slug, tlStmts().list.all(slug, limit || 50, offset || 0));
+}
+
+function withReactions(slug, rows) {
   const reacties = getReactionsFor(slug, rows.map((r) => r.id));
   for (const r of rows) {
     const x = reacties.get(r.id);
@@ -59,6 +62,58 @@ export function getTimeline(slug, limit, offset) {
     r.boosted = !!(x && x.boosted);
   }
   return rows;
+}
+
+// Filter vóór het pagineren, ook als het eerste resultaat ver terug ligt.
+export function dashboardTimeline(slug, { filter, q, actor, offset, limit, timezone }) {
+  if (filter === 'latest' && !q && !actor) return getTimeline(slug, limit, offset);
+  const conditions = ['t.slug = ?'];
+  const params = [slug];
+  if (actor) {
+    conditions.push('t.author_uri = ?');
+    params.push(actor);
+  }
+  if (q) {
+    conditions.push(`instr(lower(coalesce(t.content,'') || ' ' || coalesce(t.author_name,'') || ' ' || coalesce(t.author_handle,'')), lower(?)) > 0`);
+    params.push(q);
+  }
+  if (filter === 'likes') conditions.push(`EXISTS (SELECT 1 FROM ap_my_reactions r
+    WHERE r.site_slug = t.slug AND r.target_uri = t.id AND r.kind = 'like')`);
+  if (['audio', 'video', 'post'].includes(filter)) {
+    const types = filter === 'post' ? ['audio', 'video'] : [filter];
+    conditions.push(`${filter === 'post' ? 'NOT ' : ''}EXISTS (
+      SELECT 1 FROM json_each(CASE WHEN json_valid(t.media_json) THEN t.media_json ELSE '[]' END) m
+      WHERE CASE WHEN m.type = 'object' THEN substr(m.value ->> '$.type', 1, instr(m.value ->> '$.type', '/') - 1) END
+        IN (${types.map(() => '?').join(',')})
+    )`);
+    params.push(...types);
+  }
+  const stamp = STEMPEL('COALESCE(t.published, t.created_at)');
+  const order = ` ORDER BY ${stamp} DESC, t.id`;
+  if (filter === 'today' || filter === 'yesterday') {
+    // Rond middernacht en bij zomertijd telt de kalenderdag van de site.
+    const calendar = new Intl.DateTimeFormat('sv-SE', { timeZone: timezone });
+    const noon = Date.parse(calendar.format(new Date()) + 'T12:00:00Z') -
+      (filter === 'yesterday' ? 86400000 : 0);
+    const day = new Date(noon).toISOString().slice(0, 10);
+    conditions.push(`unixepoch(COALESCE(t.published, t.created_at)) BETWEEN ? AND ?`);
+    params.push(noon / 1000 - 108000, noon / 1000 + 108000);
+    const rows = [];
+    let skipped = 0;
+    for (const row of db.prepare(`SELECT t.*, unixepoch(COALESCE(t.published,t.created_at)) AS epoch
+        FROM ap_timeline t WHERE ${conditions.join(' AND ')}${order}`).iterate(...params)) {
+      if (calendar.format(new Date(row.epoch * 1000)) !== day) continue;
+      if (skipped < offset) {
+        skipped++;
+        continue;
+      }
+      rows.push(row);
+      if (rows.length === limit) break;
+    }
+    return withReactions(slug, rows);
+  }
+  return withReactions(slug, db.prepare(`SELECT t.* FROM ap_timeline t
+    WHERE ${conditions.join(' AND ')}${order} LIMIT ? OFFSET ?`).all(...params, limit, offset));
 }
 
 /**

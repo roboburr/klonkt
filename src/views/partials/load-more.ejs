@@ -10,7 +10,7 @@
 <div id="load-more" class="load-more-wrap"<% if (_oob) { %> hx-swap-oob="true"<% } %>>
   <% if (hasMore) { %>
     <button type="button" class="btn load-more-btn"
-      hx-get="<%= _base %><%= _path %>?append=1&offset=<%= nextOffset %>"
+      hx-get="<%= _base %><%= _path %>?append=1&offset=<%= nextOffset %><%= locals.dashboard && _path === '/messages' ? '&dashboard=1' : '' %>"
       hx-target="<%= _target %>" hx-swap="beforeend"><%= t('feed.load_more') %></button>
   <% } %>
 </div>
