@@ -1266,6 +1266,12 @@ function playbackAllowedFor(site) {
   return Guardianship.externalPlaybackAllowed(site.external_playback, isWardSite(site));
 }
 
+// Klikbaar ontwerp met uitsluitend fictieve gegevens.
+router.get('/news/preview', (req, res) => {
+  res.set({ 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow' });
+  res.render('previews/fediverse-desktop');
+});
+
 router.get('/news', requireSiteManager, (req, res) => {
   const site = res.locals.site;
   const append = req.query.append === '1';

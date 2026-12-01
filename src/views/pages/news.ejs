@@ -2,6 +2,7 @@
   <%- include('../partials/fedi-tabs', { active: 'feed' }) %>
   <div class="tl-titlebar">
     <h1 class="tl-title"><%= t('tl.title') %></h1>
+    <a class="tl-desktop-preview" href="/news/preview" hx-boost="false">Desktopvoorbeeld ↗</a>
     <button type="button" id="tl-paste-btn" class="tl-paste-btn" title="<%= t('fedi.remote_interact') %>" aria-label="<%= t('fedi.remote_interact') %>">
       <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
     </button>
@@ -30,6 +31,8 @@
     </div>
   </div>
   <style>
+    .tl-desktop-preview { margin-left: auto; color: var(--ink-soft); font-size: .85rem; }
+    @media (max-width: 899px) { .tl-desktop-preview { display: none; } }
     .tl-titlebar { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
     .tl-boost-by { display: flex; align-items: center; gap: .35rem; font-size: .8rem; color: var(--ink-soft); margin: 0 0 .45rem .2rem; }
     .tl-boost-by svg { color: #16a34a; flex: 0 0 auto; }
