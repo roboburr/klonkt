@@ -64,7 +64,8 @@ test('alleen de sitebeheerder ziet de echte krant, connecties en privéberichten
   const photo = new URL(avatarSrc.replaceAll('&amp;', '&'), base);
   assert.equal(photo.searchParams.get('u'), avatarUrl);
   assert.ok(THUMB_SIZES.has(Number(photo.pathname.match(/^\/img\/a\/(\d+)$/)?.[1])), 'de beeldproxy ondersteunt deze maat');
-  for(const needle of ['Drukproef','Vraag uit het atelier','Peer Studio','Nieuw privébericht','news messages reply-editor']) assert.ok(html.includes(needle),needle);
+  for(const needle of ['Drukproef','Vraag uit het atelier','Peer Studio','Nieuw privébericht','news messages reply-editor feed-photos']) assert.ok(html.includes(needle),needle);
+  assert.equal((html.match(/<dialog id="fd-lightbox"/g) || []).length, 1);
   assert.ok(!html.includes('Andere tijdlijn'));
   assert.ok(!html.includes('met fictieve inhoud'));
   assert.equal(ap.notificationsSeenAt('owner'),0);
@@ -88,7 +89,7 @@ test('een filterwissel vervangt alleen de krant en bewaart de berichteneditor',a
   assert.equal(r.status,200);
   assert.match(html,/id="reader-feed"/);
   assert.match(html,/Opname/);
-  assert.doesNotMatch(html,/Vraag uit het atelier|Drukproef|pcms-chrome/);
+  assert.doesNotMatch(html,/Vraag uit het atelier|Drukproef|pcms-chrome|fd-lightbox/);
   assert.equal(r.headers.get('HX-Trigger-After-Settle'),null);
 });
 

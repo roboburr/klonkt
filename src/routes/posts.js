@@ -1351,7 +1351,7 @@ router.get('/news/preview', requireSiteManager, (req, res) => {
   connections.sort((a, b) => Number(pendingOnly(a)) - Number(pendingOnly(b)));
   return renderPage(req, res, 'previews/fediverse-desktop', {
     ...common, pageTitleKey: 'tl.title', bodyClass: 'on-special on-fedi-desktop',
-    pageJs: 'news messages reply-editor', connections, mayReply: res.locals.mayReply,
+    pageJs: 'news messages reply-editor feed-photos', connections, mayReply: res.locals.mayReply,
     inbox: inboxPageData(site, 0), guardianOffers: pendingGuardianOffers(site),
     messageSuccess: req.query.success || null, messageError: req.query.error || null,
   });

@@ -45,13 +45,25 @@
 .fd-search input { flex: 1; min-width: 0; }
 .fd-search button, .fd-unread button { cursor: pointer; text-decoration: underline; }
 .fd-jumps { display: none; }
+#krant .tl-media-img, #krant .tl-quote-media { cursor: zoom-in; }
+.fd-lightbox { position: fixed; inset: 0; width: 100%; max-width: none; height: 100dvh; max-height: none;
+  margin: 0; border: 0; box-sizing: border-box; padding: clamp(.6rem, 2vw, 1.5rem); background: transparent; }
+.fd-lightbox[open] { display: grid; grid-template-rows: auto minmax(0,1fr); gap: .5rem; }
+.fd-lightbox::backdrop { background: rgb(0 0 0 / 88%); }
+html:has(.fd-lightbox[open]) { overflow: hidden; }
+.fd-lightbox img { place-self: center; max-width: 100%; max-height: 100%; object-fit: contain; }
+.fd-lightbox form { justify-self: end; display: flex; align-items: center; gap: .3rem; margin: 0;
+  padding: .2rem; background: var(--paper); color: var(--ink); border-radius: .4rem; font: 600 .85rem var(--font-ui); }
+.fd-lightbox button { justify-content: center; min-width: 2.75rem; min-height: 2.75rem; }
+.fd-lightbox [hidden] { display: none; }
 @media (min-width: 1000px) {
-  .fd-story-body { display: flow-root; }
-  .fd-story-body > .tl-media { float: left; width: min(40%, 16rem); margin: 0 1rem .5rem 0; }
+  .fd-story-body { display: flow-root; isolation: isolate; }
+  /* Het masker van ingeklapte tekst mag geen klikken op de foto opvangen. */
+  .fd-story-body > .tl-media { position: relative; z-index: 1; float: left; width: min(60%, 24rem); margin: 0 1rem .5rem 0; }
   .tl-item:nth-child(even) .fd-story-body > .tl-media { float: right; margin: 0 0 .5rem 1rem; }
-  .fd-story-body .tl-media-img img { max-height: 16rem; object-fit: contain; }
+  .fd-story-body .tl-media-img img { max-height: 24rem; object-fit: contain; }
   #krant .tl-media:has(> :nth-child(2)) { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); align-items: start; }
-  .fd-story-body > .tl-media:has(> :nth-child(2)) { width: min(42%, 18rem); }
+  .fd-story-body > .tl-media:has(> :nth-child(2)) { width: min(63%, 27rem); }
   .fd-story-body > .tl-media:has(> :nth-child(2)) .tl-media-img { aspect-ratio: 6 / 5; min-height: 0; }
   .fd-story-body > .tl-media:has(> :nth-child(2)) img { height: 100%; }
   /* Ook ingeklapte tekst moet om de foto blijven lopen. */
