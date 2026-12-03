@@ -17,6 +17,7 @@ import { fileURLToPath } from 'url';
 import http from 'http';
 import db, { initializeDatabase } from './config/database.js';
 import { startScheduler } from './services/Scheduler.js';
+import { attachLiveSocket } from './services/LiveSocket.js';
 import { SqliteSessionStore } from './services/SqliteSessionStore.js';
 import { ensurePrimarySite } from './services/ensurePrimarySite.js';
 import { getThumbnail, getRemoteThumbnail, verifyImg, THUMB_SIZES } from './services/ThumbnailService.js';
@@ -249,6 +250,7 @@ const sessionMiddleware = session({
   },
 });
 app.use(sessionMiddleware);
+attachLiveSocket(server, sessionMiddleware, { pap: isPap });
 
 if (isPap) app.use((req, res, next) => {
   if (!req.session.user || !papAccountSuspended(req.session.user.id)) return next();

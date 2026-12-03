@@ -49,8 +49,10 @@ function paginaModus() {
   return PAGINAMODUS && OP_TOUCH.matches && document.body.dataset.feedView === 'reader';
 }
 
+const readerPage = '#read-stream article.page-container[data-slug]';
+
 function panelen() {
-  return [...document.querySelectorAll('.feed-reader .read-post')];
+  return [...document.querySelectorAll(readerPage)];
 }
 
 /** Welk paneel vult nu het scherm? Het eerste waarvan de bovenkant niet voorbij is. */
@@ -147,7 +149,7 @@ function pasPaginaModusToe() {
 function naarBoven() {
   const zacht = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const gedrag = zacht ? 'smooth' : 'auto';
-  const posts = [...document.querySelectorAll('.feed-reader .read-post')];
+  const posts = panelen();
   const huidig = posts.find((a) => {
     const r = a.getBoundingClientRect();
     return r.top <= 8 && r.bottom > 8;
@@ -173,7 +175,7 @@ function onTap(e) {
   if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
   const t = e.target;
   if (!t || typeof t.closest !== 'function') return;
-  const art = t.closest('.read-post');
+  const art = t.closest(readerPage);
   if (!art) return;
   if (t.closest('a, button, input, textarea, select, label, summary, [role="button"]')) return;
   if (Math.abs(e.clientX - tapX) > 10 || Math.abs(e.clientY - tapY) > 10) return;

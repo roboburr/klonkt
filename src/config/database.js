@@ -1,3 +1,4 @@
+import { installLiveState } from '../services/LiveState.js';
 import Database from 'better-sqlite3';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -1300,6 +1301,7 @@ function feedStateTriggers() {
     // volmaken", en dat is traag maar niet stuk.
     console.error('❌ feed-state triggers:', e.message);
   }
+  installLiveState(db);
 }
 
 function ensureColumn(table, column, definition) {
