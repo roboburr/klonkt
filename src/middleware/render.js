@@ -123,6 +123,7 @@ export const formatDateTime = (iso) => {
 export async function renderPage(req, res, viewName, data = {}) {
   // Decide: partial (HTMX) or full?
   const isPap = papEnabled();
+  const papManagement = isPap && viewName === 'pages/pap-admin';
   const isPartial = !isPap && (req.headers['hx-request'] === 'true' || req.query.partial === '1');
 
   // Prevent the browser from caching an htmx PARTIAL (only #pcms-main, without <head>/CSS)
@@ -153,7 +154,8 @@ export async function renderPage(req, res, viewName, data = {}) {
   const userOwnsSite = !!(_u && _u.role !== 'god' &&
     db.prepare('SELECT 1 FROM sites WHERE owner_id = ? LIMIT 1').get(_u.id));
 
-  const _site = data.site || res.locals.site || null;
+  // Instantiebeheer hoort bij de instantie en heeft geen profiel of HTML van een acteur.
+  const _site = papManagement ? null : (data.site || res.locals.site || null);
   // The site header uses the SITE photo (site.profile_photo) — the one and only image,
   // set in site settings. (No separate account-avatar fallback anymore.)
   const siteOwnerAvatar = null;
@@ -180,7 +182,7 @@ export async function renderPage(req, res, viewName, data = {}) {
   const canSeeBeheer = !!(_u && (_role === 'god' || _role === 'admin' || _role === 'kijker' || userOwnsSite));
   // Who may use the fediverse client (timeline/notifications/blocking) — actual
   // site managers only (these routes are requireSiteManager; viewers are excluded).
-  const canManageFedi = !!(_u && (_role === 'god' || _role === 'admin' || userOwnsSite));
+  const canManageFedi = !isPap && !!(_u && (_role === 'god' || _role === 'admin' || userOwnsSite));
 
   // Interface language: session choice (this session) → logged-in user's own preference
   // (users.lang) → admin-set default (Admin → Settings) → env → browser → nl.
@@ -191,6 +193,7 @@ export async function renderPage(req, res, viewName, data = {}) {
 
   // Common locals
   const locals = {
+    papManagement,
     user: _u,
     lang: _lang,
     t: (key, vars) => i18nT(_lang, key, vars),
@@ -326,7 +329,7 @@ export async function renderPage(req, res, viewName, data = {}) {
 
     // Full: wrap content in shell (rendered to a string so we can inject the CSP nonce).
     locals.pageContent = pageContent;
-    const shell = isPap ? 'pap-shell.ejs' : 'shell.ejs';
+    const shell = isPap && !papManagement ? 'pap-shell.ejs' : 'shell.ejs';
     const shellHtml = await ejs.renderFile(path.join(VIEWS_DIR, shell), locals, { async: false });
     res.send(injectCspNonce(shellHtml, res.locals.cspNonce));
   } catch (err) {

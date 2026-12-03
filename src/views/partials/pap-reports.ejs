@@ -20,16 +20,19 @@
             <% const actionUrl = '/admin/reports/' + report.id + '/posts/' + encodeURIComponent(id); %>
             <% if (post.status === 'published') { %>
               <form method="post" action="<%= actionUrl %>" class="pap-actions">
+                <input type="hidden" name="from" value="<%= returnView %>">
                 <label>Content warning <input name="warning" value="<%= post.content_warning || '' %>" maxlength="500" required></label>
                 <button class="btn" type="submit" name="action" value="warning">Apply warning</button>
               </form>
               <form method="post" action="<%= actionUrl %>" class="pap-actions">
+                <input type="hidden" name="from" value="<%= returnView %>">
                 <button class="btn" type="submit" name="action" value="hide">Hide post</button>
               </form>
             <% } %>
             <details class="pap-delete">
               <summary>Delete post</summary>
               <form method="post" action="<%= actionUrl %>" class="pap-actions">
+                <input type="hidden" name="from" value="<%= returnView %>">
                 <label><input type="checkbox" name="confirm" value="1" required> Permanently delete this post</label>
                 <button class="btn" type="submit" name="action" value="delete">Delete permanently</button>
               </form>
@@ -41,6 +44,7 @@
         </article>
       <% } %>
       <form method="post" action="/admin/reports/<%= report.id %>/review" class="pap-actions">
+        <input type="hidden" name="from" value="<%= returnView %>">
         <button type="submit" class="btn" name="seen" value="<%= report.seen ? 0 : 1 %>"><%= report.seen ? 'Reopen' : 'Mark reviewed' %></button>
       </form>
     </li>

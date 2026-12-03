@@ -10,14 +10,16 @@
   <% } %>
   <div class="container site-footer-inner">
     <div>
-      <span>© <%= new Date().getFullYear() %> <%= (site && site.title) || 'Klonkt' %></span>
+      <span>© <%= new Date().getFullYear() %> <%= locals.papManagement ? 'Klonkt-PAP' : ((site && site.title) || 'Klonkt') %></span>
     </div>
     <%# Install-app button — placed in the footer row (centre), saves a whole extra row.
         JS detects the platform & opens a modal with PWA install steps. %>
+    <% if (!locals.papManagement) { %>
     <button type="button" class="install-app-btn install-app-btn--footer" data-pcms-install-app>
       <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M5 20h14v-2H5v2zm7-18L5.33 9h3.84v6h5.66V9h3.84L12 2z" fill="currentColor"/></svg>
       <span><%= t('footer.install') %></span>
     </button>
+    <% } %>
     <div class="footer-meta">
       <% if (typeof langs !== 'undefined' && langs && langs.length > 1) { %>
         <select class="footer-lang" aria-label="<%= t('nav.language') %>"
@@ -25,7 +27,11 @@
           <% langs.forEach(function(l){ %><option value="<%= l.code %>"<%= l.active ? ' selected' : '' %>><%= l.name %></option><% }); %>
         </select>
       <% } %>
-      <a class="footer-version" href="<%= (typeof siteUrlBase !== 'undefined' && siteUrlBase) ? siteUrlBase : '' %>/changelog" title="Bekijk wat er per release veranderd is">Klonkt<%= (typeof appVersion !== 'undefined' && appVersion) ? ' v' + appVersion : '' %></a>
+      <% if (locals.papManagement) { %>
+        <span class="footer-version">Klonkt v<%= appVersion %></span>
+      <% } else { %>
+        <a class="footer-version" href="<%= (typeof siteUrlBase !== 'undefined' && siteUrlBase) ? siteUrlBase : '' %>/changelog" title="Bekijk wat er per release veranderd is">Klonkt<%= (typeof appVersion !== 'undefined' && appVersion) ? ' v' + appVersion : '' %></a>
+      <% } %>
       <%# Mobile-only theme toggle. On desktop the topnav has its own toggle
           so we hide this one to avoid two visible toggles at once. The same
           toggleTheme handler in topnav.ejs picks this button up by id. %>

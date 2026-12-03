@@ -10,11 +10,7 @@ import { clearPapThumbnails, papStorageUsage } from '../services/PapStorage.js';
 import { getPapCommunity, savePapCommunity } from '../services/PapCommunity.js';
 
 const router = express.Router();
-const tabs = [
-  ['accounts', 'Account review queue'], ['reports', 'Flagged posts'], ['users', 'User list'],
-  ['audit', 'Audit log'],
-  ['storage', 'Storage management'], ['community', 'Community'], ['stats', 'Stats'], ['updates', 'Updates'], ['manual', 'Manual'],
-];
+const toolsMenu = { storage: 'Storage management', community: 'Community', stats: 'Stats', updates: 'Updates', manual: 'Manual' };
 const uploadGraphic = multer({ limits: { fileSize: 5 * 1024 * 1024, fieldSize: 24 * 1024, parts: 8 } }).single('graphic');
 
 router.use(requireAuth, (req, res, next) => {
@@ -29,65 +25,91 @@ function administrator(req, res, next) {
 }
 
 function show(req, res, tab, data = {}) {
-  const visibleTabs = res.locals.managementRole === 'administrator' ? tabs : tabs.filter(([key]) => key === 'reports');
+  const isAdmin = res.locals.managementRole === 'administrator';
+  const accounts = isAdmin ? db.prepare(`SELECT id, username, email, created_at, role, readonly, pap_moderator, pap_status, pap_suspended_at,
+    (SELECT slug FROM sites WHERE owner_id = users.id ORDER BY is_primary DESC, created_at LIMIT 1) AS slug
+    FROM users ORDER BY username COLLATE NOCASE, id`).all() : [];
+  const pending = accounts.filter(account => account.pap_status === 'pending' && !account.pap_suspended_at)
+    .sort((a, b) => (a.created_at || '').localeCompare(b.created_at || '') || a.id.localeCompare(b.id));
+  const selected = res.locals.selectedAccount;
+  const viewUrl = (view, account = selected?.id, extra = {}) => {
+    const params = new URLSearchParams();
+    if (account) params.set('account', account);
+    if (view === 'reports' && data.reportStatus) params.set('status', data.reportStatus);
+    if (view === 'audit' && data.auditCategory) params.set('category', data.auditCategory);
+    for (const [key, value] of Object.entries(extra)) params.set(key, value);
+    return '/admin/' + view + (params.size ? '?' + params : '');
+  };
   return renderPage(req, res, 'pages/pap-admin', {
-    pageTitle: tabs.find(([key]) => key === tab)[1], noStore: true, tabs: visibleTabs, tab, error: null, ...data,
+    pageTitle: toolsMenu[tab] || (tab === 'reports' ? 'Flagged posts' : 'Audit log'),
+    bodyClass: 'on-special on-pap-management', noStore: true, tab, isAdmin, toolsMenu, pending,
+    users: accounts.filter(account => account.pap_status !== 'pending' || account.pap_suspended_at),
+    selected, viewUrl, currentPath: req.originalUrl, returnView: viewUrl(tab), openAccounts: false, error: null, ...data,
   });
 }
 
-router.get('/', (req, res) => res.redirect(res.locals.managementRole === 'administrator' ? '/admin/accounts' : '/admin/reports'));
+// Een accountfilter hoort bij het beheer. Lees voor moderators geen accountgegevens in.
+router.use((req, res, next) => {
+  const { account } = req.query;
+  if (account === undefined || account === '') return next();
+  if (res.locals.managementRole !== 'administrator') return res.sendStatus(403);
+  if (typeof account !== 'string') return res.sendStatus(400);
+  res.locals.selectedAccount = db.prepare('SELECT id, username FROM users WHERE id = ?').get(account);
+  return res.locals.selectedAccount ? next() : res.sendStatus(404);
+});
 
-router.get('/accounts', administrator, (req, res) => show(req, res, 'accounts', {
-  accounts: db.prepare("SELECT id, username, email, created_at FROM users WHERE pap_status = 'pending' AND pap_suspended_at IS NULL ORDER BY created_at, id").all(),
-}));
+router.get('/', (req, res) => res.redirect('/admin/reports'));
+router.get(['/accounts', '/users'], administrator, (req, res) => showReports(req, res, { openAccounts: true }));
 
-function showUsers(req, res, error = null) {
-  return show(req, res, 'users', {
-    error,
-    accounts: db.prepare(`SELECT id, username, email, role, readonly, pap_moderator, pap_status, pap_suspended_at,
-      (SELECT slug FROM sites WHERE owner_id = users.id ORDER BY is_primary DESC, created_at LIMIT 1) AS slug
-      FROM users ORDER BY username COLLATE NOCASE`).all(),
-  });
+function afterAction(req, res, fallback, anchor = '') {
+  const from = req.body.from;
+  const pages = ['reports', 'audit', ...Object.keys(toolsMenu)];
+  const ownView = typeof from === 'string' && pages.some(page =>
+    from === '/admin/' + page || from.startsWith('/admin/' + page + '?'));
+  return res.redirect(303, (ownView ? from : fallback) + anchor);
 }
-
-router.get('/users', administrator, (req, res) => showUsers(req, res));
 
 router.post('/accounts', administrator, (req, res) => {
   const result = createPendingAccount(req.body, req.session.user.id);
-  if (result.error) return showUsers(req, res.status(result.status), result.error);
-  res.redirect(303, '/admin/accounts');
+  if (result.error) return showReports(req, res.status(result.status), { openAccounts: true, error: result.error });
+  return afterAction(req, res, '/admin/accounts');
 });
 
 router.post('/accounts/:id/review', administrator, (req, res) => {
   const { status } = req.body;
   if (!['approved', 'rejected'].includes(status)) return res.sendStatus(400);
   if (!reviewPapAccount.immediate(req.params.id, status, req.session.user.id)) return res.sendStatus(404);
-  res.redirect(303, '/admin/accounts');
+  return afterAction(req, res, '/admin/accounts');
 });
 
 router.post('/users/:id/moderator', administrator, (req, res) => {
   const { moderator } = req.body;
   if (moderator !== '0' && moderator !== '1') return res.sendStatus(400);
   if (!setPapModerator.immediate(req.params.id, moderator === '1', req.session.user.id)) return res.sendStatus(404);
-  res.redirect(303, '/admin/users');
+  return afterAction(req, res, '/admin/users');
 });
 
 router.post('/users/:id/suspension', administrator, (req, res) => {
   const { action } = req.body;
   if (action !== 'suspend' && action !== 'restore') return res.sendStatus(400);
   const status = setPapAccountSuspended.immediate(req.params.id, action === 'suspend', req.session.user.id);
-  return status === 303 ? res.redirect(303, '/admin/users') : res.sendStatus(status);
+  return status === 303 ? afterAction(req, res, '/admin/users') : res.sendStatus(status);
 });
 
 function baseUrl(req) {
   return (process.env.PUBLIC_BASE_URL || `${req.protocol}://${req.get('host')}`).replace(/\/+$/, '');
 }
 
-router.get('/reports', (req, res) => {
+function showReports(req, res, options = {}) {
   const base = baseUrl(req);
   const reports = [];
   const moderator = res.locals.managementRole === 'moderator';
-  const candidates = db.prepare('SELECT * FROM ap_reports ORDER BY seen, created_at DESC, id DESC').iterate();
+  const status = req.query.status ?? '';
+  if (!['', 'pending', 'reviewed'].includes(status)) return res.sendStatus(400);
+  const candidates = db.prepare(`SELECT * FROM ap_reports
+    WHERE (@account IS NULL OR slug IN (SELECT slug FROM sites WHERE owner_id = @account))
+    AND (@seen IS NULL OR coalesce(seen, 0) = @seen) ORDER BY seen, created_at DESC, id DESC`)
+    .iterate({ account: res.locals.selectedAccount?.id ?? null, seen: status ? Number(status === 'reviewed') : null });
   for (const report of candidates) {
     const targets = reportTargets(report, base);
     if (moderator && !targets.length) continue;
@@ -96,8 +118,10 @@ router.get('/reports', (req, res) => {
     })) });
     if (reports.length === 100) break;
   }
-  return show(req, res, 'reports', { reports });
-});
+  return show(req, res, 'reports', { reports, reportStatus: status, ...options });
+}
+
+router.get('/reports', (req, res) => showReports(req, res));
 
 router.post('/reports/:id/review', (req, res) => {
   const { seen } = req.body;
@@ -105,7 +129,7 @@ router.post('/reports/:id/review', (req, res) => {
   const report = db.prepare('SELECT * FROM ap_reports WHERE id = ?').get(req.params.id);
   if (!report || (res.locals.managementRole === 'moderator' && !reportTargets(report, baseUrl(req)).length)) return res.sendStatus(404);
   setPapReportReviewed.immediate(report.id, seen === '1', req.session.user.id);
-  res.redirect(303, '/admin/reports');
+  return afterAction(req, res, '/admin/reports');
 });
 
 router.post('/reports/:id/posts/:postId', (req, res) => {
@@ -119,20 +143,13 @@ router.post('/reports/:id/posts/:postId', (req, res) => {
   if (!target) return res.sendStatus(404);
   if (target.post.status !== 'published' && action !== 'delete') return res.sendStatus(409);
   moderateReportedPost(target, report, req.session.user.id, action, warning);
-  res.redirect(303, `/admin/reports#report-${report.id}`);
+  return afterAction(req, res, '/admin/reports', '#report-' + report.id);
 });
 
 router.get('/audit', administrator, (req, res) => {
-  const page = readPapAudit(req.query);
+  const page = readPapAudit(req.query, res.locals.selectedAccount?.id);
   if (!page) return res.sendStatus(400);
-  const latest = new URLSearchParams(page.auditCategory ? { category: page.auditCategory } : {});
-  const older = new URLSearchParams(latest);
-  if (page.auditBefore) older.set('before', page.auditBefore);
-  return show(req, res, 'audit', {
-    ...page, auditActionLabels,
-    auditLatestUrl: page.auditPaginated ? '/admin/audit' + (latest.size ? '?' + latest : '') : null,
-    auditOlderUrl: page.auditBefore ? '/admin/audit?' + older : null,
-  });
+  return show(req, res, 'audit', { ...page, auditActionLabels });
 });
 
 router.get('/storage', administrator, async (req, res, next) => {

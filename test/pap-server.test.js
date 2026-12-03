@@ -361,7 +361,7 @@ test('PAP serves public Notes and media while the website is management-only', {
   const reviewFollow = await (await request('/account', { headers: admin })).text();
   assert.ok(reviewFollow.includes(`name="id" value="${pendingFollowId}"`), log);
   assert.match(reviewFollow, /value="approve"/);
-  assert.equal((await request('/admin', { headers: admin })).headers.get('location'), '/admin/accounts');
+  assert.equal((await request('/admin', { headers: admin })).headers.get('location'), '/admin/reports');
   const accounts = await (await request('/admin/accounts', { headers: admin })).text();
   const review = accounts.match(/action="(\/admin\/accounts\/[^"/]+\/review)"/)?.[1];
   assert.ok(review);
@@ -534,8 +534,19 @@ test('PAP serves public Notes and media while the website is management-only', {
   assert.equal(queue.status, 200);
   assert.equal(queue.headers.get('cache-control'), 'no-store');
   const queueHtml = await queue.text();
+  assert.match(queueHtml, /id="pcms-chrome"/);
+  assert.match(queueHtml, /class="masthead"/);
+  assert.match(queueHtml, /id="pcms-main"/);
+  assert.match(queueHtml, /id="theme-toggle"/);
+  assert.doesNotMatch(queueHtml, /href="\/(?:archive|news|notifications|posts\/new|changelog|manifest\.webmanifest)"|src="\/assets\/js\/htmx\.min\.js"/);
   assert.match(queueHtml, /Please review this post/);
   assert.doesNotMatch(queueHtml, /Account-only report|Account review queue|User list|Audit log|Storage management/);
+  assert.doesNotMatch(queueHtml, /pap-account-drawer|Instance menu|mod@example\.test/);
+  assert.equal((await request('/admin/reports?account=' + modId, { headers: moderator })).status, 403);
+  assert.equal((await request('/admin/reports?status=invalid', { headers: moderator })).status, 400);
+  const modPosts = await (await request('/admin/reports?account=' + modId, { headers: admin })).text();
+  assert.match(modPosts, /Flagged posts · @mod/);
+  assert.match(modPosts, /No reports\./);
   for (const tab of ['accounts', 'users', 'audit', 'storage', 'community', 'stats', 'updates', 'manual']) {
     assert.equal((await request(`/admin/${tab}`, { headers: admin })).status, 200, tab);
     assert.equal((await request(`/admin/${tab}`, { headers: moderator })).status, 403, tab);
@@ -674,7 +685,8 @@ test('PAP serves public Notes and media while the website is management-only', {
   assert.match(auditHtml, /Post deleted<\/strong>\s*<span[^>]*>· By mod/);
   assert.match(auditHtml, /Account suspended<\/strong>\s*<span[^>]*>· By admin/);
   assert.equal(auditHtml.match(/Report marked reviewed<\/strong>/g).length, 1);
-  assert.doesNotMatch(auditHtml, /Hello federation|Flashing images|@example\.test/);
+  const auditResults = auditHtml.match(/<section class="pap-results"[^>]*>([\s\S]*?)<\/section>/)[1];
+  assert.doesNotMatch(auditResults, /Hello federation|Flashing images|@example\.test/);
   assert.ok(!auditHtml.includes(password));
   const accountAudit = await (await request('/admin/audit?category=account', { headers: admin })).text();
   assert.match(accountAudit, /Account suspended/);

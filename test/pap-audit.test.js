@@ -50,3 +50,16 @@ test('draait een statuswijziging terug als de auditregel niet kan worden opgesla
     db.exec('DROP TRIGGER test_no_audit_insert');
   }
 });
+
+test('filtert vóór paginering op uitvoerder, doelaccount en de actor van de gemelde post', () => {
+  db.prepare("INSERT INTO users (id, username, email, password_hash) VALUES ('owner', 'owner', 'owner@example.test', 'unused')").run();
+  db.prepare("INSERT INTO sites (id, slug, title, owner_id) VALUES ('s', 'atelier', 'Atelier', 'owner')").run();
+  recordPapAudit('m', 'account.approved', 'owner', 'owner');
+  recordPapAudit('m', 'moderation.post.hide', 'post', 'atelier', { reportId: 99 });
+  recordPapAudit('owner', 'moderation.report.reviewed', '100', 'elders', { reportId: 100 });
+  for (let i = 0; i < 51; i++) recordPapAudit('m', 'account.restored', 'other', 'other');
+  const rows = readPapAudit({}, 'owner').auditEntries;
+  assert.deepEqual(rows.map(row => row.action), ['moderation.report.reviewed', 'moderation.post.hide', 'account.approved']);
+  const older = readPapAudit({ category: 'moderation', before: String(rows[0].id) }, 'owner');
+  assert.deepEqual(older.auditEntries.map(row => row.target_id), ['post']);
+});

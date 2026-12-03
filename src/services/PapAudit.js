@@ -25,7 +25,7 @@ export function recordPapAudit(actorId, action, targetId, targetName, { reportId
 
 const pageSize = 50;
 
-export function readPapAudit({ category = '', before = '' } = {}) {
+export function readPapAudit({ category = '', before = '' } = {}, account = null) {
   if (typeof category !== 'string' || !['', 'account', 'moderation'].includes(category)) return null;
   if (typeof before !== 'string' || (before && !/^[1-9][0-9]*$/.test(before))) return null;
   const cursor = before === '' ? null : Number(before);
@@ -33,7 +33,9 @@ export function readPapAudit({ category = '', before = '' } = {}) {
   const rows = db.prepare(`SELECT id, actor_id, actor_name, action, target_id, target_name, report_id,
     ${isoSql('created_at')} AS created_at
     FROM pap_audit_events WHERE (@before IS NULL OR id < @before) AND action GLOB @actions
-    ORDER BY id DESC LIMIT @limit`).all({ before: cursor, actions: category ? `${category}.*` : '*', limit: pageSize + 1 });
+      AND (@account IS NULL OR actor_id = @account OR (action GLOB 'account.*' AND target_id = @account)
+           OR (action GLOB 'moderation.*' AND target_name IN (SELECT slug FROM sites WHERE owner_id = @account)))
+    ORDER BY id DESC LIMIT @limit`).all({ before: cursor, account, actions: category ? `${category}.*` : '*', limit: pageSize + 1 });
   const auditEntries = rows.slice(0, pageSize);
   const auditBefore = rows.length > pageSize ? auditEntries.at(-1).id : null;
   return { auditEntries, auditBefore, auditCategory: category, auditPaginated: cursor !== null };

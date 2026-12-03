@@ -1,146 +1,52 @@
-<h1><%= user.papManagementRole === 'administrator' ? 'Instance management' : 'Moderation' %></h1>
-<nav class="pap-tabs" aria-label="Instance management">
-  <% for (const [key, label] of tabs) { %>
-    <a href="/admin/<%= key %>"<% if (key === tab) { %> aria-current="page"<% } %>><%= label %></a>
+<header class="pap-workspace-head">
+  <h1><%= isAdmin ? 'Instance management' : 'Moderation' %></h1>
+  <% if (isAdmin) { %>
+    <a class="btn pap-directory-toggle" href="#pap-accounts">Accounts</a>
+    <details class="pap-tools">
+      <summary>Instance menu</summary>
+      <nav aria-label="Instance menu">
+        <% for (const [key, label] of Object.entries(toolsMenu)) { %>
+          <a href="/admin/<%= key %>"<% if (tab === key) { %> aria-current="page"<% } %>><%= label %></a>
+        <% } %>
+      </nav>
+    </details>
   <% } %>
-</nav>
-<% if (error) { %><p role="alert" class="pap-error"><%= error %></p><% } %>
-
-<section class="pap-panel">
-  <h2><%= pageTitle %></h2>
-  <% if (tab === 'accounts') { %>
-    <% if (!accounts.length) { %><p class="pap-meta">No accounts awaiting review.</p><% } %>
-    <ul class="pap-list">
-      <% for (const account of accounts) { %>
-        <li>
-          <strong><%= account.username %></strong> <span class="pap-meta"><%= account.email %> · <%= formatDateTime(account.created_at) %></span>
-          <form method="post" action="/admin/accounts/<%= account.id %>/review" class="pap-actions">
-            <button type="submit" class="btn btn-primary" name="status" value="approved">Approve</button>
-            <button type="submit" class="btn" name="status" value="rejected">Reject</button>
-          </form>
-        </li>
-      <% } %>
-    </ul>
-  <% } else if (tab === 'reports') { %>
-    <%- include('../partials/pap-reports', { reports }) %>
-  <% } else if (tab === 'users') { %>
-    <ul class="pap-list">
-      <% for (const account of accounts) { %>
-        <li>
-          <strong><%= account.username %></strong>
-          <span class="pap-meta"><%= account.role === 'god' ? 'Administrator' : account.pap_moderator ? 'Post moderator' : 'Member' %> · <%= account.pap_suspended_at ? 'Suspended' : account.pap_status %></span>
-          <p class="pap-meta"><%= account.email %><% if (account.slug) { %> · @<%= account.slug %>@<%= new URL(ogOrigin).host %><% } %></p>
-          <% if (account.role === 'member' && account.pap_status === 'approved' && !account.pap_suspended_at && !account.readonly) { %>
-            <form method="post" action="/admin/users/<%= account.id %>/moderator" class="pap-actions">
-              <button type="submit" class="btn" name="moderator" value="<%= account.pap_moderator ? 0 : 1 %>"><%= account.pap_moderator ? 'Remove moderator access' : 'Make post moderator' %></button>
-            </form>
-          <% } %>
-          <% if (account.role !== 'god') { %>
-            <form method="post" action="/admin/users/<%= account.id %>/suspension" class="pap-actions">
-              <% if (account.pap_suspended_at) { %>
-                <button type="submit" class="btn" name="action" value="restore" aria-label="Restore <%= account.username %>">Restore</button>
-              <% } else { %>
-                <button type="submit" class="btn" name="action" value="suspend" aria-label="Suspend <%= account.username %>">Suspend</button>
-              <% } %>
-            </form>
-          <% } %>
-        </li>
-      <% } %>
-    </ul>
-    <form method="post" action="/admin/accounts" class="pap-form">
-      <h3>Create account</h3>
-      <label>Username <input name="username" required pattern="[a-zA-Z0-9_\-]{3,30}" maxlength="30" autocomplete="off"></label>
-      <label>Email <input name="email" type="email" required maxlength="254" autocomplete="off"></label>
-      <label>Initial password <input name="password" type="password" required minlength="8" maxlength="72" autocomplete="new-password"></label>
-      <button class="btn btn-primary" type="submit">Create account</button>
-    </form>
-  <% } else if (tab === 'audit') { %>
-    <form method="get" action="/admin/audit" class="pap-actions">
-      <label for="audit-category">Show</label>
-      <select name="category" id="audit-category">
-        <option value=""<% if (!auditCategory) { %> selected<% } %>>All actions</option>
-        <option value="account"<% if (auditCategory === 'account') { %> selected<% } %>>Account actions</option>
-        <option value="moderation"<% if (auditCategory === 'moderation') { %> selected<% } %>>Moderation actions</option>
-      </select>
-      <button type="submit" class="btn">Filter</button>
-    </form>
-    <% if (!auditEntries.length) { %><p class="pap-meta">No audit entries to show.</p><% } %>
-    <ol class="pap-list">
-      <% for (const entry of auditEntries) { %>
-        <li>
-          <strong><%= auditActionLabels[entry.action] || entry.action %></strong>
-          <span class="pap-meta">· By <%= entry.actor_name || entry.actor_id %> · <time datetime="<%= entry.created_at %>"><%= formatDateTime(entry.created_at) %></time></span>
-          <p class="pap-meta">
-            <% if (entry.report_id) { %>
-              <a href="/admin/reports#report-<%= entry.report_id %>">Report #<%= entry.report_id %></a> · @<%= entry.target_name %>
-              <% if (entry.action.startsWith('moderation.post.')) { %> · Post <code><%= entry.target_id %></code><% } %>
-            <% } else { %>
-              @<%= entry.target_name %>
-            <% } %>
-          </p>
-        </li>
-      <% } %>
-    </ol>
-    <% if (auditLatestUrl || auditOlderUrl) { %>
-      <nav class="pap-actions" aria-label="Audit log pages">
-        <% if (auditLatestUrl) { %><a href="<%= auditLatestUrl %>">Latest entries</a><% } %>
-        <% if (auditOlderUrl) { %><a href="<%= auditOlderUrl %>">Older entries</a><% } %>
+</header>
+<div class="pap-workspace<%= isAdmin ? ' has-accounts' : '' %>">
+  <% if (isAdmin) { %>
+    <div class="pap-directory-slot"><%- include('../partials/pap-directory', { error: openAccounts ? error : null }) %></div>
+    <dialog id="pap-account-drawer" aria-labelledby="pap-accounts-heading" data-open="<%= openAccounts ? 'yes' : 'no' %>">
+      <form method="dialog"><button class="btn" autofocus>Close</button></form>
+    </dialog>
+  <% } %>
+  <section class="pap-results" aria-label="<%= pageTitle %>">
+    <% if (isAdmin) { %>
+      <nav class="pap-tabs" aria-label="Moderation results">
+        <% for (const [key, label] of [['reports', 'Flagged posts'], ['audit', 'Audit log']]) { %>
+          <a href="<%= viewUrl(key) %>"<% if (tab === key) { %> aria-current="page"<% } %>><%= label %></a>
+        <% } %>
       </nav>
     <% } %>
-  <% } else if (tab === 'storage') { %>
-    <% if (cleared) { %><p role="status">Thumbnail cache cleared.</p><% } %>
-    <dl class="pap-metrics">
-      <% for (const { label, count, bytes } of storage) { %>
-        <div><dt><%= label %></dt><dd><%= (bytes / (1024 * 1024)).toLocaleString(lang, { maximumFractionDigits: 2 }) %> MiB · <%= count %> files</dd></div>
-      <% } %>
-    </dl>
-    <form method="post" action="/admin/storage/thumbnails/clear" class="pap-actions">
-      <button type="submit" class="btn">Clear generated thumbnails</button>
-      <span class="pap-meta">Thumbnails are rebuilt as requested.</span>
-    </form>
-  <% } else if (tab === 'community') { %>
-    <% if (saved) { %><p role="status">Community page updated.</p><% } %>
-    <p class="pap-meta">These details are shown on the public sign-in page.</p>
-    <form method="post" action="/admin/community" enctype="multipart/form-data" class="pap-form">
-      <% if (community.graphicUrl) { %>
-        <img class="pap-community-graphic" src="<%= community.graphicUrl %>" alt="<%= community.graphicAlt %>">
-        <label class="pap-checkbox"><input type="checkbox" name="removeGraphic" value="1"> Remove current graphic</label>
-      <% } %>
-      <label>Community graphic <input type="file" name="graphic" accept="image/jpeg,image/png,image/webp" aria-describedby="community-graphic-size"></label>
-      <small id="community-graphic-size" class="pap-meta">JPEG, PNG, or WebP up to 5 MB.</small>
-      <label>Image description <input name="graphicAlt" value="<%= community.graphicAlt %>" maxlength="300"></label>
-      <label>Community description <textarea name="description" rows="4" maxlength="2000"><%= community.description %></textarea></label>
-      <label>Community rules <textarea name="rules" rows="6" maxlength="6000" aria-describedby="community-rules-help"><%= community.rules %></textarea></label>
-      <small id="community-rules-help" class="pap-meta">Enter one rule per line.</small>
-      <button class="btn btn-primary" type="submit">Save community details</button>
-    </form>
-  <% } else if (tab === 'stats') { %>
-    <dl class="pap-metrics">
-      <div><dt>Approved accounts</dt><dd><%= stats.approved %></dd></div>
-      <div><dt>Accounts awaiting review</dt><dd><%= stats.pending %></dd></div>
-      <div><dt>Suspended accounts</dt><dd><%= stats.suspended %></dd></div>
-      <div><dt>Published posts</dt><dd><%= stats.published %></dd></div>
-      <div><dt>Hidden posts</dt><dd><%= stats.hidden %></dd></div>
-      <div><dt>Open reports</dt><dd><%= stats.reports %></dd></div>
-      <div><dt>Queued deliveries</dt><dd><%= stats.deliveries %></dd></div>
-    </dl>
-  <% } else if (tab === 'updates') { %>
-    <p>Installed version <strong><%= appVersion || 'Unknown' %></strong></p>
-    <p>Stop PAP and back up the data volume before upgrading. In a Docker deployment, update the Klonkt checkout, then rebuild and recreate PAP.</p>
-    <pre class="pap-command"><code>docker compose -f docker-compose.pap.yml up -d --build --wait</code></pre>
-  <% } else if (tab === 'manual') { %>
-    <dl class="pap-manual">
-      <dt>Accounts</dt>
-      <dd>Review new sign-ups in Account review queue. Approved members can publish from their existing Shaer session. Create accounts and grant post moderator access in User list.</dd>
-      <dd>Suspend an account from User list to block sign-in and hide its ActivityPub profile and content on this instance. Restore returns the account to its prior approval status. Copies already held by other servers may still be visible there.</dd>
-      <dt>Flagged posts</dt>
-      <dd>Open a report to see the post and reason. Add a content warning, hide the post from timelines and the ActivityPub API, or delete it. Hiding or deleting asks known followers’ servers to remove their copies. Mark the report reviewed when finished.</dd>
-      <dt>Audit log</dt>
-      <dd>Instance administrators can see who created, reviewed, suspended, or restored an account, changed moderator access, or took action on a report or post.</dd>
-      <dt>Storage</dt>
-      <dd>Back up the database, media and generated keys together. Stop the instance before copying its data volume.</dd>
-      <dt>Actor settings</dt>
-      <dd>Use Account for your ActivityPub profile, follower approvals, connected apps and migration.</dd>
-    </dl>
-  <% } %>
-</section>
+    <% if (!isAdmin || selected || (tab !== 'reports' && tab !== 'audit')) { %>
+      <h2><%= pageTitle %><% if (selected) { %> · @<%= selected.username %><% } %></h2>
+    <% } %>
+    <% if (tab === 'reports') { %>
+      <form method="get" action="/admin/reports" class="pap-actions">
+        <% if (selected) { %><input type="hidden" name="account" value="<%= selected.id %>"><% } %>
+        <label for="report-status">Status</label>
+        <select id="report-status" name="status">
+          <% for (const [key, label] of [['', 'All reports'], ['pending', 'Pending'], ['reviewed', 'Reviewed']]) { %>
+            <option value="<%= key %>"<% if (key === reportStatus) { %> selected<% } %>><%= label %></option>
+          <% } %>
+        </select>
+        <button type="submit" class="btn">Filter</button>
+      </form>
+      <%- include('../partials/pap-reports') %>
+    <% } else if (tab === 'audit') { %>
+      <%- include('../partials/pap-audit') %>
+    <% } else { %>
+      <% if (error) { %><p role="alert" class="pap-error"><%= error %></p><% } %>
+      <%- include('../partials/pap-management-tools') %>
+    <% } %>
+  </section>
+</div>
