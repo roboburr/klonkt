@@ -15,7 +15,7 @@ var _older = (typeof olderPost !== 'undefined' && olderPost) ? olderPost : null;
 // de poort, anders staat er een lege link boven de teaser.
 var _titel = post.title || (post.locked ? '🔒 ' + (typeof t === 'function' ? t('fgate.title') : 'Alleen voor vrienden') : '');
 %>
-<article class="read-post"
+<article class="page-container read-post"
          data-slug="<%= post.slug %>"
          data-newer="<%= _newer ? _newer.slug : '' %>"
          data-older="<%= _older ? _older.slug : '' %>"

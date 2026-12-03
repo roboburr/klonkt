@@ -123,7 +123,9 @@ if (typeof post !== 'undefined' && post && post.slug) {
 <%
 // De cache-buster voor alles onder assets/js/mod (en de gedeelde bestanden die
 // die modules importeren). Stond alleen in de bootstrap onderaan; hij staat nu
-// hier omdat de importmap in de <head> hem OOK nodig heeft, en twee losse
+// hier omdat de importmap in de <head>
+<script defer src="/assets/js/live-views.js?v=1"></script>
+<style>.live-refresh:not([hidden]) { position: fixed; z-index: 45; inset: auto 1rem calc(5rem + env(safe-area-inset-bottom)) auto; }</style> hem OOK nodig heeft, en twee losse
 // nummers lopen gegarandeerd een keer uit elkaar.
 //
 // Ophogen bij ELKE wijziging in assets/js/mod -- /assets wordt buiten
