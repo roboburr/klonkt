@@ -29,7 +29,7 @@ const _canPost     = !_papManagement && user && (typeof canMutate === 'undefined
     <!-- Brand block (always visible) -->
     <div class="masthead-brand">
       <% if (_papManagement) { %>
-        <a class="site-title" href="/admin/reports">Klonkt-PAP</a>
+        <a class="site-title" href="/admin">Klonkt-PAP</a>
       <% } else if (_isAdmin || _isSpecial) { %>
         <a href="<%= _siteUrlBase %>/" class="nav-link nav-link-admin"><%= t('nav.back_to_site') %></a>
       <% } else { %>

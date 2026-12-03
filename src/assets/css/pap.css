@@ -271,3 +271,14 @@
   }
 }
 @keyframes pap-slide-in { from { transform: translateX(-100%); } to { transform: translateX(0); } }
+
+.pap-user-list > li { padding: 0; }
+.pap-user-list .pap-user-link { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: .15rem .5rem; padding: .65rem .5rem; color: var(--ink); text-decoration: none; }
+.pap-user-link span, .pap-user-link time { font: .8rem var(--font-ui); color: var(--ink-soft); }
+.pap-user-link time { grid-column: 1 / -1; }
+.pap-user-link:hover, .pap-user-link[aria-current] { background: var(--paper-2); }
+.pap-user-link[aria-current] { box-shadow: inset .2rem 0 var(--accent); }
+.pap-account-head { padding-bottom: .75rem; border-bottom: 1px solid var(--rule); }
+.pap-account-head h2, .pap-account-head p { margin: 0 0 .25rem; }
+.pap-account-actions { display: flex; flex-wrap: wrap; gap: .25rem .75rem; }
+.pap-account-actions .pap-actions { margin: .35rem 0; }

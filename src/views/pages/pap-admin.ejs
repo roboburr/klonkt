@@ -20,17 +20,30 @@
     </dialog>
   <% } %>
   <section class="pap-results" aria-label="<%= pageTitle %>">
+    <% if (selected) { %><%- include('../partials/pap-account-header', { account: selected }) %><% } %>
     <% if (isAdmin) { %>
       <nav class="pap-tabs" aria-label="Moderation results">
-        <% for (const [key, label] of [['reports', 'Flagged posts'], ['audit', 'Audit log']]) { %>
+        <% for (const [key, label] of [['activity', 'All activity'], ['reports', 'Flagged posts'], ['audit', 'Audit log']]) { %>
           <a href="<%= viewUrl(key) %>"<% if (tab === key) { %> aria-current="page"<% } %>><%= label %></a>
         <% } %>
       </nav>
     <% } %>
-    <% if (!isAdmin || selected || (tab !== 'reports' && tab !== 'audit')) { %>
-      <h2><%= pageTitle %><% if (selected) { %> · @<%= selected.username %><% } %></h2>
+    <% if (!isAdmin || toolsMenu[tab]) { %>
+      <h2><%= pageTitle %></h2>
     <% } %>
-    <% if (tab === 'reports') { %>
+    <% if (tab === 'activity') { %>
+      <% if (!entries.length) { %><p class="pap-meta">No activity yet.</p><% } %>
+      <ol class="pap-list pap-activity">
+        <% for (const entry of entries) { %>
+          <% if (entry.kind === 0) { %><%- include('../partials/pap-report', {report: entry}) %>
+          <% } else { %><%- include('../partials/pap-audit-entry', {entry}) %><% } %>
+        <% } %>
+      </ol>
+      <nav class="pap-actions" aria-label="Activity pages">
+        <% if (older) { %><a href="<%= viewUrl('activity') %>">Latest activity</a><% } %>
+        <% if (next) { %><a href="<%= viewUrl('activity', selected?.id, { before: next }) %>">Older activity</a><% } %>
+      </nav>
+    <% } else if (tab === 'reports') { %>
       <form method="get" action="/admin/reports" class="pap-actions">
         <% if (selected) { %><input type="hidden" name="account" value="<%= selected.id %>"><% } %>
         <label for="report-status">Status</label>

@@ -11,18 +11,7 @@
 <% if (!auditEntries.length) { %><p class="pap-meta">No audit entries to show.</p><% } %>
 <ol class="pap-list">
   <% for (const entry of auditEntries) { %>
-    <li>
-      <strong><%= auditActionLabels[entry.action] || entry.action %></strong>
-      <span class="pap-meta">· By <%= entry.actor_name || entry.actor_id %> · <time datetime="<%= entry.created_at %>"><%= formatDateTime(entry.created_at) %></time></span>
-      <p class="pap-meta">
-        <% if (entry.report_id) { %>
-          <a href="/admin/reports#report-<%= entry.report_id %>">Report #<%= entry.report_id %></a> · @<%= entry.target_name %>
-          <% if (entry.action.startsWith('moderation.post.')) { %> · Post <code><%= entry.target_id %></code><% } %>
-        <% } else { %>
-          @<%= entry.target_name %>
-        <% } %>
-      </p>
-    </li>
+    <%- include('pap-audit-entry', { entry }) %>
   <% } %>
 </ol>
 <% if (auditPaginated || auditBefore) { %>

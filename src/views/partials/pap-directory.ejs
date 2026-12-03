@@ -1,49 +1,14 @@
 <aside id="pap-accounts" class="pap-directory" aria-labelledby="pap-accounts-heading">
   <h2 id="pap-accounts-heading">Accounts</h2>
-  <% const listView = tab === 'audit' ? 'audit' : 'reports'; %>
-  <a href="<%= viewUrl(listView, '') %>"<% if (!selected) { %> aria-current="true"<% } %>>All accounts</a>
-  <% for (const [heading, rows] of [['Account review queue', pending], ['User list', users]]) { %>
-    <h3><%= heading %> <small>(<%= rows.length %>)</small></h3>
-    <% if (!rows.length && rows === pending) { %><p class="pap-meta">No accounts awaiting review.</p><% } %>
-    <ul class="pap-list pap-user-list">
-      <% for (const account of rows) { %>
-        <li>
-          <a class="pap-user-link" href="<%= viewUrl(listView, account.id) %>"<% if (selected?.id === account.id) { %> aria-current="true"<% } %>><%= account.username %></a>
-          <% if (rows === pending) { %>
-            <p class="pap-meta"><%= account.email %> · <%= formatDateTime(account.created_at) %></p>
-            <form method="post" action="/admin/accounts/<%= account.id %>/review" class="pap-actions">
-              <input type="hidden" name="from" value="<%= returnView %>">
-              <button type="submit" class="btn btn-primary" name="status" value="approved">Approve</button>
-              <button type="submit" class="btn" name="status" value="rejected">Reject</button>
-            </form>
-          <% } else { %>
-            <span class="pap-meta"><%= account.role === 'god' ? 'Administrator' : account.pap_moderator ? 'Post moderator' : 'Member' %> · <%= account.pap_suspended_at ? 'Suspended' : account.pap_status %></span>
-          <% } %>
-          <details>
-            <summary>Account details</summary>
-            <% if (rows !== pending) { %><p class="pap-meta"><%= account.email %></p><% } %>
-            <% if (account.slug) { %><p class="pap-meta">@<%= account.slug %>@<%= new URL(ogOrigin).host %></p><% } %>
-            <% if (account.role === 'member' && account.pap_status === 'approved' && !account.pap_suspended_at && !account.readonly) { %>
-              <form method="post" action="/admin/users/<%= account.id %>/moderator" class="pap-actions">
-                <input type="hidden" name="from" value="<%= returnView %>">
-                <button type="submit" class="btn" name="moderator" value="<%= account.pap_moderator ? 0 : 1 %>"><%= account.pap_moderator ? 'Remove moderator access' : 'Make post moderator' %></button>
-              </form>
-            <% } %>
-            <% if (account.role !== 'god') { %>
-              <form method="post" action="/admin/users/<%= account.id %>/suspension" class="pap-actions">
-                <input type="hidden" name="from" value="<%= returnView %>">
-                <% if (account.pap_suspended_at) { %>
-                  <button type="submit" class="btn" name="action" value="restore" aria-label="Restore <%= account.username %>">Restore</button>
-                <% } else { %>
-                  <button type="submit" class="btn" name="action" value="suspend" aria-label="Suspend <%= account.username %>">Suspend</button>
-                <% } %>
-              </form>
-            <% } %>
-          </details>
-        </li>
-      <% } %>
-    </ul>
-  <% } %>
+  <a href="<%= viewUrl('activity', '') %>"<% if (!selected) { %> aria-current="true"<% } %>>All accounts</a>
+  <ul class="pap-list pap-user-list">
+    <% for (const account of accounts) { %>
+      <li><a class="pap-user-link" href="<%= viewUrl('activity', account.id) %>"<% if (selected?.id === account.id) { %> aria-current="true"<% } %>>
+        <strong><%= account.username %></strong> <span><%= account.pap_suspended_at ? 'Suspended' : account.pap_status === 'pending' ? 'Awaiting review' : account.pap_status %></span>
+        <time datetime="<%= account.last_action %>"><%= formatDateTime(account.last_action) %></time>
+      </a></li>
+    <% } %>
+  </ul>
   <details class="pap-create"<% if (error) { %> open<% } %>>
     <summary>Create account</summary>
     <% if (error) { %><p role="alert" class="pap-error"><%= error %></p><% } %>

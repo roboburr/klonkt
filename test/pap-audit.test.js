@@ -63,3 +63,23 @@ test('filtert vóór paginering op uitvoerder, doelaccount en de actor van de ge
   const older = readPapAudit({ category: 'moderation', before: String(rows[0].id) }, 'owner');
   assert.deepEqual(older.auditEntries.map(row => row.target_id), ['post']);
 });
+
+test('mengt rapporten en auditregels chronologisch en sorteert accounts op dezelfde activiteit', async () => {
+  const { papDirectory, readPapActivity } = await import('../src/services/PapActivity.js');
+  const account = 'chron';
+  db.prepare("INSERT INTO users (id, username, email, password_hash) VALUES (?, ?, 'chron@example.test', 'unused')").run(account, account);
+  db.prepare("INSERT INTO sites (id, slug, title, owner_id) VALUES ('chron-site', 'chron', 'Chron', ?)").run(account);
+  for (let i = 0; i < 50; i++) {
+    db.prepare("INSERT INTO ap_reports (slug, created_at) VALUES ('chron', '2035-09-10 11:00:00')").run();
+  }
+  db.prepare("INSERT INTO pap_audit_events (actor_id, action, target_id, target_name, created_at) VALUES (?, 'account.approved', ?, ?, '2035-09-10T11:00:00Z')").run(account, account, account);
+  const first = readPapActivity(account);
+  const second = readPapActivity(account, first.next);
+  assert.equal(first.entries.length, 50);
+  assert.equal(first.entries[0].action, 'account.approved');
+  assert.equal(second.entries.length, 1);
+  assert.ok(!first.entries.some(row => row.kind === second.entries[0].kind && row.id === second.entries[0].id));
+  assert.equal(second.next, null);
+  assert.equal(readPapActivity(account, 'invalid'), null);
+  assert.equal(papDirectory()[0].id, account);
+});

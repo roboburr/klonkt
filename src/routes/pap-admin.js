@@ -4,6 +4,7 @@ import db from '../config/database.js';
 import { requireAuth } from '../middleware/auth.js';
 import { renderPage } from '../middleware/render.js';
 import { createPendingAccount, papManagementRoleFor, reviewPapAccount, setPapAccountSuspended, setPapModerator } from '../services/PapAccounts.js';
+import { papDirectory, readPapActivity } from '../services/PapActivity.js';
 import { auditActionLabels, readPapAudit } from '../services/PapAudit.js';
 import { moderateReportedPost, moderationPreview, reportTargets, setPapReportReviewed } from '../services/PapModeration.js';
 import { clearPapThumbnails, papStorageUsage } from '../services/PapStorage.js';
@@ -26,12 +27,8 @@ function administrator(req, res, next) {
 
 function show(req, res, tab, data = {}) {
   const isAdmin = res.locals.managementRole === 'administrator';
-  const accounts = isAdmin ? db.prepare(`SELECT id, username, email, created_at, role, readonly, pap_moderator, pap_status, pap_suspended_at,
-    (SELECT slug FROM sites WHERE owner_id = users.id ORDER BY is_primary DESC, created_at LIMIT 1) AS slug
-    FROM users ORDER BY username COLLATE NOCASE, id`).all() : [];
-  const pending = accounts.filter(account => account.pap_status === 'pending' && !account.pap_suspended_at)
-    .sort((a, b) => (a.created_at || '').localeCompare(b.created_at || '') || a.id.localeCompare(b.id));
-  const selected = res.locals.selectedAccount;
+  const accounts = isAdmin ? papDirectory() : [];
+  const selected = accounts.find(row => row.id === res.locals.selectedAccount?.id);
   const viewUrl = (view, account = selected?.id, extra = {}) => {
     const params = new URLSearchParams();
     if (account) params.set('account', account);
@@ -41,9 +38,8 @@ function show(req, res, tab, data = {}) {
     return '/admin/' + view + (params.size ? '?' + params : '');
   };
   return renderPage(req, res, 'pages/pap-admin', {
-    pageTitle: toolsMenu[tab] || (tab === 'reports' ? 'Flagged posts' : 'Audit log'),
-    bodyClass: 'on-special on-pap-management', noStore: true, tab, isAdmin, toolsMenu, pending,
-    users: accounts.filter(account => account.pap_status !== 'pending' || account.pap_suspended_at),
+    pageTitle: toolsMenu[tab] || ({ reports: 'Flagged posts', audit: 'Audit log', activity: 'Activity' })[tab],
+    bodyClass: 'on-special on-pap-management', noStore: true, tab, isAdmin, toolsMenu, accounts,
     selected, viewUrl, currentPath: req.originalUrl, returnView: viewUrl(tab), openAccounts: false, error: null, ...data,
   });
 }
@@ -58,12 +54,12 @@ router.use((req, res, next) => {
   return res.locals.selectedAccount ? next() : res.sendStatus(404);
 });
 
-router.get('/', (req, res) => res.redirect('/admin/reports'));
-router.get(['/accounts', '/users'], administrator, (req, res) => showReports(req, res, { openAccounts: true }));
+router.get('/', (req, res) => res.redirect(res.locals.managementRole === 'administrator' ? '/admin/activity' : '/admin/reports'));
+router.get(['/accounts', '/users'], administrator, (req, res) => showActivity(req, res, { openAccounts: true }));
 
 function afterAction(req, res, fallback, anchor = '') {
   const from = req.body.from;
-  const pages = ['reports', 'audit', ...Object.keys(toolsMenu)];
+  const pages = ['activity', 'reports', 'audit', ...Object.keys(toolsMenu)];
   const ownView = typeof from === 'string' && pages.some(page =>
     from === '/admin/' + page || from.startsWith('/admin/' + page + '?'));
   return res.redirect(303, (ownView ? from : fallback) + anchor);
@@ -71,7 +67,7 @@ function afterAction(req, res, fallback, anchor = '') {
 
 router.post('/accounts', administrator, (req, res) => {
   const result = createPendingAccount(req.body, req.session.user.id);
-  if (result.error) return showReports(req, res.status(result.status), { openAccounts: true, error: result.error });
+  if (result.error) return showActivity(req, res.status(result.status), { openAccounts: true, error: result.error });
   return afterAction(req, res, '/admin/accounts');
 });
 
@@ -100,6 +96,22 @@ function baseUrl(req) {
   return (process.env.PUBLIC_BASE_URL || `${req.protocol}://${req.get('host')}`).replace(/\/+$/, '');
 }
 
+function reportView(report, base) {
+  return { ...report, targets: reportTargets(report, base).map(({ post, site, ...target }) => ({
+    ...target, post, preview: post && moderationPreview(post, base),
+  })) };
+}
+
+function showActivity(req, res, options = {}) {
+  const page = readPapActivity(res.locals.selectedAccount?.id ?? null, req.query.before);
+  if (!page) return res.sendStatus(400);
+  const base = baseUrl(req);
+  const entries = page.entries.map(row => row.kind === 0 ? reportView(row, base) : row);
+  return show(req, res, 'activity', { entries, next: page.next, older: !!req.query.before, auditActionLabels, ...options });
+}
+
+router.get('/activity', administrator, (req, res) => showActivity(req, res));
+
 function showReports(req, res, options = {}) {
   const base = baseUrl(req);
   const reports = [];
@@ -108,14 +120,12 @@ function showReports(req, res, options = {}) {
   if (!['', 'pending', 'reviewed'].includes(status)) return res.sendStatus(400);
   const candidates = db.prepare(`SELECT * FROM ap_reports
     WHERE (@account IS NULL OR slug IN (SELECT slug FROM sites WHERE owner_id = @account))
-    AND (@seen IS NULL OR coalesce(seen, 0) = @seen) ORDER BY seen, created_at DESC, id DESC`)
+    AND (@seen IS NULL OR coalesce(seen, 0) = @seen) ORDER BY created_at DESC, id DESC`)
     .iterate({ account: res.locals.selectedAccount?.id ?? null, seen: status ? Number(status === 'reviewed') : null });
   for (const report of candidates) {
-    const targets = reportTargets(report, base);
-    if (moderator && !targets.length) continue;
-    reports.push({ ...report, targets: targets.map(({ post, site, ...target }) => ({
-      ...target, post, preview: post && moderationPreview(post, base),
-    })) });
+    const visible = reportView(report, base);
+    if (moderator && !visible.targets.length) continue;
+    reports.push(visible);
     if (reports.length === 100) break;
   }
   return show(req, res, 'reports', { reports, reportStatus: status, ...options });

@@ -195,6 +195,12 @@ test('PAP serves public Notes and media while the website is management-only', {
   }, existingBrowser);
   assert.equal(duplicateEnrollment.status, 409);
   assert.equal(duplicateEnrollment.headers.get('location'), null);
+  async function selected(name) {
+    const directory = await (await request('/admin/accounts', { headers: admin })).text();
+    const card = [...directory.matchAll(/class="pap-user-link" href="([^"]+)"[^>]*>\s*<strong>([^<]+)<\/strong>/g)].find(match => match[2] === name);
+    assert.ok(card, name);
+    return (await request(card[1], { headers: admin })).text();
+  }
   const member = { username: 'alice', email: 'alice@example.test', password };
   const enrolled = await form('/auth/enroll', { ...member, next: authorizationPath }, existingBrowser);
   assert.equal(enrolled.status, 303);
@@ -361,8 +367,8 @@ test('PAP serves public Notes and media while the website is management-only', {
   const reviewFollow = await (await request('/account', { headers: admin })).text();
   assert.ok(reviewFollow.includes(`name="id" value="${pendingFollowId}"`), log);
   assert.match(reviewFollow, /value="approve"/);
-  assert.equal((await request('/admin', { headers: admin })).headers.get('location'), '/admin/reports');
-  const accounts = await (await request('/admin/accounts', { headers: admin })).text();
+  assert.equal((await request('/admin', { headers: admin })).headers.get('location'), '/admin/activity');
+  const accounts = await selected('alice');
   const review = accounts.match(/action="(\/admin\/accounts\/[^"/]+\/review)"/)?.[1];
   assert.ok(review);
   assert.equal((await form(review, { status: 'approved' }, alice)).status, 403);
@@ -513,7 +519,7 @@ test('PAP serves public Notes and media while the website is management-only', {
 
   const modAccount = { username: 'mod', email: 'mod@example.test', password };
   assert.equal((await form('/admin/accounts', modAccount, admin)).status, 303);
-  const pending = await (await request('/admin/accounts', { headers: admin })).text();
+  const pending = await selected('mod');
   const modId = pending.match(/action="\/admin\/accounts\/([^"/]+)\/review"/)?.[1];
   assert.ok(modId);
   const roleUrl = `/admin/users/${modId}/moderator`;
@@ -523,7 +529,7 @@ test('PAP serves public Notes and media while the website is management-only', {
   assert.equal((await form(`/admin/accounts/${modId}/review`, { status: 'approved' }, admin)).status, 404);
   assert.equal((await request('/ap/users/mod', { headers: remote })).status, 404);
   assert.equal((await form(modSuspension, { action: 'restore' }, admin)).status, 303);
-  assert.match(await (await request('/admin/accounts', { headers: admin })).text(), /mod@example\.test/);
+  assert.match(await selected('mod'), /mod@example\.test/);
   assert.equal((await form(`/admin/accounts/${modId}/review`, { status: 'approved' }, admin)).status, 303);
   const modSignIn = await form('/auth/login', { username: 'mod', password });
   const moderator = { Cookie: modSignIn.headers.get('set-cookie').split(';')[0] };
@@ -545,9 +551,9 @@ test('PAP serves public Notes and media while the website is management-only', {
   assert.equal((await request('/admin/reports?account=' + modId, { headers: moderator })).status, 403);
   assert.equal((await request('/admin/reports?status=invalid', { headers: moderator })).status, 400);
   const modPosts = await (await request('/admin/reports?account=' + modId, { headers: admin })).text();
-  assert.match(modPosts, /Flagged posts · @mod/);
+  assert.match(modPosts, /<h2>mod<\/h2>/);
   assert.match(modPosts, /No reports\./);
-  for (const tab of ['accounts', 'users', 'audit', 'storage', 'community', 'stats', 'updates', 'manual']) {
+  for (const tab of ['activity', 'accounts', 'users', 'audit', 'storage', 'community', 'stats', 'updates', 'manual']) {
     assert.equal((await request(`/admin/${tab}`, { headers: admin })).status, 200, tab);
     assert.equal((await request(`/admin/${tab}`, { headers: moderator })).status, 403, tab);
   }
@@ -559,7 +565,7 @@ test('PAP serves public Notes and media while the website is management-only', {
   const aliceSuspension = review.replace('/accounts/', '/users/').replace('/review', '/suspension');
   const adminFollowers = async () => (await (await request(adminGrant.actor + '/followers', { headers: adminAuth })).json()).orderedItems;
   assert.ok((await adminFollowers()).includes(actor.id));
-  assert.match(await (await request('/admin/users', { headers: admin })).text(), /aria-label="Suspend alice"/);
+  assert.match(await selected('alice'), /aria-label="Suspend alice"/);
   assert.equal((await form(aliceSuspension, { action: 'suspend' }, moderator)).status, 403);
   assert.equal((await form(aliceSuspension, { action: 'anything' }, admin)).status, 400);
   const lookup = new Database(database, { readonly: true });
@@ -588,7 +594,7 @@ test('PAP serves public Notes and media while the website is management-only', {
   assert.ok(unusedCode);
 
   assert.equal((await form(aliceSuspension, { action: 'suspend' }, admin)).status, 303);
-  assert.match(await (await request('/admin/users', { headers: admin })).text(), /aria-label="Restore alice"/);
+  assert.match(await selected('alice'), /aria-label="Restore alice"/);
   assert.equal((await request('/account', { headers: alice })).status, 302);
   const suspendedLogin = await form('/auth/login', { username: 'alice', password });
   assert.equal(suspendedLogin.status, 403);
@@ -664,7 +670,7 @@ test('PAP serves public Notes and media while the website is management-only', {
   assert.equal((await request('/admin/reports', { headers: moderator })).status, 403);
 
   assert.equal((await form('/admin/accounts', { username: 'declined', email: 'declined@example.test', password }, admin)).status, 303);
-  const declinedPage = await (await request('/admin/accounts', { headers: admin })).text();
+  const declinedPage = await selected('declined');
   const declineUrl = declinedPage.match(/action="(\/admin\/accounts\/[^"/]+\/review)"/)?.[1];
   assert.ok(declineUrl);
   assert.equal((await form(declineUrl, { status: 'rejected' }, admin)).status, 303);
