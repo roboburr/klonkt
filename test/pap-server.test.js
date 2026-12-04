@@ -717,4 +717,18 @@ test('PAP serves public Notes and media while the website is management-only', {
   assert.equal(new URL(moved.headers.get('location'), base).searchParams.get('success'), 'Account move announced.');
   assert.equal((await (await request(actor.id, { headers: remote })).json()).movedTo, peerActor);
   assert.ok(deliveries.some(({ activity }) => activity.type === 'Move' && activity.target === peerActor));
+
+  const inbox = await (await request(actor.inbox, { headers: auth })).json();
+  const waitingInbox = request(actor.inbox + '?' + new URLSearchParams({ since: inbox['shaer:cursor'], changes: '1', wait: '1' }), { headers: auth });
+  const tokenHash = createHash('sha256').update(granted.access_token).digest('base64url');
+  const revoked = await form('/account/oauth/revoke', { token_hash: tokenHash }, alice);
+  assert.equal(revoked.status, 302);
+  assert.ok(new URL(revoked.headers.get('location'), base).searchParams.has('success'));
+  for (const response of [await waitingInbox, await request(actor.id, { headers: auth })]) {
+    assert.equal(response.status, 401);
+    assert.equal(response.headers.get('www-authenticate'), 'Bearer error="invalid_token"');
+    assert.deepEqual(await response.json(), { error: 'invalid_token' });
+  }
+  assert.equal((await request(actor.id, { headers: remote })).status, 200);
+  assert.equal((await request(actor.inbox)).status, 403);
 });

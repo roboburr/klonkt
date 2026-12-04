@@ -69,14 +69,19 @@ router.use(['/ap', '/.well-known', '/nodeinfo'], apReadLimiter);
 
 // De scopepoort (shaer-4jb1). Een token dat we kennen maar dat dit verzoek niet
 // dekt, krijgt hier al een FEP-c180-antwoord, zodat een app hoort WAAROM, in
-// plaats van een kale 403 die op een dood token lijkt. Een onbekend of
-// ontbrekend token gaat door: dan beslist de route, zoals altijd. De routes
-// controleren daarna zelf nog eens met dezelfde needFor.
+// plaats van een kale 403 die op een dood token lijkt.
+function invalidBearer(res) {
+  return res.set('Cache-Control', 'no-store')
+    .set('WWW-Authenticate', 'Bearer error="invalid_token"')
+    .status(401).json({ error: 'invalid_token' });
+}
+
 router.use('/ap/users/:slug', (req, res, next) => {
-  const t = OAuth.inspectBearer(req.headers.authorization);
+  const authorization = req.headers.authorization;
+  const t = OAuth.inspectBearer(authorization);
   if (t?.pap_suspended_at) return res.set('Cache-Control', 'no-store').status(403).json({ error: 'account_suspended' });
   if (papSiteSuspended(req.params.slug)) return res.set('Cache-Control', 'no-store').sendStatus(404);
-  if (!t) return next();
+  if (!t) return /^Bearer(?:\s|$)/i.test(authorization || '') ? invalidBearer(res) : next();
   const need = OAuth.needFor(req);
   const pendingOutbox = req.method === 'POST' && /^\/outbox\/?$/i.test(req.path);
   if (papEnabled() && (t.pap_status === 'rejected' || (!pendingOutbox && need?.startsWith('write') && t.pap_status !== 'approved'))) {
@@ -939,6 +944,7 @@ router.get('/ap/users/:slug/inbox', async (req, res, next) => {
       since: String(req.query.since), waitMs: wachtS * 1000, signal: afbreken.signal,
     });
     if (res.writableEnded || afbreken.signal.aborted) return undefined;
+    if (!OAuth.inspectBearer(req.headers.authorization)) return invalidBearer(res);
     if (papSiteSuspended(auth.site.slug)) return res.set('Cache-Control', 'no-store').status(403).json({ error: 'account_suspended' });
     // Niets veranderd? Dan een LEEG antwoord (Barts punt): de hele collectie
     // terugsturen terwijl er niets gebeurd is, is elke 25 seconden een tijdlijn
