@@ -3,7 +3,7 @@ import { WebSocketServer, WebSocket } from 'ws';
 import db from '../config/database.js';
 import { getPrimarySite } from '../middleware/site.js';
 import { isWardSite, seesWholeSite } from '../middleware/ward-profile.js';
-import { liveVersion } from './LiveState.js';
+import { liveVersion, liveKey } from './LiveState.js';
 
 // De verbinding geeft uitsluitend revisies door. De gewone HTTP-route controleert
 // opnieuw de rechten en levert het zichtbare deel van de pagina.
@@ -12,11 +12,12 @@ export function attachLiveSocket(server, sessionMiddleware, { pap, papTopic = ()
   function allowed(topic, userId) {
     if (pap) return papTopic(topic, userId);
     const user = userId && db.prepare('SELECT id, role FROM users WHERE id = ?').get(userId);
+    if (topic === 'account') return user ? liveKey(topic, null, user) : null;
     if (topic === 'admin') return user?.role === 'god' ? 'admin' : null;
     const site = getPrimarySite();
     if (!site) return null;
     if (topic === 'reader' && (!isWardSite(site) || seesWholeSite(user, site))) return 'reader:' + site.id;
-    if (topic === 'fediverse' && seesWholeSite(user, site)) return 'fediverse:' + site.slug;
+    if (['admin-site', 'fediverse'].includes(topic) && seesWholeSite(user, site)) return liveKey(topic, site, user);
     return null;
   }
 
@@ -26,9 +27,11 @@ export function attachLiveSocket(server, sessionMiddleware, { pap, papTopic = ()
       url = new URL(req.url, 'http://localhost');
       origin = new URL(req.headers.origin);
     } catch { return socket.destroy(); }
+    const protocol = req.socket.encrypted || (process.env.NODE_ENV === 'production' || process.env.TRUST_PROXY === '1') && req.headers['x-forwarded-proto'] === 'https' ? 'https:' : 'http:';
+    const expectedOrigin = process.env.PUBLIC_BASE_URL ? new URL(process.env.PUBLIC_BASE_URL).origin : protocol + '//' + req.headers.host;
     const topic = url.searchParams.get('view');
-    if (url.pathname !== '/live/views' || !['reader', 'fediverse', 'admin', 'pap-admin', 'pap-mod'].includes(topic)
-        || !['http:', 'https:'].includes(origin.protocol) || origin.host !== req.headers.host) return socket.destroy();
+    if (url.pathname !== '/ws/views' || !['reader', 'fediverse', 'admin', 'admin-site', 'account', 'pap-admin', 'pap-mod'].includes(topic)
+        || origin.origin !== expectedOrigin) return socket.destroy();
     socket.on('error', () => socket.destroy());
     sessionMiddleware(req, new ServerResponse(req), err => {
       if (err || socket.destroyed) return socket.destroy();

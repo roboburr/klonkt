@@ -1,5 +1,5 @@
 <% const inDashboard = !!locals.dashboard; %>
-<div class="tl-wrap"<% if(inDashboard) { %> id="reader-feed"<% } %>>
+<div class="tl-wrap"<% if(inDashboard) { %> id="reader-feed" data-live-url="<%= feedUrl() %>"<% } %>>
   <% if (!inDashboard) { %><%- include('../partials/fedi-tabs', { active: 'feed' }) %><% } %>
   <div class="tl-titlebar">
     <h1 class="tl-title"><%= t('tl.title') %></h1>

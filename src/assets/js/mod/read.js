@@ -177,7 +177,7 @@ function onTap(e) {
   if (!t || typeof t.closest !== 'function') return;
   const art = t.closest(readerPage);
   if (!art) return;
-  if (t.closest('a, button, input, textarea, select, label, summary, [role="button"]')) return;
+  if (t.closest('a, button, input, textarea, select, label, summary, audio, video, [contenteditable=true], [role="button"]')) return;
   if (Math.abs(e.clientX - tapX) > 10 || Math.abs(e.clientY - tapY) > 10) return;
   const sel = window.getSelection && window.getSelection();
   if (sel && String(sel).trim()) return;
