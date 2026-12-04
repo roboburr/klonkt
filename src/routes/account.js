@@ -80,6 +80,7 @@ router.get('/', requireAuth, (req, res) => {
   const editableSite = ownedSite(req.session.user);
   const ownsPapActor = papEnabled() && editableSite?.owner_id === req.session.user.id;
   renderPage(req, res, 'pages/account', {
+    liveTopic: 'account',
     pageTitle: 'Account',
     bodyClass: 'on-special',
     // De profiellinks staan sinds 30-9 hier, bij je profiel, en niet meer op de

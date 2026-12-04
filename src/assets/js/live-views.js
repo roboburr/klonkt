@@ -24,17 +24,16 @@
     return window.scrollY > 24 || [...document.querySelectorAll('.fd-network,#krant,#berichten,.pap-directory-slot')]
       .some(el => el.scrollTop > 24) || extended;
   }
-  function refresh() {
+  function refresh(manual = false) {
     if (!pending || !marker || !marker.isConnected) return;
-    if (occupied()) { marker.hidden = false; return; }
+    if (dirty() || (!manual && occupied())) { marker.hidden = false; return; }
     // Een feedfilter kan met htmx zijn gewisseld terwijl de adresbalk gelijk bleef.
     const dest = document.querySelector('[data-live-url]')?.dataset.liveUrl;
     const url = new URL(dest || location.href, location.href);
     if (url.origin !== location.origin) return;
     pending = false;
-    // Een gewone GET, ook als het huidige document het antwoord op een formulier was.
-    if (location.hash) history.replaceState(history.state, '', location.pathname + location.search);
-    location.replace(url.pathname + url.search);
+    if (url.pathname === location.pathname && url.search === location.search) location.reload();
+    else location.replace(url.pathname + url.search + location.hash);
   }
   function changed() {
     pending = true;
@@ -44,7 +43,7 @@
   function connect() {
     if (!marker?.isConnected || !window.WebSocket) return;
     const ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') +
-      location.host + '/live/views?view=' + encodeURIComponent(marker.dataset.liveView));
+      location.host + '/ws/views?view=' + encodeURIComponent(marker.dataset.liveView));
     socket = ws;
     ws.onmessage = event => {
       if (socket !== ws) return;
@@ -77,8 +76,13 @@
   }
   document.addEventListener('input', event => { if (marker) edited.add(event.target); });
   document.addEventListener('change', event => { if (marker) edited.add(event.target); });
-  document.addEventListener('click', event => { if (marker && event.target.closest('.live-refresh') === marker) refresh(); });
-  document.addEventListener('visibilitychange', () => { if (pending && !occupied() && !reading()) refresh(); });
+  document.addEventListener('click', event => { if (marker && event.target.closest('.live-refresh') === marker) refresh(true); });
+  function resume() {
+    if (pending && !occupied() && !reading()) refresh();
+  }
+  for (const event of ['visibilitychange', 'close', 'toggle', 'focusout', 'reset', 'ended', 'scrollend']) {
+    document.addEventListener(event, () => { if (pending) setTimeout(resume, 100); }, true);
+  }
   document.addEventListener('htmx:afterSwap', event => {
     if (marker && /[?&]append=1(?:&|$)/.test(event.detail?.requestConfig?.path || '')) extended = true;
   });

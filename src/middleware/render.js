@@ -9,7 +9,7 @@
  *   renderPage(req, res, 'pages/home', { posts, ...data })
  */
 
-import { liveVersion } from '../services/LiveState.js';
+import { liveVersion, liveKey, livePage } from '../services/LiveState.js';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -274,9 +274,8 @@ export async function renderPage(req, res, viewName, data = {}) {
   try {
     // Step 1: Render the page view to HTML
     const viewPath = path.join(VIEWS_DIR, viewName + '.ejs');
-    const topic = data.liveTopic || (!isPap && ['pages/home', 'pages/post'].includes(viewName) && _site ? 'reader'
-      : !isPap && viewName.startsWith('pages/admin') && _u?.role === 'god' ? 'admin' : '');
-    const key = topic === 'reader' ? 'reader:' + _site.id : topic === 'fediverse' ? 'fediverse:' + _site.slug : topic;
+    const topic = req.method !== 'GET' || data.fragmentOnly || req.query.append === '1' ? '' : (data.liveTopic || livePage(viewName, _site, _u, isPap));
+    const key = liveKey(topic, _site, _u);
     const marker = topic ? '<button hidden type="button" class="btn live-refresh" data-live-view="' + topic
       + '" data-version="' + liveVersion(db, key) + '">' + i18nT(_lang, 'live.refresh') + '</button>' : '';
     const pageContent = marker + await ejs.renderFile(viewPath, locals, { async: false });

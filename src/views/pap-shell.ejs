@@ -6,6 +6,8 @@
   <title><%= pageTitle %> · Klonkt-PAP</title>
   <link rel="stylesheet" href="/assets/css/style.css?v=111">
   <link rel="stylesheet" href="/assets/css/pap.css?v=5">
+  <% if (locals.liveTopic) { %><script defer src="/assets/js/live-views.js?v=1"></script>
+<%- include('partials/live-styles') %><% } %>
   <% if (bodyClass.split(' ').includes('on-auth')) { %><%- include('partials/form-styles') %><% } %>
 </head>
 <body class="pap <%= bodyClass %>">
@@ -20,7 +22,7 @@
       </nav>
     <% } %>
   </header>
-  <main class="pap-main"><%- pageContent %></main>
+  <main id="pcms-main" class="pap-main"><%- pageContent %></main>
   <% if (pageJs) { %>
     <script type="module">
       for (const name of '<%= pageJs %>'.split(' ').filter(Boolean)) {

@@ -30,12 +30,33 @@ export function installLiveState(db) {
   }
   watchTable(db, 'reactions', 'ap_my_reactions', r => "'fediverse:' || " + r + '.site_slug');
   watchTable(db, 'notif_seen', 'app_settings', r => "'fediverse:' || substr(" + r + '.key, 17)', r => r + ".key GLOB 'fedi_notif_seen:*'");
+  for (const table of ['sites', 'posts', 'site_members', 'audio_tracks', 'playlists', 'shows', 'media']) {
+    watchTable(db, 'site_' + table, table, r => "'admin-site:' || " + r + (table === 'sites' ? '.id' : '.site_id'));
+  }
+  watchTable(db, 'own_account', 'users', r => "'account:' || " + r + '.id');
   // Alleen de instantie-eigenaar ontvangt deze brede beheerteller.
-  for (const table of ['users', 'sites', 'posts', 'app_settings', 'site_members']) {
+  for (const table of ['users', 'sites', 'posts', 'app_settings', 'site_members', 'audio_tracks', 'playlists', 'shows', 'media']) {
     watchTable(db, 'admin_' + table, table, () => "'admin'");
   }
 }
 
 export function liveVersion(db, key) {
   return db.prepare('SELECT rev FROM live_revisions WHERE topic = ?').pluck().get(key) || 0;
+}
+
+export function liveKey(topic, site, user) {
+  if (topic === 'account') return 'account:' + user.id;
+  if (topic === 'reader' || topic === 'admin-site') return topic + ':' + site.id;
+  if (topic === 'fediverse') return 'fediverse:' + site.slug;
+  return topic;
+}
+
+export function livePage(view, site, user, pap) {
+  if (!pap && view === 'pages/account' && user) return 'account';
+  if (!pap && site) {
+    if (['pages/home', 'pages/post'].includes(view)) return 'reader';
+    if (['pages/news', 'pages/connect', 'pages/messages', 'pages/blocking'].includes(view)) return 'fediverse';
+    if (view.startsWith('pages/admin') && user) return user.role === 'god' ? 'admin' : 'admin-site';
+  }
+  return '';
 }

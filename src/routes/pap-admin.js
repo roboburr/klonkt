@@ -39,8 +39,8 @@ function show(req, res, tab, data = {}) {
   };
   return renderPage(req, res, 'pages/pap-admin', {
     pageTitle: toolsMenu[tab] || ({ reports: 'Flagged posts', audit: 'Audit log', activity: 'Activity' })[tab],
-    bodyClass: 'on-special on-pap-management', noStore: true, tab, isAdmin, toolsMenu, accounts,
-    selected, viewUrl, currentPath: req.originalUrl, returnView: viewUrl(tab), openAccounts: false, error: null, ...data,
+    bodyClass: 'on-special on-pap-management', noStore: true, liveTopic: isAdmin ? 'pap-admin' : 'pap-mod', tab, isAdmin, toolsMenu, accounts,
+    selected, viewUrl, currentPath: req.originalUrl, returnView: viewUrl(tab, selected?.id, req.query.before ? { before: req.query.before } : {}), openAccounts: false, error: null, ...data,
   });
 }
 

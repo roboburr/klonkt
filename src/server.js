@@ -250,7 +250,15 @@ const sessionMiddleware = session({
   },
 });
 app.use(sessionMiddleware);
-attachLiveSocket(server, sessionMiddleware, { pap: isPap });
+attachLiveSocket(server, sessionMiddleware, {
+  pap: isPap,
+  papTopic(topic, userId) {
+    if (!userId) return null;
+    if (topic === 'account') return db.prepare('SELECT 1 FROM users WHERE id = ? AND pap_suspended_at IS NULL').get(userId) ? 'account:' + userId : null;
+    const role = papManagementRoleFor(userId);
+    return (topic === 'pap-admin' && role === 'administrator') || (topic === 'pap-mod' && role === 'moderator') ? topic : null;
+  },
+});
 
 if (isPap) app.use((req, res, next) => {
   if (!req.session.user || !papAccountSuspended(req.session.user.id)) return next();

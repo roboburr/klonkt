@@ -1,4 +1,4 @@
-import { installLiveState } from '../services/LiveState.js';
+import { installLiveState, watchTable } from '../services/LiveState.js';
 import Database from 'better-sqlite3';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -1302,6 +1302,20 @@ function feedStateTriggers() {
     console.error('❌ feed-state triggers:', e.message);
   }
   installLiveState(db);
+  if (process.env.KLONKT_MODE === 'pap') {
+    for (const table of ['pap_audit_events', 'ap_reports', 'users', 'sites', 'posts', 'app_settings']) {
+      watchTable(db, 'pap_' + table, table, () => "'pap-admin'");
+    }
+    watchTable(db, 'account_site', 'sites', r => "'account:' || " + r + '.owner_id', r => r + '.owner_id IS NOT NULL');
+    for (const [table, slug] of [['ap_pending_follows', 'ward_slug'], ['ap_pending_outgoing_follows', 'ward_slug'], ['ap_followers', 'slug'], ['ap_following', 'slug']]) {
+      const owner = r => `(SELECT owner_id FROM sites WHERE slug = ${r}.${slug})`;
+      watchTable(db, 'account_' + table, table, r => "'account:' || " + owner(r), r => owner(r) + ' IS NOT NULL');
+    }
+    const postReport = r => `EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(${r}.objects) THEN ${r}.objects ELSE '[]' END)
+      WHERE type = 'text' AND value LIKE '%/ap/notes/%')`;
+    watchTable(db, 'mod_reports', 'ap_reports', () => "'pap-mod'", postReport);
+    watchTable(db, 'mod_actions', 'pap_moderation_actions', () => "'pap-mod'");
+  }
 }
 
 function ensureColumn(table, column, definition) {
