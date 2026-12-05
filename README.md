@@ -220,6 +220,20 @@ For federation, give PAP its own HTTPS hostname in `PUBLIC_BASE_URL` and point
 the reverse proxy at port 3001. Use dedicated database and media paths if you
 override the defaults.
 
+To reset a PAP user's password from the server terminal, pass their local
+username or registered email. The command prints a generated password.
+
+```bash
+npm run reset-user -- alice
+```
+
+For a shared systemd installation, add `--instance <slug>` before the username.
+For Docker, run the command in the PAP container.
+
+```bash
+docker compose -f docker-compose.pap.yml exec klonkt-pap npm run reset-user -- alice
+```
+
 ## Configuration (`.env`)
 
 | Variable | Required | What |

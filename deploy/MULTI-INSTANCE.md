@@ -210,6 +210,7 @@ you owe them, and how they leave. See [HOSTING.md](HOSTING.md).
 | `klonkt-update` | update the code, restart all instances |
 | `ls /var/lib/klonkt` | which instances exist |
 | `cd /opt/klonkt && npm run reset-admin -- --instance <slug>` | reset a forgotten admin password |
+| `cd /opt/klonkt && npm run reset-user -- --instance <slug> <username-or-email>` | reset a named instance user's password |
 
 ### Why the password reset needs `--instance`
 

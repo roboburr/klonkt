@@ -12,6 +12,7 @@
     "test": "node --test",
     "migrate": "node src/db/migrate.js",
     "reset-admin": "node scripts/reset-admin.mjs",
+    "reset-user": "node scripts/reset-admin.mjs --require-user",
     "backfill:durations": "node scripts/backfill-durations.mjs",
     "backfill:post-types": "node scripts/backfill-post-types.mjs"
   },

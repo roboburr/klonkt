@@ -7,6 +7,7 @@
 //   npm run reset-admin -- <user|email>            # reset a specific user, print new password
 //   npm run reset-admin -- <user|email> <pw>       # set a chosen password
 //   npm run reset-admin -- --instance <slug> [...] # pick an instance (shared code, /var/lib/klonkt)
+//   npm run reset-user -- [--instance <slug>] <user|email> [pw]
 //
 // Run from the project root so DATABASE_PATH/.env is loaded correctly, or name
 // the instance with --instance.
@@ -23,18 +24,30 @@ const wortel = path.join(__dirname, '..');
 
 // De argumenten: --instance mag overal staan, de rest is stelling-afhankelijk.
 const argv = process.argv.slice(2);
+const requireUser = argv[0] === '--require-user';
+if (requireUser) argv.shift();
+const command = requireUser ? 'reset-user' : 'reset-admin';
+const userUsage = 'Gebruik: npm run reset-user -- [--instance <slug>] <gebruikersnaam|e-mail> [wachtwoord]';
+if (requireUser && argv.length === 1 && argv[0] === '--help') {
+  console.log(userUsage);
+  process.exit(0);
+}
 let slug = null;
 const rest = [];
 for (let i = 0; i < argv.length; i++) {
   const a = argv[i];
-  if (a === '--instance' || a === '-i') { slug = argv[++i] || null; continue; }
+  if (a === '--instance' || a === '-i') { slug = argv[++i] ?? ''; continue; }
   if (a.startsWith('--instance=')) { slug = a.slice('--instance='.length); continue; }
   rest.push(a);
 }
 const [arg, pwArg] = rest;
 
-if (slug !== null && !slug) {
+if (slug !== null && !/^[a-z0-9][a-z0-9._-]*$/i.test(slug)) {
   console.error('--instance verwacht een slug, bijvoorbeeld: --instance boiert');
+  process.exit(1);
+}
+if (requireUser && (!arg || arg.startsWith('-') || rest.length > 2)) {
+  console.error(userUsage);
   process.exit(1);
 }
 
@@ -60,7 +73,13 @@ if (slug) {
   // --instance typt heeft die instantie AANGEWEZEN. Een DATABASE_PATH die nog
   // in de shell hangt van een vorige instantie zou anders stilletjes winnen,
   // en dan reset je het wachtwoord van de verkeerde site.
-  dotenv.config({ path: envPad, override: true });
+  const { parsed } = dotenv.config({ path: envPad, override: true });
+  if (!parsed?.DATABASE_PATH?.trim()) {
+    console.error(`Geen DATABASE_PATH voor instantie "${slug}" in ${envPad}.`);
+    process.exit(1);
+  }
+} else if (requireUser) {
+  dotenv.config({ path: process.env.DOTENV_CONFIG_PATH || '.env.pap' });
 } else {
   dotenv.config();
 }
@@ -77,7 +96,7 @@ function bestaandeInstanties() {
 // database neer en klapt daarna op "no such table: users". Dat is een
 // stacktrace op de plek waar een aanwijzing hoort te staan. Dus dezelfde
 // padkeuze als database.js, maar dan alleen berekend.
-const dbPad = process.env.DATABASE_PATH || path.join(wortel, 'storage/database.sqlite');
+const dbPad = process.env.DATABASE_PATH || path.join(wortel, requireUser ? 'storage/pap/database.sqlite' : 'storage/database.sqlite');
 if (!fs.existsSync(dbPad)) {
   console.error(`Geen database op ${dbPad}.`);
   console.error('');
@@ -87,16 +106,17 @@ if (!fs.existsSync(dbPad)) {
   if (!slug) {
     const gevonden = bestaandeInstanties();
     if (gevonden.length) {
-      console.error(`Gedeelde opstelling? Noem de instantie: npm run reset-admin -- --instance <slug>`);
+      console.error(`Gedeelde opstelling? Noem de instantie: npm run ${command} -- --instance <slug>${requireUser ? ' <gebruikersnaam|e-mail>' : ''}`);
       console.error(`Gevonden in ${DATA_ROOT}: ${gevonden.join(', ')}`);
     } else {
-      console.error('Draai dit vanuit de projectmap, zodat de .env ernaast geladen wordt,');
-      console.error('of geef het pad mee: DATABASE_PATH=/pad/naar/database.sqlite npm run reset-admin');
+      console.error(`Draai dit vanuit de projectmap, zodat ${requireUser ? '.env.pap' : '.env'} geladen wordt,`);
+      console.error(`of geef het pad mee: DATABASE_PATH=/pad/naar/database.sqlite npm run ${command}${requireUser ? ' -- <gebruikersnaam|e-mail>' : ''}`);
     }
   }
   process.exit(1);
 }
 
+process.env.DATABASE_PATH = dbPad;
 const { default: db } = await import('../src/config/database.js');
 
 let user;
@@ -132,10 +152,14 @@ if (pwArg && pwArg.length < 8) {
 }
 
 const newPw = pwArg || crypto.randomBytes(9).toString('base64url');
-db.prepare(`
+const { changes } = db.prepare(`
   UPDATE users SET password_hash = ?, reset_token = NULL, reset_token_expires = NULL,
     updated_at = CURRENT_TIMESTAMP WHERE id = ?
 `).run(bcrypt.hashSync(newPw, 10), user.id);
+if (changes !== 1) {
+  console.error(`Wachtwoord niet gereset: gebruiker "${user.username}" is ondertussen verwijderd.`);
+  process.exit(1);
+}
 
 console.log(`Wachtwoord gereset voor ${user.username} <${user.email}> (rol: ${user.role}).`);
 console.log(`Database: ${dbPad}`);

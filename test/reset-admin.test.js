@@ -37,7 +37,7 @@ function maakSite(dir, username = 'baas') {
   return pad;
 }
 
-function draai(args, env = {}) {
+function draai(args, env = {}, command = null) {
   // Een lege waarde WIST de variabele hier, in plaats van hem leeg te zetten:
   // dotenv kijkt of de sleutel bestaat, niet of hij gevuld is, dus een lege
   // DATABASE_PATH zou een .env-waarde tegenhouden en de test iets anders laten
@@ -45,7 +45,10 @@ function draai(args, env = {}) {
   const kind = { ...process.env, ...env };
   for (const [k, v] of Object.entries(kind)) if (v === '' || v === undefined) delete kind[k];
   try {
-    return { code: 0, uit: execFileSync(process.execPath, [script, ...args], {
+    const [executable, prefix] = command
+      ? ['npm', ['--silent', 'run', command, '--']]
+      : [process.execPath, [script]];
+    return { code: 0, uit: execFileSync(executable, [...prefix, ...args], {
       encoding: 'utf8', env: kind, cwd: wortel, stdio: 'pipe',
     }) };
   } catch (e) {
@@ -138,4 +141,79 @@ test('een onbekende instantie noemt wat er wel is', () => {
   assert.match(r.uit, /Geen \.env voor instantie "bestaatniet"/);
   assert.match(r.uit, /boiert/, 'noemt de instanties die er wel zijn');
   fs.rmSync(tmp, { recursive: true, force: true });
+});
+
+test('reset-user kiest de genoemde PAP-gebruiker in de opgegeven instantie', (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'kl-reset-user-'));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  const databases = ['eerste', 'tweede'].map((slug) => maakSite(path.join(tmp, slug)));
+  const oldHash = bcrypt.hashSync('oud-lidwachtwoord', 4);
+  for (const database of databases) {
+    const db = new Database(database);
+    db.prepare(`INSERT INTO users (username, email, role, password_hash, reset_token, reset_token_expires)
+      VALUES ('lid', 'lid@voorbeeld.nl', 'member', ?, 'reset-hash', '2060-01-01')`).run(oldHash);
+    db.close();
+    fs.writeFileSync(path.join(path.dirname(database), '.env'), `DATABASE_PATH=${database}\n`);
+  }
+
+  const result = draai(['--instance', 'tweede', 'LID@VOORBEELD.NL'], {
+    DATABASE_PATH: databases[0], KLONKT_DATA_ROOT: tmp,
+  }, 'reset-user');
+  assert.equal(result.code, 0, result.uit);
+  assert.match(result.uit, /Wachtwoord gereset voor lid/);
+  const password = result.uit.match(/Nieuw wachtwoord: (\S+)/)?.[1];
+  assert.ok(password);
+
+  const first = new Database(databases[0], { readonly: true });
+  const second = new Database(databases[1], { readonly: true });
+  try {
+    const member = (db) => db.prepare("SELECT password_hash, reset_token, reset_token_expires FROM users WHERE username = 'lid'").get();
+    assert.equal(member(first).password_hash, oldHash);
+    assert.ok(bcrypt.compareSync(password, member(second).password_hash));
+    assert.equal(member(second).reset_token, null);
+    assert.equal(member(second).reset_token_expires, null);
+    assert.ok(bcrypt.compareSync('oudwachtwoord', second.prepare("SELECT password_hash FROM users WHERE username = 'baas'").get().password_hash));
+  } finally {
+    first.close();
+    second.close();
+  }
+});
+
+test('reset-user kan dezelfde configuratie lezen als start:pap', (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'kl-reset-user-'));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  const database = maakSite(tmp);
+  const config = path.join(tmp, '.env.pap');
+  fs.writeFileSync(config, `DATABASE_PATH=${database}\n`);
+
+  const result = draai(['baas'], { DOTENV_CONFIG_PATH: config, DATABASE_PATH: '' }, 'reset-user');
+  assert.equal(result.code, 0, result.uit);
+  assert.ok(result.uit.includes(database));
+});
+
+test('reset-user valt bij een ontbrekend account of onvolledige instance-keuze nergens op terug', (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'kl-reset-user-'));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  const database = maakSite(path.join(tmp, 'actief'));
+  const incomplete = path.join(tmp, 'onvolledig');
+  fs.mkdirSync(incomplete);
+  fs.writeFileSync(path.join(incomplete, '.env'), 'KLONKT_MODE=pap\n');
+  const env = { DATABASE_PATH: database, KLONKT_DATA_ROOT: tmp };
+
+  const noAccount = draai([], env, 'reset-user');
+  assert.equal(noAccount.code, 1);
+  assert.match(noAccount.uit, /gebruikersnaam\|e-mail/);
+  const noSlug = draai(['baas', '--instance'], env, 'reset-user');
+  assert.equal(noSlug.code, 1);
+  assert.match(noSlug.uit, /--instance verwacht een slug/);
+  const noDatabase = draai(['--instance', 'onvolledig', 'baas'], env, 'reset-user');
+  assert.equal(noDatabase.code, 1);
+  assert.match(noDatabase.uit, /Geen DATABASE_PATH/);
+
+  const db = new Database(database, { readonly: true });
+  try {
+    assert.ok(bcrypt.compareSync('oudwachtwoord', db.prepare('SELECT password_hash FROM users').get().password_hash));
+  } finally {
+    db.close();
+  }
 });
