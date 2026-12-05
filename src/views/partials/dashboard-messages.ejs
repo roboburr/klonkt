@@ -40,3 +40,6 @@
   </dialog>
   <% } %>
 </div>
+<% if (locals.messageBellOob && canManageFedi && apEnabled) { %>
+  <%- include('./direct-message-bell') %>
+<% } %>

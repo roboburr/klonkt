@@ -1169,6 +1169,7 @@ export function initializeDatabase() {
   // rijen blijven leeg -- die ouder is niet meer te achterhalen zonder hem
   // opnieuw op te halen, en een verzonnen ouder is erger dan geen.
   ensureColumn('ap_mentions', 'in_reply_to', 'TEXT');
+  ensureColumn('ap_mentions', 'visibility', 'TEXT');
   // Zachte groepen (shaer-mbji, src/services/conversation-key.js). Een gesprek
   // is de SET deelnemers; die werd bij een binnenkomende note nergens bewaard,
   // dus een bericht van Anna aan jou en Ben wist niet meer dat Ben erbij was.

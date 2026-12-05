@@ -1466,7 +1466,7 @@ router.get('/news/preview', requireSiteManager, (req, res) => {
   if (pane) {
     res.set('X-Klonkt-Pane', pane);
     const views = { contacts: 'partials/dashboard-contacts', feed: 'pages/news', messages: 'partials/dashboard-messages' };
-    return renderPage(req, res, views[pane], { ...common, fragmentOnly: true });
+    return renderPage(req, res, views[pane], { ...common, fragmentOnly: true, messageBellOob: pane === 'messages' });
   }
   if (site) ActivityPubService.refreshStaleDisplaysSoon(site.slug);
   return renderPage(req, res, 'previews/fediverse-desktop', {

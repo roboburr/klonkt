@@ -1006,6 +1006,33 @@ function messageThreadReadMarkers(slug) {
   } catch { return new Map(); }
 }
 
+function messageReadInThread(item, markers) {
+  const marker = markers.size && markers.get(threadKey(item));
+  if (!marker) return false;
+  const stamp = _msgTs(item);
+  return stamp < marker.seen_at || (stamp === marker.seen_at && messageSequence(item) <= marker.seen_id);
+}
+
+export function hasUnreadDirectMessages(slug) {
+  const markers = messageThreadReadMarkers(slug);
+  const seen = notificationsSeenAt(slug);
+  const self = actorId((process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, ''), slug);
+  const messages = db.prepare(`
+    SELECT 'mention' AS type, m.id AS mentionId, NULL AS interactionId, m.actor_uri AS actorUri,
+      m.actor_handle AS handle, m.created_at, NULL AS post_slug
+    FROM ap_mentions m WHERE m.slug = @slug AND m.visibility = 'direct'
+      AND m.actor_uri <> @self AND COALESCE(m.wave, 0) = 0 AND COALESCE(m.help_request, 0) = 0
+    UNION ALL
+    SELECT 'reply', NULL, i.id, i.actor_uri, i.actor_handle, i.created_at, p.slug
+    FROM ap_interactions i JOIN posts p ON p.id = i.post_id JOIN sites s ON s.id = p.site_id
+    WHERE s.slug = @slug AND i.kind = 'reply' AND i.visibility = 'direct' AND i.actor_uri <> @self
+  `).iterate({ slug, self });
+  for (const message of messages) {
+    if (_msgTs(message) > seen && !messageReadInThread(message, markers)) return true;
+  }
+  return false;
+}
+
 // Messages = the unified inbox (Reacties + Meldingen merged, decision Robin+Bart 2026-07-16):
 // every notification PLUS your own outbound replies ('sent', with edit/delete via their
 // outboxId), sorted as one stream. Consecutive likes/boosts on the same post collapse into
@@ -4345,12 +4372,8 @@ export function getNotifications(slug, limit, { unreadOnly = false } = {}) {
   const L = unreadOnly && markers.size ? 1000 : Math.min(1000, Math.max(80, limit || 60));
   const out = [];
   function add(item) {
-    const marker = markers.size && markers.get(threadKey(item));
-    const stamp = _msgTs(item);
-    if (marker && (stamp < marker.seen_at || stamp === marker.seen_at && messageSequence(item) <= marker.seen_id)) {
-      item.readInThread = true;
-    }
-    if (!unreadOnly || !item.readInThread && stamp > seen) out.push(item);
+    if (messageReadInThread(item, markers)) item.readInThread = true;
+    if (!unreadOnly || !item.readInThread && _msgTs(item) > seen) out.push(item);
   }
   try {
     for (const f of db.prepare('SELECT actor_uri, created_at FROM ap_followers WHERE slug = ? ORDER BY created_at DESC LIMIT ?').all(slug, L)) {

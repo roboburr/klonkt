@@ -293,3 +293,44 @@ test('antwoorden kunnen alleen naar een opgeslagen bericht van de beheerde site'
     assert.deepEqual(await r.json(), { ok: false, error: 'reply_target' });
   }
 });
+
+test('Fediverse en Connect staan in de navigatie en alleen nieuwe privéberichten activeren de bel', async () => {
+  const owner = ap.actorId(process.env.PUBLIC_BASE_URL, 'owner');
+  const addMention = (name, to) => ap.handleInbox({
+    body: {
+      type: 'Create', actor,
+      object: {
+        type: 'Note', id: actor + '/' + name, attributedTo: actor, to, content: name,
+        tag: [{ type: 'Mention', href: owner, name: '@owner@dashboard.example' }],
+      },
+    },
+  }, 'owner', { id: actor, preferredUsername: 'peer' });
+  const dashboard = () => get('/news/preview').then(response => response.text());
+  const messages = () => get('/news/preview', 'owner', {
+    'HX-Request': 'true', 'HX-Target': 'fd-message-pane',
+  }).then(response => response.text());
+  const bell = html => html.match(/<span id="nav-direct-messages"[^>]*>\s*<span[^>]*>/)?.[0];
+  const visibility = name => db.prepare('SELECT visibility FROM ap_mentions WHERE slug = ? AND object_uri = ?')
+    .get('owner', actor + '/' + name)?.visibility;
+
+  assert.equal(await addMention('openbare-vermelding', ['https://www.w3.org/ns/activitystreams#Public']), 202);
+  assert.equal(visibility('openbare-vermelding'), 'public');
+  const connect = await (await get('/connect')).text();
+  const nav = connect.match(/<nav class="top-nav top-nav-desktop"[\s\S]*?<\/nav>/)?.[0];
+  assert.match(nav, /<a class="nav-link" href="\/news\/preview"[\s\S]*?<span class="nav-label">Fediverse<\/span>/);
+  assert.match(nav, /class="user-dropdown"[\s\S]*?<a href="\/connect" role="menuitem" class="udi"/);
+  assert.doesNotMatch(nav, /href="\/notifications"/);
+  assert.doesNotMatch(bell(nav), /is-unread/);
+
+  assert.equal(await addMention('direct-bericht', [owner]), 202);
+  assert.equal(visibility('direct-bericht'), 'direct');
+  const html = await dashboard();
+  assert.match(bell(html), /role="status"[\s\S]*is-unread/);
+  assert.match(html, /id="msg-newest">Nieuwste<\/div>\s*<ul[^>]+id="msg-list"/);
+  assert.match(bell(await messages()), /hx-swap-oob="innerHTML"[\s\S]*is-unread/);
+
+  const received = ap.getNotifications('owner', 100).find(message => message.objectUri === actor + '/direct-bericht');
+  assert.ok(received);
+  ap.markMessageThreadRead('owner', received);
+  assert.doesNotMatch(bell(await messages()), /is-unread/);
+});

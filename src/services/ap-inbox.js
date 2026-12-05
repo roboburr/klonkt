@@ -959,15 +959,16 @@ export async function handleInbox(req, slugParam, preVerified = null) {
             // posts die ons noemen, en een openbare post aan jou en Ben is geen
             // besloten gesprek met z'n drieën -- dat zou een groep verzinnen
             // die niemand begon. Die blijft bij zijn afzender, zoals altijd.
-            const ander = noteVisibility(o) === 'direct'
+            const vis = noteVisibility(o);
+            const ander = vis === 'direct'
               ? ConversationKey.participantsOf(o, actorUri, actorId(base, slug))
               : [actorUri];
             const conv = ConversationKey.conversationKey(ander) || actorUri;
-            const r = db.prepare(`INSERT OR IGNORE INTO ap_mentions (slug, object_uri, note_url, actor_uri, actor_name, actor_handle, actor_icon, actor_url, content, published, in_reply_to, help_request, wave, has_guardians, emoji_json, actor_emoji_json, media_json, conv, participants, context, created_at)
-                                  VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,${NU_ISO})`)
+            const r = db.prepare(`INSERT OR IGNORE INTO ap_mentions (slug, object_uri, note_url, actor_uri, actor_name, actor_handle, actor_icon, actor_url, content, published, in_reply_to, help_request, wave, has_guardians, emoji_json, actor_emoji_json, media_json, conv, participants, context, visibility, created_at)
+                                  VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,${NU_ISO})`)
               .run(slug, o.id, safeUrl(o.url) || null, actorUri, ai.name, ai.handle, ai.icon, ai.url, html, o.published || null, ouder, help ? 1 : 0, wave ? 1 : 0, hasG ? 1 : 0,
                 extractEmojiTags(o.tag), emojiJsonOf(ai.emojis), mediaFromNote(o),
-                conv, JSON.stringify(ander), ConversationKey.contextOf(o));
+                conv, JSON.stringify(ander), ConversationKey.contextOf(o), vis);
             if (r.changes) {
               // The quote / link-preview card resolves out of band (a remote
               // fetch), exactly as it does for a timeline post, so the inbox
@@ -978,7 +979,6 @@ export async function handleInbox(req, slugParam, preVerified = null) {
                 try { db.prepare(`UPDATE ap_mentions SET ${col} = ? WHERE slug = ? AND object_uri = ?`).run(c.json, slug, o.id); } catch { /* ignore */ }
               }).catch(() => { /* best-effort */ });
               console.log('[AP] mention', actorUri, '→', slug, help ? '(help request)' : '');
-              const vis = noteVisibility(o);
               const priv = vis === 'direct' || vis === 'followers';
               const L = pushLang(slug);
               const who = ai.name || ai.handle || i18nT(L, 'notif.someone');

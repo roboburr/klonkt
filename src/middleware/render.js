@@ -21,7 +21,7 @@ import { isViewer } from './auth.js';
 import { getSetting, apEnabled } from '../services/SettingsService.js';
 import { isPremium as isPremiumInstance, premiumEnabled, premiumUnlocked } from '../services/PatreonService.js';
 import { emojiHtml, emojiName, parseQuote } from '../services/NoteRender.js';
-import ActivityPubService from '../services/ActivityPubService.js';
+import ActivityPubService, { hasUnreadDirectMessages } from '../services/ActivityPubService.js';
 import { imgProxyUrl } from '../services/ThumbnailService.js';
 import { audioEnabled as audioFeatureEnabled, papEnabled } from '../config/features.js';
 import { papManagementRole } from '../services/PapAccounts.js';
@@ -179,7 +179,8 @@ export async function renderPage(req, res, viewName, data = {}) {
   const canSeeBeheer = !!(_u && (_role === 'god' || _role === 'admin' || _role === 'kijker' || userOwnsSite));
   // Who may use the fediverse client (timeline/notifications/blocking) — actual
   // site managers only (these routes are requireSiteManager; viewers are excluded).
-  const canManageFedi = !isPap && !!(_u && (_role === 'god' || _role === 'admin' || userOwnsSite));
+  const canManageFedi = !isPap && !_isViewer && PermissionsService.canAdminSite(_u, _site);
+  const federationEnabled = apEnabled();
 
   // Interface language: session choice (this session) → logged-in user's own preference
   // (users.lang) → admin-set default (Admin → Settings) → env → browser → nl.
@@ -197,10 +198,12 @@ export async function renderPage(req, res, viewName, data = {}) {
     langs: LANGS.map((c) => ({ code: c, name: LANG_NAMES[c], active: c === _lang })),
     timezone: getSetting('timezone') || '',
     notifUnread: (canManageFedi && _site) ? ActivityPubService.countUnseenNotifications(_site.slug) : 0,
+    directMessageUnread: canManageFedi && federationEnabled && (!data.fragmentOnly || data.messageBellOob)
+      && hasUnreadDirectMessages(_site.slug),
     userOwnsSite,
     canSeeBeheer,
     canManageFedi,
-    apEnabled: apEnabled(),
+    apEnabled: federationEnabled,
     // Cirkel = the artists you feature (auto-boost): shown when AP is on and
     // you auto-boost at least one account.
     hasCirkel: !!(_site && apEnabled() && (ActivityPubService.autoBoostCount(_site.slug) > 0 || ActivityPubService.boostedCount(_site.slug) > 0)),
