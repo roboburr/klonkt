@@ -3,7 +3,7 @@
 //
 // Tabs:
 //   logged-out:  Home · Zoek · Inloggen        (3 tabs)
-//   logged-in:   Home · Zoek · [Plus] · Profiel
+//   logged-in:   Home · Zoek · [Plus] · [Fediverse] · Profiel
 //   The Plus tab is a FAB-style center action (accent bg, slightly raised).
 //   It only appears for users with create-post permission.
 
@@ -13,6 +13,7 @@ const _canPost     = !!(user && (typeof canMutate === 'undefined' || canMutate)
                         && permissions && permissions.canCreatePost && permissions.canCreatePost(user, site));
 const _ownProfile  = user ? ('/users/' + user.username) : null;
 const _homeHref    = _siteUrlBase + '/';
+const _fediHref    = _siteUrlBase + '/news/preview';
 
 // Strip site prefix for cleaner matching
 function _normalize(p) {
@@ -25,6 +26,7 @@ let _active = null;
 if (_p === '/' || _p === '') _active = 'home';
 else if (_p.indexOf('/search') === 0 || _p.indexOf('/tag/') === 0 || _p.indexOf('/type/') === 0) _active = 'search';
 else if (_p === '/posts/new' || /^\/posts\/[^/]+\/edit$/.test(_p)) _active = 'create';
+else if (locals.dashboard) _active = 'fediverse';
 else if (_p.indexOf('/account') === 0 || (_ownProfile && _p.indexOf(_ownProfile) === 0)) _active = 'profile';
 else if (_p.indexOf('/auth/login') === 0) _active = 'login';
 %>
@@ -74,6 +76,14 @@ else if (_p.indexOf('/auth/login') === 0) _active = 'login';
     </a>
   <% } %>
 
+  <% if (user && locals.canManageFedi && locals.apEnabled) { %>
+    <a class="bottom-tab-item bottom-tab-fediverse<%= _active === 'fediverse' ? ' is-active' : '' %>"
+       href="<%= _fediHref %>" hx-get="<%= _fediHref %>?partial=1" hx-target="#pcms-main"
+       hx-swap="innerHTML" hx-push-url="<%= _fediHref %>" hx-indicator="#pcms-loading"
+       aria-label="<%= t('nav.fediverse') %>"<% if (_active === 'fediverse') { %> aria-current="page"<% } %>>
+      <img class="bottom-tab-icon" src="/assets/img/fediverse.svg" width="24" height="24" alt="">
+    </a>
+  <% } %>
 
   <!-- Profiel / Inloggen -->
   <% if (user) { %>
@@ -164,6 +174,8 @@ else if (_p.indexOf('/auth/login') === 0) _active = 'login';
   height: 24px;
   flex-shrink: 0;
 }
+
+.bottom-tab-fediverse .bottom-tab-icon { margin-block-end: 12px; }
 
 .bottom-tab-label {
   font-size: 10px;

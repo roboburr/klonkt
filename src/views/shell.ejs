@@ -130,7 +130,7 @@ if (typeof post !== 'undefined' && post && post.slug) {
 // Ophogen bij ELKE wijziging in assets/js/mod -- /assets wordt buiten
 // ontwikkeling een jaar gecachet, dus zonder bump bereikt een reparatie
 // iedereen behalve wie de fout al heeft.
-const MOD_V = 78;
+const MOD_V = 79;
 const assetSuffix = locals.assetVersion ? '-' + locals.assetVersion : '';
 const fediAssets = !inPapManagement && (locals.canManageFedi || locals.isViewer || locals.dashboard);
 %><!DOCTYPE html>
@@ -928,31 +928,6 @@ const _embedUrl = _postAudio
   sizeAll();
   document.body.addEventListener('htmx:afterSettle', function () { sizeAll(); });
   window.addEventListener('load', function () { sizeAll(); });
-})();
-</script>
-
-<!-- PWA install prompt — show button when browser fires beforeinstallprompt -->
-<script>
-(function() {
-  var btn = document.getElementById('pwa-install-btn');
-  if (!btn) return;
-  var deferred = null;
-  window.addEventListener('beforeinstallprompt', function(e) {
-    e.preventDefault();
-    deferred = e;
-    btn.hidden = false;
-  });
-  btn.addEventListener('click', async function() {
-    if (!deferred) return;
-    btn.hidden = true;
-    deferred.prompt();
-    try { await deferred.userChoice; } catch(e) {}
-    deferred = null;
-  });
-  window.addEventListener('appinstalled', function() {
-    btn.hidden = true;
-    deferred = null;
-  });
 })();
 </script>
 

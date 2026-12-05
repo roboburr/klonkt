@@ -27,6 +27,18 @@
   if (window.__chromeMod) return;
   window.__chromeMod = true;
 
+  document.body.addEventListener('pcmsNav', function () {
+    const fediverse = document.querySelector('.bottom-tab-fediverse');
+    const dashboard = document.body.classList.contains('on-fedi-desktop');
+    if (!fediverse || (!dashboard && !fediverse.classList.contains('is-active'))) return;
+    for (const item of fediverse.parentElement.querySelectorAll('.bottom-tab-item')) {
+      const active = dashboard ? item === fediverse : item.pathname === location.pathname;
+      item.classList.toggle('is-active', active);
+      if (active) item.setAttribute('aria-current', 'page');
+      else item.removeAttribute('aria-current');
+    }
+  });
+
   // De zoekknop in de bottom-tab opent de overlay. De overlay zelf wordt bij een
   // htmx-navigatie vervangen, dus hem hier vasthouden zou na een klik binnen de
   // site niets meer opleveren: elke keer opnieuw opzoeken.
@@ -142,7 +154,7 @@
   }
 
   document.body.addEventListener('click', function(e) {
-    if (e.target.closest('#theme-toggle, #theme-toggle-mobile, #theme-toggle-footer')) { toggleTheme(); return; }
+    if (e.target.closest('#theme-toggle, #theme-toggle-footer')) { toggleTheme(); return; }
     if (e.target.closest('#search-toggle')) { openSearch(); return; }
     if (e.target.closest('#search-close')) { closeSearch(); return; }
     // Close open dropdowns (user menu + language picker) on click outside.

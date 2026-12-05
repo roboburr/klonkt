@@ -3406,11 +3406,6 @@ a.pagination-item:hover .pagination-cta { opacity: 1; }
     .nav-install-btn:hover { transform: none; }
     .nav-install-btn:hover .icon { transform: none; }
 }
-/* Als PWA al draait (standalone mode) — verberg install-prompt knop volledig */
-@media all and (display-mode: standalone) {
-    #pwa-install-btn { display: none !important; }
-}
-
 /* ========== v8.9.9 — Privé-post indicators ========== */
 .post-private-banner {
     display: flex;

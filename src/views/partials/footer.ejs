@@ -32,9 +32,7 @@
       <% } else { %>
         <a class="footer-version" href="<%= (typeof siteUrlBase !== 'undefined' && siteUrlBase) ? siteUrlBase : '' %>/changelog" title="Bekijk wat er per release veranderd is">Klonkt<%= (typeof appVersion !== 'undefined' && appVersion) ? ' v' + appVersion : '' %></a>
       <% } %>
-      <%# Mobile-only theme toggle. On desktop the topnav has its own toggle
-          so we hide this one to avoid two visible toggles at once. The same
-          toggleTheme handler in topnav.ejs picks this button up by id. %>
+      <%# Mobiele themaknop, bediend door chrome.js. %>
       <button type="button" class="footer-theme-toggle" id="theme-toggle-footer"
               aria-label="Thema wisselen" title="Thema wisselen">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"

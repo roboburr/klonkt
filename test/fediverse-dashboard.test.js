@@ -320,8 +320,14 @@ test('Fediverse en Connect staan in de navigatie en alleen nieuwe privéberichte
   const shellCss = connect.match(/<head>[\s\S]*?<link rel="stylesheet" href="\/assets\/css\/fediverse-dashboard\.css\?v=([^"]+)"/);
   assert.ok(shellCss, 'de stylesheet is al aanwezig voordat de beheerder de krant opent');
   const nav = connect.match(/<nav class="top-nav top-nav-desktop"[\s\S]*?<\/nav>/)?.[0];
+  assert.match(nav, /id="nav-direct-messages"[\s\S]*?<\/span>\s*<\/span>\s*<\/span>\s*<a class="nav-btn" href="\/news\/preview"/);
   assert.match(nav, /<a class="nav-btn" href="\/news\/preview"\s+aria-label="Fediverse"[^>]*>\s*<img src="\/assets\/img\/fediverse\.svg"[^>]*>\s*<\/a>/);
   assert.match(nav, /class="user-dropdown"[\s\S]*?<a href="\/connect" role="menuitem" class="udi"/);
+  assert.doesNotMatch(nav, /id="(?:theme-toggle|pwa-install-btn)"/);
+  const bottom = connect.match(/<nav class="bottom-tab"[\s\S]*?<\/nav>/)?.[0];
+  assert.match(bottom, /href="\/posts\/new"[\s\S]*?class="bottom-tab-item bottom-tab-fediverse"[\s\S]*?href="\/news\/preview"[\s\S]*?data-profile-sheet-toggle/);
+  const profile = connect.match(/<div class="profile-sheet"[\s\S]*?<\/ul>/)?.[0];
+  assert.doesNotMatch(profile, /href="\/news\/preview"/);
   assert.doesNotMatch(nav, /href="\/notifications"/);
   assert.doesNotMatch(bell(nav), /is-unread/);
   const partial = await get('/news/preview', 'owner', { 'HX-Request': 'true', 'HX-Target': 'pcms-main' });
