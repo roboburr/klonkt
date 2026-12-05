@@ -34,6 +34,7 @@ function wireColumns(layout) {
   function fit() {
     if (!layout.isConnected || !desktop.matches || drag) return;
     const { total, left, right, center } = space();
+    if (!Number.isFinite(total)) return;
     if (preferences) {
       const desiredLeft = Math.max(left, preferences.left * total);
       const desiredRight = Math.max(right, preferences.right * total);
@@ -140,6 +141,7 @@ function wireSections(layout) {
       if (link.hash === '#' + id) link.setAttribute('aria-current', 'location');
       else link.removeAttribute('aria-current');
     }
+    layout.setAttribute('data-fd-ready', '');
     if (!desktop.matches) {
       if (previous || id !== layout.dataset.fdStart) window.scrollTo({ top: reset ? 0 : positions.get(id) || 0, behavior: 'instant' });
       layout.dispatchEvent(new Event('fd:section-changed', { bubbles: true }));
@@ -180,8 +182,15 @@ export function init() {
   wired.add(layout);
   wireColumns(layout);
   wireSections(layout);
+  const stylesheet = layout.previousElementSibling;
+  if (stylesheet?.matches('link[rel="stylesheet"]') && !stylesheet.sheet) {
+    stylesheet.addEventListener('load', refreshWidths, { once: true });
+  }
 }
 
+document.addEventListener('htmx:afterSwap', ({ detail }) => {
+  if (detail.target?.id === 'pcms-main') init();
+});
 window.addEventListener('resize', () => refreshWidths?.());
 window.addEventListener('popstate', () => refreshSection?.());
 window.addEventListener('hashchange', () => refreshSection?.());

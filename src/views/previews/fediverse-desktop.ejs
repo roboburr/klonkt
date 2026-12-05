@@ -1,20 +1,23 @@
+<% const firstSection = messageSuccess || messageError ? 'berichten' : 'krant'; %>
 <nav class="fd-jumps" aria-label="<%= t('nav.fediverse') %>">
-  <a href="#krant"><%= t('tl.tab_feed') %></a>
+  <a href="#krant"<% if (firstSection === 'krant') { %> aria-current="location"<% } %>><%= t('tl.tab_feed') %></a>
   <a href="#connect"><%= t('tl.tab_connect') %></a>
-  <a href="#berichten"><%= t('msg.title') %><span class="fd-jump-unread nav-dm-label"><%= t('nav.dm_new') %></span></a>
+  <a href="#berichten"<% if (firstSection === 'berichten') { %> aria-current="location"<% } %>><%= t('msg.title') %><span class="fd-jump-unread nav-dm-label"><%= t('nav.dm_new') %></span></a>
 </nav>
-<%# Na het eerste inhoudselement houden, zodat de HTMX-parser de stylesheet in de body laat. %>
-<link rel="stylesheet" href="/assets/css/fediverse-dashboard.css?v=<%= assetVersion || '9' %>">
-<div class="fd-layout" data-fd-start="<%= messageSuccess || messageError ? 'berichten' : 'krant' %>"
+<%# Een open tabblad met een oudere shell heeft de stylesheet nog niet geladen. %>
+<% if (fediverseCssFallback) { %>
+  <link rel="stylesheet" href="/assets/css/fediverse-dashboard.css?v=<%= fediverseCssVersion %>">
+<% } %>
+<div class="fd-layout" data-fd-start="<%= firstSection %>"
      data-live-view="fediverse-dashboard" data-live-site="<%= site?.slug || '' %>">
-  <aside id="connect" class="fd-network" tabindex="0" aria-label="Connect">
+  <aside id="connect" class="fd-network" tabindex="0" aria-label="Connect" data-fd-inactive>
     <%- include('../partials/dashboard-contacts') %>
     <a class="fd-block" href="<%= moreBase %>/blocking"><%= t('blk.title') %> ↗</a>
   </aside>
   <div class="fd-divider" data-fd-divider="left" role="separator" aria-orientation="vertical" aria-label="<%= t('tl.resize_connect') %>" aria-controls="connect krant" tabindex="0"></div>
-  <section id="krant" tabindex="0" aria-label="Krant"><%- include('../pages/news') %></section>
+  <section id="krant" tabindex="0" aria-label="Krant"<% if (firstSection !== 'krant') { %> data-fd-inactive<% } %>><%- include('../pages/news') %></section>
   <div class="fd-divider" data-fd-divider="right" role="separator" aria-orientation="vertical" aria-label="<%= t('tl.resize_messages') %>" aria-controls="krant berichten" tabindex="0"></div>
-  <aside id="berichten" tabindex="0" aria-labelledby="fd-message-title">
+  <aside id="berichten" tabindex="0" aria-labelledby="fd-message-title"<% if (firstSection !== 'berichten') { %> data-fd-inactive<% } %>>
     <h2 id="fd-message-title"><%= t('msg.title') %></h2>
     <% if(canMutate && !movedTo) { %>
       <button type="button" class="btn fd-compose" data-msg-compose="<%= t('msg.compose_placeholder') %>" aria-haspopup="dialog" hidden>

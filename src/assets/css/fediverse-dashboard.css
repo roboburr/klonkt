@@ -125,10 +125,12 @@ html:has(.fd-message-reply[open]) { overflow: hidden; }
   .fd-story-body > .tl-content.tl-clamp { overflow: clip; }
 }
 @media (width < 1000px) {
-  .on-fedi-desktop #pcms-main { padding-top: 0; }
+  #pcms-main:has(> .fd-layout) { padding-top: 0; }
   .fd-layout, .fd-jumps { width: min(calc(100% - 1.5rem), 48rem); }
   .fd-layout { display: flex; flex-direction: column; align-items: stretch; gap: 1.5rem; padding-block-start: .8rem; }
-  .fd-layout > [data-fd-inactive] { display: none; }
+  .fd-layout > [data-fd-inactive],
+  .fd-layout:not([data-fd-ready]):has(> :target) > [id]:not(:target) { display: none; }
+  .fd-layout:not([data-fd-ready]) > :target[data-fd-inactive] { display: block; }
   .fd-layout > [id] { scroll-margin-block-start: calc(3rem + var(--ios-safe-top, 0px)); }
   .fd-layout #berichten, .fd-network { border: 0; padding: 0; }
   .fd-network { order: 2; }
@@ -142,7 +144,12 @@ html:has(.fd-message-reply[open]) { overflow: hidden; }
     min-height: 44px; padding: .3rem .15rem; text-decoration: none; text-align: center;
     border-block-end: 2px solid transparent; color: var(--ink-soft); font-size: .9rem;
   }
-  .fd-jumps a[aria-current] { border-color: var(--accent); color: var(--ink); font-weight: 700; }
+  .fd-jumps:not(:has(+ .fd-layout:not([data-fd-ready]) > :target)) a[aria-current],
+  .fd-jumps:has(+ .fd-layout:not([data-fd-ready]) > #krant:target) a[href="#krant"],
+  .fd-jumps:has(+ .fd-layout:not([data-fd-ready]) > #connect:target) a[href="#connect"],
+  .fd-jumps:has(+ .fd-layout:not([data-fd-ready]) > #berichten:target) a[href="#berichten"] {
+    border-color: var(--accent); color: var(--ink); font-weight: 700;
+  }
   .fd-jumps a:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
   .fd-jump-unread { display: none; }
   body:has(.nav-dm-indicator.is-unread) .fd-jump-unread { display: block; }
@@ -164,11 +171,11 @@ html:has(.fd-message-reply[open]) { overflow: hidden; }
 .fd-layout .tl-boost-by, .fd-layout .tl-id, .fd-layout .tl-time { font-family: var(--font-ui); }
 @media screen and (min-width: 1000px) {
   .fd-connect-head { position: sticky; top: 0; z-index: 1; background: var(--paper); }
-  body.on-fedi-desktop { height: 100dvh; min-height: 0; overflow: hidden; }
-  body.on-fedi-desktop #pcms-main { min-height: 0; flex: 1 1 0; display: flex; padding: 0; }
-  .on-fedi-desktop #pcms-chrome { flex: 0 0 auto; position: relative; z-index: 20; }
-  .on-fedi-desktop .site-footer { margin: 0; padding-block: .3rem; }
-  .on-fedi-desktop.has-audio-player .site-footer { padding-bottom: 4.2rem; }
+  body:has(> #pcms-main > .fd-layout) { height: 100dvh; min-height: 0; overflow: hidden; }
+  body #pcms-main:has(> .fd-layout) { min-height: 0; flex: 1 1 0; display: flex; padding: 0; }
+  body:has(> #pcms-main > .fd-layout) > #pcms-chrome { flex: 0 0 auto; position: relative; z-index: 20; }
+  body:has(> #pcms-main > .fd-layout) > .site-footer { margin: 0; padding-block: .3rem; }
+  body.has-audio-player:has(> #pcms-main > .fd-layout) > .site-footer { padding-bottom: 4.2rem; }
   .fd-layout { align-items: stretch; grid-template-rows: minmax(0,1fr); min-height: 0;
     --fd-left-min: 205px; --fd-center-min: 320px; --fd-right-min: 245px; --fd-divider-size: 15px;
     grid-template-columns: minmax(var(--fd-left-min),var(--fd-left,1.05fr)) var(--fd-divider-size)

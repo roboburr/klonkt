@@ -181,6 +181,8 @@ export async function renderPage(req, res, viewName, data = {}) {
   // site managers only (these routes are requireSiteManager; viewers are excluded).
   const canManageFedi = !isPap && !_isViewer && PermissionsService.canAdminSite(_u, _site);
   const federationEnabled = apEnabled();
+  const assetVersion = buildRevision?.slice(0, 12) || '';
+  const fediverseCssVersion = assetVersion || '10';
 
   // Interface language: session choice (this session) → logged-in user's own preference
   // (users.lang) → admin-set default (Admin → Settings) → env → browser → nl.
@@ -255,7 +257,9 @@ export async function renderPage(req, res, viewName, data = {}) {
     pageTitle: (data.pageTitleKey ? i18nT(_lang, data.pageTitleKey, data.pageTitleVars) : data.pageTitle)
       || (data.site && data.site.title) || 'Klonkt',
     appVersion: APP_VERSION,
-    assetVersion: buildRevision?.slice(0, 12) || '',
+    assetVersion,
+    fediverseCssVersion,
+    fediverseCssFallback: data.dashboard && isPartial && req.get('X-Klonkt-Fediverse-CSS') !== fediverseCssVersion,
     bodyClass: data.bodyClass || 'on-home',
     // Welke module(s) deze pagina nodig heeft (shaer-bqr). De shell zet ze op
     // body[data-js]; de bootstrap daar importeert ze uit /assets/js/mod/.

@@ -317,6 +317,8 @@ test('Fediverse en Connect staan in de navigatie en alleen nieuwe privéberichte
   assert.equal(await addMention('openbare-vermelding', ['https://www.w3.org/ns/activitystreams#Public']), 202);
   assert.equal(visibility('openbare-vermelding'), 'public');
   const connect = await (await get('/connect')).text();
+  const shellCss = connect.match(/<head>[\s\S]*?<link rel="stylesheet" href="\/assets\/css\/fediverse-dashboard\.css\?v=([^"]+)"/);
+  assert.ok(shellCss, 'de stylesheet is al aanwezig voordat de beheerder de krant opent');
   const nav = connect.match(/<nav class="top-nav top-nav-desktop"[\s\S]*?<\/nav>/)?.[0];
   assert.match(nav, /<a class="nav-btn" href="\/news\/preview"\s+aria-label="Fediverse"[^>]*>\s*<img src="\/assets\/img\/fediverse\.svg"[^>]*>\s*<\/a>/);
   assert.match(nav, /class="user-dropdown"[\s\S]*?<a href="\/connect" role="menuitem" class="udi"/);
@@ -328,8 +330,14 @@ test('Fediverse en Connect staan in de navigatie en alleen nieuwe privéberichte
   assert.match(fragment, /<nav class="fd-jumps"[^>]*>[\s\S]*?<\/nav>\s*<link rel="stylesheet" href="\/assets\/css\/fediverse-dashboard\.css/);
   assert.match(fragment, /href="#krant"[\s\S]*?href="#connect"[\s\S]*?href="#berichten"/);
   assert.match(fragment, /class="fd-layout" data-fd-start="krant"/);
+  assert.match(fragment, /<aside id="berichten"[^>]+data-fd-inactive/);
+  const preloaded = await get('/news/preview', 'owner', {
+    'HX-Request': 'true', 'HX-Target': 'pcms-main', 'X-Klonkt-Fediverse-CSS': shellCss[1],
+  });
+  assert.doesNotMatch(await preloaded.text(), /fediverse-dashboard\.css/);
   const feedback = await (await get('/news/preview?success=reply_sent')).text();
   assert.match(feedback, /class="fd-layout" data-fd-start="berichten"/);
+  assert.match(feedback, /<section id="krant"[^>]+data-fd-inactive/);
 
   assert.equal(await addMention('direct-bericht', [owner]), 202);
   assert.equal(visibility('direct-bericht'), 'direct');
