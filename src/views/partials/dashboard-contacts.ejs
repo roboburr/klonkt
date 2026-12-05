@@ -10,7 +10,7 @@
        const name = person.name && person.name !== handle ? person.name :
          (domainAt > 0 ? handle.slice(0, domainAt) : handle) || person.actor_uri;
        const url = feedUrl({actor: person.actor_uri, filter: 'latest', q: ''}); %>
-      <li data-fd-recipient="<%= person.actor_uri %>" data-fd-recipient-label="<%= person.name || person.handle || person.actor_uri %><%= person.name && person.handle ? ' · ' + person.handle : '' %>">
+      <li data-fd-recipient="<%= person.actor_uri %>" data-fd-recipient-name="<%= name %>" data-fd-recipient-handle="<%= person.recipientHandle %>">
         <a href="<%= url %>" hx-get="<%= url %>" hx-target="#reader-feed" hx-swap="outerHTML scroll:#krant:top show:#krant:top" title="Berichten van <%= name %>">
           <span class="fd-avatar" aria-hidden="true"><% if(person.icon) { %><img src="<%= avatar(person.icon,96) %>" alt="" loading="lazy"><% } else { %><%= name.replace(/^@/, '').charAt(0).toUpperCase() %><% } %></span>
           <b><%= name %></b>

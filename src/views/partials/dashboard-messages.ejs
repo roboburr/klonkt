@@ -18,6 +18,18 @@
         <small></small>
         <p></p>
       </blockquote>
+      <div class="fd-recipient">
+        <label for="fd-recipient"><%= t('re.to') %></label>
+        <div class="fd-recipient-input">
+          <input type="text" name="recipient" id="fd-recipient" maxlength="320" placeholder="<%= t('msg.recipient_hint') %>"
+                 autocomplete="off" autocapitalize="none" spellcheck="false" required role="combobox"
+                 aria-autocomplete="list" aria-expanded="false" aria-controls="fd-recipient-options"
+                 aria-errormessage="fd-recipient-error">
+          <ul id="fd-recipient-options" role="listbox" aria-label="<%= t('re.to') %>" hidden></ul>
+        </div>
+        <input type="hidden" name="to" value="">
+        <p id="fd-recipient-error" role="alert" hidden><%= t('msg.recipient_error') %></p>
+      </div>
     </template>
   </dialog>
   <% } %>

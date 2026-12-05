@@ -65,6 +65,9 @@ test('alleen de sitebeheerder ziet de echte krant, connecties en privéberichten
   assert.equal(photo.searchParams.get('u'), avatarUrl);
   assert.ok(THUMB_SIZES.has(Number(photo.pathname.match(/^\/img\/a\/(\d+)$/)?.[1])), 'de beeldproxy ondersteunt deze maat');
   for(const needle of ['Drukproef','Vraag uit het atelier','Peer Studio','Nieuw privébericht','news messages reply-editor feed-photos']) assert.ok(html.includes(needle),needle);
+  assert.match(html, /data-msg-compose=/);
+  assert.match(html, /name="recipient"[^>]+role="combobox"/);
+  assert.doesNotMatch(html, /<select[^>]+name="to"/);
   assert.equal((html.match(/<dialog id="fd-lightbox"/g) || []).length, 1);
   assert.equal((html.match(/class="fd-divider"/g) || []).length, 2);
   assert.doesNotMatch(html, /Huidige nieuwsfeed|Volledige inbox/);
@@ -132,6 +135,42 @@ test('privébericht vanuit het dashboard komt met de juiste ontvanger in de outb
   assert.equal(sent.to_actor,actor);
   assert.equal(sent.visibility,'direct');
   assert.match(sent.content,/Tot vrijdag/);
+});
+
+const composeMessage = (recipient, text, to = '') => fetch(base + '/messages/reply?dashboard=1', {
+  method: 'POST',
+  headers: { 'Test-Account': 'owner', 'X-Requested-With': 'fetch' },
+  body: new URLSearchParams({ recipient, to, text }),
+});
+
+test('aanvullen adresseert een privébericht zonder een eerdere ouder', async () => {
+  const response = await composeMessage('@peer@dashboard.example', 'Een nieuw privébericht', actor);
+  assert.deepEqual(await response.json(), { ok: true });
+  const row = db.prepare("SELECT * FROM ap_outbox WHERE site_slug='owner' AND content LIKE '%Een nieuw privébericht%'").get();
+  const note = ap.getOutboxNote(process.env.PUBLIC_BASE_URL, row.id);
+  assert.equal(note.inReplyTo, undefined);
+  assert.deepEqual(note.to, [actor]);
+  assert.deepEqual(note.cc, []);
+});
+
+test('een gewijzigde of onvolledige ontvanger stuurt niets naar een oude adreskeuze', async () => {
+  const count = () => db.prepare('SELECT count(*) AS n FROM ap_outbox').get().n;
+  const before = count();
+  for (const [handle, selected] of [['@onvolledig', ''], ['@ander@example.test', actor]]) {
+    const response = await composeMessage(handle, 'Onjuiste ontvanger', selected);
+    assert.equal(response.status, 400);
+    assert.deepEqual(await response.json(), { ok: false, error: 'reply_target' });
+  }
+  assert.equal(count(), before);
+});
+
+test('een volledige onbekende handle gebruikt de bestaande WebFinger-resolver', async (t) => {
+  const lookup = t.mock.method(ap, 'webfingerResolve', async () => actor);
+  const response = await composeMessage('@extern@EXAMPLE.TEST', 'Een verre groet');
+  assert.deepEqual(await response.json(), { ok: true });
+  assert.deepEqual(lookup.mock.calls.map(call => call.arguments), [['@extern@example.test']]);
+  const row = db.prepare("SELECT to_actor, to_handle FROM ap_outbox WHERE site_slug='owner' AND content LIKE '%Een verre groet%'").get();
+  assert.deepEqual(row, { to_actor: actor, to_handle: '@extern@example.test' });
 });
 
 const replyTo = (type, id, fields = {}) => fetch(base + '/messages/reply?dashboard=1', {

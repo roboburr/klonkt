@@ -129,12 +129,12 @@ if (typeof post !== 'undefined' && post && post.slug) {
 // Ophogen bij ELKE wijziging in assets/js/mod -- /assets wordt buiten
 // ontwikkeling een jaar gecachet, dus zonder bump bereikt een reparatie
 // iedereen behalve wie de fout al heeft.
-const MOD_V = 73;
+const MOD_V = 74;
 const assetSuffix = locals.assetVersion ? '-' + locals.assetVersion : '';
 %><!DOCTYPE html>
 <html lang="<%- _e(lang) %>" data-palette="<%- _e((typeof palette !== 'undefined' && palette) ? palette : (safeSite.palette || 'klonkt')) %>">
 <head>
-<script defer src="/assets/js/live-views.js?v=<%= locals.assetVersion || '3' %>"></script>
+<script defer src="/assets/js/live-views.js?v=<%= locals.assetVersion || '4' %>"></script>
 <%- include('partials/live-styles') %>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">

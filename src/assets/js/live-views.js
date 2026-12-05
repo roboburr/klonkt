@@ -51,19 +51,6 @@
     }
   }
 
-  function updateRecipients() {
-    const composer = marker?.querySelector('.fd-compose');
-    const select = composer?.querySelector('select[name=to]');
-    if (!select || document.activeElement === select) return;
-    const selected = select.selectedOptions[0];
-    const options = [...marker.querySelectorAll('[data-fd-recipient]')].map(el =>
-      new Option(el.dataset.fdRecipientLabel, el.dataset.fdRecipient));
-    composer.hidden = !options.length && !composer.open;
-    if (composer.open && selected?.value && !options.some(o => o.value === selected.value)) options.push(selected);
-    select.replaceChildren(select.options[0], ...options);
-    select.value = options.some(o => o.value === selected?.value) ? selected.value : '';
-  }
-
   document.addEventListener('htmx:beforeRequest', ({ detail }) => {
     const pane = detail.target;
     if (!pane?.dataset.fdLive || !marker?.contains(pane)) return;
@@ -96,7 +83,6 @@
     const pane = document.getElementById(request.pane.id);
     if (!pane || pane === request.pane || !marker?.contains(pane)) return;
     const name = pane.dataset.fdLive;
-    if (name === 'contacts') updateRecipients();
     if (!request.automatic) return;
     pane.parentElement.scrollTop = request.scroll;
     const search = pane.querySelector('#msg-q');
@@ -201,8 +187,7 @@
     refreshPanes();
   }
   for (const event of ['visibilitychange', 'close', 'toggle', 'focusout', 'reset', 'ended', 'pause', 'selectionchange', 'scrollend']) {
-    document.addEventListener(event, e => {
-      if (e.target?.matches?.('.fd-compose select, .fd-compose')) setTimeout(updateRecipients);
+    document.addEventListener(event, () => {
       if (pending) setTimeout(resume, 100);
       else if (paneVersions) schedulePanes();
     }, true);

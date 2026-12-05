@@ -57,6 +57,8 @@ import { initForm as initReplyEditor } from './reply-editor.js';
     items.forEach(function (li) { if (!li._search) indexItem(li); });
     if (document.getElementById('fd-message-reply')?.showModal) {
       l?.querySelectorAll('[data-msg-reply][hidden]').forEach(button => { button.hidden = false; });
+      const compose = document.querySelector('[data-msg-compose]');
+      if (compose) compose.hidden = false;
     }
   }
 
@@ -118,8 +120,92 @@ import { initForm as initReplyEditor } from './reply-editor.js';
     apply();
   });
 
+  function initRecipient(form, signal) {
+    const input = form.elements.recipient;
+    const options = form.querySelector('#fd-recipient-options');
+    const error = form.querySelector('#fd-recipient-error');
+    let active = -1;
+
+    function dismiss() {
+      active = -1;
+      options.hidden = true;
+      input.setAttribute('aria-expanded', 'false');
+      input.removeAttribute('aria-activedescendant');
+    }
+
+    function suggest() {
+      dismiss();
+      const term = input.value.trim().replace(/^@/, '').toLowerCase();
+      const matching = term ? [...document.querySelectorAll('#fd-contacts [data-fd-recipient]')]
+        .map(row => row.dataset)
+        .filter(row => row.fdRecipientHandle.toLowerCase().includes(term) || row.fdRecipientName.toLowerCase().includes(term))
+        .slice(0, 6) : [];
+      options.replaceChildren(...matching.map((row, index) => {
+        const option = document.createElement('li');
+        option.id = 'fd-recipient-option-' + index;
+        option.setAttribute('role', 'option');
+        option.setAttribute('aria-selected', 'false');
+        option.dataset.actor = row.fdRecipient;
+        option.dataset.handle = row.fdRecipientHandle;
+        const name = document.createElement('strong');
+        name.textContent = row.fdRecipientName;
+        const handle = document.createElement('small');
+        handle.textContent = row.fdRecipientHandle;
+        option.append(name, handle);
+        return option;
+      }));
+      options.hidden = !matching.length;
+      input.setAttribute('aria-expanded', String(!!matching.length));
+    }
+
+    function choose(option) {
+      input.value = option.dataset.handle;
+      form.elements.to.value = option.dataset.actor;
+      input.removeAttribute('aria-invalid');
+      error.hidden = true;
+      dismiss();
+      form.querySelector('.re-editor').focus();
+    }
+
+    input.addEventListener('input', () => {
+      form.elements.to.value = '';
+      input.removeAttribute('aria-invalid');
+      error.hidden = true;
+      suggest();
+    }, { signal });
+    input.addEventListener('blur', dismiss, { signal });
+    input.addEventListener('keydown', (event) => {
+      if (event.isComposing) return;
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        if (active >= 0) choose(options.children[active]);
+        else form.querySelector('.re-editor').focus();
+      } else if (event.key === 'Escape' && !options.hidden) {
+        event.preventDefault();
+        dismiss();
+      } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        if (options.hidden) suggest();
+        if (options.hidden) return;
+        event.preventDefault();
+        const length = options.children.length;
+        active = event.key === 'ArrowDown' ? (active + 1) % length : (active <= 0 ? length - 1 : active - 1);
+        const option = options.children[active];
+        for (const row of options.children) row.setAttribute('aria-selected', String(row === option));
+        input.setAttribute('aria-activedescendant', option.id);
+        option.scrollIntoView({ block: 'nearest' });
+      }
+    }, { signal });
+    options.addEventListener('pointerdown', (event) => {
+      if (event.target.closest('[role="option"]')) event.preventDefault();
+    }, { signal });
+    options.addEventListener('click', (event) => {
+      const option = event.target.closest('[role="option"]');
+      if (option) choose(option);
+    }, { signal });
+  }
+
   document.addEventListener('click', function (event) {
-    const opener = event.target.closest('[data-msg-reply]');
+    const opener = event.target.closest('[data-msg-reply], [data-msg-compose]');
     if (!opener) return;
     const dialog = document.getElementById('fd-message-reply');
     if (!dialog?.showModal || dialog.open) return;
@@ -128,25 +214,40 @@ import { initForm as initReplyEditor } from './reply-editor.js';
     const form = contents.querySelector('form');
     const head = form.querySelector('.re-head');
     const close = head.querySelector('.re-cancel');
-    head.querySelector('.re-head-title').id = 'fd-message-reply-title';
-    close.autofocus = true;
+    const title = head.querySelector('.re-head-title');
+    title.id = 'fd-message-reply-title';
+    const compose = opener.hasAttribute('data-msg-compose');
+    const recipientBlock = contents.querySelector('.fd-recipient');
     const preview = contents.querySelector('.fd-reply-source');
-    head.after(preview);
-    const message = opener.closest('.msg-sub');
-    preview.querySelector('strong').textContent = message.querySelector('.msg-who').textContent.trim();
-    preview.querySelector('small').textContent = message.querySelector('.msg-time')?.textContent || '';
-    const source = preview.querySelector('p');
-    const excerpt = (message.querySelector('.msg-content')?.innerText || '').trim();
-    source.textContent = excerpt.length > 220 ? excerpt.slice(0, 220) + '…' : excerpt;
-    source.hidden = !excerpt;
-
-    form.elements.message_type.value = opener.dataset.msgReply;
-    form.elements.message_id.value = opener.dataset.messageId;
+    const editor = form.querySelector('.re-editor');
+    if (compose) {
+      preview.remove();
+      head.after(recipientBlock);
+      form.elements.recipient.autofocus = true;
+      title.textContent = opener.textContent.trim();
+      editor.dataset.ph = opener.dataset.msgCompose;
+      editor.setAttribute('aria-label', opener.dataset.msgCompose);
+    } else {
+      recipientBlock.remove();
+      close.autofocus = true;
+      head.after(preview);
+      const message = opener.closest('.msg-sub');
+      preview.querySelector('strong').textContent = message.querySelector('.msg-who').textContent.trim();
+      preview.querySelector('small').textContent = message.querySelector('.msg-time')?.textContent || '';
+      const source = preview.querySelector('p');
+      const excerpt = (message.querySelector('.msg-content')?.innerText || '').trim();
+      source.textContent = excerpt.length > 220 ? excerpt.slice(0, 220) + '…' : excerpt;
+      source.hidden = !excerpt;
+      form.elements.message_type.value = opener.dataset.msgReply;
+      form.elements.message_id.value = opener.dataset.messageId;
+    }
     const slot = dialog.querySelector('.fd-reply-form');
     slot.replaceChildren(contents);
     const controller = new AbortController();
     const { signal } = controller;
     initReplyEditor(form, signal);
+    const recipient = form.elements.recipient;
+    if (recipient) initRecipient(form, signal);
 
     const error = dialog.querySelector('.fd-reply-error');
     const send = form.querySelector('.re-send');
@@ -172,10 +273,21 @@ import { initForm as initReplyEditor } from './reply-editor.js';
           method: 'POST', body: new URLSearchParams(new FormData(form)),
           headers: { 'X-Requested-With': 'fetch' }, credentials: 'same-origin', signal,
         });
-        if (!response.ok || !(await response.json()).ok) throw new Error();
-        dialog.close();
+        const result = await response.json();
+        if (response.ok && result.ok) {
+          dialog.close();
+        } else if (recipient && result.error === 'reply_target') {
+          recipient.setAttribute('aria-invalid', 'true');
+          form.querySelector('#fd-recipient-error').hidden = false;
+          recipient.focus();
+        } else {
+          throw new Error();
+        }
       } catch {
-        if (!signal.aborted) error.hidden = false;
+        if (!signal.aborted) {
+          error.hidden = false;
+          error.scrollIntoView({ block: 'nearest' });
+        }
       } finally {
         delete form.dataset.sending;
         close.disabled = send.disabled = false;
@@ -190,9 +302,8 @@ import { initForm as initReplyEditor } from './reply-editor.js';
       viewport.addEventListener('resize', fit, { signal });
     }
     dialog.showModal();
-    if (window.matchMedia('(min-width: 701px) and (pointer: fine)').matches) {
-      form.querySelector('.re-editor').focus({ preventScroll: true });
-    }
+    if (compose) recipient.focus({ preventScroll: true });
+    else if (window.matchMedia('(min-width: 701px) and (pointer: fine)').matches) editor.focus({ preventScroll: true });
   });
 
   document.body.addEventListener('htmx:afterSettle', function (e) {

@@ -22,6 +22,7 @@ import { audioUrl } from '../services/AudioStreamService.js';
 import { toWebp } from '../services/ImageWebpService.js';
 import VideoCoverService from '../services/VideoCoverService.js';
 import ActivityPubService from '../services/ActivityPubService.js';
+import { normalizeAccountHandle } from '../services/ap-core.js';
 import * as Guardianship from '../services/guardianship/index.js';
 import * as HubInvite from '../services/hub-invite.js';
 import { premiumUnlocked } from '../services/PatreonService.js';
@@ -1062,6 +1063,24 @@ function messageReturn(req, res) {
   return (res.locals.siteUrlBase || '') + (req.query.dashboard === '1' ? '/news/preview' : '/messages');
 }
 
+function contactHandle(person) {
+  const handle = person.handle || ActivityPubService.deriveHandle(person.actor_uri);
+  return '@' + handle.replace(/^@/, '');
+}
+
+async function messageRecipient(site, input, selectedActor) {
+  if (!input || input.length > 320) return null;
+  const key = input.replace(/^@/, '').toLowerCase();
+  const matches = ActivityPubService.listConnections(site.slug).filter(person =>
+    contactHandle(person).slice(1).toLowerCase() === key &&
+    (!selectedActor || person.actor_uri === selectedActor));
+  if (matches.length === 1) return { uri: matches[0].actor_uri, handle: contactHandle(matches[0]) };
+  if (selectedActor || matches.length > 1) return null;
+  const handle = normalizeAccountHandle(input);
+  const uri = handle && await ActivityPubService.webfingerResolve(handle);
+  return uri && { uri, handle };
+}
+
 router.post('/messages/read', requireSiteManager, (req, res) => {
   if (res.locals.site) ActivityPubService.markNotificationsSeen(res.locals.site.slug);
   res.redirect(messageReturn(req, res) + '#berichten');
@@ -1152,7 +1171,8 @@ router.post('/messages/reply', requireSiteManager, async (req, res) => {
   const type = String(req.body.message_type || '');
   const id = String(req.body.message_id || '');
   const addressed = type || id;
-  const json = addressed && req.get('X-Requested-With') === 'fetch';
+  const compose = req.body.recipient !== undefined;
+  const json = (addressed || compose) && req.get('X-Requested-With') === 'fetch';
   const fail = (error) => json ? res.status(400).json({ ok: false, error }) : res.redirect(back + '?error=' + error);
   const text = String(req.body.text || '');
   const html = String(req.body.content || '');
@@ -1168,8 +1188,8 @@ router.post('/messages/reply', requireSiteManager, async (req, res) => {
   const postSlug = String(req.body.post_slug || '');
   const toActor = String(req.body.to || '');
   try {
+    if ((addressed || compose) && ActivityPubService.movedLock(site).locked) return fail('reply_failed');
     if (addressed) {
-      if (ActivityPubService.movedLock(site).locked) return fail('reply_failed');
       const target = messageReplyTarget(site, type, id);
       if (!target) return fail('reply_target');
       const content = { text, html, attachments, language };
@@ -1177,6 +1197,13 @@ router.post('/messages/reply', requireSiteManager, async (req, res) => {
         ? await ActivityPubService.deliverReply(site, { ...target, ...content })
         : await Guardianship.deliverDirectNote(site, { ...target, ...content });
       if (!reply || reply.error) return fail('reply_failed');
+    } else if (compose) {
+      const recipient = await messageRecipient(site, String(req.body.recipient || '').trim(), toActor);
+      if (!recipient || ActivityPubService.isBlockedAny(recipient.uri)) return fail('reply_target');
+      const reply = await Guardianship.deliverDirectNote(site, {
+        recipients: [recipient.uri], toHandle: recipient.handle, text, html, language, attachments,
+      });
+      if (!reply) return fail('reply_failed');
     } else if (interactionId && postSlug) {
       const post = db.prepare('SELECT id, slug FROM posts WHERE site_id = ? AND slug = ?').get(site.id, postSlug);
       const parent = ActivityPubService.getInteractionById(interactionId);
@@ -1398,7 +1425,9 @@ router.get('/news/preview', requireSiteManager, (req, res) => {
     Object.assign(common, pageTimeline(site, res, rows));
   }
   if (!pane || pane === 'contacts') {
-    const connections = site ? ActivityPubService.listConnections(site.slug) : [];
+    const connections = site ? ActivityPubService.listConnections(site.slug).map(person => ({
+      ...person, recipientHandle: contactHandle(person),
+    })) : [];
     const pendingOnly = (person) => !person.follower && person.status === 'pending';
     common.connections = connections.sort((a, b) => Number(pendingOnly(a)) - Number(pendingOnly(b)));
   }
