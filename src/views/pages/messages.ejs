@@ -1,6 +1,6 @@
 <div class="msg-wrap">
-  <%- include('../partials/fedi-tabs', { active: 'berichten' }) %>
-  <h1 class="msg-title"><%= t('msg.title') %></h1>
+  <% if (!locals.dashboard) { %><%- include('../partials/fedi-tabs', { active: 'berichten' }) %>
+  <h1 class="msg-title"><%= t('msg.title') %></h1><% } %>
   <% if (typeof success !== 'undefined' && success) { %><div class="alert alert-success"><%= success === 'guardian_accepted' ? t('msg.guard_accepted') : (success === 'guardian_rejected' ? t('msg.guard_rejected') : (success === 'wave_sent' ? t('msg.wave_sent') : (success === 'reply_sent' ? t('msg.reply_sent') : success))) %></div><% } %>
   <% if (typeof error !== 'undefined' && error) { %><div class="alert alert-error"><%= error === 'guardianship' ? t('msg.guard_failed') : (error === 'reply_empty' ? t('msg.reply_empty') : ((error === 'reply_failed' || error === 'reply_target') ? t('msg.reply_failed') : error)) %></div><% } %>
 
@@ -14,7 +14,7 @@
         <strong><%= o['shaer:candidateHandle'] || o['shaer:candidate'] %></strong><br>
         <span><%= t('msg.guard_offer') %></span>
       </div>
-      <form method="post" action="<%= (typeof moreBase !== 'undefined' ? moreBase : '') %>/messages/guardianship" style="display:flex;gap:8px;">
+      <form method="post" action="<%= (typeof moreBase !== 'undefined' ? moreBase : '') %>/messages/guardianship<%= locals.dashboard ? '?dashboard=1' : '' %>" style="display:flex;gap:8px;">
         <input type="hidden" name="offer" value="<%= o.id %>">
         <button class="btn" type="submit" name="answer" value="accept"><%= t('msg.guard_accept') %></button>
         <button class="btn" type="submit" name="answer" value="reject" style="opacity:.7;"><%= t('msg.guard_reject') %></button>
@@ -86,7 +86,8 @@
   .msg-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: .55rem; }
 
 
-  .msg-item { display: flex; gap: .8rem; padding: .85rem .95rem; border-radius: 14px; align-items: flex-start;
+  .msg-item { display: grid; grid-template-columns: auto minmax(0, 1fr);
+    gap: .3rem .8rem; padding: .85rem .95rem; border-radius: 14px; align-items: start;
     background: color-mix(in srgb, var(--ink, #000) 3.5%, transparent);
     border: 1px solid color-mix(in srgb, var(--ink, #000) 9%, transparent);
     transition: border-color .15s ease, box-shadow .15s ease; }
@@ -101,63 +102,57 @@
      gelijke specificiteit wint de laatste regel. Stond dit ervoor, dan kwam de
      draadkop NAAST de bubbels te staan in plaats van erboven. */
   .msg-thread { display: block; }
-  .msg-thread-head { display: flex; align-items: center; gap: .4rem; flex-wrap: wrap; margin-bottom: .4rem; }
-  /* De tegenpartij is een labeltje bij het gesprek, geen kop erboven: een
-     kleine verzonken uitsparing, zodat de bubbels eronder de ruimte krijgen.
-     Het aantal zit in dezelfde uitsparing in plaats van ernaast. */
-  /* Ook de knop die het gesprek in- en uitklapt. Een button erft geen font en
-     geen kleur, dus die staan hier expliciet; zonder dat wordt het ineens
-     systeemblauw in 13px. */
-  .msg-thread-who { display: inline-flex; align-items: center; gap: .3rem; min-width: 0;
-    font: inherit; font-size: .78em; line-height: 1.5; font-weight: 500;
-    padding: .05rem .5rem; border-radius: 999px; border: 0; cursor: pointer;
-    color: color-mix(in srgb, var(--ink, #000) 62%, transparent);
-    background: color-mix(in srgb, var(--ink, #000) 5%, transparent);
-    box-shadow: inset 0 1px 2px color-mix(in srgb, var(--ink, #000) 9%, transparent);
-    max-width: 100%; overflow: hidden; white-space: nowrap;
-    /* Ruimer aanraakvlak dan de tekst: een chip van 18px hoog is op een telefoon
-       niet te raken. De uitsparing blijft klein, het doel wordt groter. */
-    min-height: 32px; }
-  .msg-thread-who:hover { background: color-mix(in srgb, var(--ink, #000) 9%, transparent); }
-  .msg-thread-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .msg-thread-chevron { width: 12px; height: 12px; flex: none; opacity: .55;
-    transition: transform .18s ease; }
-  /* Ingeklapt -- en dat is de beginstand (Barts wens, 1-12, shaer-evoq): van
-     de bubbels blijft alleen het ONGELEZENE staan, en een gesprek zonder nieuws
-     is alleen zijn kop. De uitsparing met de naam en het AANTAL blijft altijd
-     staan -- dat aantal is juist ingeklapt het meest waard. Het antwoordveld
-     komt pas bij het openklappen. */
-  .msg-thread.is-collapsed .msg-thread-msgs > .msg-sub:not(.is-new),
-  .msg-thread.is-collapsed .msg-thread-actions { display: none; }
-  .msg-thread.is-collapsed .msg-thread-msgs:not(:has(> .is-new)) { display: none; }
-  /* Tijdens het zoeken wint de treffer van de dichtgeklapte stand. */
-  .msg-thread.is-collapsed.is-search-open .msg-thread-msgs,
-  .msg-thread.is-collapsed.is-search-open .msg-thread-msgs > .msg-sub { display: flex; }
-  .msg-thread.is-collapsed.is-search-open .msg-thread-actions { display: flex; }
-  .msg-thread.is-collapsed .msg-thread-chevron { transform: rotate(-90deg); }
-  .msg-thread.is-collapsed:not(:has(.msg-thread-msgs > .is-new)) .msg-thread-head { margin-bottom: 0; }
+  .msg-thread-head { display: grid; gap: .25rem; margin-bottom: .45rem; }
+  .msg-thread-who { display: flex; align-items: center; gap: .5rem; width: 100%; min-height: 2.75rem;
+    padding: .4rem .55rem; border-radius: .65rem; border: 1px solid var(--rule); cursor: pointer;
+    font: 600 .85rem/1.3 var(--font-ui, system-ui); text-align: start;
+    color: var(--ink); background: var(--paper-2); }
+  .msg-thread-who:hover { border-color: var(--ink-soft); }
+  .msg-thread-who:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .msg-thread-account { flex: 1; min-inline-size: 0; overflow-wrap: anywhere; }
+  .msg-thread-name, .msg-thread-handle { display: block; }
+  .msg-thread-handle { color: var(--ink-soft); font-size: .75rem; font-weight: 400; }
+  .msg-thread-chevron { width: 1rem; height: 1rem; flex: none; transition: transform .18s ease; }
+  .msg-thread-who[aria-expanded="true"] .msg-thread-chevron { transform: rotate(90deg); }
+  .msg-thread-unread { display: flex; align-items: center; gap: .5rem; margin: .45rem 0;
+    color: var(--ink-soft); font: 600 .75rem/1.4 var(--font-ui, system-ui); }
+  .msg-thread-unread::after { content: ''; flex: 1; border-block-start: 1px solid var(--rule); }
+  /* Ingeklapt blijven alleen ontvangen, ongelezen berichten zichtbaar. */
+  .msg-thread.is-collapsed:not(.is-search-open) .msg-thread-msgs > .msg-sub:not(.is-new),
+  .msg-thread.is-collapsed:not(.is-search-open) .msg-thread-actions,
+  .msg-thread.is-collapsed:not(.is-search-open) .msg-thread-msgs:not(:has(> .is-new)) { display: none; }
+  .msg-thread.is-collapsed:not(.is-search-open):not(:has(.msg-thread-msgs > .is-new)) .msg-thread-head { margin-bottom: 0; }
   @media (prefers-reduced-motion: reduce) { .msg-thread-chevron { transition: none; } }
   /* De zwaai in de kop: klein, en met dezelfde rust als het aantal ernaast.
      Hij staat er ook als het gesprek open is -- dan zegt de bubbel het al, maar
      een kop die van stand verandert leest als iets dat gebeurde. */
   .msg-thread-wave { flex: 0 0 auto; font-size: .95em; line-height: 1; }
-  .msg-thread-count { font-variant-numeric: tabular-nums; opacity: .75; flex: 0 0 auto;
-    padding-inline-start: .3rem; border-inline-start: 1px solid color-mix(in srgb, var(--ink, #000) 14%, transparent); }
+  .msg-thread-count { color: var(--ink-soft); font-variant-numeric: tabular-nums; flex: none; }
   .msg-thread-post { display: inline-flex; align-items: center; gap: .3rem; font-size: .85em;
-    margin-inline-start: auto; min-width: 0; max-width: 100%;
-    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    justify-self: start; min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
   .msg-thread-post svg { width: 13px; height: 13px; flex: none; }
-  .msg-thread-msgs { list-style: none; margin: 0; padding: 0 0 0 .7rem; display: flex; flex-direction: column; gap: .5rem;
-    border-inline-start: 2px solid color-mix(in srgb, var(--ink, #000) 10%, transparent); }
-  .msg-sub { display: flex; gap: .6rem; align-items: flex-start; min-width: 0; }
-  .msg-sub > .msg-body { min-width: 0; }
-  /* Jouw eigen bijdrage onderscheidt zich met een tint en de accentlijn die
-     .msg-sent al had -- niet met row-reverse: dat duwde de avatar buiten de
-     kaart zodra de regel smaller werd dan zijn inhoud. */
-  .msg-sub.msg-sent { border-radius: 10px; padding: .3rem .45rem;
-    background: color-mix(in srgb, var(--accent, #06c) 5%, transparent); }
-  /* Een lange naam of tijd mag de bubbel niet uit de kaart duwen. */
-  .msg-sub .msg-line { flex-wrap: wrap; }
+  .msg-thread-msgs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .4rem;
+    --msg-bubble: color-mix(in srgb, var(--paper-2) 92%, var(--ink));
+    --msg-bubble-rule: color-mix(in srgb, var(--paper-2) 81%, var(--ink)); }
+  .msg-sub { display: grid; grid-template-columns: auto minmax(0, 1fr);
+    align-self: flex-start; align-items: start; gap: 0 .45rem;
+    box-sizing: border-box; max-inline-size: min(94%, 38rem); min-inline-size: 0;
+    padding: .45rem .4rem .3rem .55rem; border-radius: .65rem;
+    background: var(--msg-bubble); border: 1px solid var(--msg-bubble-rule); }
+  .msg-sub.msg-sent { align-self: flex-end; grid-template-columns: minmax(0, 1fr) auto;
+    background: color-mix(in srgb, var(--accent) 10%, var(--msg-bubble));
+    border-color: color-mix(in srgb, var(--accent) 16%, var(--msg-bubble-rule)); }
+  .msg-sub.msg-sent > .msg-av { grid-column: 2; grid-row: 1; }
+  .msg-sub.msg-sent > .msg-body { grid-column: 1; grid-row: 1; }
+  .msg-thread .msg-thread-avatar { flex-basis: 2rem; width: 2rem; height: 2rem; }
+  .msg-thread .msg-sub > .msg-av { flex-basis: 1.65rem; width: 1.65rem; height: 1.65rem; }
+  .msg-sub > .msg-body { min-inline-size: 0; }
+  .msg-sub .msg-line { min-block-size: 1.65rem; align-items: center; gap: .25rem .4rem; }
+  .msg-sub .msg-line .msg-who, .msg-sub .msg-line .msg-time { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; }
+  .msg-sub .msg-line .msg-time { flex: 0 1 auto; }
+  .msg-sub .msg-content { margin: .25rem 0 0; padding: 0; background: transparent; border-radius: 0; }
+  .msg-sub .msg-content :is(audio, video, iframe, img) { max-inline-size: 100%; }
+  .msg-sub .msg-what :is(.msg-post, .msg-priv) { margin-inline-start: 0; }
 
   /* Antwoorden en zwaaien naast elkaar, ingeklapt, en sinds 25-8 BOVEN de
      berichten -- daar staat het nieuwste, en daar antwoord je dus op. Heette
@@ -189,11 +184,7 @@
   }
 
   @media (max-width: 560px) {
-    /* Op een telefoon is 40px avatar per bubbel puur verlies: de naam staat er
-       al naast, en de inhoud heeft de breedte harder nodig. */
-    .msg-sub > .msg-av { display: none; }
-    .msg-thread-msgs { padding-inline-start: .55rem; }
-    .msg-thread-post { margin-inline-start: 0; }
+    .msg-sub { padding: .35rem .35rem .25rem .45rem; column-gap: .35rem; }
     .msg-item { padding: .7rem .6rem; gap: .6rem; }
   }
 
@@ -233,24 +224,37 @@
   .msg-poll-bar span { display: block; height: 100%; border-radius: 999px; background: var(--accent, #06c); }
   .msg-poll-total { font-size: .78rem; color: var(--ink-soft, #888); margin-top: .1rem; }
 
-  .msg-actions { display: flex; gap: .7rem; align-items: center; margin-top: .45rem; }
-  .msg-edit summary { cursor: pointer; font-size: .8rem; color: var(--ink-soft, #888); font-weight: 600; }
+  .msg-actions { grid-column: 1 / -1; display: flex; gap: .12rem; align-items: center;
+    justify-content: flex-end; flex-wrap: wrap; }
+  .msg-actions:not(:has(> :not([hidden]))) { display: none; }
+  .msg-icon-action:not([hidden]) { display: grid; place-items: center; }
+  .msg-icon-action {
+    position: relative; flex: none; inline-size: 1.65rem; block-size: 1.65rem; padding: 0;
+    background: transparent; color: var(--ink-soft); border: 0;
+    border-radius: 50%; text-decoration: none; cursor: pointer; touch-action: manipulation;
+  }
+  .msg-icon-action::before {
+    position: absolute; inset: 50% auto auto 50%; transform: translate(-50%, -50%);
+    box-sizing: border-box; content: ''; inline-size: 1.4rem; block-size: 1.4rem;
+    border: 1px solid var(--rule); border-radius: 50%;
+  }
+  .msg-icon-action svg { position: relative; width: 1rem; height: 1rem; }
+  .msg-icon-action:is(:hover, :focus-visible) { color: var(--ink); }
+  .msg-icon-action:is(:hover, :focus-visible)::before { border-color: var(--ink-soft); }
+  .msg-icon-action:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  @media (pointer: coarse), (max-width: 700px) {
+    .msg-icon-action { inline-size: 2.75rem; block-size: 2.75rem; }
+  }
+  .msg-edit summary { list-style: none; }
+  .msg-edit summary::-webkit-details-marker { display: none; }
+  .msg-edit[open] { flex: 1 1 100%; min-width: 0; }
   .msg-edit-form { margin-top: .4rem; display: flex; flex-direction: column; gap: .4rem; }
   .msg-edit-form textarea { width: 100%; font: inherit; padding: .5rem .65rem; border-radius: 8px;
     border: 1px solid color-mix(in srgb, var(--ink, #000) 16%, transparent); background: transparent; color: var(--ink, inherit); }
-  .msg-del { background: none; border: none; padding: 0; font: inherit; font-size: .8rem; font-weight: 600;
-    color: var(--ink-soft, #888); cursor: pointer; }
-  .msg-del:hover { color: #c0392b; }
+  .msg-delete { display: flex; margin: 0; }
+  .msg-del:is(:hover, :focus-visible) { color: var(--danger, #c0392b); }
 
   .msg-bm { margin: 1.4rem 0 0; border-top: 1px solid color-mix(in srgb, var(--ink, #000) 10%, transparent); padding-top: .8rem; }
   .msg-bm summary { cursor: pointer; color: var(--ink-soft, #888); font-weight: 600; font-size: .88rem; }
   .msg-bm-help { color: var(--ink-soft, #888); font-size: .82rem; line-height: 1.5; margin: .5rem 0 .6rem; }
 </style>
-<%# Zonder JavaScript klapt niets open, dus dan staat alles open -- zoals het
-    was voor de ingeklapte beginstand (shaer-evoq). %>
-<noscript><style>
-  .msg-thread.is-collapsed .msg-thread-msgs,
-  .msg-thread.is-collapsed .msg-thread-msgs > .msg-sub,
-  .msg-thread.is-collapsed .msg-thread-actions { display: flex !important; }
-  .msg-thread.is-collapsed .msg-thread-chevron { display: none; }
-</style></noscript>

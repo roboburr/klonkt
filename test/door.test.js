@@ -174,7 +174,9 @@ test('dicht is 404, en nooit uit een cache', async () => {
 });
 
 test('zetten vraagt het token van de eigenaar', async () => {
-  assert.equal((await zet(deur(), 'geen-token-maar-wel-lang-genoeg')).status, 403);
+  const onbekend = await zet(deur(), 'geen-token-maar-wel-lang-genoeg');
+  assert.equal(onbekend.status, 401);
+  assert.match(onbekend.headers.get('www-authenticate'), /invalid_token/);
   assert.equal((await zet(deur(), tokens.ander)).status, 403, 'een andere site zet onze deur niet');
 });
 

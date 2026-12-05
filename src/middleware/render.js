@@ -10,6 +10,7 @@
  */
 
 import { liveVersion, liveKey, livePage } from '../services/LiveState.js';
+import { buildRevision } from '../services/BuildVersion.js';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -70,16 +71,10 @@ export function renderNoteBody(nb, lang) {
   }
 }
 
-// App version (from package.json) + short commit hash (from .klonkt-version, written by
-// the deploy script) — shown in the footer next to "Klonkt Beta". The hash is updated
-// automatically on every deploy, so the displayed version is never stale.
 let APP_VERSION = '';
 try {
   APP_VERSION = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'package.json'), 'utf8')).version || '';
-  try {
-    const sha = fs.readFileSync(path.join(__dirname, '..', '..', '.klonkt-version'), 'utf8').trim().slice(0, 7);
-    if (sha) APP_VERSION += ' · ' + sha;
-  } catch { /* no .klonkt-version (local dev) */ }
+  if (buildRevision) APP_VERSION += ' · ' + buildRevision.slice(0, 7);
 } catch { /* no version available */ }
 
 // Site timezone (Admin → Settings). Empty = server default (UTC). Applied to
@@ -132,11 +127,12 @@ export async function renderPage(req, res, viewName, data = {}) {
   // Vary: HX-Request separates partial and full responses in the cache;
   // no-store on the partial forces "back" to always re-fetch the full page.
   // (Vary also applies to intermediate caches / Cloudflare.)
-  res.setHeader('Vary', 'HX-Request');
+  res.setHeader('Vary', 'HX-Request, HX-Target');
   // A full HTML page must always be revalidated so an online visitor gets the
   // fresh site, never a heuristically-cached copy. no-cache (not no-store) still
   // allows bfcache and conditional requests. Partials stay no-store (see above).
-  res.setHeader('Cache-Control', isPartial || data.noStore ? 'no-store' : 'no-cache');
+  const cacheControl = data.privatePage ? 'private, no-store' : (isPartial || data.noStore ? 'no-store' : 'no-cache');
+  res.setHeader('Cache-Control', cacheControl);
 
   // Does this (non-god) user own a site? Determines whether they see an "Admin"
   // entry (artist self-manage). god always sees admin (by role).
@@ -256,6 +252,7 @@ export async function renderPage(req, res, viewName, data = {}) {
     pageTitle: (data.pageTitleKey ? i18nT(_lang, data.pageTitleKey, data.pageTitleVars) : data.pageTitle)
       || (data.site && data.site.title) || 'Klonkt',
     appVersion: APP_VERSION,
+    assetVersion: buildRevision?.slice(0, 12) || '',
     bodyClass: data.bodyClass || 'on-home',
     // Welke module(s) deze pagina nodig heeft (shaer-bqr). De shell zet ze op
     // body[data-js]; de bootstrap daar importeert ze uit /assets/js/mod/.
@@ -287,7 +284,7 @@ export async function renderPage(req, res, viewName, data = {}) {
       // chrome here (below) rebuilds the header for the DEFAULT bodyClass —
       // which, on a 'on-special' page like Messages, swaps in the full Klonkt
       // header that the page had hidden. So for an append, send content only.
-      if (req.query.append === '1') {
+      if (req.query.append === '1' || data.fragmentOnly) {
         return res.send(injectCspNonce(pageContent, res.locals.cspNonce));
       }
       // HTMX: just send the content. Set HX-Trigger for body class swap.

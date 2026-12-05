@@ -7,6 +7,9 @@ import ejs from 'ejs';
 import db from '../config/database.js';
 import { POST_TYPES, KEUZE_TYPES } from '../config/post-types.js';
 import { requireAuth, requireSiteManager, isViewer } from '../middleware/auth.js';
+import { dashboardTimeline } from '../services/ap-timeline.js';
+import { dashboardPanes, dashboardRevision } from '../services/LiveState.js';
+import { getSetting } from '../services/SettingsService.js';
 import { renderPage } from '../middleware/render.js';
 import { recordPageview, recordPostView } from '../services/StatsService.js';
 import PermissionsService from '../services/PermissionsService.js';
@@ -20,6 +23,7 @@ import { toWebp } from '../services/ImageWebpService.js';
 import VideoCoverService from '../services/VideoCoverService.js';
 import ActivityPubService, { decideOwnerFollowRequest, listSentFollowRequests, retractFollowRequest } from '../services/ActivityPubService.js';
 import { deletePost } from '../services/PostDeletion.js';
+import { normalizeAccountHandle } from '../services/ap-core.js';
 import * as Guardianship from '../services/guardianship/index.js';
 import * as HubInvite from '../services/hub-invite.js';
 import { premiumUnlocked } from '../services/PatreonService.js';
@@ -1016,41 +1020,87 @@ router.post('/authorize_interaction', requireSiteManager, (req, res) => {
 // Manage / delete your own outbound fediverse replies (site owner only).
 // Messages = Reacties + Meldingen in ONE inbox (your sent replies join the stream).
 // The old /fediverse (manage) and /notifications pages redirect here.
+function inboxPageData(site, offset, limit = FEED_PAGE) {
+  const page = gateEmbeds(site, site ? ActivityPubService.getMessages(site.slug, limit + 1, offset) : []);
+  const items = page.slice(0, limit);
+  const profiles = new Map(site ? ActivityPubService.listConnections(site.slug).map(person => [person.actor_uri, person]) : []);
+  for (const thread of items) {
+    if (thread.type !== 'thread' || thread.people.length > 1) continue;
+    const cached = profiles.get(thread.replyTo.actorUri);
+    if (!cached) continue;
+    const person = thread.people[0] || {};
+    if (person.icon && person.handle) continue;
+    thread.contact = {
+      name: person.name || cached.name,
+      handle: person.handle || cached.handle,
+      icon: person.icon || cached.icon,
+    };
+  }
+  return {
+    items, hasMore: page.length > limit, nextOffset: offset + limit,
+    seenAt: site ? ActivityPubService.notificationsSeenAt(site.slug) : 0,
+  };
+}
+
+function pendingGuardianOffers(site) {
+  if (!site) return [];
+  const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
+  const me = ActivityPubService.actorId(base, site.slug);
+  return Guardianship.offersCollection(`${me}/queues/offers`, site.slug, me).orderedItems
+    .filter(o => o['shaer:ward'] === me && o['shaer:needsMyAccept']);
+}
+
 router.get('/messages', requireSiteManager, (req, res) => {
   const site = res.locals.site;
-  const append = req.query.append === '1';
   const offset = Math.max(0, parseInt(req.query.offset, 10) || 0);
-  const page = gateEmbeds(site, site ? ActivityPubService.getMessages(site.slug, FEED_PAGE + 1, offset) : []);
-  const hasMore = page.length > FEED_PAGE;
-  const items = page.slice(0, FEED_PAGE);
-  // Read the watermark BEFORE marking seen → unread dots on items newer than last visit.
-  const seenAt = site ? ActivityPubService.notificationsSeenAt(site.slug) : 0;
-  // Only stamp "seen" on the first page load (not on Load-more appends).
-  if (site && !append && !isViewer(req.session.user)) ActivityPubService.markNotificationsSeen(site.slug);
+  const inbox = inboxPageData(site, offset);
   const moreBase = res.locals.siteUrlBase || '';
-  if (append) {
-    return renderPage(req, res, 'partials/messages-append', { items, seen: seenAt, hasMore, nextOffset: offset + FEED_PAGE, moreBase });
+  if (req.query.append === '1') {
+    return renderPage(req, res, 'partials/messages-append', {
+      ...inbox, seen: inbox.seenAt, moreBase, dashboard: req.query.dashboard === '1',
+      privatePage: true, mayReply: res.locals.mayReply,
+    });
   }
-  // FEP-633c: pending guardianship offers TO this account (I am the ward)
-  // show as a special message with an accept button (Robins besluit: the kid
-  // answers in its own Klonkt; safety is out-of-band by the guardians).
-  const gBase = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
-  const gMe = site ? ActivityPubService.actorId(gBase, site.slug) : null;
-  const guardianOffers = (site
-    ? Guardianship.offersCollection(`${gMe}/queues/offers`, site.slug, gMe).orderedItems
-    : []).filter((o) => o['shaer:ward'] === gMe && o['shaer:needsMyAccept']);
+  if (site && !isViewer(req.session.user) && req.query.success !== 'reply_sent') ActivityPubService.markNotificationsSeen(site.slug);
   renderPage(req, res, 'pages/messages', {
-    pageTitleKey: 'msg.title', bodyClass: 'on-special', pageJs: 'messages reply-editor', items, seenAt,
-    hasMore, nextOffset: offset + FEED_PAGE, moreBase, guardianOffers,
+    pageTitleKey: 'msg.title', bodyClass: 'on-special', pageJs: 'messages reply-editor',
+    ...inbox, moreBase, guardianOffers: pendingGuardianOffers(site),
     success: req.query.success || null, error: req.query.error || null,
   });
+});
+
+function messageReturn(req, res) {
+  return (res.locals.siteUrlBase || '') + (req.query.dashboard === '1' ? '/news/preview' : '/messages');
+}
+
+function contactHandle(person) {
+  const handle = person.handle || ActivityPubService.deriveHandle(person.actor_uri);
+  return '@' + handle.replace(/^@/, '');
+}
+
+async function messageRecipient(site, input, selectedActor) {
+  if (!input || input.length > 320) return null;
+  const key = input.replace(/^@/, '').toLowerCase();
+  const matches = ActivityPubService.listConnections(site.slug).filter(person =>
+    contactHandle(person).slice(1).toLowerCase() === key &&
+    (!selectedActor || person.actor_uri === selectedActor));
+  if (matches.length === 1) return { uri: matches[0].actor_uri, handle: contactHandle(matches[0]) };
+  if (selectedActor || matches.length > 1) return null;
+  const handle = normalizeAccountHandle(input);
+  const uri = handle && await ActivityPubService.webfingerResolve(handle);
+  return uri && { uri, handle };
+}
+
+router.post('/messages/read', requireSiteManager, (req, res) => {
+  if (res.locals.site) ActivityPubService.markNotificationsSeen(res.locals.site.slug);
+  res.redirect(messageReturn(req, res) + '#berichten');
 });
 
 // The kid answers a guardianship offer from Berichten: the same C2S
 // Accept/Reject pipeline the Shaer apps use (one path, one behavior).
 router.post('/messages/guardianship', requireSiteManager, async (req, res) => {
   const site = res.locals.site;
-  const back = `${res.locals.siteUrlBase || ''}/messages`;
+  const back = messageReturn(req, res);
   const answer = req.body.answer === 'accept' ? 'Accept' : (req.body.answer === 'reject' ? 'Reject' : null);
   const offer = String(req.body.offer || '').trim();
   if (!site || !answer || !offer) return res.redirect(back + '?error=guardianship');
@@ -1066,7 +1116,7 @@ router.post('/messages/guardianship', requireSiteManager, async (req, res) => {
 // back to the sender (FEP-633c §5, shaer:wave reply). Same direct-note leg.
 router.post('/messages/quick-reply', requireSiteManager, express.urlencoded({ extended: false }), async (req, res) => {
   const site = res.locals.site;
-  const back = `${res.locals.siteUrlBase || ''}/messages`;
+  const back = messageReturn(req, res);
   const to = String(req.body.to || '').trim();
   const text = String(req.body.text || '').trim().slice(0, 200);
   // Zwaaien is een seintje, en een seintje hoort de pagina niet te herladen.
@@ -1082,18 +1132,63 @@ router.post('/messages/quick-reply', requireSiteManager, express.urlencoded({ ex
   return mis('quickreply');
 });
 
-// Antwoorden vanuit een gesprek in Berichten. Twee paden, en welke het wordt
-// bepaalt de draad zelf (zie groupConversations → replyTo):
-//   - hangt de draad aan een post van jou, dan is dit een gewone reply op het
-//     nieuwste ontvangen bericht erin: deliverReply, publiek zoals de thread;
-//   - hangt hij aan een persoon, dan is het een direct bericht terug.
-// Rijk in beide gevallen: `content` is de HTML uit de reply-editor, `text` de
-// platte versie die de editor er altijd bij levert (en die het no-JS-formulier
-// als enige stuurt).
+// Een gekozen bericht wordt opnieuw opgezocht binnen de beheerde site.
+// Alleen de opgeslagen ouder en ontvangers bepalen waar het antwoord heen gaat.
+function messageReplyTarget(site, type, id) {
+  const postById = (postId) => db.prepare('SELECT id, slug, fan_only, ap_visibility FROM posts WHERE site_id = ? AND id = ?').get(site.id, postId);
+  if (type === 'mention') {
+    const note = db.prepare('SELECT id, actor_uri, actor_handle, object_uri, created_at FROM ap_mentions WHERE slug = ? AND object_uri = ?').get(site.slug, id);
+    if (!note) return null;
+    const readThrough = { type, mentionId: note.id, handle: note.actor_handle, actorUri: note.actor_uri, created_at: note.created_at };
+    return { recipients: [note.actor_uri], inReplyTo: note.object_uri, toHandle: note.actor_handle, readThrough };
+  }
+  if (type === 'reply') {
+    const parent = ActivityPubService.getInteractionById(id);
+    if (parent?.kind !== 'reply' || !parent.object_uri) return null;
+    const post = postById(parent.post_id);
+    if (!post) return null;
+    const readThrough = { type, interactionId: parent.id, post_slug: post.slug, created_at: parent.created_at };
+    if (['followers', 'direct', 'onbekend'].includes(parent.visibility) || post.ap_visibility === 'direct') {
+      return { recipients: [parent.actor_uri], inReplyTo: parent.object_uri, post, readThrough };
+    }
+    return { parent, postId: post.id, postSlug: post.slug, visibility: ActivityPubService.noteAudience(post) === 'followers' ? 'friends' : undefined, readThrough };
+  }
+  if (type === 'sent') {
+    const row = ActivityPubService.getSentRow(id);
+    if (row?.site_slug !== site.slug) return null;
+    const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
+    const inReplyTo = ActivityPubService.noteId(base, row.id);
+    const post = row.post_id ? postById(row.post_id) : null;
+    const readThrough = { ...row, type };
+    if (row.visibility === 'direct' || post?.ap_visibility === 'direct') {
+      let recipients;
+      try { recipients = JSON.parse(row.to_actors); } catch { /* oud bericht met één ontvanger */ }
+      if (!Array.isArray(recipients) || !recipients.length) recipients = [row.to_actor];
+      return { recipients, inReplyTo, post, toHandle: recipients[0] === row.to_actor ? row.to_handle : undefined, readThrough };
+    }
+    return {
+      postId: post?.id || '', postSlug: post?.slug,
+      parent: { object_uri: inReplyTo, actor_uri: row.to_actor, actor_handle: row.to_handle },
+      visibility: row.visibility === 'friends' || ActivityPubService.noteAudience(post) === 'followers' ? 'friends' : undefined,
+      readThrough,
+    };
+  }
+  return null;
+}
+
+// De antwoordpijl stuurt het gekozen bericht mee. Het oudere draadformulier
+// levert de interactie van het nieuwste antwoord of de tegenpartij aan.
+// Beide gebruiken de rijke HTML uit de editor of het platte tekstveld.
 router.post('/messages/reply', requireSiteManager, async (req, res) => {
   const site = res.locals.site;
-  const back = `${res.locals.siteUrlBase || ''}/messages`;
+  const back = messageReturn(req, res);
   if (!site) return res.status(404).send('Site required');
+  const type = String(req.body.message_type || '');
+  const id = String(req.body.message_id || '');
+  const addressed = type || id;
+  const compose = req.body.recipient !== undefined;
+  const json = (addressed || compose) && req.get('X-Requested-With') === 'fetch';
+  const fail = (error) => json ? res.status(400).json({ ok: false, error }) : res.redirect(back + '?error=' + error);
   const text = String(req.body.text || '');
   const html = String(req.body.content || '');
   let attachments = [];
@@ -1102,32 +1197,54 @@ router.post('/messages/reply', requireSiteManager, async (req, res) => {
   try { if (req.body.mentions !== undefined) mentions = JSON.parse(req.body.mentions || '[]'); } catch { mentions = undefined; }
   const language = String(req.body.language || '');
   // Leeg is leeg: een bericht zonder tekst EN zonder media is geen bericht.
-  if (!text.trim() && !html.trim() && !attachments.length) return res.redirect(back + '?error=reply_empty');
+  if (!text.trim() && !html.trim() && !(Array.isArray(attachments) && attachments.length)) return fail('reply_empty');
 
   const interactionId = parseInt(req.body.interaction_id, 10) || 0;
   const postSlug = String(req.body.post_slug || '');
   const toActor = String(req.body.to || '');
   try {
-    if (interactionId && postSlug) {
+    if ((addressed || compose) && ActivityPubService.movedLock(site).locked) return fail('reply_failed');
+    if (addressed) {
+      const selected = messageReplyTarget(site, type, id);
+      if (!selected) return fail('reply_target');
+      const { readThrough, ...target } = selected;
+      const content = { text, html, attachments, language };
+      const reply = target.parent
+        ? await ActivityPubService.deliverReply(site, { ...target, ...content })
+        : await Guardianship.deliverDirectNote(site, { ...target, ...content });
+      if (!reply || reply.error) return fail('reply_failed');
+      ActivityPubService.markMessageThreadRead(site.slug, readThrough);
+    } else if (compose) {
+      const recipient = await messageRecipient(site, String(req.body.recipient || '').trim(), toActor);
+      if (!recipient || ActivityPubService.isBlockedAny(recipient.uri)) return fail('reply_target');
+      const reply = await Guardianship.deliverDirectNote(site, {
+        recipients: [recipient.uri], toHandle: recipient.handle, text, html, language, attachments,
+      });
+      if (!reply) return fail('reply_failed');
+    } else if (interactionId && postSlug) {
       const post = db.prepare('SELECT id, slug FROM posts WHERE site_id = ? AND slug = ?').get(site.id, postSlug);
       const parent = ActivityPubService.getInteractionById(interactionId);
       // De parent MOET bij deze post horen: anders zou een gemanipuleerd
       // formulier een antwoord onder andermans draad kunnen hangen.
-      if (!post || !parent || parent.post_id !== post.id) return res.redirect(back + '?error=reply_target');
-      await ActivityPubService.deliverReply(site, {
+      if (!post || !parent || parent.post_id !== post.id) return fail('reply_target');
+      const reply = await ActivityPubService.deliverReply(site, {
         postId: post.id, postSlug: post.slug, parent, text, html, attachments, mentions, language,
+      });
+      if (!reply || reply.error) return fail('reply_failed');
+      ActivityPubService.markMessageThreadRead(site.slug, {
+        type: parent.kind, interactionId: parent.id, post_slug: post.slug, created_at: parent.created_at,
       });
     } else if (/^https?:\/\//i.test(toActor)) {
       const r = await Guardianship.deliverDirectNote(site, { recipients: [toActor], text, html, language, attachments });
-      if (!r) return res.redirect(back + '?error=reply_failed');
+      if (!r) return fail('reply_failed');
     } else {
-      return res.redirect(back + '?error=reply_target');
+      return fail('reply_target');
     }
   } catch (e) {
     console.warn('[AP] reply from Berichten failed:', e.message);
-    return res.redirect(back + '?error=reply_failed');
+    return fail('reply_failed');
   }
-  res.redirect(back + '?success=reply_sent');
+  return json ? res.json({ ok: true }) : res.redirect(back + '?success=reply_sent');
 });
 
 router.get('/fediverse', requireSiteManager, (req, res) => res.redirect(`${res.locals.siteUrlBase || ''}/messages`));
@@ -1138,7 +1255,7 @@ router.post('/fediverse/:id/delete', requireSiteManager, async (req, res) => {
     try { await ActivityPubService.deliverOutboxDelete(site, req.params.id); }
     catch (e) { console.warn('[AP] outbox delete failed:', e.message); }
   }
-  res.redirect(req.get('Referer') || `${res.locals.siteUrlBase || ''}/fediverse`);
+  res.redirect(req.query.dashboard === '1' ? messageReturn(req, res) + '#berichten' : (req.get('Referer') || `${res.locals.siteUrlBase || ''}/fediverse`));
 });
 
 // Moderation: remove an INCOMING reply from your thread (owner only). Tombstones the
@@ -1175,14 +1292,17 @@ router.post('/fediverse/:id/edit', requireSiteManager, async (req, res) => {
   const site = res.locals.site;
   const text = String(req.body.text || '');
   const html = String(req.body.content || '');   // rich reply editor HTML (sanitized in deliverOutboxUpdate)
+  let saved = false;
   if (site && (text.trim() || html.trim())) {
     try {
-      await ActivityPubService.deliverOutboxUpdate(site, req.params.id, text, {
+      const update = await ActivityPubService.deliverOutboxUpdate(site, req.params.id, text, {
         html, language: String(req.body.language || ''),
       });
+      saved = !!update?.ok;
     } catch (e) { console.warn('[AP] outbox edit failed:', e.message); }
   }
-  res.redirect(req.get('Referer') || `${res.locals.siteUrlBase || ''}/fediverse`);
+  if (req.get('X-Requested-With') === 'fetch') return res.status(saved ? 200 : 400).json({ ok: saved });
+  res.redirect(req.query.dashboard === '1' ? messageReturn(req, res) + '#berichten' : (req.get('Referer') || `${res.locals.siteUrlBase || ''}/fediverse`));
 });
 
 // ==================== FEDIVERSE CLIENT: home timeline + following ====================
@@ -1262,13 +1382,9 @@ function playbackAllowedFor(site) {
   return Guardianship.externalPlaybackAllowed(site.external_playback, isWardSite(site));
 }
 
-router.get('/news', requireSiteManager, (req, res) => {
-  const site = res.locals.site;
-  const append = req.query.append === '1';
-  const offset = Math.max(0, parseInt(req.query.offset, 10) || 0);
+function pageTimeline(site, res, rawRows) {
   const cspOrigins = new Set();
-  // Fetch one extra to know whether a "Load more" button belongs on this page.
-  const rows = gateEmbeds(site, site ? ActivityPubService.getTimeline(site.slug, FEED_PAGE + 1, offset) : []);
+  const rows = gateEmbeds(site, rawRows);
   const hasMore = rows.length > FEED_PAGE;
   // Players (a third party's engine inside our page) ride the playback gate;
   // a Klonkt site's own audio embed is ours and stays.
@@ -1297,6 +1413,74 @@ router.get('/news', requireSiteManager, (req, res) => {
       res.setHeader('Content-Security-Policy', String(csp).replace(/frame-src ([^;]*)/i, (m, g) => `frame-src ${g} ${extra}`));
     }
   }
+  return { timeline, hasMore };
+}
+
+const dashboardFilters = ['latest', 'today', 'yesterday', 'likes', 'video', 'audio', 'post'];
+const dashboardTargets = { 'fd-contacts': 'contacts', 'reader-feed': 'feed', 'fd-message-pane': 'messages' };
+router.get('/news/preview', requireSiteManager, (req, res) => {
+  const site = res.locals.site;
+  const filter = dashboardFilters.includes(req.query.filter) ? req.query.filter : 'latest';
+  const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 250) : '';
+  const actor = typeof req.query.actor === 'string' ? req.query.actor.slice(0, 2048) : '';
+  const rawOffset = Number(req.query.offset);
+  const offset = Number.isSafeInteger(rawOffset) && rawOffset > 0 ? rawOffset : 0;
+  const moreBase = res.locals.siteUrlBase || '';
+  const dashboardUrl = moreBase + '/news/preview';
+  const feedUrl = (changes = {}) => {
+    const params = new URLSearchParams();
+    for (const [k,v] of Object.entries({ filter, q, actor, ...changes })) {
+      if (v && !(k === 'filter' && v === 'latest')) params.set(k, v);
+    }
+    return dashboardUrl + (params.size ? '?' + params : '');
+  };
+  const target = req.get('HX-Target');
+  const pane = req.get('HX-Request') === 'true' && Object.hasOwn(dashboardTargets, target) ? dashboardTargets[target] : '';
+  const revisions = Object.fromEntries(dashboardPanes.map(name => [name, site ? dashboardRevision(db, site.slug, name) : 0]));
+  const common = {
+    dashboard: true, privatePage: true, filter, q, actor, offset, pageSize: FEED_PAGE,
+    dashboardUrl, feedUrl, moreBase, revisions, success: null, error: null, movedTo: res.locals.movedTo || null,
+  };
+  res.set('X-Robots-Tag', 'noindex, nofollow');
+  if (!pane || pane === 'feed') {
+    const rows = site ? dashboardTimeline(site.slug, {
+      filter, q, actor, offset, limit: FEED_PAGE + 1, timezone: getSetting('timezone') || undefined,
+    }) : [];
+    Object.assign(common, pageTimeline(site, res, rows));
+  }
+  if (!pane || pane === 'contacts') {
+    const connections = site ? ActivityPubService.listConnections(site.slug, { includePending: true }).map(person => ({
+      ...person, recipientHandle: contactHandle(person),
+    })) : [];
+    const pendingOnly = (person) => !person.follower && person.status === 'pending';
+    common.connections = connections.sort((a, b) => Number(pendingOnly(a)) - Number(pendingOnly(b)));
+  }
+  if (!pane || pane === 'messages') {
+    const count = pane && Number(req.query.messageCount);
+    const limit = Number.isSafeInteger(count) ? Math.min(1000, Math.max(FEED_PAGE, count)) : FEED_PAGE;
+    Object.assign(common, {
+      inbox: inboxPageData(site, 0, limit), guardianOffers: pendingGuardianOffers(site),
+      messageSuccess: !pane && req.query.success, messageError: !pane && req.query.error,
+    });
+  }
+  if (pane) {
+    res.set('X-Klonkt-Pane', pane);
+    const views = { contacts: 'partials/dashboard-contacts', feed: 'pages/news', messages: 'partials/dashboard-messages' };
+    return renderPage(req, res, views[pane], { ...common, fragmentOnly: true });
+  }
+  if (site) ActivityPubService.refreshStaleDisplaysSoon(site.slug);
+  return renderPage(req, res, 'previews/fediverse-desktop', {
+    ...common, pageTitleKey: 'tl.title', bodyClass: 'on-special on-fedi-desktop',
+    pageJs: 'news messages reply-editor feed-photos fediverse-dashboard', mayReply: res.locals.mayReply,
+  });
+});
+
+router.get('/news', requireSiteManager, (req, res) => {
+  const site = res.locals.site;
+  const append = req.query.append === '1';
+  const offset = Math.max(0, parseInt(req.query.offset, 10) || 0);
+  const { timeline, hasMore } = pageTimeline(site, res,
+    site ? ActivityPubService.getTimeline(site.slug, FEED_PAGE + 1, offset) : []);
   const moreBase = res.locals.siteUrlBase || '';
   if (append) {
     return renderPage(req, res, 'partials/news-append', { timeline, hasMore, nextOffset: offset + FEED_PAGE, moreBase });
@@ -1315,6 +1499,7 @@ router.get('/news', requireSiteManager, (req, res) => {
 // separate Following/Followers pages, which redirect here so old links keep working.
 router.get('/connect', requireSiteManager, (req, res) => {
   const site = res.locals.site;
+  if (site) ActivityPubService.refreshStaleDisplaysSoon(site.slug);
   const connections = site ? ActivityPubService.listConnections(site.slug) : [];
   // FEP-633c §2: the ward always sees who guards it, and §3.6 how available
   // each of them is. Connect is where "who am I connected to" belongs; a

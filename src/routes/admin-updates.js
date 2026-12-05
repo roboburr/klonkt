@@ -25,6 +25,7 @@ import fs from 'fs';
 import path from 'path';
 import { renderPage } from '../middleware/render.js';
 import { requireGod } from '../middleware/auth.js';
+import { buildRevision } from '../services/BuildVersion.js';
 
 const router = express.Router();
 
@@ -51,7 +52,10 @@ const CHECKOUT_BRANCH = IS_CHECKOUT ? (() => {
   } catch { return null; }
 })() : null;
 const BRANCH = process.env.KLONKT_BRANCH || CHECKOUT_BRANCH || 'main';
-const REMOTE_REF = IS_CHECKOUT ? `origin/${BRANCH}` : BRANCH; // what "latest" resolves to
+const [UPSTREAM, REMOTE, REMOTE_BRANCH] = IS_CHECKOUT && !process.env.KLONKT_BRANCH && CHECKOUT_BRANCH
+  ? (git(['for-each-ref', '--format=%(upstream:short)%09%(upstream:remotename)%09%(upstream:remoteref)', 'refs/heads/' + CHECKOUT_BRANCH]) || '').split('\t')
+  : [];
+const REMOTE_REF = IS_CHECKOUT ? UPSTREAM || `origin/${BRANCH}` : BRANCH;
 
 // The Klonkt Android app (Termux): node there reports platform 'android'; the
 // filesystem check is belt-and-braces for exotic node builds.
@@ -98,11 +102,6 @@ function git(args) {
     return execFileSync('git', [...base, ...args], { encoding: 'utf8', timeout: 8000, stdio: ['ignore', 'pipe', 'ignore'] }).trim();
   } catch { return null; }
 }
-function currentSha() {
-  if (IS_CHECKOUT) return git(['rev-parse', 'HEAD']);
-  try { return fs.readFileSync(path.join(APP_DIR, '.klonkt-version'), 'utf8').trim() || null; } catch { return null; }
-}
-
 // Last 5 commits = the "recent changes" you'll get when updating.
 function recentChanges() {
   const out = git(['log', '-5', '--format=%s%x1f%cd', '--date=short', REMOTE_REF]);
@@ -140,9 +139,9 @@ router.get('/', requireGod, async (req, res) => {
   // For a GitHub checkout, refresh the remote ref so "latest" is current. Quiet +
   // shallow; offline just leaves the last-known ref. stderr ignored (no log noise).
   if (IS_CHECKOUT) {
-    try { execFileSync('git', ['-C', APP_DIR, 'fetch', '--quiet', '--depth', '1', 'origin', BRANCH], { timeout: 20000, stdio: 'ignore' }); } catch { /* offline / no remote */ }
+    try { execFileSync('git', ['-C', APP_DIR, 'fetch', '--quiet', '--depth', '1', REMOTE || 'origin', REMOTE_BRANCH || BRANCH], { timeout: 20000, stdio: 'ignore' }); } catch { /* offline / no remote */ }
   }
-  const cur = currentSha();
+  const cur = buildRevision;
   const latest = git(['rev-parse', REMOTE_REF]);
   // The in-app "Update now" button only works with the detached self-update script
   // (the fleet). A systemd install updates via `klonkt-update` (root) → show that.

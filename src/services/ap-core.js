@@ -22,6 +22,12 @@
 import * as Guardianship from './guardianship/index.js';
 
 export const PUBLIC = 'https://www.w3.org/ns/activitystreams#Public';
+
+// Een volledige handle krijgt een @ vooraan en een genormaliseerde domeinnaam.
+export function normalizeAccountHandle(input) {
+  const m = /^@?([a-z0-9_.-]+)@([a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,})$/i.exec(String(input || '').trim());
+  return m ? `@${m[1]}@${m[2].toLowerCase()}` : null;
+}
 // Full JSON-LD context for every AP object we emit: AS2 core + security (publicKey) + the
 // extension terms we actually use (Mastodon/toot + schema.org), each with a term definition
 // so a strict JSON-LD processor resolves them instead of dropping them → valid AS2/JSON-LD.

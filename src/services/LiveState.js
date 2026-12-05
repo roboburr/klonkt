@@ -3,13 +3,16 @@
 export function watchTable(db, name, table, key, predicate = () => '1', columns = '') {
   for (const op of ['INSERT', 'UPDATE', 'DELETE']) {
     const row = op === 'DELETE' ? 'OLD' : 'NEW';
-    const when = op === 'UPDATE' ? '(' + predicate('OLD') + ' OR ' + predicate('NEW') + ')' : predicate(row);
     const change = op === 'UPDATE' && columns ? 'UPDATE OF ' + columns : op;
-    db.exec(`CREATE TRIGGER IF NOT EXISTS live_${name}_${op} AFTER ${change} ON ${table}
-      WHEN ${when} BEGIN
-        INSERT INTO live_revisions (topic, rev) VALUES (${key(row)}, 1)
-        ON CONFLICT(topic) DO UPDATE SET rev = rev + 1;
-      END`);
+    const bump = (alias, when) => `INSERT INTO live_revisions (topic, rev)
+      SELECT ${key(alias)}, 1 WHERE ${when}
+      ON CONFLICT(topic) DO UPDATE SET rev = rev + 1;`;
+    const oldScope = op === 'UPDATE' ? bump('OLD', `(${predicate('OLD')}) AND
+      (NOT (${predicate('NEW')}) OR ${key('OLD')} IS NOT ${key('NEW')})`) : '';
+    db.exec(`CREATE TRIGGER IF NOT EXISTS live_${name}_${op} AFTER ${change} ON ${table} BEGIN
+      ${bump(row, predicate(row))}
+      ${oldScope}
+    END`);
   }
 }
 
@@ -17,7 +20,7 @@ export function installLiveState(db) {
   db.exec('CREATE TABLE IF NOT EXISTS live_revisions (topic TEXT PRIMARY KEY, rev INTEGER NOT NULL)');
   const listed = r => `${r}.status = 'published' AND coalesce(${r}.ap_visibility, '') <> 'direct'`;
   watchTable(db, 'reader', 'posts', r => "'reader:' || " + r + '.site_id', listed,
-    'slug, title, content, excerpt, status, pinned, published_at, cover_image_url, cover_video_url, cover_alt, ap_visibility, fan_only, paid, paid_min_cents, nsfw, content_warning, type, tags');
+    'site_id, slug, title, content, excerpt, status, pinned, published_at, cover_image_url, cover_video_url, cover_alt, ap_visibility, fan_only, paid, paid_min_cents, nsfw, content_warning, type, tags');
   const relatedSite = (r, field) => `(SELECT s.${field} FROM sites s JOIN posts p ON p.site_id = s.id WHERE p.id = ${r}.post_id)`;
   watchTable(db, 'reader_responses', 'ap_interactions', r => "'reader:' || " + relatedSite(r, 'id'),
     r => `coalesce(${r}.visibility, 'public') IN ('public', 'quiet') AND EXISTS (
@@ -30,6 +33,32 @@ export function installLiveState(db) {
   }
   watchTable(db, 'reactions', 'ap_my_reactions', r => "'fediverse:' || " + r + '.site_slug');
   watchTable(db, 'notif_seen', 'app_settings', r => "'fediverse:' || substr(" + r + '.key, 17)', r => r + ".key GLOB 'fedi_notif_seen:*'");
+  watchTable(db, 'thread_seen', 'ap_thread_read_markers', r => "'fediverse:' || " + r + '.slug');
+  const dashboard = (pane, slug) => "'dashboard-" + pane + ":' || " + slug;
+  watchTable(db, 'dashboard_feed', 'ap_timeline', r => dashboard('feed', r + '.slug'));
+  watchTable(db, 'dashboard_reactions', 'ap_my_reactions', r => dashboard('feed', r + '.site_slug'));
+  watchTable(db, 'dashboard_following', 'ap_following', r => dashboard('contacts', r + '.slug'), undefined,
+    'slug, actor_uri, name, handle, icon, status');
+  watchTable(db, 'dashboard_followers', 'ap_followers', r => dashboard('contacts', r + '.slug'), undefined,
+    'slug, actor_uri, name, handle, icon');
+  watchTable(db, 'dashboard_new_followers', 'ap_followers', r => dashboard('messages', r + '.slug'), undefined,
+    'slug, actor_uri, created_at');
+  for (const table of ['ap_mentions', 'ap_reports', 'ap_guardian_offers', 'ap_guardian_offer_accepts', 'ap_guardianships']) {
+    watchTable(db, 'dashboard_' + table, table, r => dashboard('messages', r + '.slug'));
+  }
+  watchTable(db, 'dashboard_sent', 'ap_outbox', r => dashboard('messages', r + '.site_slug'));
+  watchTable(db, 'dashboard_replies', 'ap_interactions', r => dashboard('messages', relatedSite(r, 'slug')),
+    r => relatedSite(r, 'id') + ' IS NOT NULL');
+  watchTable(db, 'dashboard_seen', 'app_settings', r => dashboard('messages', 'substr(' + r + '.key, 17)'),
+    r => r + ".key GLOB 'fedi_notif_seen:*'");
+  watchTable(db, 'dashboard_thread_seen', 'ap_thread_read_markers', r => dashboard('messages', r + '.slug'));
+  const postSite = r => '(SELECT slug FROM sites WHERE id = ' + r + '.site_id)';
+  watchTable(db, 'dashboard_post_links', 'posts', r => dashboard('messages', postSite(r)),
+    r => postSite(r) + ' IS NOT NULL AND (' + [
+      `CASE WHEN json_valid(${r}.poll_json) THEN json_extract(${r}.poll_json, '$.closed') = 1 ELSE 0 END`,
+      `EXISTS (SELECT 1 FROM ap_interactions WHERE post_id = ${r}.id)`,
+      `EXISTS (SELECT 1 FROM ap_outbox WHERE post_id = ${r}.id)`,
+    ].join(' OR ') + ')', 'site_id, slug, title, poll_json');
   for (const table of ['sites', 'posts', 'site_members', 'audio_tracks', 'playlists', 'shows', 'media']) {
     watchTable(db, 'site_' + table, table, r => "'admin-site:' || " + r + (table === 'sites' ? '.id' : '.site_id'));
   }
@@ -44,10 +73,23 @@ export function liveVersion(db, key) {
   return db.prepare('SELECT rev FROM live_revisions WHERE topic = ?').pluck().get(key) || 0;
 }
 
+export const dashboardPanes = ['contacts', 'feed', 'messages'];
+
+export function dashboardRevision(db, slug, pane) {
+  return liveVersion(db, 'dashboard-' + pane + ':' + slug);
+}
+
+export function livePayload(db, key) {
+  const prefix = 'fediverse-dashboard:';
+  if (!key.startsWith(prefix)) return String(liveVersion(db, key));
+  const slug = key.slice(prefix.length);
+  return JSON.stringify(Object.fromEntries(dashboardPanes.map(pane => [pane, dashboardRevision(db, slug, pane)])));
+}
+
 export function liveKey(topic, site, user) {
   if (topic === 'account') return 'account:' + user.id;
   if (topic === 'reader' || topic === 'admin-site') return topic + ':' + site.id;
-  if (topic === 'fediverse') return 'fediverse:' + site.slug;
+  if (topic === 'fediverse' || topic === 'fediverse-dashboard') return topic + ':' + site.slug;
   return topic;
 }
 

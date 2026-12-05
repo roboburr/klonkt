@@ -940,15 +940,21 @@ export function buildNote(base, site, post, opts = {}) {
   return note;
 }
 
-// All reply note URIs on a local post (inbound fediverse replies + our own
-// outbound replies) — backs the Note's `replies` Collection so remote servers
-// can fetch the whole thread.
+// Alleen openbare links in de replies-collectie. Ook een privéantwoord dat
+// in Berichten onder deze post staat, hoort daar niet in.
 export function getReplyUris(base, postId) {
   const out = [];
   try {
-    for (const r of db.prepare(`SELECT object_uri FROM ap_interactions i WHERE kind = 'reply' AND post_id = ? AND object_uri != ''
-      AND ${papActorVisible('i.actor_uri')} ORDER BY created_at`).all(postId)) out.push(r.object_uri);
-    for (const r of db.prepare(`SELECT id FROM ap_outbox o WHERE post_id = ? AND ${papSiteVisible('o.site_slug')} ORDER BY rowid`).all(postId)) out.push(`${base}/ap/notes/${r.id}`);
+    const incoming = db.prepare(`SELECT object_uri FROM ap_interactions i
+      WHERE kind = 'reply' AND post_id = ? AND object_uri != ''
+        AND COALESCE(visibility, 'public') NOT IN ('direct', 'followers', 'onbekend')
+        AND ${papActorVisible('i.actor_uri')}
+      ORDER BY created_at`).all(postId);
+    const sent = db.prepare(`SELECT id FROM ap_outbox o WHERE post_id = ?
+      AND COALESCE(visibility, 'public') NOT IN ('direct', 'friends')
+      AND ${papSiteVisible('o.site_slug')} ORDER BY rowid`).all(postId);
+    for (const r of incoming) out.push(r.object_uri);
+    for (const r of sent) out.push(noteId(base, r.id));
   } catch { /* non-fatal */ }
   return out;
 }
@@ -961,13 +967,7 @@ export function markNotificationsSeen(slug) {
   } catch { /* non-fatal */ }
 }
 export function countUnseenNotifications(slug) {
-  try {
-    const row = db.prepare('SELECT value FROM app_settings WHERE key = ?').get(`fedi_notif_seen:${slug}`);
-    const seen = row ? Date.parse(row.value) : 0;
-    let n = 0;
-    for (const it of getNotifications(slug, 50)) { if (Date.parse(it.created_at) > seen) n++; }
-    return n;
-  } catch { return 0; }
+  return getNotifications(slug, 50, { unreadOnly: true }).length;
 }
 // The seen-watermark itself (ms epoch, 0 = never marked) — the Messages page reads it
 // BEFORE marking seen, so it can render unread dots on the items newer than last visit.
@@ -976,6 +976,34 @@ export function notificationsSeenAt(slug) {
     const row = db.prepare('SELECT value FROM app_settings WHERE key = ?').get(`fedi_notif_seen:${slug}`);
     return row ? (Date.parse(row.value) || 0) : 0;
   } catch { return 0; }
+}
+
+// Bij gelijke ontvangsttijd bepaalt het rij-id de volgorde. Een eigen bericht
+// staat boven de ontvangen berichten met dezelfde tijdstempel.
+function messageSequence(message) {
+  return message.type === 'sent' ? Number.MAX_SAFE_INTEGER : message.interactionId || message.mentionId || 0;
+}
+
+export function markMessageThreadRead(slug, message) {
+  const key = threadKey(message);
+  const stamp = _msgTs(message);
+  if (!key || !stamp) return;
+  try {
+    db.prepare(`INSERT INTO ap_thread_read_markers (slug, thread_key, seen_at, seen_id)
+      VALUES (?, ?, ?, ?) ON CONFLICT(slug, thread_key) DO UPDATE
+      SET seen_at = excluded.seen_at, seen_id = excluded.seen_id
+      WHERE (excluded.seen_at, excluded.seen_id) > (seen_at, seen_id)`)
+      .run(slug, key, stamp, messageSequence(message));
+  } catch (e) {
+    console.warn('[AP] gelezen markeren in Berichten mislukt:', e.message);
+  }
+}
+
+function messageThreadReadMarkers(slug) {
+  try {
+    return new Map(db.prepare('SELECT thread_key, seen_at, seen_id FROM ap_thread_read_markers WHERE slug = ?')
+      .all(slug).map(row => [row.thread_key, row]));
+  } catch { return new Map(); }
 }
 
 // Messages = the unified inbox (Reacties + Meldingen merged, decision Robin+Bart 2026-07-16):
@@ -1009,6 +1037,7 @@ export function getMessages(slug, limit, offset) {
     for (const m of listOutbox(slug).slice(0, need)) {
       items.push({
         type: 'sent', outboxId: m.id, to_handle: m.to_handle, to_actor: m.to_actor, to_actors: m.to_actors,
+        visibility: m.visibility,
         in_reply_to: m.in_reply_to, post_slug: m.post_slug, content: m.content,
         editable: m.editable, language: m.language, created_at: m.created_at,
         // Je eigen bericht hoort er hetzelfde uit te zien als dat van een ander:
@@ -1078,6 +1107,7 @@ export function threadKey(it) {
   if (!it || !CONV_TYPES.has(it.type)) return null;
   if (it.post_slug) return `post:${it.post_slug}`;
   let who = it.handle || it.to_handle || '';
+  if (!who && (it.actorUri || it.to_actor)) who = deriveHandle(it.actorUri || it.to_actor);
   // Een direct bericht kan zonder to_handle in de tabel staan (de handle van de
   // ontvanger was niet af te leiden). De eerste uit to_actors is dan alsnog de
   // tegenpartij, en zonder deze terugval kreeg een gesprek dat JIJ begon geen
@@ -1126,7 +1156,7 @@ export function groupConversations(items) {
     }
   }
   for (const t of threads.values()) {
-    t.messages.sort((a, b) => _msgTs(a) - _msgTs(b));
+    t.messages.sort((a, b) => _msgTs(a) - _msgTs(b) || messageSequence(a) - messageSequence(b));
     t.count = t.messages.length;
     // Wie zit er in dit gesprek, jij niet meegerekend: 'sent' ben jij.
     const seen = new Set();
@@ -1148,6 +1178,8 @@ export function groupConversations(items) {
     const laatste = inkomend[inkomend.length - 1];
     t.replyTo = {
       interactionId: (laatste && laatste.interactionId) || null,
+      messageType: laatste?.type,
+      messageId: laatste?.interactionId || laatste?.objectUri,
       postSlug: (t.post && t.post.slug) || null,
       actorUri: (laatste && (laatste.actorUri || laatste.url))
         || (t.messages.find((m) => m.to_actor) || {}).to_actor
@@ -1595,10 +1627,10 @@ export function selfAuthor(base, site) {
 // direction (following →, follower ←, mutual ↔) and, for accounts we deliver to, an
 // `unreachable` flag (never delivered, or last attempt failed after the last success) so
 // the view can split dead connections into their own section. Powers the Connect page.
-export function listConnections(slug) {
+export function listConnections(slug, { includePending = false } = {}) {
   const byUri = new Map();
   for (const f of listFollowing(slug)) {
-    if (f.status === 'pending') continue;
+    if (f.status === 'pending' && !includePending) continue;
     byUri.set(f.actor_uri, {
       actor_uri: f.actor_uri, name: f.name || null, handle: f.handle || null,
       icon: f.icon || null, url: f.url || null, auto_boost: f.auto_boost ? 1 : 0,
@@ -3068,7 +3100,7 @@ export function listOutbox(siteSlug) {
   // waarop een verzonden antwoord bij de ontvangen antwoorden op dezelfde post
   // gaat staan (zie threadKey). Zonder die kolom viel een uitwisseling uit
   // elkaar in "Verzonden" en "Gesprekken".
-  return db.prepare('SELECT id, content, to_handle, to_actor, to_actors, post_slug, in_reply_to, attachments, language, created_at FROM ap_outbox WHERE site_slug = ? ORDER BY created_at DESC')
+  return db.prepare('SELECT id, content, to_handle, to_actor, to_actors, post_slug, in_reply_to, attachments, language, visibility, created_at FROM ap_outbox WHERE site_slug = ? ORDER BY created_at DESC')
     .all(siteSlug).map((r) => { const c = stripLeadingMentions(r.content); return { ...r, content: c, editable: outboxEditableText(c) }; });
 }
 
@@ -3107,7 +3139,7 @@ export async function deliverOutboxUpdate(site, outboxId, newText, opts = {}) {
   const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
   if (!base) return false;
   const me = actorId(base, site.slug);
-  const toActor = row.to_actor ? await fetchActor(row.to_actor).catch(() => null) : null;
+  const toActor = row.to_actor ? await fetchActor(row.to_actor, { asSlug: site.slug }).catch(() => null) : null;
   const toProfile = row.to_actor ? (actorInfo(toActor, row.to_actor).url || row.to_actor) : '';
   const _h = row.to_handle || deriveHandle(row.to_actor);
   const toHandle = _h && _h[0] === '@' ? _h : '@' + (_h || '');
@@ -3132,8 +3164,12 @@ export async function deliverOutboxUpdate(site, outboxId, newText, opts = {}) {
   }
   // Language may be updated with the edit; attachments always survive untouched.
   const newLang = /^[a-z]{2,3}(-[A-Za-z0-9-]+)?$/.test(String(opts.language || '')) ? opts.language : null;
-  db.prepare('UPDATE ap_outbox SET content = ?, language = COALESCE(?, language) WHERE id = ?').run(content, newLang, outboxId);
-  const note = buildReplyNote(base, site, iStmts().getO.get(outboxId));
+  const saved = db.prepare('UPDATE ap_outbox SET content = ?, language = COALESCE(?, language) WHERE id = ? AND site_slug = ? RETURNING *')
+    .get(content, newLang, outboxId, site.slug);
+  if (!saved) return false;
+  const note = buildReplyNote(base, site, saved);
+  const direct = saved.visibility === 'direct';
+  if (direct && (!Array.isArray(note.to) || !note.to.length)) note.to = row.to_actor ? [row.to_actor] : [];
   note.updated = new Date().toISOString();
   const update = {
     '@context': AP_CONTEXT,
@@ -3142,11 +3178,22 @@ export async function deliverOutboxUpdate(site, outboxId, newText, opts = {}) {
   };
   const keys = getOrCreateKeys(site.slug);
   const inboxes = new Set();
-  if (toActor) inboxes.add((toActor.endpoints && toActor.endpoints.sharedInbox) || toActor.inbox);
-  for (const f of fStmts().list.all(site.slug)) inboxes.add(f.shared_inbox || f.inbox);
-  mres.inboxes.forEach((i) => inboxes.add(i)); // people @mentioned inline in the edit
-  inboxes.delete(`${me}/inbox`); inboxes.delete(`${base}/ap/inbox`);
   let delivered = 0;
+  // Een bewerkt privébericht gaat alleen naar de oorspronkelijke ontvangers.
+  for (const uri of new Set(direct ? note.to : [row.to_actor])) {
+    if (!uri || uri === me) continue;
+    if (direct && localActor(uri)) {
+      if ((await deliverToActor(site, uri, update)).delivered) delivered++;
+      continue;
+    }
+    const target = uri === row.to_actor ? toActor : await fetchActor(uri, { asSlug: site.slug }).catch(() => null);
+    if (target) inboxes.add(target.endpoints?.sharedInbox || target.inbox);
+  }
+  if (!direct) {
+    for (const f of fStmts().list.all(site.slug)) inboxes.add(f.shared_inbox || f.inbox);
+    mres.inboxes.forEach((i) => inboxes.add(i));
+  }
+  inboxes.delete(`${me}/inbox`); inboxes.delete(`${base}/ap/inbox`);
   // Langs de volgorde per inbox (shaer-xzab.3): een bewerking die vóór de nog
   // wachtende Create aankomt, wordt genegeerd, en daarna brengt de Create de
   // oude tekst.
@@ -4289,26 +4336,40 @@ export async function sendInteraction(site, kind, targetNoteId, authorUri) {
 }
 
 // Notifications inbox: new followers + replies/likes/boosts on this site's posts.
-export function getNotifications(slug, limit) {
+export function getNotifications(slug, limit, { unreadOnly = false } = {}) {
   // Per-source cap scales with the requested limit so Messages can page deep
   // (Load more). Bounded so a huge offset can't ask for unbounded rows.
-  const L = Math.min(1000, Math.max(80, limit || 60));
+  const markers = messageThreadReadMarkers(slug);
+  const seen = unreadOnly ? notificationsSeenAt(slug) : 0;
+  // Lees achter de nieuwste berichten door wanneer ze al per gesprek gelezen zijn.
+  const L = unreadOnly && markers.size ? 1000 : Math.min(1000, Math.max(80, limit || 60));
   const out = [];
+  function add(item) {
+    const marker = markers.size && markers.get(threadKey(item));
+    const stamp = _msgTs(item);
+    if (marker && (stamp < marker.seen_at || stamp === marker.seen_at && messageSequence(item) <= marker.seen_id)) {
+      item.readInThread = true;
+    }
+    if (!unreadOnly || !item.readInThread && stamp > seen) out.push(item);
+  }
   try {
     for (const f of db.prepare('SELECT actor_uri, created_at FROM ap_followers WHERE slug = ? ORDER BY created_at DESC LIMIT ?').all(slug, L)) {
-      out.push({ type: 'follow', handle: deriveHandle(f.actor_uri), url: f.actor_uri, created_at: f.created_at });
+      add({ type: 'follow', handle: deriveHandle(f.actor_uri), url: f.actor_uri, created_at: f.created_at });
     }
   } catch { /* ignore */ }
   try {
+    // Een lokaal bezorgd eigen antwoord kan ook als interactie terugkomen.
+    // Het staat al als verzonden bericht in de outbox.
+    const self = actorId((process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, ''), slug);
     const rows = db.prepare(`
-      SELECT i.id AS interaction_id, i.kind, i.actor_uri, i.actor_name, i.actor_handle, i.actor_url, i.actor_icon, i.content, i.created_at, i.published, i.visibility,
-             i.emoji_json, i.actor_emoji_json, i.media_json, i.quote_json, i.embed_json,
-             p.slug AS post_slug, p.title AS post_title
+      SELECT i.id AS interaction_id, i.kind, i.actor_uri, i.actor_handle, i.created_at, p.slug AS post_slug
+             ${unreadOnly ? '' : ', i.actor_name, i.actor_url, i.actor_icon, i.content, i.published, i.visibility, i.emoji_json, i.actor_emoji_json, i.media_json, i.quote_json, i.embed_json, p.title AS post_title'}
       FROM ap_interactions i LEFT JOIN posts p ON p.id = i.post_id
       WHERE p.site_id = (SELECT id FROM sites WHERE slug = ?)
-      ORDER BY i.created_at DESC LIMIT ?
-    `).all(slug, L);
-    for (const r of rows) out.push({
+        AND (i.kind <> 'reply' OR i.actor_uri <> ?)
+      ORDER BY i.created_at DESC, i.id DESC LIMIT ?
+    `).all(slug, self, L);
+    for (const r of rows) add({
       type: r.kind, name: r.actor_name, handle: r.actor_handle, url: r.actor_url, icon: r.actor_icon,
       // Waar een antwoord uit de draad heen moet: het id is de parent voor
       // deliverReply, de uri het adres voor een direct bericht.
@@ -4325,7 +4386,8 @@ export function getNotifications(slug, limit) {
     });
   } catch { /* ignore */ }
   try {
-    for (const r of db.prepare('SELECT actor_uri, actor_name, actor_handle, actor_icon, content, objects, created_at FROM ap_reports WHERE slug = ? ORDER BY created_at DESC LIMIT ?').all(slug, L)) {
+    for (const r of db.prepare(`SELECT created_at ${unreadOnly ? '' : ', actor_uri, actor_name, actor_handle, actor_icon, content, objects'}
+      FROM ap_reports WHERE slug = ? ORDER BY created_at DESC LIMIT ?`).all(slug, L)) {
       // The reported objects: our own notes resolve to post links so the owner
       // sees WHICH post the report is about; other URIs (e.g. the actor itself)
       // are skipped — the report row already names the account.
@@ -4338,14 +4400,14 @@ export function getNotifications(slug, limit) {
           if (p) about.push({ slug: p.slug, title: p.title || p.slug });
         }
       } catch { /* malformed objects json → no links */ }
-      out.push({ type: 'report', name: r.actor_name, handle: r.actor_handle, url: r.actor_uri, icon: r.actor_icon, content: r.content, objects: about, created_at: r.created_at });
+      add({ type: 'report', name: r.actor_name, handle: r.actor_handle, url: r.actor_uri, icon: r.actor_icon, content: r.content, objects: about, created_at: r.created_at });
     }
   } catch { /* ignore */ }
   try {
-    for (const r of db.prepare(`SELECT object_uri, note_url, actor_uri, actor_name, actor_handle, actor_icon, actor_url, content, wave, help_request, created_at, published,
-                                       emoji_json, actor_emoji_json, media_json, quote_json, embed_json
-                                FROM ap_mentions WHERE slug = ? ORDER BY created_at DESC LIMIT ?`).all(slug, L)) {
-      out.push({ type: 'mention', name: r.actor_name, handle: r.actor_handle, url: r.actor_url || r.actor_uri, icon: r.actor_icon, content: stripLeadingMentions(r.content), note_url: r.note_url || r.object_uri, wave: r.wave ? 1 : 0, help_request: r.help_request ? 1 : 0, actorUri: r.actor_uri, created_at: r.created_at, published: r.published,
+    for (const r of db.prepare(`SELECT id, actor_uri, actor_handle, created_at
+      ${unreadOnly ? '' : ', object_uri, note_url, actor_name, actor_icon, actor_url, content, wave, help_request, published, emoji_json, actor_emoji_json, media_json, quote_json, embed_json'}
+      FROM ap_mentions WHERE slug = ? ORDER BY created_at DESC, id DESC LIMIT ?`).all(slug, L)) {
+      add({ type: 'mention', mentionId: r.id, name: r.actor_name, handle: r.actor_handle, url: r.actor_url || r.actor_uri, icon: r.actor_icon, content: stripLeadingMentions(r.content), note_url: r.note_url || r.object_uri, objectUri: r.object_uri, wave: r.wave ? 1 : 0, help_request: r.help_request ? 1 : 0, actorUri: r.actor_uri, created_at: r.created_at, published: r.published,
         // Same trimmings a Krant row has, so Berichten renders the post identically.
         emoji_json: r.emoji_json, actor_emoji_json: r.actor_emoji_json, media_json: r.media_json, quote_json: r.quote_json, embed_json: r.embed_json });
     }
@@ -4365,7 +4427,7 @@ export function getNotifications(slug, limit) {
         const view = ownPollView(p);
         if (!view) continue;
         let endTime = null; try { endTime = JSON.parse(p.poll_json).endTime; } catch { /* keep null */ }
-        out.push({ type: 'poll_done', post_slug: p.slug, post_title: p.title, poll: view, created_at: endTime || null });
+        add({ type: 'poll_done', post_slug: p.slug, post_title: p.title, poll: view, created_at: endTime || null });
       }
     }
   } catch { /* ignore */ }
@@ -4807,5 +4869,5 @@ export default {
   sendMaybe304, etagFor, onGuardian, wakeGuardian, onGuardianshipEvent, proposeGate, getReplyUris, getThread, getObject, filterThreadToCircle, gateAttachments, stripEmojiTags, actorObject, previewObject, quoteObject, markNotificationsSeen, countUnseenNotifications, hasPlayableAudio,
   linkifyBody, bakePostContent, bakePostContentWithMentions, listFollowers, removeFollower, listConnections,
   noteVisibility, belongsInTimeline, playerUrlFor, isRejectedObject, rejectInteraction, interactionReportTarget,
-  getMessages, notificationsSeenAt, ingestOutboxActivity, c2sVisibility, actorDisplay, buildActorRef, prefersEnriched, selfAuthor, getReplyMessages, onNews, wakeNews,
+  getMessages, notificationsSeenAt, markMessageThreadRead, ingestOutboxActivity, c2sVisibility, actorDisplay, buildActorRef, prefersEnriched, selfAuthor, getReplyMessages, onNews, wakeNews,
 };

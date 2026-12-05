@@ -21,9 +21,9 @@ const ander = http.createServer((req, res) => {
   req.on('data', (c) => { body += c; });
   req.on('end', () => {
     const host = `http://${req.headers.host}`;
-    if (req.method === 'GET' && req.url === '/users/oma') {
+    if (req.method === 'GET' && ['/users/oma', '/users/opa'].includes(req.url)) {
       res.setHeader('Content-Type', 'application/activity+json');
-      return res.end(JSON.stringify({ id: `${host}/users/oma`, type: 'Person', preferredUsername: 'oma', inbox: `${host}/users/oma/inbox` }));
+      return res.end(JSON.stringify({ id: host + req.url, type: 'Person', preferredUsername: req.url.split('/').pop(), inbox: host + req.url + '/inbox' }));
     }
     try { const a = JSON.parse(body); ontvangen.push({ pad: req.url, type: a.type }); } catch { /* geen json */ }
     res.statusCode = status; res.end();
@@ -114,6 +114,19 @@ test('een bewerking gaat niet voorbij het antwoord dat nog wacht', stil(async ()
   await AP.deliverOutboxUpdate(site, r.id, 'bewerkt');
   assert.deepEqual(ontvangen, [], 'de Update gaat niet voor: dan negeert de ander hem, en brengt de Create daarna de oude tekst');
   assert.deepEqual(typen(), ['Create', 'Update']);
+}));
+
+test('een bewerkt privébericht gaat naar alle ontvangers van het origineel', stil(async () => {
+  leeg();
+  const recipients = [`http://${host}/users/oma`, `http://${host}/users/opa`];
+  const original = await AP.deliverDirectNote(site, { recipients, text: 'Onder ons' });
+  assert.equal(original.delivered, 2);
+  ontvangen.length = 0;
+  assert.equal((await AP.deliverOutboxUpdate(site, original.id, 'Verbeterd')).delivered, 2);
+  assert.deepEqual(ontvangen, [
+    { pad: '/users/oma/inbox', type: 'Update' },
+    { pad: '/users/opa/inbox', type: 'Update' },
+  ]);
 }));
 
 test('een guardian-activiteit gaat niet voorbij wat er voor die inbox wacht', stil(async () => {

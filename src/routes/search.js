@@ -26,6 +26,7 @@ import { getSetting } from '../services/SettingsService.js';
 import { premiumUnlocked } from '../services/PatreonService.js';
 import { t as i18nT, resolveLang } from '../services/i18n.js';
 import ActivityPubService from '../services/ActivityPubService.js';
+import { normalizeAccountHandle as lookupHandle } from '../services/ap-core.js';
 import ejs from 'ejs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -112,10 +113,7 @@ export function lookupUri(q) {
  * WebFinger zelf is openbaar en gaat niet ondertekend; het profiel erachter
  * wel, via resolveRemoteActor, en alleen namens een ingelogde beheerder.
  */
-export function lookupHandle(q) {
-  const m = /^@?([a-z0-9_.-]+)@([a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,})$/i.exec(String(q || '').trim());
-  return m ? `@${m[1]}@${m[2].toLowerCase()}` : null;
-}
+export { lookupHandle };
 
 /**
  * Mag deze bezoeker een adres laten OPHALEN?

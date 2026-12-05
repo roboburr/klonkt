@@ -25,9 +25,9 @@ function rij(extra) {
   };
 }
 
-async function render(nb) {
+async function render(nb, wrapTimelineImages = false) {
   return ejs.renderFile(PARTIAL, {
-    nb,
+    nb, wrapTimelineImages,
     noteQuote: () => null,
     emojiHtml: (html) => String(html || ''),
     thumb: (u) => String(u || ''),
@@ -63,4 +63,15 @@ test('en een NORMALE lijst wordt nog steeds getoond', async () => {
     media_json: JSON.stringify([{ url: 'https://a.example/plaatje.png', type: 'image/png' }]),
   }));
   assert.match(html, /plaatje\.png/, 'de fix mag geen media wegpoetsen die wel klopt');
+});
+
+test('het dashboard laat alleen zichtbare bijlagen om de tekst lopen', async () => {
+  const media_json = JSON.stringify([{ url: '/media/foto.jpg', type: 'image/jpeg' }]);
+  const plain = await render(rij({ media_json }), true);
+  assert.match(plain, /class="fd-story-body">\s*<div class="tl-media">/);
+  assert.ok(plain.indexOf('class="tl-media"') < plain.indexOf('class="tl-content"'));
+  assert.equal(plain.match(/class="tl-media-img"/g).length, 1);
+  const sensitive = await render(rij({ media_json, nsfw: 1 }), true);
+  assert.doesNotMatch(sensitive, /fd-story-body/);
+  assert.match(sensitive, /class="nsfw-media">\s*<div class="tl-media">/);
 });

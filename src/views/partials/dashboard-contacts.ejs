@@ -1,0 +1,23 @@
+<section id="fd-contacts" data-fd-live="contacts" data-revision="<%= revisions.contacts %>" data-live-url="<%= dashboardUrl %>">
+  <% const allPostsUrl = feedUrl({ actor: '', filter: 'latest', q: '' }); %>
+  <div class="fd-connect-head">
+    <h2>Connect</h2>
+    <a class="btn" href="<%= allPostsUrl %>" hx-get="<%= allPostsUrl %>" hx-target="#reader-feed" hx-swap="outerHTML scroll:#krant:top show:#krant:top">Alle posts</a>
+  </div>
+  <ul class="fd-contacts">
+    <% for (const person of connections) { const handle = person.handle || '';
+       const domainAt = handle.lastIndexOf('@');
+       const name = person.name && person.name !== handle ? person.name :
+         (domainAt > 0 ? handle.slice(0, domainAt) : handle) || person.actor_uri;
+       const url = feedUrl({actor: person.actor_uri, filter: 'latest', q: ''}); %>
+      <li data-fd-recipient="<%= person.actor_uri %>" data-fd-recipient-name="<%= name %>" data-fd-recipient-handle="<%= person.recipientHandle %>">
+        <a href="<%= url %>" hx-get="<%= url %>" hx-target="#reader-feed" hx-swap="outerHTML scroll:#krant:top show:#krant:top" title="Berichten van <%= name %>">
+          <span class="fd-avatar" aria-hidden="true"><% if(person.icon) { %><img src="<%= avatar(person.icon,96) %>" alt="" loading="lazy"><% } else { %><%= name.replace(/^@/, '').charAt(0).toUpperCase() %><% } %></span>
+          <b><%= name %></b>
+        </a>
+        <% if (handle) { %><small class="fd-handle"><% if (domainAt > 0) { %><%= handle.slice(0, domainAt) %><wbr><%= handle.slice(domainAt) %><% } else { %><%= handle %><% } %></small><% } %>
+      </li>
+    <% } %>
+  </ul>
+  <a href="<%= moreBase %>/connect">Alle connecties ↗</a>
+</section>

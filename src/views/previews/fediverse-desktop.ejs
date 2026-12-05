@@ -1,0 +1,29 @@
+<link rel="stylesheet" href="/assets/css/fediverse-dashboard.css?v=<%= assetVersion || '9' %>">
+<nav class="fd-jumps" aria-label="Op deze pagina"><a href="#krant">Krant</a><a href="#connect">Connect</a><a href="#berichten">Berichten</a></nav>
+<div class="fd-layout" data-live-view="fediverse-dashboard" data-live-site="<%= site?.slug || '' %>">
+  <aside id="connect" class="fd-network" tabindex="0" aria-label="Connect">
+    <%- include('../partials/dashboard-contacts') %>
+    <a class="fd-block" href="<%= moreBase %>/blocking"><%= t('blk.title') %> ↗</a>
+  </aside>
+  <div class="fd-divider" data-fd-divider="left" role="separator" aria-orientation="vertical" aria-label="<%= t('tl.resize_connect') %>" aria-controls="connect krant" tabindex="0"></div>
+  <section id="krant" tabindex="0" aria-label="Krant"><%- include('../pages/news') %></section>
+  <div class="fd-divider" data-fd-divider="right" role="separator" aria-orientation="vertical" aria-label="<%= t('tl.resize_messages') %>" aria-controls="krant berichten" tabindex="0"></div>
+  <aside id="berichten" tabindex="0" aria-labelledby="fd-message-title">
+    <h2 id="fd-message-title"><%= t('msg.title') %></h2>
+    <% if(canMutate && !movedTo) { %>
+      <button type="button" class="btn fd-compose" data-msg-compose="<%= t('msg.compose_placeholder') %>" aria-haspopup="dialog" hidden>
+        <%= t('msg.compose_private') %>
+      </button>
+    <% } %>
+    <%- include('../partials/dashboard-messages') %>
+  </aside>
+</div>
+<dialog id="fd-lightbox" class="fd-lightbox" aria-label="<%= t('pedit.tb_image') %>">
+  <form method="dialog">
+    <button type="button" class="btn" data-step="-1" aria-label="<%= t('tl.photo_prev') %>" hidden>←</button>
+    <span aria-live="polite" class="fd-photo-count" hidden></span>
+    <button type="button" class="btn" data-step="1" aria-label="<%= t('tl.photo_next') %>" hidden>→</button>
+    <button class="btn" autofocus><%= t('cfeed.close') %></button>
+  </form>
+  <img alt="">
+</dialog>

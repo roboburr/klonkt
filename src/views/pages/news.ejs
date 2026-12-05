@@ -1,7 +1,9 @@
-<div class="tl-wrap">
-  <%- include('../partials/fedi-tabs', { active: 'feed' }) %>
+<% const inDashboard = !!locals.dashboard; %>
+<div class="tl-wrap"<% if(inDashboard) { %> id="reader-feed" data-fd-live="feed" data-revision="<%= revisions.feed %>" data-live-url="<%= feedUrl({ offset }) %>"<% } %>>
+  <% if (!inDashboard) { %><%- include('../partials/fedi-tabs', { active: 'feed' }) %><% } %>
   <div class="tl-titlebar">
     <h1 class="tl-title"><%= t('tl.title') %></h1>
+    <% if (!inDashboard) { %><a class="tl-desktop-preview" href="/news/preview" hx-boost="false">Desktopdashboard ↗</a><% } %>
     <button type="button" id="tl-paste-btn" class="tl-paste-btn" title="<%= t('fedi.remote_interact') %>" aria-label="<%= t('fedi.remote_interact') %>">
       <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
     </button>
@@ -16,7 +18,7 @@
       <p class="form-hint"><%= t('tl.moved_hint') %></p>
     </div>
   <% } %>
-  <p class="tl-lead"><%= t('tl.lead') %></p>
+  <% if (inDashboard) { %><%- include('../partials/dashboard-filters') %><% } else { %><p class="tl-lead"><%= t('tl.lead') %></p><% } %>
 
   <div class="tl-paste" id="tl-paste">
     <div class="tl-paste-card" role="dialog" aria-label="<%= t('fedi.remote_interact') %>">
@@ -30,6 +32,8 @@
     </div>
   </div>
   <style>
+    .tl-desktop-preview { margin-left: auto; color: var(--ink-soft); font-size: .85rem; }
+    @media (max-width: 899px) { .tl-desktop-preview { display: none; } }
     .tl-titlebar { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
     .tl-boost-by { display: flex; align-items: center; gap: .35rem; font-size: .8rem; color: var(--ink-soft); margin: 0 0 .45rem .2rem; }
     .tl-boost-by svg { color: #16a34a; flex: 0 0 auto; }
@@ -57,7 +61,7 @@
   <% if (!timeline || !timeline.length) { %>
     <div class="tl-empty">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
-      <p><%= t('tl.empty') %></p>
+      <p><%= inDashboard && (q || actor || filter !== 'latest') ? t('msg.no_match') : t('tl.empty') %></p>
     </div>
   <% } else { %>
     <ol class="tl-feed" id="tl-feed">
@@ -65,9 +69,15 @@
         <%- include('../partials/tl-item', { p: p }) %>
       <% }); %>
     </ol>
-    <%- include('../partials/load-more', { hasMore: hasMore, nextOffset: nextOffset, moreBase: moreBase, moreTarget: '#tl-feed', morePath: '/news' }) %>
+    <% if (!inDashboard) { %><%- include('../partials/load-more', { hasMore: hasMore, nextOffset: nextOffset, moreBase: moreBase, moreTarget: '#tl-feed', morePath: '/news' }) %><% } %>
   <% } %>
-</div>
+  <% if (inDashboard && (offset || hasMore)) { %>
+  <nav class="fd-pager" aria-label="Krant doorbladeren" hx-target="#reader-feed" hx-swap="outerHTML">
+    <% if (offset) { const prev = feedUrl({offset: Math.max(0, offset - pageSize)}); %>
+      <a href="<%= prev %>" hx-get="<%= prev %>">← Vorige</a><% } %>
+    <% if (hasMore) { const next = feedUrl({offset: offset + pageSize}); %>
+      <a href="<%= next %>" hx-get="<%= next %>">Volgende →</a><% } %>
+  </nav><% } %>
 
 <style>
   .tl-wrap { max-width: 640px; margin: 1rem auto 3rem; padding: 0 1rem; }
@@ -161,3 +171,4 @@
   .tl-act-block:hover { background: color-mix(in srgb, #d9534f 14%, transparent); border-color: color-mix(in srgb, #d9534f 50%, transparent); }
 </style>
 <%- include('../partials/page-data', { pageData: { readMore: t('tl.read_more'), showLess: t('tl.show_less') } }) %>
+</div>

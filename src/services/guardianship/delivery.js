@@ -83,7 +83,7 @@ export function directNoteHasContent({ text, html, attachments } = {}) {
 // so no boosts and no timelines. The same S2S leg a Mastodon DM takes, so a
 // guardian on any instance receives it as a private mention (the ward
 // call-for-help path).
-export async function deliverDirectNote(site, { recipients, text, html, language, inReplyTo, attachments, helpRequest, wave, awayUntil, helpMark, gateRequest }) {
+export async function deliverDirectNote(site, { recipients, text, html, language, inReplyTo, attachments, helpRequest, wave, awayUntil, helpMark, gateRequest, post, toHandle }) {
   // EEN MARKERING IS EEN ANTWOORD op de hulpvraag waar hij over gaat (Barts
   // vraag, 26-8: "welke context heeft 'Ik kijk hiernaar' als ik erop klik?" --
   // geen). De verwijzing reisde al mee als shaer:-veld, maar dat veld haalt de
@@ -173,9 +173,12 @@ export async function deliverDirectNote(site, { recipients, text, html, language
   // een antwoord op iets met een context, dan hoort het in diezelfde; anders
   // begint hier een nieuwe.
   const context = contextFor(site.slug, inReplyTo) || `${base}/ap/contexts/${crypto.randomUUID()}`;
+  // Een privéantwoord bij een lokale post blijft onder die post in Berichten.
+  // Gebruik de handle van de ouder als het pad van de actor een andere naam draagt.
+  const handle = (resolved[0].uri === list[0] && toHandle) || resolved[0].handle;
   db.prepare(`INSERT INTO ap_outbox (id, site_slug, post_id, post_slug, in_reply_to, to_actor, to_handle, content, language, attachments, visibility, to_actors, help_request, wave, away_until, conv, context, created_at)
               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,${NU_ISO})`)
-    .run(id, site.slug, '', null, inReplyTo || null, resolved[0].uri, resolved[0].handle, content, lang, media.length ? JSON.stringify(media) : null, 'direct', JSON.stringify(resolved.map((r) => r.uri)), helpRequest ? 1 : 0, wave ? 1 : 0, awayUntil || null, conv, context);
+    .run(id, site.slug, post?.id || '', post?.slug || null, inReplyTo || null, resolved[0].uri, handle, content, lang, media.length ? JSON.stringify(media) : null, 'direct', JSON.stringify(resolved.map((r) => r.uri)), helpRequest ? 1 : 0, wave ? 1 : 0, awayUntil || null, conv, context);
   const row = getOutboxRow(id);
   const note = buildReplyNote(base, site, row);
   // Markering op een hulpvraag (shaer-lgo): een gewone directe note die er een

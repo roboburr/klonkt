@@ -1,0 +1,16 @@
+<nav class="fd-filters" aria-label="Krantfilter" hx-target="#reader-feed" hx-swap="outerHTML">
+  <% for (const [key,label] of Object.entries({latest:'Nieuwste',today:'Vandaag',yesterday:'Gisteren',likes:'Mijn likes',video:'Video',audio:'Audio',post:'Post'})) {
+       const url = feedUrl({filter:key}); %>
+    <a href="<%= url %>" hx-get="<%= url %>" <% if(filter === key){ %>aria-current="true"<% } %>><%= label %></a>
+  <% } %>
+</nav>
+<form class="fd-search" role="search" method="get" action="<%= moreBase %>/news/preview"
+      hx-get="<%= moreBase %>/news/preview" hx-target="#reader-feed" hx-swap="outerHTML" hx-sync="#reader-feed:replace">
+  <% if (actor) { %><input type="hidden" name="actor" value="<%= actor %>"><% } %>
+  <% if (filter !== 'latest') { %><input type="hidden" name="filter" value="<%= filter %>"><% } %>
+  <input type="search" id="fd-q" name="q" value="<%= q %>" aria-label="Zoek in de krant" placeholder="Zoek in de krant" maxlength="250">
+  <button type="submit">Zoek</button>
+</form>
+<% if (q || actor || filter !== 'latest') { const reset = feedUrl({q:'',actor:'',filter:'latest'}); %>
+  <p class="fd-reset"><% if(actor) { %><%= actor %> · <% } %><a href="<%= reset %>" hx-get="<%= reset %>" hx-target="#reader-feed" hx-swap="outerHTML">Wis selectie</a></p>
+<% } %>
