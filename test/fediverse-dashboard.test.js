@@ -66,6 +66,8 @@ test('alleen de sitebeheerder ziet de echte krant, connecties en privéberichten
   assert.ok(THUMB_SIZES.has(Number(photo.pathname.match(/^\/img\/a\/(\d+)$/)?.[1])), 'de beeldproxy ondersteunt deze maat');
   for(const needle of ['Drukproef','Vraag uit het atelier','Peer Studio','Nieuw privébericht','news messages reply-editor feed-photos']) assert.ok(html.includes(needle),needle);
   assert.equal((html.match(/<dialog id="fd-lightbox"/g) || []).length, 1);
+  assert.equal((html.match(/class="fd-divider"/g) || []).length, 2);
+  assert.doesNotMatch(html, /Huidige nieuwsfeed|Volledige inbox/);
   assert.ok(!html.includes('Andere tijdlijn'));
   assert.ok(!html.includes('met fictieve inhoud'));
   assert.equal(ap.notificationsSeenAt('owner'),0);
@@ -91,6 +93,25 @@ test('een filterwissel vervangt alleen de krant en bewaart de berichteneditor',a
   assert.match(html,/Opname/);
   assert.doesNotMatch(html,/Vraag uit het atelier|Drukproef|pcms-chrome|fd-lightbox/);
   assert.equal(r.headers.get('HX-Trigger-After-Settle'),null);
+  assert.equal(r.headers.get('X-Klonkt-Pane'), 'feed');
+});
+
+test('Connect en Berichten krijgen afgeschermde HTMX-fragmenten', async () => {
+  for (const [pane, id, includes, excludes] of [
+    ['contacts', 'fd-contacts', 'Openstaand verzoek', /Vraag uit het atelier|Drukproef/],
+    ['messages', 'fd-message-pane', 'Vraag uit het atelier', /Openstaand verzoek|Drukproef|Nieuw privébericht/],
+  ]) {
+    const headers = { 'HX-Request': 'true', 'HX-Target': id };
+    assert.equal((await get('/news/preview', 'peer', headers)).status, 403);
+    const r = await get('/news/preview', 'owner', headers);
+    assert.equal(r.status, 200);
+    assert.equal(r.headers.get('X-Klonkt-Pane'), pane);
+    assert.equal(r.headers.get('HX-Trigger-After-Settle'), null);
+    const html = await r.text();
+    assert.match(html, new RegExp(`^<[^>]+ id="${id}"[^>]+ data-revision="\\d+"`));
+    assert.ok(html.includes(includes));
+    assert.doesNotMatch(html, excludes);
+  }
 });
 
 test('Alle posts onder Connect opent de volledige krant vanuit een contactfilter', async () => {

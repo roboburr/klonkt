@@ -56,6 +56,9 @@
   }
 
   function apply() {
+    document.querySelectorAll('.msg-chip').forEach(function (chip) {
+      chip.classList.toggle('is-on', chip.getAttribute('data-show') === kind);
+    });
     if (!list()) return;
     var qEl = query();
     var term = (qEl && qEl.value || '').trim().toLowerCase();
@@ -92,7 +95,6 @@
   document.addEventListener('click', function (e) {
     var chip = e.target.closest && e.target.closest('.msg-chip'); if (!chip) return;
     kind = chip.getAttribute('data-show');
-    document.querySelectorAll('.msg-chip').forEach(function (c) { c.classList.toggle('is-on', c === chip); });
     apply();
   });
 
@@ -106,7 +108,7 @@
     // "Meer laden" voegt rijen toe aan de bestaande lijst; een navigatie brengt
     // een hele nieuwe lijst. In beide gevallen opnieuw indexeren en de actieve
     // chip toepassen.
-    if (e.target && (e.target.id === 'msg-list' || e.target.querySelector && e.target.querySelector('.msg-list'))) {
+    if (e.target && (e.target.id === 'msg-list' || e.target.id === 'fd-message-pane' || e.target.querySelector && e.target.querySelector('.msg-list'))) {
       reindex();
       apply();
     }

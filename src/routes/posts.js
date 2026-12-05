@@ -8,6 +8,7 @@ import db from '../config/database.js';
 import { POST_TYPES, KEUZE_TYPES } from '../config/post-types.js';
 import { requireAuth, requireSiteManager, isViewer } from '../middleware/auth.js';
 import { dashboardTimeline } from '../services/ap-timeline.js';
+import { dashboardPanes, dashboardRevision } from '../services/LiveState.js';
 import { getSetting } from '../services/SettingsService.js';
 import { renderPage } from '../middleware/render.js';
 import { recordPageview, recordPostView } from '../services/StatsService.js';
@@ -1022,10 +1023,10 @@ router.post('/authorize_interaction', requireSiteManager, (req, res) => {
 // Manage / delete your own outbound fediverse replies (site owner only).
 // Messages = Reacties + Meldingen in ONE inbox (your sent replies join the stream).
 // The old /fediverse (manage) and /notifications pages redirect here.
-function inboxPageData(site, offset) {
-  const page = gateEmbeds(site, site ? ActivityPubService.getMessages(site.slug, FEED_PAGE + 1, offset) : []);
+function inboxPageData(site, offset, limit = FEED_PAGE) {
+  const page = gateEmbeds(site, site ? ActivityPubService.getMessages(site.slug, limit + 1, offset) : []);
   return {
-    items: page.slice(0, FEED_PAGE), hasMore: page.length > FEED_PAGE, nextOffset: offset + FEED_PAGE,
+    items: page.slice(0, limit), hasMore: page.length > limit, nextOffset: offset + limit,
     seenAt: site ? ActivityPubService.notificationsSeenAt(site.slug) : 0,
   };
 }
@@ -1317,6 +1318,7 @@ function pageTimeline(site, res, rawRows) {
 }
 
 const dashboardFilters = ['latest', 'today', 'yesterday', 'likes', 'video', 'audio', 'post'];
+const dashboardTargets = { 'fd-contacts': 'contacts', 'reader-feed': 'feed', 'fd-message-pane': 'messages' };
 router.get('/news/preview', requireSiteManager, (req, res) => {
   const site = res.locals.site;
   const filter = dashboardFilters.includes(req.query.filter) ? req.query.filter : 'latest';
@@ -1324,36 +1326,51 @@ router.get('/news/preview', requireSiteManager, (req, res) => {
   const actor = typeof req.query.actor === 'string' ? req.query.actor.slice(0, 2048) : '';
   const rawOffset = Number(req.query.offset);
   const offset = Number.isSafeInteger(rawOffset) && rawOffset > 0 ? rawOffset : 0;
-  const rows = site ? dashboardTimeline(site.slug, {
-    filter, q, actor, offset, limit: FEED_PAGE + 1, timezone: getSetting('timezone') || undefined,
-  }) : [];
-  const feed = pageTimeline(site, res, rows);
   const moreBase = res.locals.siteUrlBase || '';
+  const dashboardUrl = moreBase + '/news/preview';
   const feedUrl = (changes = {}) => {
     const params = new URLSearchParams();
     for (const [k,v] of Object.entries({ filter, q, actor, ...changes })) {
       if (v && !(k === 'filter' && v === 'latest')) params.set(k, v);
     }
-    return moreBase + '/news/preview' + (params.size ? '?' + params : '');
+    return dashboardUrl + (params.size ? '?' + params : '');
   };
+  const target = req.get('HX-Target');
+  const pane = req.get('HX-Request') === 'true' && Object.hasOwn(dashboardTargets, target) ? dashboardTargets[target] : '';
+  const revisions = Object.fromEntries(dashboardPanes.map(name => [name, site ? dashboardRevision(db, site.slug, name) : 0]));
   const common = {
-    ...feed, dashboard: true, privatePage: true, filter, q, actor, offset, pageSize: FEED_PAGE,
-    feedUrl, moreBase, success: null, error: null, movedTo: res.locals.movedTo || null,
+    dashboard: true, privatePage: true, filter, q, actor, offset, pageSize: FEED_PAGE,
+    dashboardUrl, feedUrl, moreBase, revisions, success: null, error: null, movedTo: res.locals.movedTo || null,
   };
   res.set('X-Robots-Tag', 'noindex, nofollow');
-  if (req.get('HX-Request') === 'true' && req.get('HX-Target') === 'reader-feed') {
-    return renderPage(req, res, 'pages/news', { ...common, fragmentOnly: true });
+  if (!pane || pane === 'feed') {
+    const rows = site ? dashboardTimeline(site.slug, {
+      filter, q, actor, offset, limit: FEED_PAGE + 1, timezone: getSetting('timezone') || undefined,
+    }) : [];
+    Object.assign(common, pageTimeline(site, res, rows));
+  }
+  if (!pane || pane === 'contacts') {
+    const connections = site ? ActivityPubService.listConnections(site.slug) : [];
+    const pendingOnly = (person) => !person.follower && person.status === 'pending';
+    common.connections = connections.sort((a, b) => Number(pendingOnly(a)) - Number(pendingOnly(b)));
+  }
+  if (!pane || pane === 'messages') {
+    const count = pane && Number(req.query.messageCount);
+    const limit = Number.isSafeInteger(count) ? Math.min(1000, Math.max(FEED_PAGE, count)) : FEED_PAGE;
+    Object.assign(common, {
+      inbox: inboxPageData(site, 0, limit), guardianOffers: pendingGuardianOffers(site),
+      messageSuccess: !pane && req.query.success, messageError: !pane && req.query.error,
+    });
+  }
+  if (pane) {
+    res.set('X-Klonkt-Pane', pane);
+    const views = { contacts: 'partials/dashboard-contacts', feed: 'pages/news', messages: 'partials/dashboard-messages' };
+    return renderPage(req, res, views[pane], { ...common, fragmentOnly: true });
   }
   if (site) ActivityPubService.refreshStaleDisplaysSoon(site.slug);
-  const connections = site ? ActivityPubService.listConnections(site.slug) : [];
-  // Toon bestaande contacten vóór nog onbeantwoorde uitgaande volgverzoeken.
-  const pendingOnly = (person) => !person.follower && person.status === 'pending';
-  connections.sort((a, b) => Number(pendingOnly(a)) - Number(pendingOnly(b)));
   return renderPage(req, res, 'previews/fediverse-desktop', {
-    ...common, liveTopic: site ? 'fediverse' : '', pageTitleKey: 'tl.title', bodyClass: 'on-special on-fedi-desktop',
-    pageJs: 'news messages reply-editor feed-photos', connections, mayReply: res.locals.mayReply,
-    inbox: inboxPageData(site, 0), guardianOffers: pendingGuardianOffers(site),
-    messageSuccess: req.query.success || null, messageError: req.query.error || null,
+    ...common, pageTitleKey: 'tl.title', bodyClass: 'on-special on-fedi-desktop',
+    pageJs: 'news messages reply-editor feed-photos fediverse-dashboard', mayReply: res.locals.mayReply,
   });
 });
 

@@ -129,11 +129,12 @@ if (typeof post !== 'undefined' && post && post.slug) {
 // Ophogen bij ELKE wijziging in assets/js/mod -- /assets wordt buiten
 // ontwikkeling een jaar gecachet, dus zonder bump bereikt een reparatie
 // iedereen behalve wie de fout al heeft.
-const MOD_V = 70;
+const MOD_V = 71;
+const assetSuffix = locals.assetVersion ? '-' + locals.assetVersion : '';
 %><!DOCTYPE html>
 <html lang="<%- _e(lang) %>" data-palette="<%- _e((typeof palette !== 'undefined' && palette) ? palette : (safeSite.palette || 'klonkt')) %>">
 <head>
-<script defer src="/assets/js/live-views.js?v=1"></script>
+<script defer src="/assets/js/live-views.js?v=<%= locals.assetVersion || '2' %>"></script>
 <%- include('partials/live-styles') %>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
@@ -365,8 +366,8 @@ const _embedUrl = _postAudio
     relatieve import onder assets/js hier een ingang heeft. %>
 <script type="importmap">
 {"imports":{
-  "/assets/js/mod/lib.js": "/assets/js/mod/lib.js?v=<%= MOD_V %>",
-  "/assets/js/shared/post-music-type.js": "/assets/js/shared/post-music-type.js?v=<%= MOD_V %>"
+  "/assets/js/mod/lib.js": "/assets/js/mod/lib.js?v=<%= MOD_V %><%= assetSuffix %>",
+  "/assets/js/shared/post-music-type.js": "/assets/js/shared/post-music-type.js?v=<%= MOD_V %><%= assetSuffix %>"
 }}
 </script>
 
@@ -536,7 +537,8 @@ const _embedUrl = _postAudio
   // reparatie bereikt precies de bezoekers die hem al hebben.
   // Eén nummer voor de hele map. Te vaak bumpen kost één download; te weinig
   // bumpen kost een bugfix die nooit aankomt.
-  var MOD_V = <%= MOD_V %>;   // uit de EJS-variabele bovenaan; zie de importmap in de head
+  var MOD_V = <%= MOD_V %>;   // zie de importmap in de head
+  var moduleVersion = MOD_V + <%- JSON.stringify(assetSuffix) %>;
 
   // name -> 1 (aan het laden) of de module-namespace (geladen). Een module
   // die `init` exporteert draait die bij ELKE paginawissel waarop hij actief
@@ -556,7 +558,7 @@ const _embedUrl = _postAudio
       if (!name || !/^[a-z0-9-]+$/.test(name)) return;
       if (loaded[name]) { start(name, loaded[name]); return; }
       loaded[name] = 1;
-      import('/assets/js/mod/' + name + '.js?v=' + MOD_V).then(function (m) {
+      import('/assets/js/mod/' + name + '.js?v=' + moduleVersion).then(function (m) {
         loaded[name] = m;
         start(name, m);
       }).catch(function (e) {

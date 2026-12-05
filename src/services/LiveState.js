@@ -33,6 +33,30 @@ export function installLiveState(db) {
   }
   watchTable(db, 'reactions', 'ap_my_reactions', r => "'fediverse:' || " + r + '.site_slug');
   watchTable(db, 'notif_seen', 'app_settings', r => "'fediverse:' || substr(" + r + '.key, 17)', r => r + ".key GLOB 'fedi_notif_seen:*'");
+  const dashboard = (pane, slug) => "'dashboard-" + pane + ":' || " + slug;
+  watchTable(db, 'dashboard_feed', 'ap_timeline', r => dashboard('feed', r + '.slug'));
+  watchTable(db, 'dashboard_reactions', 'ap_my_reactions', r => dashboard('feed', r + '.site_slug'));
+  watchTable(db, 'dashboard_following', 'ap_following', r => dashboard('contacts', r + '.slug'), undefined,
+    'slug, actor_uri, name, handle, icon, status');
+  watchTable(db, 'dashboard_followers', 'ap_followers', r => dashboard('contacts', r + '.slug'), undefined,
+    'slug, actor_uri, name, handle, icon');
+  watchTable(db, 'dashboard_new_followers', 'ap_followers', r => dashboard('messages', r + '.slug'), undefined,
+    'slug, actor_uri, created_at');
+  for (const table of ['ap_mentions', 'ap_reports', 'ap_guardian_offers', 'ap_guardian_offer_accepts', 'ap_guardianships']) {
+    watchTable(db, 'dashboard_' + table, table, r => dashboard('messages', r + '.slug'));
+  }
+  watchTable(db, 'dashboard_sent', 'ap_outbox', r => dashboard('messages', r + '.site_slug'));
+  watchTable(db, 'dashboard_replies', 'ap_interactions', r => dashboard('messages', relatedSite(r, 'slug')),
+    r => relatedSite(r, 'id') + ' IS NOT NULL');
+  watchTable(db, 'dashboard_seen', 'app_settings', r => dashboard('messages', 'substr(' + r + '.key, 17)'),
+    r => r + ".key GLOB 'fedi_notif_seen:*'");
+  const postSite = r => '(SELECT slug FROM sites WHERE id = ' + r + '.site_id)';
+  watchTable(db, 'dashboard_post_links', 'posts', r => dashboard('messages', postSite(r)),
+    r => postSite(r) + ' IS NOT NULL AND (' + [
+      `CASE WHEN json_valid(${r}.poll_json) THEN json_extract(${r}.poll_json, '$.closed') = 1 ELSE 0 END`,
+      `EXISTS (SELECT 1 FROM ap_interactions WHERE post_id = ${r}.id)`,
+      `EXISTS (SELECT 1 FROM ap_outbox WHERE post_id = ${r}.id)`,
+    ].join(' OR ') + ')', 'site_id, slug, title, poll_json');
   for (const table of ['sites', 'posts', 'site_members', 'audio_tracks', 'playlists', 'shows', 'media']) {
     watchTable(db, 'site_' + table, table, r => "'admin-site:' || " + r + (table === 'sites' ? '.id' : '.site_id'));
   }
@@ -47,10 +71,23 @@ export function liveVersion(db, key) {
   return db.prepare('SELECT rev FROM live_revisions WHERE topic = ?').pluck().get(key) || 0;
 }
 
+export const dashboardPanes = ['contacts', 'feed', 'messages'];
+
+export function dashboardRevision(db, slug, pane) {
+  return liveVersion(db, 'dashboard-' + pane + ':' + slug);
+}
+
+export function livePayload(db, key) {
+  const prefix = 'fediverse-dashboard:';
+  if (!key.startsWith(prefix)) return String(liveVersion(db, key));
+  const slug = key.slice(prefix.length);
+  return JSON.stringify(Object.fromEntries(dashboardPanes.map(pane => [pane, dashboardRevision(db, slug, pane)])));
+}
+
 export function liveKey(topic, site, user) {
   if (topic === 'account') return 'account:' + user.id;
   if (topic === 'reader' || topic === 'admin-site') return topic + ':' + site.id;
-  if (topic === 'fediverse') return 'fediverse:' + site.slug;
+  if (topic === 'fediverse' || topic === 'fediverse-dashboard') return topic + ':' + site.slug;
   return topic;
 }
 

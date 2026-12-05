@@ -1,0 +1,6 @@
+<div id="fd-message-pane" data-fd-live="messages" data-revision="<%= revisions.messages %>" data-live-url="<%= dashboardUrl %>">
+  <% if (notifUnread) { %><div class="fd-unread"><span><%= notifUnread %> ongelezen</span>
+    <% if (canMutate) { %><form method="post" action="<%= moreBase %>/messages/read?dashboard=1"><button>Markeer als gelezen</button></form><% } %>
+  </div><% } %>
+  <%- include('../pages/messages', { ...inbox, success: messageSuccess, error: messageError }) %>
+</div>

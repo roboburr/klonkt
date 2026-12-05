@@ -10,6 +10,7 @@
  */
 
 import { liveVersion, liveKey, livePage } from '../services/LiveState.js';
+import { buildRevision } from '../services/BuildVersion.js';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -69,16 +70,10 @@ export function renderNoteBody(nb, lang) {
   }
 }
 
-// App version (from package.json) + short commit hash (from .klonkt-version, written by
-// the deploy script) — shown in the footer next to "Klonkt Beta". The hash is updated
-// automatically on every deploy, so the displayed version is never stale.
 let APP_VERSION = '';
 try {
   APP_VERSION = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'package.json'), 'utf8')).version || '';
-  try {
-    const sha = fs.readFileSync(path.join(__dirname, '..', '..', '.klonkt-version'), 'utf8').trim().slice(0, 7);
-    if (sha) APP_VERSION += ' · ' + sha;
-  } catch { /* no .klonkt-version (local dev) */ }
+  if (buildRevision) APP_VERSION += ' · ' + buildRevision.slice(0, 7);
 } catch { /* no version available */ }
 
 // Site timezone (Admin → Settings). Empty = server default (UTC). Applied to
@@ -130,7 +125,7 @@ export async function renderPage(req, res, viewName, data = {}) {
   // Vary: HX-Request separates partial and full responses in the cache;
   // no-store on the partial forces "back" to always re-fetch the full page.
   // (Vary also applies to intermediate caches / Cloudflare.)
-  res.setHeader('Vary', 'HX-Request');
+  res.setHeader('Vary', 'HX-Request, HX-Target');
   // A full HTML page must always be revalidated so an online visitor gets the
   // fresh site, never a heuristically-cached copy. no-cache (not no-store) still
   // allows bfcache and conditional requests. Partials stay no-store (see above).
@@ -252,6 +247,7 @@ export async function renderPage(req, res, viewName, data = {}) {
     pageTitle: (data.pageTitleKey ? i18nT(_lang, data.pageTitleKey, data.pageTitleVars) : data.pageTitle)
       || (data.site && data.site.title) || 'Klonkt',
     appVersion: APP_VERSION,
+    assetVersion: buildRevision?.slice(0, 12) || '',
     bodyClass: data.bodyClass || 'on-home',
     // Welke module(s) deze pagina nodig heeft (shaer-bqr). De shell zet ze op
     // body[data-js]; de bootstrap daar importeert ze uit /assets/js/mod/.

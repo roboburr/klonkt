@@ -18,6 +18,11 @@ test('een lezer krijgt vastgelegde publieke wijzigingen, ook bij opnieuw verbind
   const app = express();
   const server = createServer(app);
   const sessions = session({ secret: 'alleen voor de test', resave: false, saveUninitialized: false });
+  app.use(sessions);
+  app.get('/test-login', (req, res) => {
+    req.session.user = { id: 'owner' };
+    res.end();
+  });
   attachLiveSocket(server, sessions, { pap: false });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -50,8 +55,22 @@ test('een lezer krijgt vastgelegde publieke wijzigingen, ook bij opnieuw verbind
   await once(client, 'close');
   db.prepare("UPDATE posts SET status = 'draft' WHERE id = 'published'").run();
   await connect(2);
-  for (const [view, from] of [['admin', origin], ['fediverse', origin], ['reader', 'http://elsewhere.test']]) {
+  for (const [view, from] of [['admin', origin], ['fediverse', origin], ['fediverse-dashboard', origin], ['reader', 'http://elsewhere.test']]) {
     const denied = new WebSocket(url + view, { origin: from });
     await once(denied, 'error');
   }
+  const cookie = (await fetch(origin + '/test-login')).headers.get('set-cookie').split(';')[0];
+  const dashboard = new WebSocket(url + 'fediverse-dashboard&site=owner', { origin, headers: { Cookie: cookie } });
+  connections.push(dashboard);
+  const panes = async (frame) => JSON.parse(String((await frame)[0]));
+  assert.deepEqual(await panes(once(dashboard, 'message')), { contacts: 0, feed: 0, messages: 0 });
+  const newPost = once(dashboard, 'message');
+  db.prepare("INSERT INTO ap_timeline (slug, id, author_uri) VALUES ('owner', 'https://remote.test/post', 'https://remote.test/actor')").run();
+  assert.deepEqual(await panes(newPost), { contacts: 0, feed: 1, messages: 0 });
+  const follow = once(dashboard, 'message');
+  db.prepare("INSERT INTO ap_following (slug, actor_uri) VALUES ('owner', 'https://remote.test/actor')").run();
+  assert.deepEqual(await panes(follow), { contacts: 1, feed: 1, messages: 0 });
+  const dm = once(dashboard, 'message');
+  db.prepare("INSERT INTO ap_mentions (slug, object_uri) VALUES ('owner', 'https://remote.test/message')").run();
+  assert.deepEqual(await panes(dm), { contacts: 1, feed: 1, messages: 1 });
 });
