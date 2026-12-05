@@ -1065,7 +1065,7 @@ router.get('/messages', requireSiteManager, (req, res) => {
       privatePage: true, mayReply: res.locals.mayReply,
     });
   }
-  if (site && !isViewer(req.session.user)) ActivityPubService.markNotificationsSeen(site.slug);
+  if (site && !isViewer(req.session.user) && req.query.success !== 'reply_sent') ActivityPubService.markNotificationsSeen(site.slug);
   renderPage(req, res, 'pages/messages', {
     pageTitleKey: 'msg.title', bodyClass: 'on-special', pageJs: 'messages reply-editor',
     ...inbox, moreBase, guardianOffers: pendingGuardianOffers(site),
@@ -1141,18 +1141,21 @@ router.post('/messages/quick-reply', requireSiteManager, express.urlencoded({ ex
 function messageReplyTarget(site, type, id) {
   const postById = (postId) => db.prepare('SELECT id, slug, fan_only, ap_visibility FROM posts WHERE site_id = ? AND id = ?').get(site.id, postId);
   if (type === 'mention') {
-    const note = db.prepare('SELECT actor_uri, actor_handle, object_uri FROM ap_mentions WHERE slug = ? AND object_uri = ?').get(site.slug, id);
-    return note && { recipients: [note.actor_uri], inReplyTo: note.object_uri, toHandle: note.actor_handle };
+    const note = db.prepare('SELECT id, actor_uri, actor_handle, object_uri, created_at FROM ap_mentions WHERE slug = ? AND object_uri = ?').get(site.slug, id);
+    if (!note) return null;
+    const readThrough = { type, mentionId: note.id, handle: note.actor_handle, actorUri: note.actor_uri, created_at: note.created_at };
+    return { recipients: [note.actor_uri], inReplyTo: note.object_uri, toHandle: note.actor_handle, readThrough };
   }
   if (type === 'reply') {
     const parent = ActivityPubService.getInteractionById(id);
     if (parent?.kind !== 'reply' || !parent.object_uri) return null;
     const post = postById(parent.post_id);
     if (!post) return null;
+    const readThrough = { type, interactionId: parent.id, post_slug: post.slug, created_at: parent.created_at };
     if (['followers', 'direct', 'onbekend'].includes(parent.visibility) || post.ap_visibility === 'direct') {
-      return { recipients: [parent.actor_uri], inReplyTo: parent.object_uri, post };
+      return { recipients: [parent.actor_uri], inReplyTo: parent.object_uri, post, readThrough };
     }
-    return { parent, postId: post.id, postSlug: post.slug, visibility: ActivityPubService.noteAudience(post) === 'followers' ? 'friends' : undefined };
+    return { parent, postId: post.id, postSlug: post.slug, visibility: ActivityPubService.noteAudience(post) === 'followers' ? 'friends' : undefined, readThrough };
   }
   if (type === 'sent') {
     const row = ActivityPubService.getSentRow(id);
@@ -1160,16 +1163,18 @@ function messageReplyTarget(site, type, id) {
     const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
     const inReplyTo = ActivityPubService.noteId(base, row.id);
     const post = row.post_id ? postById(row.post_id) : null;
+    const readThrough = { ...row, type };
     if (row.visibility === 'direct' || post?.ap_visibility === 'direct') {
       let recipients;
       try { recipients = JSON.parse(row.to_actors); } catch { /* oud bericht met één ontvanger */ }
       if (!Array.isArray(recipients) || !recipients.length) recipients = [row.to_actor];
-      return { recipients, inReplyTo, post, toHandle: recipients[0] === row.to_actor ? row.to_handle : undefined };
+      return { recipients, inReplyTo, post, toHandle: recipients[0] === row.to_actor ? row.to_handle : undefined, readThrough };
     }
     return {
       postId: post?.id || '', postSlug: post?.slug,
       parent: { object_uri: inReplyTo, actor_uri: row.to_actor, actor_handle: row.to_handle },
       visibility: row.visibility === 'friends' || ActivityPubService.noteAudience(post) === 'followers' ? 'friends' : undefined,
+      readThrough,
     };
   }
   return null;
@@ -1204,13 +1209,15 @@ router.post('/messages/reply', requireSiteManager, async (req, res) => {
   try {
     if ((addressed || compose) && ActivityPubService.movedLock(site).locked) return fail('reply_failed');
     if (addressed) {
-      const target = messageReplyTarget(site, type, id);
-      if (!target) return fail('reply_target');
+      const selected = messageReplyTarget(site, type, id);
+      if (!selected) return fail('reply_target');
+      const { readThrough, ...target } = selected;
       const content = { text, html, attachments, language };
       const reply = target.parent
         ? await ActivityPubService.deliverReply(site, { ...target, ...content })
         : await Guardianship.deliverDirectNote(site, { ...target, ...content });
       if (!reply || reply.error) return fail('reply_failed');
+      ActivityPubService.markMessageThreadRead(site.slug, readThrough);
     } else if (compose) {
       const recipient = await messageRecipient(site, String(req.body.recipient || '').trim(), toActor);
       if (!recipient || ActivityPubService.isBlockedAny(recipient.uri)) return fail('reply_target');
@@ -1224,8 +1231,12 @@ router.post('/messages/reply', requireSiteManager, async (req, res) => {
       // De parent MOET bij deze post horen: anders zou een gemanipuleerd
       // formulier een antwoord onder andermans draad kunnen hangen.
       if (!post || !parent || parent.post_id !== post.id) return fail('reply_target');
-      await ActivityPubService.deliverReply(site, {
+      const reply = await ActivityPubService.deliverReply(site, {
         postId: post.id, postSlug: post.slug, parent, text, html, attachments, mentions, language,
+      });
+      if (!reply || reply.error) return fail('reply_failed');
+      ActivityPubService.markMessageThreadRead(site.slug, {
+        type: parent.kind, interactionId: parent.id, post_slug: post.slug, created_at: parent.created_at,
       });
     } else if (/^https?:\/\//i.test(toActor)) {
       const r = await Guardianship.deliverDirectNote(site, { recipients: [toActor], text, html, language, attachments });

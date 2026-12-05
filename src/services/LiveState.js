@@ -33,6 +33,7 @@ export function installLiveState(db) {
   }
   watchTable(db, 'reactions', 'ap_my_reactions', r => "'fediverse:' || " + r + '.site_slug');
   watchTable(db, 'notif_seen', 'app_settings', r => "'fediverse:' || substr(" + r + '.key, 17)', r => r + ".key GLOB 'fedi_notif_seen:*'");
+  watchTable(db, 'thread_seen', 'ap_thread_read_markers', r => "'fediverse:' || " + r + '.slug');
   const dashboard = (pane, slug) => "'dashboard-" + pane + ":' || " + slug;
   watchTable(db, 'dashboard_feed', 'ap_timeline', r => dashboard('feed', r + '.slug'));
   watchTable(db, 'dashboard_reactions', 'ap_my_reactions', r => dashboard('feed', r + '.site_slug'));
@@ -50,6 +51,7 @@ export function installLiveState(db) {
     r => relatedSite(r, 'id') + ' IS NOT NULL');
   watchTable(db, 'dashboard_seen', 'app_settings', r => dashboard('messages', 'substr(' + r + '.key, 17)'),
     r => r + ".key GLOB 'fedi_notif_seen:*'");
+  watchTable(db, 'dashboard_thread_seen', 'ap_thread_read_markers', r => dashboard('messages', r + '.slug'));
   const postSite = r => '(SELECT slug FROM sites WHERE id = ' + r + '.site_id)';
   watchTable(db, 'dashboard_post_links', 'posts', r => dashboard('messages', postSite(r)),
     r => postSite(r) + ' IS NOT NULL AND (' + [

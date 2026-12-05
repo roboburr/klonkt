@@ -232,6 +232,38 @@ test('een antwoordpijl kiest de object-URI van een specifiek ontvangen of verzon
   assert.deepEqual(note.cc, []);
 });
 
+test('een geslaagde reply markeert alleen hetzelfde gesprek tot en met het gekozen bericht', async () => {
+  const handle = '@leesproef@dashboard.example';
+  const older = new Date(Date.now() - 15000).toISOString();
+  const sameTime = new Date(Date.now() - 10000).toISOString();
+  const newer = new Date(Date.now() - 5000).toISOString();
+  const add = db.prepare("INSERT INTO ap_mentions (slug, object_uri, actor_uri, actor_handle, content, created_at) VALUES ('owner', ?, ?, ?, ?, ?)");
+  for (const [id, stamp] of [['oud', older], ['gekozen', sameTime], ['dezelfde-ms', sameTime], ['nieuwer', newer]]) {
+    add.run(actor + '/' + id, actor, handle, '<p>' + id + '</p>', stamp);
+  }
+  const foreign = 'https://other.example/notes/ongelezen';
+  add.run(foreign, 'https://other.example/users/other', '@other@other.example', 'Ander gesprek', older);
+  const states = () => Object.fromEntries(ap.getNotifications('owner', 100)
+    .map(item => [item.objectUri, !!item.readInThread]));
+  const before = ap.countUnseenNotifications('owner');
+  const empty = await replyTo('mention', actor + '/gekozen', { text: '' });
+  assert.equal(empty.status, 400);
+  assert.equal(states()[actor + '/oud'], false);
+
+  assert.deepEqual(await (await replyTo('mention', actor + '/gekozen')).json(), { ok: true });
+  const read = states();
+  assert.equal(read[actor + '/oud'], true);
+  assert.equal(read[actor + '/gekozen'], true);
+  assert.equal(read[actor + '/dezelfde-ms'], false);
+  assert.equal(read[actor + '/nieuwer'], false);
+  assert.equal(read[foreign], false);
+  assert.equal(ap.countUnseenNotifications('owner'), before - 2);
+
+  assert.deepEqual(await (await replyTo('mention', actor + '/oud')).json(), { ok: true });
+  assert.equal(states()[actor + '/gekozen'], true);
+  assert.equal(states()[actor + '/dezelfde-ms'], false);
+});
+
 test('antwoorden bij een lokale post volgen het gekozen bericht en houden privéberichten privé', async () => {
   db.prepare("INSERT INTO posts (id, site_id, slug, title, author_id) VALUES ('plaatselijk', 'owner', 'lokaal', 'Lokaal', 'owner')").run();
   const addReply = db.prepare("INSERT INTO ap_interactions (kind, post_id, object_uri, actor_uri, visibility) VALUES ('reply', 'plaatselijk', ?, ?, ?)");
@@ -246,6 +278,8 @@ test('antwoorden bij een lokale post volgen het gekozen bericht en houden privé
   const row = outbox.get(privateUri);
   assert.equal(row.post_slug, 'lokaal');
   assert.equal(row.visibility, 'direct');
+  const thread = ap.getMessages('owner').find(item => item.key === 'post:lokaal');
+  assert.ok(thread.messages.filter(item => item.type === 'reply').every(item => item.readInThread));
   assert.deepEqual(ap.getOutboxNote(process.env.PUBLIC_BASE_URL, row.id).cc, []);
   assert.deepEqual(ap.getReplyUris(process.env.PUBLIC_BASE_URL, 'plaatselijk'), [publicUri, publicNote.id]);
 });

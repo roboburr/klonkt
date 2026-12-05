@@ -942,13 +942,7 @@ export function markNotificationsSeen(slug) {
   } catch { /* non-fatal */ }
 }
 export function countUnseenNotifications(slug) {
-  try {
-    const row = db.prepare('SELECT value FROM app_settings WHERE key = ?').get(`fedi_notif_seen:${slug}`);
-    const seen = row ? Date.parse(row.value) : 0;
-    let n = 0;
-    for (const it of getNotifications(slug, 50)) { if (Date.parse(it.created_at) > seen) n++; }
-    return n;
-  } catch { return 0; }
+  return getNotifications(slug, 50, { unreadOnly: true }).length;
 }
 // The seen-watermark itself (ms epoch, 0 = never marked) — the Messages page reads it
 // BEFORE marking seen, so it can render unread dots on the items newer than last visit.
@@ -957,6 +951,34 @@ export function notificationsSeenAt(slug) {
     const row = db.prepare('SELECT value FROM app_settings WHERE key = ?').get(`fedi_notif_seen:${slug}`);
     return row ? (Date.parse(row.value) || 0) : 0;
   } catch { return 0; }
+}
+
+// Bij gelijke ontvangsttijd bepaalt het rij-id de volgorde. Een eigen bericht
+// staat boven de ontvangen berichten met dezelfde tijdstempel.
+function messageSequence(message) {
+  return message.type === 'sent' ? Number.MAX_SAFE_INTEGER : message.interactionId || message.mentionId || 0;
+}
+
+export function markMessageThreadRead(slug, message) {
+  const key = threadKey(message);
+  const stamp = _msgTs(message);
+  if (!key || !stamp) return;
+  try {
+    db.prepare(`INSERT INTO ap_thread_read_markers (slug, thread_key, seen_at, seen_id)
+      VALUES (?, ?, ?, ?) ON CONFLICT(slug, thread_key) DO UPDATE
+      SET seen_at = excluded.seen_at, seen_id = excluded.seen_id
+      WHERE (excluded.seen_at, excluded.seen_id) > (seen_at, seen_id)`)
+      .run(slug, key, stamp, messageSequence(message));
+  } catch (e) {
+    console.warn('[AP] gelezen markeren in Berichten mislukt:', e.message);
+  }
+}
+
+function messageThreadReadMarkers(slug) {
+  try {
+    return new Map(db.prepare('SELECT thread_key, seen_at, seen_id FROM ap_thread_read_markers WHERE slug = ?')
+      .all(slug).map(row => [row.thread_key, row]));
+  } catch { return new Map(); }
 }
 
 // Messages = the unified inbox (Reacties + Meldingen merged, decision Robin+Bart 2026-07-16):
@@ -1109,7 +1131,7 @@ export function groupConversations(items) {
     }
   }
   for (const t of threads.values()) {
-    t.messages.sort((a, b) => _msgTs(a) - _msgTs(b));
+    t.messages.sort((a, b) => _msgTs(a) - _msgTs(b) || messageSequence(a) - messageSequence(b));
     t.count = t.messages.length;
     // Wie zit er in dit gesprek, jij niet meegerekend: 'sent' ben jij.
     const seen = new Set();
@@ -1131,6 +1153,8 @@ export function groupConversations(items) {
     const laatste = inkomend[inkomend.length - 1];
     t.replyTo = {
       interactionId: (laatste && laatste.interactionId) || null,
+      messageType: laatste?.type,
+      messageId: laatste?.interactionId || laatste?.objectUri,
       postSlug: (t.post && t.post.slug) || null,
       actorUri: (laatste && (laatste.actorUri || laatste.url))
         || (t.messages.find((m) => m.to_actor) || {}).to_actor
@@ -4222,26 +4246,40 @@ export async function sendInteraction(site, kind, targetNoteId, authorUri) {
 }
 
 // Notifications inbox: new followers + replies/likes/boosts on this site's posts.
-export function getNotifications(slug, limit) {
+export function getNotifications(slug, limit, { unreadOnly = false } = {}) {
   // Per-source cap scales with the requested limit so Messages can page deep
   // (Load more). Bounded so a huge offset can't ask for unbounded rows.
-  const L = Math.min(1000, Math.max(80, limit || 60));
+  const markers = messageThreadReadMarkers(slug);
+  const seen = unreadOnly ? notificationsSeenAt(slug) : 0;
+  // Lees achter de nieuwste berichten door wanneer ze al per gesprek gelezen zijn.
+  const L = unreadOnly && markers.size ? 1000 : Math.min(1000, Math.max(80, limit || 60));
   const out = [];
+  function add(item) {
+    const marker = markers.size && markers.get(threadKey(item));
+    const stamp = _msgTs(item);
+    if (marker && (stamp < marker.seen_at || stamp === marker.seen_at && messageSequence(item) <= marker.seen_id)) {
+      item.readInThread = true;
+    }
+    if (!unreadOnly || !item.readInThread && stamp > seen) out.push(item);
+  }
   try {
     for (const f of db.prepare('SELECT actor_uri, created_at FROM ap_followers WHERE slug = ? ORDER BY created_at DESC LIMIT ?').all(slug, L)) {
-      out.push({ type: 'follow', handle: deriveHandle(f.actor_uri), url: f.actor_uri, created_at: f.created_at });
+      add({ type: 'follow', handle: deriveHandle(f.actor_uri), url: f.actor_uri, created_at: f.created_at });
     }
   } catch { /* ignore */ }
   try {
+    // Een lokaal bezorgd eigen antwoord kan ook als interactie terugkomen.
+    // Het staat al als verzonden bericht in de outbox.
+    const self = actorId((process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, ''), slug);
     const rows = db.prepare(`
-      SELECT i.id AS interaction_id, i.kind, i.actor_uri, i.actor_name, i.actor_handle, i.actor_url, i.actor_icon, i.content, i.created_at, i.published, i.visibility,
-             i.emoji_json, i.actor_emoji_json, i.media_json, i.quote_json, i.embed_json,
-             p.slug AS post_slug, p.title AS post_title
+      SELECT i.id AS interaction_id, i.kind, i.actor_uri, i.actor_handle, i.created_at, p.slug AS post_slug
+             ${unreadOnly ? '' : ', i.actor_name, i.actor_url, i.actor_icon, i.content, i.published, i.visibility, i.emoji_json, i.actor_emoji_json, i.media_json, i.quote_json, i.embed_json, p.title AS post_title'}
       FROM ap_interactions i LEFT JOIN posts p ON p.id = i.post_id
       WHERE p.site_id = (SELECT id FROM sites WHERE slug = ?)
-      ORDER BY i.created_at DESC LIMIT ?
-    `).all(slug, L);
-    for (const r of rows) out.push({
+        AND (i.kind <> 'reply' OR i.actor_uri <> ?)
+      ORDER BY i.created_at DESC, i.id DESC LIMIT ?
+    `).all(slug, self, L);
+    for (const r of rows) add({
       type: r.kind, name: r.actor_name, handle: r.actor_handle, url: r.actor_url, icon: r.actor_icon,
       // Waar een antwoord uit de draad heen moet: het id is de parent voor
       // deliverReply, de uri het adres voor een direct bericht.
@@ -4258,7 +4296,8 @@ export function getNotifications(slug, limit) {
     });
   } catch { /* ignore */ }
   try {
-    for (const r of db.prepare('SELECT actor_uri, actor_name, actor_handle, actor_icon, content, objects, created_at FROM ap_reports WHERE slug = ? ORDER BY created_at DESC LIMIT ?').all(slug, L)) {
+    for (const r of db.prepare(`SELECT created_at ${unreadOnly ? '' : ', actor_uri, actor_name, actor_handle, actor_icon, content, objects'}
+      FROM ap_reports WHERE slug = ? ORDER BY created_at DESC LIMIT ?`).all(slug, L)) {
       // The reported objects: our own notes resolve to post links so the owner
       // sees WHICH post the report is about; other URIs (e.g. the actor itself)
       // are skipped — the report row already names the account.
@@ -4271,14 +4310,14 @@ export function getNotifications(slug, limit) {
           if (p) about.push({ slug: p.slug, title: p.title || p.slug });
         }
       } catch { /* malformed objects json → no links */ }
-      out.push({ type: 'report', name: r.actor_name, handle: r.actor_handle, url: r.actor_uri, icon: r.actor_icon, content: r.content, objects: about, created_at: r.created_at });
+      add({ type: 'report', name: r.actor_name, handle: r.actor_handle, url: r.actor_uri, icon: r.actor_icon, content: r.content, objects: about, created_at: r.created_at });
     }
   } catch { /* ignore */ }
   try {
-    for (const r of db.prepare(`SELECT object_uri, note_url, actor_uri, actor_name, actor_handle, actor_icon, actor_url, content, wave, help_request, created_at, published,
-                                       emoji_json, actor_emoji_json, media_json, quote_json, embed_json
-                                FROM ap_mentions WHERE slug = ? ORDER BY created_at DESC LIMIT ?`).all(slug, L)) {
-      out.push({ type: 'mention', name: r.actor_name, handle: r.actor_handle, url: r.actor_url || r.actor_uri, icon: r.actor_icon, content: stripLeadingMentions(r.content), note_url: r.note_url || r.object_uri, objectUri: r.object_uri, wave: r.wave ? 1 : 0, help_request: r.help_request ? 1 : 0, actorUri: r.actor_uri, created_at: r.created_at, published: r.published,
+    for (const r of db.prepare(`SELECT id, actor_uri, actor_handle, created_at
+      ${unreadOnly ? '' : ', object_uri, note_url, actor_name, actor_icon, actor_url, content, wave, help_request, published, emoji_json, actor_emoji_json, media_json, quote_json, embed_json'}
+      FROM ap_mentions WHERE slug = ? ORDER BY created_at DESC, id DESC LIMIT ?`).all(slug, L)) {
+      add({ type: 'mention', mentionId: r.id, name: r.actor_name, handle: r.actor_handle, url: r.actor_url || r.actor_uri, icon: r.actor_icon, content: stripLeadingMentions(r.content), note_url: r.note_url || r.object_uri, objectUri: r.object_uri, wave: r.wave ? 1 : 0, help_request: r.help_request ? 1 : 0, actorUri: r.actor_uri, created_at: r.created_at, published: r.published,
         // Same trimmings a Krant row has, so Berichten renders the post identically.
         emoji_json: r.emoji_json, actor_emoji_json: r.actor_emoji_json, media_json: r.media_json, quote_json: r.quote_json, embed_json: r.embed_json });
     }
@@ -4298,7 +4337,7 @@ export function getNotifications(slug, limit) {
         const view = ownPollView(p);
         if (!view) continue;
         let endTime = null; try { endTime = JSON.parse(p.poll_json).endTime; } catch { /* keep null */ }
-        out.push({ type: 'poll_done', post_slug: p.slug, post_title: p.title, poll: view, created_at: endTime || null });
+        add({ type: 'poll_done', post_slug: p.slug, post_title: p.title, poll: view, created_at: endTime || null });
       }
     }
   } catch { /* ignore */ }
@@ -4699,5 +4738,5 @@ export default {
   sendMaybe304, etagFor, onGuardian, wakeGuardian, onGuardianshipEvent, proposeGate, getReplyUris, getThread, getObject, filterThreadToCircle, gateAttachments, stripEmojiTags, actorObject, previewObject, quoteObject, markNotificationsSeen, countUnseenNotifications, hasPlayableAudio,
   linkifyBody, bakePostContent, bakePostContentWithMentions, listFollowers, removeFollower, listConnections,
   noteVisibility, belongsInTimeline, playerUrlFor, isRejectedObject, rejectInteraction, interactionReportTarget,
-  getMessages, notificationsSeenAt, ingestOutboxActivity, c2sVisibility, actorDisplay, buildActorRef, prefersEnriched, selfAuthor, getReplyMessages, onNews, wakeNews,
+  getMessages, notificationsSeenAt, markMessageThreadRead, ingestOutboxActivity, c2sVisibility, actorDisplay, buildActorRef, prefersEnriched, selfAuthor, getReplyMessages, onNews, wakeNews,
 };

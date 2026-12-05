@@ -5,7 +5,7 @@
            // stuurde is nooit ongelezen (shaer-evoq): een draad waarin alleen jij
            // iets toevoegde heeft niets nieuws voor je.
            var _tnew = (n.messages || []).some(function (m) {
-             return m.type !== 'sent' && m.created_at && Date.parse(m.created_at) > _tseen;
+             return m.type !== 'sent' && !m.readInThread && Date.parse(m.created_at) > _tseen;
            });
            var _tpeople = n.people || [];
            var _peer = n.contact || _tpeople[0] || {};
@@ -78,6 +78,8 @@
                       { name: 'interaction_id', value: _rt.interactionId || '' },
                       { name: 'post_slug', value: _rt.postSlug || '' },
                       { name: 'to', value: _rt.actorUri || '' },
+                      { name: 'message_type', value: _rt.messageId ? _rt.messageType : '' },
+                      { name: 'message_id', value: _rt.messageId || '' },
                     ],
                     placeholder: t('fedi.reply_ph'),
                     submitLabel: t('fedi.reply'),
@@ -123,7 +125,7 @@
            var _seen = (typeof seen !== 'undefined' && seen) ? seen : 0;
            var _t = n.type === 'announce' ? 'boost' : n.type; // reply|mention|report|like|boost|follow|sent
            // Je eigen bericht is nooit ongelezen (shaer-evoq).
-           var _new = _t !== 'sent' && Date.parse(n.created_at) > _seen;
+           var _new = _t !== 'sent' && !n.readInThread && Date.parse(n.created_at) > _seen;
            var _who = n.name || n.handle || '';
            var _priv0 = (n.visibility === 'followers' || n.visibility === 'direct');
            // Emmers: Activiteit = likes/boosts/follows/polls, Moderatie =

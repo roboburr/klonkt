@@ -131,13 +131,17 @@
   .msg-thread-post { display: inline-flex; align-items: center; gap: .3rem; font-size: .85em;
     justify-self: start; min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
   .msg-thread-post svg { width: 13px; height: 13px; flex: none; }
-  .msg-thread-msgs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .4rem; }
+  .msg-thread-msgs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .4rem;
+    --msg-bubble: color-mix(in srgb, var(--paper-2) 89%, var(--ink));
+    --msg-bubble-rule: color-mix(in srgb, var(--paper-2) 75%, var(--ink)); }
   .msg-sub { display: grid; grid-template-columns: auto minmax(0, 1fr);
     align-self: flex-start; align-items: start; gap: 0 .45rem;
     box-sizing: border-box; max-inline-size: min(94%, 38rem); min-inline-size: 0;
-    padding: .45rem .4rem .3rem .55rem; border-radius: .65rem; background: var(--paper-2); }
-  .msg-sub.msg-sent { align-self: flex-end; grid-template-columns: minmax(0, 1fr) auto; border: 0;
-    background: color-mix(in srgb, var(--accent) 10%, var(--paper-2)); }
+    padding: .45rem .4rem .3rem .55rem; border-radius: .65rem;
+    background: var(--msg-bubble); border: 1px solid var(--msg-bubble-rule); }
+  .msg-sub.msg-sent { align-self: flex-end; grid-template-columns: minmax(0, 1fr) auto;
+    background: color-mix(in srgb, var(--accent) 12%, var(--msg-bubble));
+    border-color: color-mix(in srgb, var(--accent) 20%, var(--msg-bubble-rule)); }
   .msg-sub.msg-sent > .msg-av { grid-column: 2; grid-row: 1; }
   .msg-sub.msg-sent > .msg-body { grid-column: 1; grid-row: 1; }
   .msg-thread .msg-thread-avatar { flex-basis: 2rem; width: 2rem; height: 2rem; }

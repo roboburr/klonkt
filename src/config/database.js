@@ -1207,6 +1207,14 @@ function feedStateTriggers() {
         at DATETIME DEFAULT CURRENT_TIMESTAMP,
         PRIMARY KEY (slug, other)
       );
+      -- Berichten op het web groepeert ook per post en sorteert op ontvangsttijd.
+      CREATE TABLE IF NOT EXISTS ap_thread_read_markers (
+        slug TEXT NOT NULL,
+        thread_key TEXT NOT NULL,
+        seen_at INTEGER NOT NULL,
+        seen_id INTEGER NOT NULL,
+        PRIMARY KEY (slug, thread_key)
+      );
       CREATE TABLE IF NOT EXISTS ap_feed_state (
         slug TEXT NOT NULL,
         object_uri TEXT NOT NULL,
