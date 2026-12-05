@@ -1,5 +1,6 @@
-<link rel="stylesheet" href="/assets/css/fediverse-dashboard.css?v=<%= assetVersion || '9' %>">
 <nav class="fd-jumps" aria-label="Op deze pagina"><a href="#krant">Krant</a><a href="#connect">Connect</a><a href="#berichten">Berichten</a></nav>
+<%# Na het eerste inhoudselement houden, zodat de HTMX-parser de stylesheet in de body laat. %>
+<link rel="stylesheet" href="/assets/css/fediverse-dashboard.css?v=<%= assetVersion || '9' %>">
 <div class="fd-layout" data-live-view="fediverse-dashboard" data-live-site="<%= site?.slug || '' %>">
   <aside id="connect" class="fd-network" tabindex="0" aria-label="Connect">
     <%- include('../partials/dashboard-contacts') %>

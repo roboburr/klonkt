@@ -101,10 +101,10 @@ const _canPost     = !_papManagement && user && (typeof canMutate === 'undefined
       <% } %>
 
       <% if (_fedi) { %>
-        <a class="nav-link" href="<%= _dashboard ? '#krant' : _fediUrl %>"
+        <a class="nav-btn" href="<%= _dashboard ? '#krant' : _fediUrl %>"
+           aria-label="<%= t('nav.fediverse') %>" title="<%= t('nav.fediverse') %>"
            <% if (!_dashboard) { %>hx-get="<%= _fediUrl %>?partial=1" hx-target="#pcms-main" hx-swap="innerHTML" hx-push-url="<%= _fediUrl %>" hx-indicator="#pcms-loading"<% } %>>
-          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4m0-11-6.8 4"/></svg>
-          <span class="nav-label"><%= t('nav.fediverse') %></span>
+          <img src="/assets/img/fediverse.svg" width="22" height="22" alt="">
         </a>
         <%- include('./direct-message-bell', { messageBellOob: false }) %>
       <% } %>

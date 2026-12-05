@@ -296,31 +296,35 @@ test('antwoorden kunnen alleen naar een opgeslagen bericht van de beheerde site'
 
 test('Fediverse en Connect staan in de navigatie en alleen nieuwe privéberichten activeren de bel', async () => {
   const owner = ap.actorId(process.env.PUBLIC_BASE_URL, 'owner');
+  const sender = ap.actorId(process.env.PUBLIC_BASE_URL, 'nav-test-sender');
   const addMention = (name, to) => ap.handleInbox({
     body: {
-      type: 'Create', actor,
+      type: 'Create', actor: sender,
       object: {
-        type: 'Note', id: actor + '/' + name, attributedTo: actor, to, content: name,
+        type: 'Note', id: sender + '/' + name, attributedTo: sender, to, content: name,
         tag: [{ type: 'Mention', href: owner, name: '@owner@dashboard.example' }],
       },
     },
-  }, 'owner', { id: actor, preferredUsername: 'peer' });
+  }, 'owner', { id: sender, preferredUsername: 'nav-test-sender' });
   const dashboard = () => get('/news/preview').then(response => response.text());
   const messages = () => get('/news/preview', 'owner', {
     'HX-Request': 'true', 'HX-Target': 'fd-message-pane',
   }).then(response => response.text());
   const bell = html => html.match(/<span id="nav-direct-messages"[^>]*>\s*<span[^>]*>/)?.[0];
   const visibility = name => db.prepare('SELECT visibility FROM ap_mentions WHERE slug = ? AND object_uri = ?')
-    .get('owner', actor + '/' + name)?.visibility;
+    .get('owner', sender + '/' + name)?.visibility;
 
   assert.equal(await addMention('openbare-vermelding', ['https://www.w3.org/ns/activitystreams#Public']), 202);
   assert.equal(visibility('openbare-vermelding'), 'public');
   const connect = await (await get('/connect')).text();
   const nav = connect.match(/<nav class="top-nav top-nav-desktop"[\s\S]*?<\/nav>/)?.[0];
-  assert.match(nav, /<a class="nav-link" href="\/news\/preview"[\s\S]*?<span class="nav-label">Fediverse<\/span>/);
+  assert.match(nav, /<a class="nav-btn" href="\/news\/preview"\s+aria-label="Fediverse"[^>]*>\s*<img src="\/assets\/img\/fediverse\.svg"[^>]*>\s*<\/a>/);
   assert.match(nav, /class="user-dropdown"[\s\S]*?<a href="\/connect" role="menuitem" class="udi"/);
   assert.doesNotMatch(nav, /href="\/notifications"/);
   assert.doesNotMatch(bell(nav), /is-unread/);
+  const partial = await get('/news/preview', 'owner', { 'HX-Request': 'true', 'HX-Target': 'pcms-main' });
+  assert.match(JSON.parse(partial.headers.get('HX-Trigger-After-Settle')).pcmsNav.bodyClass, /\bon-fedi-desktop\b/);
+  assert.match(await partial.text(), /<nav class="fd-jumps"[^>]*>[^\n]*<\/nav>\s*<link rel="stylesheet" href="\/assets\/css\/fediverse-dashboard\.css/);
 
   assert.equal(await addMention('direct-bericht', [owner]), 202);
   assert.equal(visibility('direct-bericht'), 'direct');
@@ -329,7 +333,7 @@ test('Fediverse en Connect staan in de navigatie en alleen nieuwe privéberichte
   assert.match(html, /id="msg-newest">Nieuwste<\/div>\s*<ul[^>]+id="msg-list"/);
   assert.match(bell(await messages()), /hx-swap-oob="innerHTML"[\s\S]*is-unread/);
 
-  const received = ap.getNotifications('owner', 100).find(message => message.objectUri === actor + '/direct-bericht');
+  const received = ap.getNotifications('owner', 100).find(message => message.objectUri === sender + '/direct-bericht');
   assert.ok(received);
   ap.markMessageThreadRead('owner', received);
   assert.doesNotMatch(bell(await messages()), /is-unread/);
