@@ -69,6 +69,8 @@ test('een gesprek begint ingeklapt, en de knop zegt dat', async () => {
   const html = await render(draad());
   assert.match(html, /class="msg-item msg-thread is-collapsed/);
   assert.match(html, /class="msg-thread-who" aria-expanded="false"/);
+  assert.match(html, /aria-controls="msg-thread-k1"/);
+  assert.match(html, /class="msg-thread-msgs" id="msg-thread-k1"/);
 });
 
 test('ontvangen berichten zijn ongelezen zolang er geen leesmoment is', async () => {
@@ -76,6 +78,7 @@ test('ontvangen berichten zijn ongelezen zolang er geen leesmoment is', async ()
   d.messages.push({ type: 'sent', name: 'EIGEN', created_at: '2026-08-25T10:30:00Z' });
   const html = await render(d);
   assert.match(html, /class="msg-item msg-thread is-collapsed is-new"/);
+  assert.match(html, /class="msg-thread-unread">msg.thread_unread<\/p>/);
   assert.equal((html.match(/class="msg-sub msg-mention is-new"/g) || []).length, 3);
   assert.doesNotMatch(html, /class="msg-sub msg-sent is-new"/);
 });
@@ -107,5 +110,21 @@ test('een draad waarin alleen jij iets toevoegde, is niet nieuw', async () => {
     ],
   });
   const html = await ejs.renderFile(partial, { ...helpers, n: d, seen: Date.parse('2026-08-25T10:00:00Z') });
+  assert.doesNotMatch(html, /class="msg-thread-unread"/);
   assert.doesNotMatch(html.slice(0, html.indexOf('>')), /is-new/);
+});
+
+test('de gesprekskop, ontvangen berichten en eigen berichten tonen hun eigen avatar', async () => {
+  const d = draad({
+    people: [{ name: 'Anna', handle: '@anna@voorbeeld.nl', icon: '/media/anna.png' }],
+    messages: [
+      { type: 'mention', name: 'Anna', handle: '@anna@voorbeeld.nl', created_at: '2026-08-25T09:00:00Z' },
+      { type: 'sent', created_at: '2026-08-25T10:30:00Z' },
+    ],
+  });
+  const html = await ejs.renderFile(partial, { ...helpers, n: d, site: { profile_photo: '/media/ik.png' } });
+  assert.match(html, /class="msg-av msg-thread-avatar"[^>]*>\s*<img src="\/media\/anna.png"/);
+  assert.match(html, /class="msg-thread-handle">@anna@voorbeeld.nl<\/small>/);
+  assert.match(html, /class="msg-sub msg-sent"[^>]*>\s*<span[^>]*>\s*<img src="\/media\/ik.png"/);
+  assert.match(html, /class="msg-sub msg-mention is-new"[^>]*>\s*<span[^>]*>\s*<img src="\/media\/anna.png"/);
 });

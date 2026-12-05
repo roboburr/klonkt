@@ -63,6 +63,8 @@ test('alleen de sitebeheerder ziet de echte krant, connecties en privéberichten
   assert.match(contacts, /<\/a>\s*<small class="fd-handle">@peer<wbr>@dashboard\.example<\/small>/);
   const photo = new URL(avatarSrc.replaceAll('&amp;', '&'), base);
   assert.equal(photo.searchParams.get('u'), avatarUrl);
+  const threadAvatarSrc = html.match(/class="msg-av msg-thread-avatar"[^>]*>\s*<img src="([^"]+)"/)?.[1];
+  assert.equal(new URL(threadAvatarSrc.replaceAll('&amp;', '&'), base).searchParams.get('u'), avatarUrl);
   assert.ok(THUMB_SIZES.has(Number(photo.pathname.match(/^\/img\/a\/(\d+)$/)?.[1])), 'de beeldproxy ondersteunt deze maat');
   for(const needle of ['Drukproef','Vraag uit het atelier','Peer Studio','Nieuw privébericht','news messages reply-editor feed-photos']) assert.ok(html.includes(needle),needle);
   assert.match(html, /data-msg-compose=/);

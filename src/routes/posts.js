@@ -1026,8 +1026,22 @@ router.post('/authorize_interaction', requireSiteManager, (req, res) => {
 // The old /fediverse (manage) and /notifications pages redirect here.
 function inboxPageData(site, offset, limit = FEED_PAGE) {
   const page = gateEmbeds(site, site ? ActivityPubService.getMessages(site.slug, limit + 1, offset) : []);
+  const items = page.slice(0, limit);
+  const profiles = new Map(site ? ActivityPubService.listConnections(site.slug).map(person => [person.actor_uri, person]) : []);
+  for (const thread of items) {
+    if (thread.type !== 'thread' || thread.people.length > 1) continue;
+    const cached = profiles.get(thread.replyTo.actorUri);
+    if (!cached) continue;
+    const person = thread.people[0] || {};
+    if (person.icon && person.handle) continue;
+    thread.contact = {
+      name: person.name || cached.name,
+      handle: person.handle || cached.handle,
+      icon: person.icon || cached.icon,
+    };
+  }
   return {
-    items: page.slice(0, limit), hasMore: page.length > limit, nextOffset: offset + limit,
+    items, hasMore: page.length > limit, nextOffset: offset + limit,
     seenAt: site ? ActivityPubService.notificationsSeenAt(site.slug) : 0,
   };
 }
