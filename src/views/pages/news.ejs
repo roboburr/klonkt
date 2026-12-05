@@ -35,9 +35,12 @@
     .tl-desktop-preview { margin-left: auto; color: var(--ink-soft); font-size: .85rem; }
     @media (max-width: 899px) { .tl-desktop-preview { display: none; } }
     .tl-titlebar { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
-    .tl-boost-by { display: flex; align-items: center; gap: .35rem; font-size: .8rem; color: var(--ink-soft); margin: 0 0 .45rem .2rem; }
+    .tl-post-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem .75rem; margin-block-end: .4rem;
+      font-family: var(--font-ui); color: var(--ink-soft); overflow-wrap: anywhere; }
+    .tl-boost-by { display: inline-flex; align-items: center; gap: .35rem; min-inline-size: 0; font-size: .8rem; }
     .tl-boost-by svg { color: #16a34a; flex: 0 0 auto; }
     .tl-boost-by strong { color: var(--ink); font-weight: 600; }
+    .tl-time { margin-inline-start: auto; max-inline-size: 100%; text-align: end; font-size: .78rem; }
     .tl-paste-btn { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 38px; height: 38px;
       border: 1px solid var(--rule); border-radius: 999px; background: var(--paper-2); color: var(--ink-soft); cursor: pointer; transition: color .15s, border-color .15s, background .15s; }
     .tl-paste-btn:hover { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 50%, transparent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
@@ -104,7 +107,6 @@
   .tl-author { font-weight: 700; color: var(--ink, inherit); text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .tl-author:hover { text-decoration: underline; }
   .tl-handle { color: var(--ink-soft, #888); font-size: .82rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .tl-time { color: var(--ink-soft, #999); font-size: .78rem; flex: 0 0 auto; align-self: flex-start; white-space: nowrap; }
 
   /* .tl-content, .tl-quote* and .tl-media* now live in partials/shared-styles,
      next to partials/note-body: the markup is shared with Berichten and the

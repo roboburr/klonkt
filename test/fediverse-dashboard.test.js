@@ -120,13 +120,35 @@ test('Connect en Berichten krijgen afgeschermde HTMX-fragmenten', async () => {
   }
 });
 
-test('Alle posts onder Connect opent de volledige krant vanuit een contactfilter', async () => {
+test('Connect opent de volledige krant en de lijst met blokkeringen vanuit de kop', async () => {
   const search = new URLSearchParams({ actor, filter: 'audio', q: 'Opname', offset: '72' });
   const html = await (await get('/news/preview?' + search)).text();
-  const url = html.match(/<h2>Connect<\/h2>\s*<a[^>]* href="([^"]+)"[^>]*>Alle posts<\/a>/)?.[1];
+  const actions = html.match(/<h2>Connect<\/h2>\s*<div class="fd-connect-actions">([\s\S]*?)<\/div>/)?.[1];
+  const url = actions?.match(/<a[^>]* href="([^"]+)"[^>]*>Alle posts<\/a>/)?.[1];
   assert.equal(url, '/news/preview');
   const feed = await (await get(url, 'owner', { 'HX-Request': 'true', 'HX-Target': 'reader-feed' })).text();
   for (const post of ['Opname', 'Film', 'Drukproef']) assert.ok(feed.includes(post), post);
+  assert.match(actions, /class="fd-connect-blocking" href="\/blocking"[\s\S]*<span>Blokkeringen<\/span>/);
+  const blocks = await (await get('/blocking')).text();
+  assert.match(blocks, /<h1 class="bl-title">Blokkeringen<\/h1>/);
+  assert.match(blocks, /class="bl-back" href="\/news\/preview\?panel=connect"/);
+  const back = await (await get('/news/preview?panel=connect')).text();
+  assert.match(back, /class="fd-layout" data-fd-start="connect"/);
+  assert.match(back, /href="#connect" aria-current="location"/);
+});
+
+test('Krant-posts tonen datum en tijd boven de auteur, samen met een eventuele boost', async () => {
+  db.prepare('UPDATE ap_timeline SET reblog_name = ? WHERE id = ? AND slug = ?')
+    .run('Iemand die boost', actor + '/sound', 'owner');
+  for (const path of ['/news/preview', '/news']) {
+    const html = await (await get(path)).text();
+    const rows = [...html.matchAll(/<div class="tl-post-meta">([\s\S]*?)<\/div>\s*<div class="tl-head">/g)]
+      .map(match => match[1]);
+    assert.equal(rows.length, 3);
+    for (const row of rows) assert.match(row, /<time class="tl-time">[^<]+<\/time>/);
+    assert.equal(rows.filter(row => row.includes('tl-boost-by')).length, 1);
+    assert.match(rows.find(row => row.includes('tl-boost-by')), /Iemand die boost[\s\S]*<time class="tl-time">/);
+  }
 });
 
 test('privébericht vanuit het dashboard komt met de juiste ontvanger in de outbox',async()=>{

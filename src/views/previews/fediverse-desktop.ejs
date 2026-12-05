@@ -1,7 +1,7 @@
-<% const firstSection = messageSuccess || messageError ? 'berichten' : 'krant'; %>
+<% const firstSection = messageSuccess || messageError ? 'berichten' : (locals.dashboardSection || 'krant'); %>
 <nav class="fd-jumps" aria-label="<%= t('nav.fediverse') %>">
   <a href="#krant"<% if (firstSection === 'krant') { %> aria-current="location"<% } %>><%= t('tl.tab_feed') %></a>
-  <a href="#connect"><%= t('tl.tab_connect') %></a>
+  <a href="#connect"<% if (firstSection === 'connect') { %> aria-current="location"<% } %>><%= t('tl.tab_connect') %></a>
   <a href="#berichten"<% if (firstSection === 'berichten') { %> aria-current="location"<% } %>><%= t('msg.title') %><span class="fd-jump-unread nav-dm-label"><%= t('nav.dm_new') %></span></a>
 </nav>
 <%# Een open tabblad met een oudere shell heeft de stylesheet nog niet geladen. %>
@@ -10,9 +10,8 @@
 <% } %>
 <div class="fd-layout" data-fd-start="<%= firstSection %>"
      data-live-view="fediverse-dashboard" data-live-site="<%= site?.slug || '' %>">
-  <aside id="connect" class="fd-network" tabindex="0" aria-label="Connect" data-fd-inactive>
+  <aside id="connect" class="fd-network" tabindex="0" aria-label="Connect"<% if (firstSection !== 'connect') { %> data-fd-inactive<% } %>>
     <%- include('../partials/dashboard-contacts') %>
-    <a class="fd-block" href="<%= moreBase %>/blocking"><%= t('blk.title') %> ↗</a>
   </aside>
   <div class="fd-divider" data-fd-divider="left" role="separator" aria-orientation="vertical" aria-label="<%= t('tl.resize_connect') %>" aria-controls="connect krant" tabindex="0"></div>
   <section id="krant" tabindex="0" aria-label="Krant"<% if (firstSection !== 'krant') { %> data-fd-inactive<% } %>><%- include('../pages/news') %></section>

@@ -1471,6 +1471,7 @@ router.get('/news/preview', requireSiteManager, (req, res) => {
   if (site) ActivityPubService.refreshStaleDisplaysSoon(site.slug);
   return renderPage(req, res, 'previews/fediverse-desktop', {
     ...common, pageTitleKey: 'tl.title', bodyClass: 'on-special on-fedi-desktop',
+    dashboardSection: req.query.panel === 'connect' ? 'connect' : 'krant',
     pageJs: 'news messages reply-editor feed-photos fediverse-dashboard', mayReply: res.locals.mayReply,
   });
 });
@@ -1795,7 +1796,7 @@ router.get('/notifications', requireSiteManager, (req, res) => res.redirect(`${r
 router.get('/blocking', requireSiteManager, (req, res) => {
   const site = res.locals.site;
   const blocks = site ? ActivityPubService.listBlocks(site.slug) : [];
-  renderPage(req, res, 'pages/blocks', { pageTitle: 'Blokkeren', bodyClass: 'on-special', blocks, success: req.query.success || null, error: req.query.error || null });
+  renderPage(req, res, 'pages/blocks', { pageTitleKey: 'blk.list_title', bodyClass: 'on-special', blocks, success: req.query.success || null, error: req.query.error || null });
 });
 
 router.post('/blocking/add', requireSiteManager, async (req, res) => {
