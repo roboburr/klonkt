@@ -11,10 +11,11 @@ function _e(s) {
     .replace(/"/g, '&quot;');
 }
 
+const inPapManagement = !!locals.papManagement;
 const safeSite     = site || {};
 const safeUrlBase  = (typeof siteUrlBase !== 'undefined' && siteUrlBase) ? siteUrlBase : '';
 const safeAccent   = safeSite.accent && /^#[0-9a-fA-F]{6}$/.test(safeSite.accent) ? safeSite.accent : '#e8b04b';
-const lang         = safeSite.language || 'nl';
+const lang         = (inPapManagement && locals.lang) || safeSite.language || 'nl';
 const ogLocale     = safeSite.og_locale || (lang === 'nl' ? 'nl_NL' : (lang.length === 2 ? lang + '_' + lang.toUpperCase() : 'en_US'));
 const homePath     = safeUrlBase + '/';
 const isPostPage   = bodyClass && bodyClass.indexOf('on-post')    >= 0;
@@ -25,7 +26,7 @@ const isAdminPage  = bodyClass && bodyClass.indexOf('on-admin')   >= 0;
 // ── <title> via site.title_template ──────────────────────────────
 // Template: '{title} — {site}'. If pageTitle equals site.title (homepage) we
 // just use the site title alone, otherwise apply the template.
-const _siteTitle  = safeSite.title || 'Klonkt';
+const _siteTitle  = inPapManagement ? 'Klonkt-PAP' : (safeSite.title || 'Klonkt');
 const _rawTitle   = pageTitle || _siteTitle;
 const _tpl        = safeSite.title_template || '{title} — {site}';
 const _finalTitle = (_rawTitle === _siteTitle)
@@ -33,7 +34,7 @@ const _finalTitle = (_rawTitle === _siteTitle)
   : _tpl.replace('{title}', _rawTitle).replace('{site}', _siteTitle);
 
 // ── Robots: noindex on listing pages and on per-post override ─────
-let _shouldIndex = safeSite.robots_index !== 0;
+let _shouldIndex = !inPapManagement && safeSite.robots_index !== 0;
 if (typeof post !== 'undefined' && post && post.noindex) _shouldIndex = false;
 // Listing pages (search/tag/type/archive) shouldn't be indexed (dupe content)
 if (currentPath) {
@@ -129,10 +130,12 @@ if (typeof post !== 'undefined' && post && post.slug) {
 // Ophogen bij ELKE wijziging in assets/js/mod -- /assets wordt buiten
 // ontwikkeling een jaar gecachet, dus zonder bump bereikt een reparatie
 // iedereen behalve wie de fout al heeft.
-const MOD_V = 68;
+const MOD_V = 69;
 %><!DOCTYPE html>
 <html lang="<%- _e(lang) %>" data-palette="<%- _e((typeof palette !== 'undefined' && palette) ? palette : (safeSite.palette || 'klonkt')) %>">
 <head>
+<script defer src="/assets/js/live-views.js?v=1"></script>
+<%- include('partials/live-styles') %>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="color-scheme" content="dark light">
@@ -157,12 +160,14 @@ const MOD_V = 68;
 <% } %>
 
 <!-- PWA -->
+<% if (!inPapManagement) { %>
 <link rel="manifest" href="<%- _e(safeUrlBase + '/manifest.webmanifest') %>">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="<%- _e(_siteTitle.slice(0, 16)) %>">
 <link rel="apple-touch-icon" href="<%- _e(safeSite.profile_photo || '/favicon.ico') %>">
+<% } %>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=sf">
 <link rel="alternate icon" href="/favicon.ico?v=sf">
 
@@ -289,6 +294,11 @@ const _embedUrl = _postAudio
 <link rel="stylesheet" href="/assets/css/embed.css?v=9">
 
 <%- include('partials/shared-styles') %>
+<%- include('partials/form-styles') %>
+<% if (inPapManagement) { %>
+  <link rel="stylesheet" href="/assets/css/pap.css?v=5">
+  <% if (locals.isAdmin) { %><script defer src="/assets/js/pap-dashboard.js?v=1"></script><% } %>
+<% } %>
 
 <!-- v1 P55 — Inline the saved site accent. The base stylesheet only sets a
      fallback (#c2410c orange) and palette blocks don't define --accent at
@@ -347,7 +357,7 @@ const _embedUrl = _postAudio
 </script>
 
 <!-- HTMX — bundled locally from node_modules at boot, zero third-party requests -->
-<script src="/assets/js/htmx.min.js"></script>
+<% if (!inPapManagement) { %><script src="/assets/js/htmx.min.js"></script><% } %>
 
 <%# De cache-buster reikt ook tot wat de modules ONDERLING importeren (shaer-724).
     De bootstrap hangt ?v= aan elke module die hij zelf laadt, maar een import
@@ -374,7 +384,7 @@ const _embedUrl = _postAudio
 <% } %>
 </head>
 
-<body class="<%= bodyClass || 'on-home' %> has-bottom-tab" data-js="chrome<%= (typeof pageJs !== 'undefined' && pageJs) ? ' ' + pageJs : '' %>" data-feed-view="<%- _e(safeSite.feed_view_default === 'grid' ? 'grid' : (["timeline","auto"].indexOf(safeSite.feed_alt_view) >= 0 ? safeSite.feed_alt_view : "reader")) %>" data-feed-alt="<%- _e(["timeline","auto"].indexOf(safeSite.feed_alt_view) >= 0 ? safeSite.feed_alt_view : "reader") %>" data-reader-pages="<%- safeSite.reader_full_page ? 1 : 0 %>" data-grid-cols="3" data-site-base="<%- _e((typeof siteUrlBase !== 'undefined' && siteUrlBase) ? siteUrlBase : '') %>">
+<body class="<%= bodyClass || 'on-home' %><%= inPapManagement ? '' : ' has-bottom-tab' %>" data-js="chrome<%= (typeof pageJs !== 'undefined' && pageJs) ? ' ' + pageJs : '' %>" data-feed-view="<%- _e(safeSite.feed_view_default === 'grid' ? 'grid' : (["timeline","auto"].indexOf(safeSite.feed_alt_view) >= 0 ? safeSite.feed_alt_view : "reader")) %>" data-feed-alt="<%- _e(["timeline","auto"].indexOf(safeSite.feed_alt_view) >= 0 ? safeSite.feed_alt_view : "reader") %>" data-reader-pages="<%- safeSite.reader_full_page ? 1 : 0 %>" data-grid-cols="3" data-site-base="<%- _e((typeof siteUrlBase !== 'undefined' && siteUrlBase) ? siteUrlBase : '') %>">
 
 <% if (typeof isViewer !== 'undefined' && isViewer) { %>
   <div class="viewer-banner" role="status">
@@ -409,13 +419,14 @@ const _embedUrl = _postAudio
     Back/forward wordt door onze popstate-listener gedaan, die de partial
     her-fetcht (incl. correcte OOB-chrome). Met hx-history-elt + htmx-history
     aan dumpte htmx de partial ongefilterd hier → dubbele kop. %>
-<main id="pcms-main" class="pcms-main">
+<main id="pcms-main" class="pcms-main<%= inPapManagement ? ' pap-main' : '' %>">
   <div id="pcms-loading" class="pcms-loading" aria-hidden="true"></div>
   <%- pageContent %>
 </main>
 
 <%- include('partials/footer') %>
 
+<% if (!inPapManagement) { %>
 <!-- Mobile bottom-tab navigation (auto-hidden ≥768px). Toont overal — óók op de
      hub-landing (zodat mobiel altijd Home/Zoek/Inloggen heeft) — behalve op de
      auth-focusschermen. -->
@@ -452,6 +463,7 @@ const _embedUrl = _postAudio
     navigator.serviceWorker.register('/sw.js').catch(() => {});
   }
 </script>
+<% } %>
 
 <!-- HTMX navigation: keep body class in sync with the swapped page.
      The server emits HX-Trigger-After-Settle: { pcmsNav: { bodyClass } } via

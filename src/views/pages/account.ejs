@@ -193,6 +193,24 @@
     </section>
   <% } %>
 
+  <% if (canMutate && typeof sentFollowRequests !== 'undefined' && sentFollowRequests.length) { %>
+    <section class="ax-card" id="sent-follow-requests">
+      <h2 class="ax-card-title"><%= t('tl.folreq_sent_title') %></h2>
+      <ul class="ax-oauth-list">
+        <% for (const request of sentFollowRequests) { %>
+          <li class="ax-oauth-item">
+            <strong><%= request.handle || request.name || request.actor_uri %></strong>
+            <form method="post" action="/account/sent-follow-requests/retract">
+              <input type="hidden" name="actor_uri" value="<%= request.actor_uri %>">
+              <input type="hidden" name="id" value="<%= request.follow_id %>">
+              <button type="submit" class="ax-btn ax-btn-danger"><%= t('tl.folreq_retract') %></button>
+            </form>
+          </li>
+        <% } %>
+      </ul>
+    </section>
+  <% } %>
+
   <%# ── PASSWORD ──────────────────────────────────────────── %>
   <%# In viewer mode there is no password section (nothing to change). %>
   <%# ── CONNECTED APPS (OAuth C2S) ─────────────────────────── %>

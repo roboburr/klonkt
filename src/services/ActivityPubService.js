@@ -20,6 +20,7 @@ import fs from 'fs';
 import path from 'path';
 import db, { NU_ISO, isoSql } from '../config/database.js';
 import { papEnabled } from '../config/features.js';
+import { papActorSuspended, papActorVisible, papFeedVisibilityChanged, papNoteSuspended, papSiteSuspended, papSiteVisible } from './PapAccounts.js';
 import HtmlSanitizerService from './HtmlSanitizerService.js';
 import AudioEmbedService from './AudioEmbedService.js';
 import EmbedResolver from './EmbedResolver.js';
@@ -27,7 +28,7 @@ import Push from './PushService.js';
 import { t as i18nT } from './i18n.js';
 import Blocklist from './BlocklistService.js';
 import * as Guardianship from './guardianship/index.js';
-import { PUBLIC, AP_CONTEXT, safeUrl, actorId, noteId, guessMediaType, normalizeTags, tagParts, hashtagTags, buildHashtagList, pagedCollection, PAGINA_GROOTTE, artiestUrl } from './ap-core.js';
+import { PUBLIC, AP_CONTEXT, safeUrl, actorId, noteId, canonicalLocalNoteId, guessMediaType, normalizeTags, tagParts, hashtagTags, buildHashtagList, pagedCollection, PAGINA_GROOTTE, artiestUrl } from './ap-core.js';
 // Stap 3 van de opsplitsing (shaer-drc): het transport -- de SSRF-poort, de
 // sleutels, HTTP Signatures, de bezorging met wachtrij en de ondertekende
 // GET -- woont in ap-transport.js. Hier her-geëxporteerd zodat elke bestaande
@@ -91,11 +92,11 @@ export {
 // wireFollowing krijgt onderaan zijn zes werktuigen.
 import {
   fwStmts, wireFollowing,
-  webfingerResolve, listFollowing, setAutoBoost,
+  webfingerResolve, listFollowing, listSentFollowRequests, retractFollowRequest, setAutoBoost,
   followActor, resolveRemoteActor, unfollowActor,
 } from './ap-following.js';
 export {
-  webfingerResolve, listFollowing, setAutoBoost,
+  webfingerResolve, listFollowing, listSentFollowRequests, retractFollowRequest, setAutoBoost,
   followActor, resolveRemoteActor, unfollowActor,
 };
 // Stap 8 (shaer-drc): de peilingen wonen in ap-polls.js. parsePoll,
@@ -113,7 +114,7 @@ export {
 };
 // Stap 9 (shaer-drc): de inbox woont in ap-inbox.js. De schakelkast krijgt
 // onderaan zijn vierendertig werktuigen via wireInbox.
-import { handleInbox, wireInbox } from './ap-inbox.js';
+import { handleInbox, plainModerationReason, storeModerationReport, wireInbox } from './ap-inbox.js';
 export { handleInbox };
 // Stap 10 (shaer-drc): de Cirkel woont in ap-cirkel.js. Geen wire: hij leest
 // alleen db.
@@ -216,7 +217,7 @@ export function sendMaybe304(req, res, obj, { cacheControl, contentType } = {}) 
 export function sendAP(res, obj, cacheControl) {
   res.type(AP_CONTENT_TYPE);
   // A per-caller (e.g. guardian-widened) view must not be publicly cached.
-  res.set('Cache-Control', cacheControl || 'public, max-age=120');
+  res.set('Cache-Control', cacheControl || (papEnabled() ? 'public, no-cache' : 'public, max-age=120'));
   res.send(JSON.stringify(obj));
 }
 
@@ -233,6 +234,40 @@ function pickLink(url, test) {
     if (href && test(mt)) return { href, mediaType: mt };
   }
   return null;
+}
+
+// Bewaar de volgorde en de speelbare links wanneer een bandje via federatie binnenkomt.
+function readMixtape(object) {
+  if (object?.type !== 'Mixtape' || typeof object.id !== 'string' || !safeUrl(object.id)
+      || !Array.isArray(object.orderedItems)) return null;
+  const text = (value) => typeof value === 'string' ? value.trim().slice(0, 1500) || undefined : undefined;
+  const orderedItems = [];
+  for (const track of object.orderedItems) {
+    if (track?.type !== 'Audio') continue;
+    const stream = pickLink(track.url, (mime) => /^audio\//i.test(mime))
+      || (typeof track.url === 'string' && (!track.mediaType || /^audio\//i.test(track.mediaType))
+        ? pickLink(track.url, () => true) : null);
+    if (!stream) continue;
+    orderedItems.push({
+      type: 'Audio', name: text(track.name), duration: text(track.duration),
+      mediaType: stream.mediaType || track.mediaType || 'audio/mpeg', url: stream.href,
+    });
+  }
+  if (!orderedItems.length) return null;
+  const credit = object.artist_credit?.[0];
+  const artist = text(credit?.credit) || text(credit?.artist?.name);
+  const image = pickLink(object.image?.url ?? object.image, () => true);
+  return {
+    type: 'Mixtape', id: safeUrl(object.id), name: text(object.name), duration: text(object.duration),
+    artist_credit: artist ? [{ credit: artist }] : undefined,
+    image: image ? { type: 'Image', url: image.href } : undefined,
+    orderedItems, totalItems: orderedItems.length,
+  };
+}
+
+function mixtapesFromNote(note) {
+  const attachments = Array.isArray(note.attachment) ? note.attachment : [note.attachment];
+  return attachments.map(readMixtape).filter(Boolean);
 }
 
 /**
@@ -285,23 +320,15 @@ export function contentWarning(o) {
 }
 
 export function timelineFields(o) {
-  // De hoes: een `image` op het object. Bij een Note alleen als terugval (daar
-  // is het de kaart-afbeelding van een player-post), bij een Audio altijd,
-  // want daar IS het de albumhoes.
-  const hoes = () => {
-    if (!o.image) return null;
-    const im = Array.isArray(o.image) ? o.image[0] : o.image;
-    const iu = safeUrl(typeof im === 'string' ? im : (im && im.url));
-    return iu ? { url: iu, type: (im && im.mediaType) || 'image/jpeg' } : null;
-  };
-
   if (o.type === 'Audio') {
     const geluid = pickLink(o.url, (mt) => /^audio\//i.test(mt));
     // De webpagina van de track. Zonder mediaType is dat de veilige aanname:
     // er een speler op zetten zou een HTML-pagina als geluid aanbieden.
     const pagina = pickLink(o.url, (mt) => /^text\/html/i.test(mt)) || pickLink(o.url, (mt) => !mt);
     const atts = [];
-    const h = hoes(); if (h) atts.push(h);              // eerst kijken, dan luisteren
+    const im = Array.isArray(o.image) ? o.image[0] : o.image;
+    const cover = safeUrl(typeof im === 'string' ? im : im?.url);
+    if (cover) atts.push({ url: cover, type: im?.mediaType || 'image/jpeg' });
     if (geluid) atts.push({ url: geluid.href, type: geluid.mediaType || 'audio/mpeg' });
     // Een Audio heeft geen `content`; de titel is wat er te lezen valt. Door de
     // sanitizer, want hij komt van een vreemde server.
@@ -320,7 +347,7 @@ export function timelineFields(o) {
   // antwoordpad zeggen eindelijk hetzelfde.
   if (o.type && o.type !== 'Note' && typeof o.name === 'string' && o.name.trim()) {
     const kop = `<p><strong>${HtmlSanitizerService.escape ? HtmlSanitizerService.escape(o.name) : o.name}</strong></p>`;
-    const atts = mediaFromNote(o);
+    const atts = noteMedia(o);
     const pagina = pickLink(o.url, (mt) => !mt || /html/i.test(mt));
     return {
       html: HtmlSanitizerService.sanitize(kop + (o.content || '')),
@@ -329,15 +356,8 @@ export function timelineFields(o) {
     };
   }
 
-  // Note / Question -- ongewijzigd gedrag.
-  const atts = (Array.isArray(o.attachment) ? o.attachment : [])
-    .map((a) => ({ url: safeUrl(a && a.url), type: (a && a.mediaType) || '' }))
-    .filter((m) => m.url);
-  if (!atts.some((m) => !m.type || /image/i.test(m.type))) {
-    const h = hoes(); if (h) atts.push(h);
-  }
   const pagina = pickLink(o.url, () => true);
-  return { html: HtmlSanitizerService.sanitize(o.content || ''), atts, url: pagina ? pagina.href : null };
+  return { html: HtmlSanitizerService.sanitize(o.content || ''), atts: noteMedia(o), url: pagina ? pagina.href : null };
 }
 
 /**
@@ -379,6 +399,9 @@ export function buildActor(base, site) {
     outbox: `${id}/outbox`,
     followers: `${id}/followers`,
     following: `${id}/following`,
+    // De eigenaar vindt hier eigen volgverzoeken die op een besluit wachten.
+    'shaer:followRequests': `${id}/follow-requests`,
+    'shaer:sentFollowRequests': `${id}/sent-follow-requests`,
     featured: `${id}/featured`,
     // AS2-kern `streams`: "supplementary Collections which may be of
     // interest" -- precies wat de playlist-lijst is (shaer-ayc, stap 2).
@@ -923,8 +946,9 @@ export function buildNote(base, site, post, opts = {}) {
 export function getReplyUris(base, postId) {
   const out = [];
   try {
-    for (const r of db.prepare("SELECT object_uri FROM ap_interactions WHERE kind = 'reply' AND post_id = ? AND object_uri != '' ORDER BY created_at").all(postId)) out.push(r.object_uri);
-    for (const r of db.prepare('SELECT id FROM ap_outbox WHERE post_id = ? ORDER BY rowid').all(postId)) out.push(`${base}/ap/notes/${r.id}`);
+    for (const r of db.prepare(`SELECT object_uri FROM ap_interactions i WHERE kind = 'reply' AND post_id = ? AND object_uri != ''
+      AND ${papActorVisible('i.actor_uri')} ORDER BY created_at`).all(postId)) out.push(r.object_uri);
+    for (const r of db.prepare(`SELECT id FROM ap_outbox o WHERE post_id = ? AND ${papSiteVisible('o.site_slug')} ORDER BY rowid`).all(postId)) out.push(`${base}/ap/notes/${r.id}`);
   } catch { /* non-fatal */ }
   return out;
 }
@@ -1574,6 +1598,7 @@ export function selfAuthor(base, site) {
 export function listConnections(slug) {
   const byUri = new Map();
   for (const f of listFollowing(slug)) {
+    if (f.status === 'pending') continue;
     byUri.set(f.actor_uri, {
       actor_uri: f.actor_uri, name: f.name || null, handle: f.handle || null,
       icon: f.icon || null, url: f.url || null, auto_boost: f.auto_boost ? 1 : 0,
@@ -1695,7 +1720,12 @@ export function setInteractionLiked(id, on) {
   db.prepare('UPDATE ap_interactions SET acted_like = ? WHERE id = ?').run(on ? 1 : 0, id);
 }
 
-const localPostExists = (id) => { try { return !!db.prepare('SELECT 1 FROM posts WHERE id = ?').get(id); } catch { return false; } };
+const localPostExists = (id) => {
+  try {
+    return !!db.prepare(`SELECT 1 FROM posts p WHERE id = ?
+      AND ${papSiteVisible('(SELECT slug FROM sites WHERE id = p.site_id)')}`).get(id);
+  } catch { return false; }
+};
 // Extract our local post id from a note URL, but only if it's ours (base match).
 // One host, two spellings (Barts WebFinger-les, 2-8): a URL the client hands
 // back may carry the punycoded host (every URL parser silently punycodes)
@@ -1717,6 +1747,12 @@ function postIdFromNoteUrl(url, base) {
   if (base) { const a = asciiOrigin(s); if (!a || a !== asciiOrigin(base)) return null; }
   const m = s.match(/\/ap\/notes\/([^/?#]+)/);
   return m ? decodeURIComponent(m[1]) : null;
+}
+
+function suspendedNoteUri(uri) {
+  if (!papEnabled()) return false;
+  const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
+  return papNoteSuspended(canonicalLocalNoteId(base, uri));
 }
 export function deriveHandle(actorUri) {
   try { const u = new URL(actorUri); const seg = u.pathname.split('/').filter(Boolean).pop() || ''; return `@${seg}@${u.host}`; } catch { return String(actorUri || ''); }
@@ -1765,9 +1801,15 @@ function findThreadTarget(inReplyTo, base) {
   const seg = postIdFromNoteUrl(inReplyTo, base); // our /ap/notes/<id> segment (if ours)
   if (seg && localPostExists(seg)) return { post_id: seg, parent_uri: inReplyTo };
   if (seg) {
-    try { const o = db.prepare('SELECT post_id FROM ap_outbox WHERE id = ?').get(seg); if (o && o.post_id) return { post_id: o.post_id, parent_uri: inReplyTo }; } catch { /* ignore */ }
+    try {
+      const o = db.prepare(`SELECT post_id FROM ap_outbox o WHERE id = ? AND ${papSiteVisible('o.site_slug')}`).get(seg);
+      if (o?.post_id && (!papEnabled() || localPostExists(o.post_id))) return { post_id: o.post_id, parent_uri: inReplyTo };
+    } catch { /* ignore */ }
   }
-  try { const row = db.prepare("SELECT post_id FROM ap_interactions WHERE object_uri = ? AND kind = 'reply' LIMIT 1").get(inReplyTo); if (row && row.post_id) return { post_id: row.post_id, parent_uri: inReplyTo }; } catch { /* ignore */ }
+  try {
+    const row = db.prepare(`SELECT post_id FROM ap_interactions i WHERE object_uri = ? AND kind = 'reply' AND ${papActorVisible('i.actor_uri')} LIMIT 1`).get(inReplyTo);
+    if (row?.post_id && (!papEnabled() || localPostExists(row.post_id))) return { post_id: row.post_id, parent_uri: inReplyTo };
+  } catch { /* ignore */ }
   return null;
 }
 
@@ -1892,7 +1934,7 @@ export function localMentionSlugs(tags, base) {
     if (!t || t.type !== 'Mention' || typeof t.href !== 'string') continue;
     if (!t.href.startsWith(base + '/ap/users/')) continue;
     const slug = slugFromActorUrl(t.href);
-    if (!slug || seen.has(slug)) continue; seen.add(slug);
+    if (!slug || seen.has(slug) || papSiteSuspended(slug)) continue; seen.add(slug);
     try { if (db.prepare('SELECT 1 FROM sites WHERE slug = ?').get(slug)) out.push(slug); } catch { /* ignore */ }
   }
   return out;
@@ -2491,7 +2533,7 @@ export function getSentNotes(base, site, limit = 60) {
 // Resolve one of our outbound reply Notes by id (for /ap/notes/:id fallback).
 export function getOutboxNote(base, id) {
   const row = iStmts().getO.get(id);
-  if (!row) return null;
+  if (!row || papSiteSuspended(row.site_slug)) return null;
   const site = db.prepare('SELECT * FROM sites WHERE slug = ?').get(row.site_slug);
   if (!site) return null;
   return buildReplyNote(base, site, row);
@@ -2700,7 +2742,7 @@ function localNoteObject(url, forSlug) {
   const post = db.prepare("SELECT * FROM posts WHERE id = ? AND status = 'published'").get(id);
   if (post) {
     const site = db.prepare('SELECT * FROM sites WHERE id = ?').get(post.site_id);
-    if (!site) return null;
+    if (!site || papSiteSuspended(site.slug)) return null;
     const nonPublic = post.fan_only || post.ap_visibility === 'friends' || post.ap_visibility === 'direct';
     if (nonPublic && (!forSlug || forSlug !== site.slug)) return null;
     return buildNote(base, site, post);
@@ -2709,7 +2751,7 @@ function localNoteObject(url, forSlug) {
 }
 // The own actor document, same shortcut, same reason.
 function localActorObject(uri) {
-  if (!isOwnUrl(uri)) return null;
+  if (!isOwnUrl(uri) || papActorSuspended(uri)) return null;
   const m = String(uri).match(/\/ap\/users\/([^/?#]+)/);
   const site = m ? db.prepare('SELECT * FROM sites WHERE slug = ?').get(decodeURIComponent(m[1])) : null;
   return site ? buildActor((process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, ''), site) : null;
@@ -2776,7 +2818,8 @@ function readerNote(o, actorUri, authorDoc, parentFallback = null) {
       const arr = Array.isArray(o.attachment) ? o.attachment : (o.attachment ? [o.attachment] : []);
       const out = arr.map((a) => ({ type: 'Document', mediaType: (a && a.mediaType) || undefined, url: safeUrl(a && a.url), name: (a && typeof a.name === 'string') ? a.name.slice(0, 1500) : undefined }))
         .filter((a) => a.url);
-      return out.length ? out.slice(0, 8) : undefined;
+      const attachments = [...mixtapesFromNote(o), ...out.slice(0, 8)];
+      return attachments.length ? attachments : undefined;
     })(),
     // FEP-9098: de custom emoji van het antwoord (":shortcode:" -> plaatje).
     // Zonder deze tags rendert een reply van een Mastodon-account zijn emoji
@@ -2806,9 +2849,15 @@ function readerNote(o, actorUri, authorDoc, parentFallback = null) {
  * een blokkade is onzichtbaar, ook als getal.
  */
 export async function getThread(slug, objectUri) {
+  if (suspendedNoteUri(objectUri)) return { notes: [], found: false, sourceStatus: 404 };
   const key = `${slug}|${objectUri}`;
   const hit = threadViewCache.get(key);
-  if (hit && Date.now() - hit.at < THREAD_VIEW_TTL_MS) return hit.out;
+  if (hit && Date.now() - hit.at < THREAD_VIEW_TTL_MS && !papFeedVisibilityChanged(slug, hit.cursor)) {
+    if (!papEnabled()) return hit.out;
+    if (papActorSuspended(hit.rootActor)) return { notes: [], found: false, sourceStatus: 404 };
+    return { ...hit.out, notes: hit.out.notes.filter((note) => !papActorSuspended(actorUriOf(note.attributedTo))) };
+  }
+  const cursor = papEnabled() ? feedCursor(slug) : null;
 
   // De status waarmee de BRON antwoordde op de note zelf. 401/403/404/410 is
   // een besluit van die server (niet gedeeld, of weg); alles daarbuiten -- ook
@@ -2817,6 +2866,8 @@ export async function getThread(slug, objectUri) {
   let sourceStatus = 0;
   const get = (u) => localNoteObject(u, slug) || signedGetJson(slug, u, (st) => { sourceStatus = st; });
   const note = await get(objectUri);
+  const rootActor = actorUriOf(note?.attributedTo);
+  if (papActorSuspended(rootActor)) return { notes: [], found: false, sourceStatus: 404 };
   const repliesRef = note && note.replies;
   let coll = null;
   if (typeof repliesRef === 'string') coll = await signedGetJson(slug, repliesRef);
@@ -2869,12 +2920,13 @@ export async function getThread(slug, objectUri) {
     .sort((a, b) => String(a.published || '').localeCompare(String(b.published || '')));
 
   const out = { notes, found: !!note, sourceStatus };
-  threadViewCache.set(key, { at: Date.now(), out });
+  threadViewCache.set(key, { at: Date.now(), out, rootActor, cursor });
   if (threadViewCache.size > THREAD_VIEW_CACHE_MAX) {
     const oldest = [...threadViewCache.entries()].sort((a, b) => a[1].at - b[1].at)[0];
     if (oldest) threadViewCache.delete(oldest[0]);
   }
-  return out;
+  if (papActorSuspended(rootActor)) return { notes: [], found: false, sourceStatus: 404 };
+  return papEnabled() ? { ...out, notes: notes.filter((note) => !papActorSuspended(actorUriOf(note.attributedTo))) } : out;
 }
 
 /**
@@ -2890,12 +2942,13 @@ export async function getThread(slug, objectUri) {
  * status als een bron die nee zegt -- een blokkade hoort onzichtbaar te zijn.
  */
 export async function getObject(slug, objectUri) {
+  if (suspendedNoteUri(objectUri)) return { note: null, found: false, sourceStatus: 404 };
   let sourceStatus = 0;
   const o = localNoteObject(objectUri, slug)
     || await signedGetJson(slug, objectUri, (st) => { sourceStatus = st; });
   if (!o || !o.id || !o.attributedTo) return { note: null, found: false, sourceStatus };
   const actorUri = actorUriOf(o.attributedTo);
-  if (!actorUri || isBlockedAny(actorUri)) return { note: null, found: false, sourceStatus: 404 };
+  if (!actorUri || isBlockedAny(actorUri) || papActorSuspended(actorUri)) return { note: null, found: false, sourceStatus: 404 };
   const author = localActorObject(actorUri) || await signedGetJson(slug, actorUri).catch(() => null);
   return { note: readerNote(o, actorUri, author), found: true, sourceStatus };
 }
@@ -3133,9 +3186,10 @@ async function fetchNoteAP(url) {
   } catch { /* unreachable */ }
   return null;
 }
-function mediaFromNote(note) {
+function noteMedia(note) {
   const atts = (Array.isArray(note.attachment) ? note.attachment : []).map((a) => {
     const m = { url: safeUrl(a && a.url), type: (a && a.mediaType) || '' };
+    if (typeof a?.name === 'string') m.name = a.name.slice(0, 1500);
     // A federated video may carry its poster as an AS2 icon (shaer-zowq).
     const iconUrl = a && a.icon && safeUrl(typeof a.icon === 'string' ? a.icon : a.icon.url);
     if (iconUrl && /^video\//i.test(m.type)) m.poster = iconUrl;
@@ -3146,7 +3200,12 @@ function mediaFromNote(note) {
     const iu = safeUrl(typeof im === 'string' ? im : (im && im.url));
     if (iu) atts.push({ url: iu, type: (im && im.mediaType) || 'image/jpeg' });
   }
-  return JSON.stringify(atts);
+  atts.push(...mixtapesFromNote(note).map((mixtape) => ({ mixtape })));
+  return atts;
+}
+
+function mediaFromNote(note) {
+  return JSON.stringify(noteMedia(note));
 }
 
 // FEP-044f, emit side. The mirror of extractQuoteUrl (ingest): when one of our
@@ -3332,6 +3391,7 @@ export function previewObject(embedJson, { playback = false } = {}) {
 export function quoteObject(quoteJson) {
   const q = timelineQuote(quoteJson);
   if (!q) return undefined;
+  if (papActorSuspended(q.author?.url) || suspendedNoteUri(q.url)) return undefined;
   const note = { type: 'Note', id: q.url, url: q.url };
   if (q.content) note.content = q.content;
   if (q.published) note.published = q.published;
@@ -4055,6 +4115,35 @@ export async function rejectGatedFollow(pending) {
   return { ok: true };
 }
 
+export function listOwnerFollowRequests(slug) {
+  if (Guardianship.listGuardians(slug).length) return [];
+  return Guardianship.follows.listForWard(slug).filter((request) => request.quorum === 'owner' && !papActorSuspended(request.follower_uri));
+}
+
+const claimOwnerFollowRequest = db.transaction((site, id, decision) => {
+  if (Guardianship.listGuardians(site.slug).length) return { status: 403, error: 'guardian_approval_required' };
+  const request = Guardianship.follows.getPending(id);
+  if (request?.ward_slug !== site.slug || request.quorum !== 'owner' || request.status !== 'pending' || papActorSuspended(request.follower_uri)) {
+    return { status: 404, error: 'follow_request_not_found' };
+  }
+  const owner = actorId((process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, ''), site.slug);
+  const { outcome } = Guardianship.follows.decide(id, owner, decision, [owner]);
+  return { request, outcome };
+});
+
+export async function decideOwnerFollowRequest(site, id, decision) {
+  if (typeof id !== 'string' || !id || !['approve', 'reject'].includes(decision)) {
+    return { status: 400, error: 'invalid_follow_decision' };
+  }
+  // Web en C2S claimen dezelfde aanvraag voordat federatie iets kan onderbreken.
+  const result = claimOwnerFollowRequest.immediate(site, id, decision);
+  if (result.error) return result;
+  if (result.outcome === 'approved') await acceptGatedFollow(result.request);
+  if (result.outcome === 'rejected') await rejectGatedFollow(result.request);
+  Guardianship.follows.remove(id);
+  return { status: 202 };
+}
+
 // ── Cross-instance follow-approval (FEP-633c §5.3, modelled on the guardian
 //    offer). Inbound: an Offer(Follow) forwarded by a ward to a guardian (leg
 //    2), or a guardian's Accept/Reject coming back to the ward (leg 4). ──────
@@ -4310,9 +4399,14 @@ export async function sendReport(site, { objectUri, actorUri, reason }) {
     else if (!targetActor) return { error: 'not_found' };
   }
   if (!targetActor || !/^https?:\/\//i.test(targetActor)) return { error: 'not_found' };
+  const { error } = await federateReport(site, base, targetActor, noteUri, reason);
+  return error ? { error } : { ok: true };
+}
+
+async function federateReport(site, base, targetActor, noteUri, reason) {
   const actor = await fetchActor(targetActor).catch(() => null);
   const inbox = actor && (actor.inbox || (actor.endpoints && actor.endpoints.sharedInbox)); // personal inbox → their moderators
-  if (!inbox) return { error: 'unreachable' };
+  if (!inbox) return { status: 502, error: 'unreachable' };
   const me = actorId(base, site.slug);
   const keys = getOrCreateKeys(site.slug);
   const object = [targetActor];
@@ -4326,8 +4420,43 @@ export async function sendReport(site, { objectUri, actorUri, reason }) {
     object, // [account, status?] — Mastodon's Flag shape
     to: [targetActor],
   };
-  deliverWithRetry(site.slug, inbox, flag, `${me}#main-key`, keys.private_pem);
-  return { ok: true };
+  const result = await deliverNowOrQueue(site.slug, inbox, flag, `${me}#main-key`, keys.private_pem);
+  if (result === 'cancelled') return { status: 403, error: 'account_suspended' };
+  return { status: 202, id: flag.id };
+}
+
+async function reportPost(site, uri, content) {
+  const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
+  const reporter = actorId(base, site.slug);
+  const reason = (content || '').slice(0, 16000);
+  const notFound = { status: 404, error: 'report_post_not_found' };
+  const ownPost = { status: 403, error: 'cannot_report_own_post' };
+  if (!asciiOrigin(uri)) return { status: 400, error: 'invalid_report' };
+
+  // Lokale posts komen meteen in dezelfde wachtrij als een gefedereerde Flag.
+  // Gebruik de auteur uit het bericht zelf en controleer eerst de leesrechten.
+  if (isOwnUrl(uri)) {
+    const id = canonicalLocalNoteId(base, uri);
+    if (!id) return notFound;
+    const post = db.prepare("SELECT * FROM posts WHERE id = ? AND status = 'published'").get(id);
+    if (!post) return notFound;
+    if (post.site_id === site.id) return ownPost;
+    const author = db.prepare('SELECT * FROM sites WHERE id = ?').get(post.site_id);
+    if (!author || papSiteSuspended(author.slug) || noteAudience(post) === 'direct'
+      || !mayReadNote(author, post, reporter)) return notFound;
+    storeModerationReport(author.slug, reporter, { preferredUsername: site.slug, name: site.title }, reason,
+      [actorId(base, author.slug), noteId(base, id)]);
+    return { status: 202 };
+  }
+
+  // Vraag een externe post op met de rechten van de melder, ook bij vriendenposts.
+  const note = await signedGetJson(site.slug, uri);
+  const noteUri = safeUrl(note?.id);
+  const author = safeUrl(actorUriOf(note?.attributedTo));
+  if (!asciiOrigin(noteUri) || isOwnUrl(noteUri) || !asciiOrigin(author)
+    || noteVisibility(note) === 'direct') return notFound;
+  if (isOwnUrl(author)) return author === reporter ? ownPost : notFound;
+  return federateReport(site, base, author, noteUri, escHtml(plainModerationReason(reason)));
 }
 
 export function isBlockedAny(actorUri) { return Blocklist.isBlockedAny(actorUri); }
@@ -4419,7 +4548,7 @@ Guardianship.wireDelivery({
  */
 function localActor(actorUri) {
   const slug = localSlugOf(actorUri);
-  if (!slug) return null;
+  if (!slug || papSiteSuspended(slug)) return null;
   const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
   const site = db.prepare('SELECT * FROM sites WHERE slug = ?').get(slug);
   if (!site) return null;
@@ -4443,8 +4572,9 @@ function papLocalActor(uri) {
 function deliverPapLocal(inbox, body, keyId) {
   const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
   const shared = inbox === `${base}/ap/inbox`;
-  const target = !shared && typeof inbox === 'string' && inbox.endsWith('/inbox')
-    ? papLocalActor(inbox.slice(0, -'/inbox'.length)) : null;
+  const targetUri = !shared && typeof inbox === 'string' && inbox.endsWith('/inbox') ? inbox.slice(0, -'/inbox'.length) : null;
+  if (papActorSuspended(targetUri)) return 404;
+  const target = targetUri ? papLocalActor(targetUri) : null;
   if (!shared && !target) return null;
   const sender = typeof keyId === 'string' ? papLocalActor(keyId.split('#')[0]) : null;
   if (!sender || sender.publicKey.id !== keyId) return 401;
@@ -4620,7 +4750,7 @@ wireC2S({
   postIdFromNoteUrl, sendInteraction, setReaction, gateOutgoingFollow,
   followActor, unfollowActor, blockTarget, unblock, deliverDelete,
   deliverOutboxDelete, bakePostContent, bakePostContentWithMentions,
-  deliverCreate,
+  deliverCreate, decideOwnerFollowRequest, retractFollowRequest, reportPost,
 });
 // En de tijdlijn-leeskant zijn ene werktuig (stap 5): liked/boosted komen
 // sinds stap 6 uit ap-reactions, maar de koppeling blijft HIER lopen -- twee

@@ -5,20 +5,24 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title><%= pageTitle %> · Klonkt-PAP</title>
   <link rel="stylesheet" href="/assets/css/style.css?v=111">
-  <link rel="stylesheet" href="/assets/css/pap.css?v=1">
+  <link rel="stylesheet" href="/assets/css/pap.css?v=5">
+  <% if (locals.liveTopic) { %><script defer src="/assets/js/live-views.js?v=1"></script>
+<%- include('partials/live-styles') %><% } %>
+  <% if (bodyClass.split(' ').includes('on-auth')) { %><%- include('partials/form-styles') %><% } %>
 </head>
 <body class="pap <%= bodyClass %>">
   <header class="pap-header">
     <a class="pap-brand" href="/">Klonkt-PAP</a>
     <% if (user) { %>
       <nav aria-label="Account">
-        <% if (user.role === 'god') { %><a href="/admin">Management</a><% } %>
+        <% if (user.papManagementRole === 'administrator') { %><a href="/admin">Management</a><% } %>
+        <% if (user.papManagementRole === 'moderator') { %><a href="/admin/reports">Flagged posts</a><% } %>
         <a href="/account"><%= t('acct.title') %></a>
         <a href="/auth/logout"><%= t('nav.logout') %></a>
       </nav>
     <% } %>
   </header>
-  <main class="pap-main"><%- pageContent %></main>
+  <main id="pcms-main" class="pap-main"><%- pageContent %></main>
   <% if (pageJs) { %>
     <script type="module">
       for (const name of '<%= pageJs %>'.split(' ').filter(Boolean)) {

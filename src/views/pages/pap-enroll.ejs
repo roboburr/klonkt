@@ -1,6 +1,7 @@
 <div class="container auth-page">
   <h1>Create a Klonkt-PAP account</h1>
   <p>An administrator must approve your account before you can post.</p>
+  <% if (user) { %><p><%= t('pap.enroll_switch', { username: user.username }) %></p><% } %>
   <% if (error) { %><p role="alert" class="pap-error"><%= error %></p><% } %>
   <form method="post" action="/auth/enroll" class="auth-form">
     <input type="hidden" name="next" value="<%= next %>">

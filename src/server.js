@@ -17,6 +17,7 @@ import { fileURLToPath } from 'url';
 import http from 'http';
 import db, { initializeDatabase } from './config/database.js';
 import { startScheduler } from './services/Scheduler.js';
+import { attachLiveSocket } from './services/LiveSocket.js';
 import { SqliteSessionStore } from './services/SqliteSessionStore.js';
 import { ensurePrimarySite } from './services/ensurePrimarySite.js';
 import { getThumbnail, getRemoteThumbnail, verifyImg, THUMB_SIZES } from './services/ThumbnailService.js';
@@ -34,6 +35,8 @@ import adminListenersRoutes from './routes/admin-listeners.js';
 import adminSitesRoutes from './routes/admin-sites.js';
 import adminUsersRoutes from './routes/admin-users.js';
 import papAdminRoutes from './routes/pap-admin.js';
+import { papAccountSuspended, papManagementRoleFor } from './services/PapAccounts.js';
+import { papMediaSuspended } from './services/PapStorage.js';
 import adminSettingsRoutes from './routes/admin-settings.js';
 import adminSeoRoutes from './routes/admin-seo.js';
 import audioRoutes from './routes/audio.js';
@@ -247,8 +250,27 @@ const sessionMiddleware = session({
   },
 });
 app.use(sessionMiddleware);
+attachLiveSocket(server, sessionMiddleware, {
+  pap: isPap,
+  papTopic(topic, userId) {
+    if (!userId) return null;
+    if (topic === 'account') return db.prepare('SELECT 1 FROM users WHERE id = ? AND pap_suspended_at IS NULL').get(userId) ? 'account:' + userId : null;
+    const role = papManagementRoleFor(userId);
+    return (topic === 'pap-admin' && role === 'administrator') || (topic === 'pap-mod' && role === 'moderator') ? topic : null;
+  },
+});
+
+if (isPap) app.use((req, res, next) => {
+  if (!req.session.user || !papAccountSuspended(req.session.user.id)) return next();
+  req.session.regenerate(next);
+});
 
 app.use('/assets', express.static(path.join(__dirname, 'assets'), { maxAge: isDev ? 0 : '1y' }));
+
+if (isPap) app.use('/media', (req, res, next) => {
+  if (papMediaSuspended(req.path)) return res.set('Cache-Control', 'no-store').sendStatus(404);
+  next();
+});
 
 // On-demand cover thumbnails: /media/thumb/<w>/<path> → a small lanczos-downscaled WebP
 // (cached on disk), so the browser doesn't jaggily shrink a high-res cover for the grid/
@@ -259,12 +281,13 @@ app.get('/media/thumb/:w/*', async (req, res) => {
   if (!THUMB_SIZES.has(w)) return res.status(400).end();
   let file = null;
   try { file = await getThumbnail(rel, w); } catch { /* fall through to original */ }
+  if (isPap && papMediaSuspended('/' + rel)) return res.set('Cache-Control', 'no-store').sendStatus(404);
   if (!file) {
     // Generation unavailable/failed → serve the original instead of 404'ing.
     return res.redirect(302, '/media/' + rel.split('/').map(encodeURIComponent).join('/'));
   }
   res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
-  res.setHeader('Cache-Control', isDev ? 'no-cache' : 'public, max-age=31536000, immutable');
+  res.setHeader('Cache-Control', isPap || isDev ? 'no-cache' : 'public, max-age=31536000, immutable');
   res.type('webp');
   res.sendFile(file);
 });
@@ -291,15 +314,18 @@ app.use('/media', express.static(process.env.MEDIA_PATH || './storage/media', {
   // Klonkt sites in their CIRCLE. Helmet sets CORP=same-origin by default, which
   // causes the browser to block those images (the file arrives, but the browser
   // refuses to render it). Set cross-origin explicitly for /media.
-  setHeaders: (res) => res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin'),
+  setHeaders: (res) => {
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+    if (isPap) res.setHeader('Cache-Control', 'public, no-cache');
+  },
   // An upload never changes under its name (unique filenames; a new upload is
   // a new name), so say so. Without this the default is max-age=0 and every
   // platform image-loader may re-ask for every image on every screen: Shaer's
   // cards visibly re-loaded what the previous view had just shown. The thumbs
   // and the avatar proxy already declared this; the originals were the one
   // place that forgot.
-  maxAge: isDev ? 0 : '1y',
-  immutable: !isDev,
+  maxAge: isPap || isDev ? 0 : '1y',
+  immutable: !isPap && !isDev,
 }));
 
 // (Removed) TWA / digital-asset-links — only needed for the APK/TWA variant.
@@ -424,7 +450,7 @@ if (isPap) {
   app.use(langRoutes);
   app.get('/', (req, res) => {
     const user = req.session.user;
-    res.redirect(!user ? '/auth/login' : user.role === 'god' ? '/admin' : '/account');
+    res.redirect(!user ? '/auth/login' : papManagementRoleFor(user.id) ? '/admin' : '/account');
   });
 } else {
   // NB: /notifications is the fediverse notifications page (in postsRoutes). The old

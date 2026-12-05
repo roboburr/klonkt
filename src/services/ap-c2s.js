@@ -18,6 +18,7 @@ import fs from 'fs';
 import path from 'path';
 import db from '../config/database.js';
 import HtmlSanitizerService from './HtmlSanitizerService.js';
+import { deletePost } from './PostDeletion.js';
 import * as Guardianship from './guardianship/index.js';
 import { PUBLIC, actorId, hashtagsIn, tagKey } from './ap-core.js';
 
@@ -34,13 +35,13 @@ let proposeGate, deriveHandle, resolveRemoteNote, deliverReply, markRead,
   postIdFromNoteUrl, sendInteraction, setReaction, gateOutgoingFollow,
   followActor, unfollowActor, blockTarget, unblock, deliverDelete,
   deliverOutboxDelete, bakePostContent, bakePostContentWithMentions,
-  deliverCreate;
+  deliverCreate, decideOwnerFollowRequest, retractFollowRequest, reportPost;
 export function wireC2S(deps) {
   ({ proposeGate, deriveHandle, resolveRemoteNote, deliverReply, markRead,
     postIdFromNoteUrl, sendInteraction, setReaction, gateOutgoingFollow,
     followActor, unfollowActor, blockTarget, unblock, deliverDelete,
     deliverOutboxDelete, bakePostContent, bakePostContentWithMentions,
-    deliverCreate } = deps);
+    deliverCreate, decideOwnerFollowRequest, retractFollowRequest, reportPost } = deps);
 }
 
 // ── ActivityPub Client-to-Server: ingest an activity POSTed to the outbox ──
@@ -50,11 +51,12 @@ export function wireC2S(deps) {
 // { status, id?, url?, error? }. Auth + site-ownership are checked by the route.
 const c2sIdOf = (x) => (typeof x === 'string' ? x : (x && (x.id || x.href))) || null;
 
-import { canFederate } from './PapAccounts.js';
+import { canFederate, papSiteSuspended } from './PapAccounts.js';
 
 export async function ingestOutboxActivity(site, user, activity) {
   const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
   if (!base || !site || !activity || typeof activity !== 'object') return { status: 400, error: 'invalid_activity' };
+  if (papSiteSuspended(site.slug)) return { status: 403, error: 'account_suspended' };
 
   // AP §6: a client MAY POST a bare object; the server wraps it in a Create.
   let type = activity.type;
@@ -66,6 +68,15 @@ export async function ingestOutboxActivity(site, user, activity) {
   if (!canFederate(user) && (user?.pap_status !== 'pending'
     || !(type === 'Follow' || type === 'Read' || (type === 'Undo' && innerType === 'Follow')))) {
     return { status: 403, error: 'account_pending' };
+  }
+
+  if ((type === 'Accept' || type === 'Reject') && activity['shaer:ownerFollowRequest'] === true) {
+    if (site.owner_id !== user?.id) return { status: 403, error: 'follow_request_owner_required' };
+    try { return await decideOwnerFollowRequest(site, c2sIdOf(object), type === 'Accept' ? 'approve' : 'reject'); }
+    catch (error) {
+      console.warn('[AP] Volgverzoek afhandelen:', error.message);
+      return { status: 502, error: 'follow_decision_failed' };
+    }
   }
 
   // FEP-633c: the adoption handshake (Offer/Accept/Reject on a guardianship
@@ -293,6 +304,14 @@ export async function ingestOutboxActivity(site, user, activity) {
         // Geen fout: een client mag best een oud bericht aanwijzen.
         return { status: uit ? 200 : 202 };
       }
+      case 'Flag': {
+        const uri = c2sIdOf(object);
+        if (typeof uri !== 'string' || !/^https?:\/\//i.test(uri)
+          || (activity.content != null && typeof activity.content !== 'string')) {
+          return { status: 400, error: 'invalid_report' };
+        }
+        return await reportPost(site, uri, activity.content);
+      }
       case 'Like':
       case 'Announce': {
         const targetUri = c2sIdOf(object);
@@ -344,7 +363,7 @@ export async function ingestOutboxActivity(site, user, activity) {
         // made a failed follow look exactly like a successful one.
         const r = await followActor(site, actorUri);
         if (r && r.error) return { status: 502, error: 'follow_failed', detail: r.error };
-        return { status: 202, url: actorUri };
+        return { status: 202, url: r?.actor || actorUri, id: r?.followId, state: r?.pending ? 'awaiting_recipient' : undefined };
       }
       // Shaer "in Orbit" = a real Block (FEP-c648 client side): lands in
       // ap_blocks, shows in the Block tab, and purges the actor's cached
@@ -361,7 +380,14 @@ export async function ingestOutboxActivity(site, user, activity) {
         let innerType = inner && inner.type;
         if (Array.isArray(innerType)) innerType = innerType.find((t) => typeof t === 'string');
         const innerTarget = c2sIdOf(inner && inner.object);
-        if (innerType === 'Follow') { await unfollowActor(site, innerTarget); return { status: 202, url: innerTarget }; }
+        if (innerType === 'Follow') {
+          if (activity['shaer:retractFollowRequest'] === true) {
+            if (site.owner_id !== user?.id) return { status: 403, error: 'follow_request_owner_required' };
+            return await retractFollowRequest(site, innerTarget, inner.id);
+          }
+          await unfollowActor(site, innerTarget);
+          return { status: 202, url: innerTarget };
+        }
         if (innerType === 'Block') {
           if (!innerTarget) return { status: 400, error: 'missing_object' };
           unblock(site, innerTarget).catch(() => {});   // release from Orbit
@@ -392,11 +418,7 @@ export async function ingestOutboxActivity(site, user, activity) {
           if (post) {
             if (post.site_id !== site.id) return { status: 403, error: 'not_your_note' };
             if (post.status === 'published') deliverDelete(site, post).catch(() => { /* best-effort */ });
-            db.transaction(() => {
-              db.prepare('DELETE FROM comments WHERE post_id = ?').run(post.id);
-              try { db.prepare('DELETE FROM posts_fts WHERE post_id = ?').run(post.id); } catch { /* FTS optional */ }
-              db.prepare('DELETE FROM posts WHERE id = ?').run(post.id);
-            })();
+            deletePost(post.id);
             return { status: 202, url: targetUri };
           }
           // Same /ap/notes/ namespace: one of our outbound replies/messages.

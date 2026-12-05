@@ -18,7 +18,8 @@ import { audioEnabled } from '../config/features.js';
 import { audioUrl } from '../services/AudioStreamService.js';
 import { toWebp } from '../services/ImageWebpService.js';
 import VideoCoverService from '../services/VideoCoverService.js';
-import ActivityPubService from '../services/ActivityPubService.js';
+import ActivityPubService, { decideOwnerFollowRequest, listSentFollowRequests, retractFollowRequest } from '../services/ActivityPubService.js';
+import { deletePost } from '../services/PostDeletion.js';
 import * as Guardianship from '../services/guardianship/index.js';
 import * as HubInvite from '../services/hub-invite.js';
 import { premiumUnlocked } from '../services/PatreonService.js';
@@ -648,12 +649,7 @@ router.post('/posts/:slug/delete', requireAuth, (req, res) => {
   // Cascade: comments + FTS row, THEN the post itself.
   // FK constraints are ON (config/database.js), so a bare DELETE on posts
   // fails when comments still reference it.
-  const cascade = db.transaction(() => {
-    db.prepare('DELETE FROM comments WHERE post_id = ?').run(post.id);
-    try { db.prepare('DELETE FROM posts_fts WHERE post_id = ?').run(post.id); } catch {}
-    db.prepare('DELETE FROM posts WHERE id = ?').run(post.id);
-  });
-  cascade();
+  deletePost(post.id);
 
   if (req.headers['hx-request']) {
     res.setHeader('HX-Redirect', res.locals.siteUrlBase || '/');
@@ -1348,6 +1344,7 @@ router.get('/connect', requireSiteManager, (req, res) => {
   renderPage(req, res, 'pages/connect', {
     pageTitle: 'Connect', bodyClass: 'on-special',
     connections, myGuardians, followRequests,
+    sentFollowRequests: site ? listSentFollowRequests(site.slug) : [],
     approveFollowers: !!(site && site.approve_followers),
     // [Add to HUB]: staat hij er al op, dan een bevestiging in plaats van de knop.
     hub: site ? { url: HubInvite.hubUrl(), onHub: HubInvite.onHub(site.slug), ward: myGuardians.length > 0 } : null,
@@ -1418,6 +1415,18 @@ router.post('/connect/add-to-hub', requireSiteManager, async (req, res) => {
   return res.redirect(303, `${hub}/?add=${encodeURIComponent(handle)}`);
 });
 
+router.post('/sent-follow-requests/retract', requireSiteManager, async (req, res, next) => {
+  const site = res.locals.site;
+  if (!site) return res.sendStatus(404);
+  try {
+    const result = await retractFollowRequest(site, req.body.actor_uri, req.body.id);
+    if (result.error) return res.sendStatus(result.status);
+    res.redirect(303, `${res.locals.siteUrlBase || ''}/connect#sent-follow-requests`);
+  } catch (error) {
+    next(error);
+  }
+});
+
 // De eigenaarspoort beslist (Robins wens, 18-8): accepteer of weiger een
 // volgverzoek dat door approve_followers is vastgehouden. Bewust NIET voor
 // wards — daar beslissen de guardians, en deze route weigert dan hard, zodat
@@ -1434,9 +1443,14 @@ router.post('/follow-requests/:decision', requireSiteManager, async (req, res) =
   if (!pending || pending.ward_slug !== site.slug || pending.status !== 'pending') {
     return res.redirect(`${base}/connect?error=` + encodeURIComponent('Verzoek niet gevonden'));
   }
-  if (decision === 'approve') await ActivityPubService.acceptGatedFollow(pending);
-  else await ActivityPubService.rejectGatedFollow(pending);
-  Guardianship.follows.remove(pending.id);
+  if (pending.quorum === 'owner') {
+    const result = await decideOwnerFollowRequest(site, pending.id, decision === 'approve' ? 'approve' : 'reject');
+    if (result.error) return res.redirect(`${base}/connect?error=` + encodeURIComponent('Verzoek niet gevonden'));
+  } else {
+    if (decision === 'approve') await ActivityPubService.acceptGatedFollow(pending);
+    else await ActivityPubService.rejectGatedFollow(pending);
+    Guardianship.follows.remove(pending.id);
+  }
   return res.redirect(`${base}/connect?success=` + encodeURIComponent(
     decision === 'approve' ? 'Volger geaccepteerd' : 'Verzoek geweigerd'));
 });

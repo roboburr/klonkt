@@ -3,13 +3,15 @@ import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import { v4 as uuid } from 'uuid';
 import db from '../config/database.js';
+import { papEnabled } from '../config/features.js';
 import { renderPage } from '../middleware/render.js';
 import { loginLimiter, registerLimiter } from '../middleware/rate-limit.js';
-import { safeNext, requireAuth } from '../middleware/auth.js';
+import { safeNext, requireAuth, hasExpectedOAuthActor } from '../middleware/auth.js';
 import { mailerConfigured, sendMail } from '../config/mailer.js';
 import { resolveLang, t } from '../services/i18n.js';
 import { setSetting } from '../services/SettingsService.js';
 import { createPendingAccount, enrollmentEnabled } from '../services/PapAccounts.js';
+import { getPapCommunity } from '../services/PapCommunity.js';
 
 const router = express.Router();
 
@@ -38,22 +40,33 @@ function isSetupMode() {
 }
 
 // ==================== LOGIN ====================
+function showPasswordLogin(req, res, data) {
+  return renderPage(req, res, 'pages/auth-login', {
+    bodyClass: 'on-special on-auth', adminLogin: true, username: '',
+    community: papEnabled() ? getPapCommunity() : null, ...data,
+  });
+}
+
+function signInWithNewSession(req, res, next, user, target, status) {
+  return req.session.regenerate((error) => {
+    if (error) return next(error);
+    req.session.user = user;
+    res.redirect(status, target);
+  });
+}
+
 // Single login = admin/owner password (no public/listener login anymore; social
 // interaction happens via the fediverse). /login and /auth/admin both show it.
 router.get('/login', (req, res) => {
   const next = safeNext(req.query.next) || '';
-  if (req.session.user) return res.redirect(next || '/');
+  const switchAccount = papEnabled() && req.query.switch === '1';
+  if (req.session.user && !switchAccount) return res.redirect(next || '/');
   if (isSetupMode()) return res.redirect('/auth/register' + (next ? '?next=' + encodeURIComponent(next) : ''));
-  renderPage(req, res, 'pages/auth-login', {
+  showPasswordLogin(req, res, {
     pageTitle: 'Inloggen',
-    signup: enrollmentEnabled(),
-    bodyClass: 'on-special on-auth',
+    signup: enrollmentEnabled() && !hasExpectedOAuthActor(next),
     error: req.query.error || null,
-    gerr: null,
     success: req.query.success || null,
-    username: '',
-    adminLogin: true,
-    googleReady: false,
     next,
   });
 });
@@ -64,20 +77,15 @@ router.get('/admin', (req, res) => {
   const next = safeNext(req.query.next) || '';
   if (req.session.user) return res.redirect(next || '/');
   if (isSetupMode()) return res.redirect('/auth/register' + (next ? '?next=' + encodeURIComponent(next) : ''));
-  renderPage(req, res, 'pages/auth-login', {
+  showPasswordLogin(req, res, {
     pageTitle: 'Beheerder inloggen',
-    bodyClass: 'on-special on-auth',
     error: req.query.error || null,
-    gerr: null,
     success: req.query.success || null,
-    username: '',
-    adminLogin: true,
-    googleReady: false,
     next,
   });
 });
 
-router.post('/login', loginLimiter, (req, res) => {
+router.post('/login', loginLimiter, (req, res, handleError) => {
   const { username, password } = req.body;
   const next = safeNext(req.body.next) || '';
 
@@ -85,10 +93,8 @@ router.post('/login', loginLimiter, (req, res) => {
   // form (adminLogin:true), not the Google-only public page.
   const renderErr = (error, status = 400) => {
     res.status(status);
-    return renderPage(req, res, 'pages/auth-login', {
-      pageTitle: 'Beheerder inloggen', bodyClass: 'on-special on-auth',
-      error, gerr: null, success: null, username: username || '',
-      adminLogin: true, googleReady: false, next,
+    return showPasswordLogin(req, res, {
+      pageTitle: 'Beheerder inloggen', signup: enrollmentEnabled() && !hasExpectedOAuthActor(next), error, username: username || '', next,
     });
   };
 
@@ -100,26 +106,29 @@ router.post('/login', loginLimiter, (req, res) => {
   const usable = !!(user && user.password_hash && user.password_hash !== '!google-oauth');
   const ok = bcrypt.compareSync(password, usable ? user.password_hash : DUMMY_HASH);
   if (!usable || !ok) return renderErr('Ongeldige inloggegevens', 401);
+  if (papEnabled() && user.pap_suspended_at) return renderErr('This account is suspended.', 403);
 
-  req.session.user = {
+  const sessionUser = {
     id: user.id, username: user.username, email: user.email, role: user.role,
     avatar_url: user.avatar_url, palette: user.palette, theme: user.theme,
     readonly: !!user.readonly,
   };
+  if (papEnabled()) return signInWithNewSession(req, res, handleError, sessionUser, next || '/', 302);
+  req.session.user = sessionUser;
   res.redirect(next || '/');
 });
 
 router.get('/enroll', (req, res) => {
   if (!enrollmentEnabled()) return res.sendStatus(404);
   const next = safeNext(req.query.next) || '/account';
-  if (req.session.user) return res.redirect(next);
+  if (hasExpectedOAuthActor(next)) return res.redirect('/auth/login?switch=1&next=' + encodeURIComponent(next));
   return renderPage(req, res, 'pages/pap-enroll', { pageTitle: 'Create account', next, error: null });
 });
 
 router.post('/enroll', registerLimiter, (req, res, handleError) => {
   if (!enrollmentEnabled()) return res.sendStatus(404);
   const next = safeNext(req.body.next) || '/account';
-  if (req.session.user) return res.redirect(303, next);
+  if (hasExpectedOAuthActor(next)) return res.redirect(303, '/auth/login?switch=1&next=' + encodeURIComponent(next));
   try {
     const result = createPendingAccount(req.body);
     if (result.error) {
@@ -127,11 +136,7 @@ router.post('/enroll', registerLimiter, (req, res, handleError) => {
         pageTitle: 'Create account', next, error: result.error,
       });
     }
-    return req.session.regenerate((error) => {
-      if (error) return handleError(error);
-      req.session.user = result.user;
-      res.redirect(303, next);
-    });
+    return signInWithNewSession(req, res, handleError, result.user, next, 303);
   } catch (error) { return handleError(error); }
 });
 

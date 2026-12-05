@@ -30,7 +30,7 @@ function snapshot(inbox, base, query, gates) {
       JOIN sites s ON s.id = p.site_id
       JOIN users u ON u.id = s.owner_id
      WHERE p.status = 'published'
-       AND COALESCE(s.is_public, 1) = 1 AND u.pap_status = 'approved'
+       AND COALESCE(s.is_public, 1) = 1 AND u.pap_status = 'approved' AND u.pap_suspended_at IS NULL
        AND COALESCE(p.fan_only, 0) = 0 AND COALESCE(p.paid, 0) = 0
        AND COALESCE(p.ap_visibility, 'public') IN ('public', 'quiet')
        ${before ? `AND (${published}, p.id) < (?, ?)` : ''}
@@ -72,13 +72,14 @@ export async function starterFeed(req, res, base, auth, gates, capabilities, wai
     const controller = new AbortController();
     const abort = () => controller.abort();
     res.once('close', abort);
-    const state = db.prepare('SELECT pap_status FROM users WHERE id = ?');
+    const state = db.prepare('SELECT pap_status, pap_suspended_at FROM users WHERE id = ?');
     const deadline = Date.now() + waitSeconds * 1000;
     try {
       do {
-        const status = state.get(auth.user.id)?.pap_status;
-        if (status === 'approved') return 'approved';
-        if (status !== 'pending') return res.sendStatus(403);
+        const user = state.get(auth.user.id);
+        if (user?.pap_suspended_at) return res.status(403).json({ error: 'account_suspended' });
+        if (user?.pap_status === 'approved') return 'approved';
+        if (user?.pap_status !== 'pending') return res.sendStatus(403);
         const remaining = deadline - Date.now();
         if (remaining <= 0) break;
         await sleep(Math.min(remaining, 2000), undefined, { signal: controller.signal });

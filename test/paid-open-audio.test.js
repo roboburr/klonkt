@@ -101,6 +101,31 @@ test('een gewone (niet-betaalde) post houdt dezelfde bijlagen', () => {
   assert.ok(alleTekst(note).includes(GEHEIM), 'en de inhoud van een OPEN post federeert gewoon');
 });
 
+test('een gevolgd bandje houdt zijn volgorde en poorten in de C2S-inbox', () => {
+  const post = maak({ id: 'mixtape-inbox', slug: 'gevolgd-bandje', muziek: '<p>[[playlist:bandje]]</p>' });
+  const note = AP.buildNote(BASE, site, post);
+  const original = bijlagen(note).find((a) => a.type === 'Mixtape');
+  original.image = { type: 'Image', url: `${BASE}/cover.jpg` };
+  // Een track kan een HTML-pagina vóór zijn audiolink aanbieden.
+  original.orderedItems[0].url.unshift({ type: 'Link', href: `${BASE}/gevolgd-bandje`, mediaType: 'text/html' });
+  const stored = JSON.stringify(AP.timelineFields(note).atts);
+  const delivered = AP.timelineAttachments(stored);
+  const tape = delivered.find((a) => a.type === 'Mixtape');
+  assert.equal(tape.id, original.id);
+  assert.equal(tape.duration, 'PT120S');
+  assert.deepEqual(tape.orderedItems.map(({ name, url }) => [name, url]), [
+    ['Kant A', `${BASE}/audio/stream/een.mp3`],
+    ['Kant B', `${BASE}/audio/stream/twee.mp3`],
+  ]);
+  assert.equal(delivered.filter((a) => a.mediaType === 'audio/mpeg').length, 2);
+  assert.equal(AP.gateAttachments(delivered, { audio: false }), undefined);
+  assert.equal(AP.gateAttachments(original, { audio: false }), undefined);
+  const withoutCover = AP.gateAttachments(original, { images: false });
+  assert.equal(withoutCover.image, undefined);
+  assert.ok(withoutCover.orderedItems.every((track) => !track.image && !track.icon));
+  assert.equal(tape.image.url, `${BASE}/cover.jpg`);
+});
+
 // ── de poortpagina op de site zelf ───────────────────────────────────────────
 // Wat de hub kan afspelen hoort de site zelf ook te kunnen afspelen. Andersom
 // stond de muziek overal behalve op de plek die hem uitbrengt.

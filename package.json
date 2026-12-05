@@ -38,7 +38,8 @@
     "qrcode": "^1.5.4",
     "sanitize-html": "^2.17.3",
     "uuid": "^9.0.1",
-    "web-push": "^3.6.7"
+    "web-push": "^3.6.7",
+    "ws": "^8.23.1"
   },
   "engines": {
     "node": ">=20"

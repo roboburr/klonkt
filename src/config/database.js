@@ -1,3 +1,4 @@
+import { installLiveState, watchTable } from '../services/LiveState.js';
 import Database from 'better-sqlite3';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -64,6 +65,12 @@ export function initializeDatabase() {
   // Additive column migrations — safe to run every boot.
   // SQLite throws if the column already exists; we swallow that.
   ensureColumn('users', 'pap_status', "TEXT NOT NULL DEFAULT 'approved'");
+  ensureColumn('users', 'pap_moderator', 'INTEGER NOT NULL DEFAULT 0');
+  ensureColumn('users', 'pap_suspended_at', 'TEXT');
+  db.exec(`CREATE TABLE IF NOT EXISTS pap_media_owners (
+    path TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE
+  )`);
   ensureColumn('sites', 'enable_audio_player', 'INTEGER DEFAULT 1');
   // Eigenaarspoort (Robins wens, 18-8-2026): volgers niet automatisch
   // accepteren maar door de eigenaar laten beslissen, op z'n fediverse.
@@ -931,6 +938,34 @@ export function initializeDatabase() {
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP
     );
     CREATE INDEX IF NOT EXISTS idx_ap_reports_slug ON ap_reports(slug, created_at);
+    CREATE TABLE IF NOT EXISTS pap_moderation_actions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      report_id INTEGER NOT NULL,
+      post_id TEXT NOT NULL,
+      slug TEXT NOT NULL,
+      moderator_id TEXT NOT NULL,
+      action TEXT NOT NULL,
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX IF NOT EXISTS idx_pap_moderation_post ON pap_moderation_actions(slug, post_id, id);
+    CREATE TABLE IF NOT EXISTS pap_audit_events (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      actor_id TEXT NOT NULL,
+      actor_name TEXT,
+      action TEXT NOT NULL,
+      target_id TEXT NOT NULL,
+      target_name TEXT NOT NULL,
+      report_id INTEGER,
+      moderation_action_id INTEGER UNIQUE,
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    INSERT OR IGNORE INTO pap_audit_events (actor_id, actor_name, action, target_id, target_name,
+      report_id, moderation_action_id, created_at)
+    SELECT m.moderator_id, u.username, 'moderation.post.' || m.action, m.post_id, m.slug,
+           m.report_id, m.id, m.created_at
+      FROM pap_moderation_actions m LEFT JOIN users u ON u.id = m.moderator_id
+     WHERE NOT EXISTS (SELECT 1 FROM pap_audit_events a WHERE a.moderation_action_id = m.id)
+     ORDER BY m.created_at, m.id;
   `);
   // De bezorgwachtrij per SERVER en per INBOX (shaer-xzab.3). `host` zodat één
   // mislukking naar een server al zijn rijen opschuift, in plaats van dertig
@@ -1265,6 +1300,21 @@ function feedStateTriggers() {
     // Niet fataal: zonder deze tabel valt het wachten terug op "altijd de tijd
     // volmaken", en dat is traag maar niet stuk.
     console.error('❌ feed-state triggers:', e.message);
+  }
+  installLiveState(db);
+  if (process.env.KLONKT_MODE === 'pap') {
+    for (const table of ['pap_audit_events', 'ap_reports', 'users', 'sites', 'posts', 'app_settings']) {
+      watchTable(db, 'pap_' + table, table, () => "'pap-admin'");
+    }
+    watchTable(db, 'account_site', 'sites', r => "'account:' || " + r + '.owner_id', r => r + '.owner_id IS NOT NULL');
+    for (const [table, slug] of [['ap_pending_follows', 'ward_slug'], ['ap_pending_outgoing_follows', 'ward_slug'], ['ap_followers', 'slug'], ['ap_following', 'slug']]) {
+      const owner = r => `(SELECT owner_id FROM sites WHERE slug = ${r}.${slug})`;
+      watchTable(db, 'account_' + table, table, r => "'account:' || " + owner(r), r => owner(r) + ' IS NOT NULL');
+    }
+    const postReport = r => `EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(${r}.objects) THEN ${r}.objects ELSE '[]' END)
+      WHERE type = 'text' AND value LIKE '%/ap/notes/%')`;
+    watchTable(db, 'mod_reports', 'ap_reports', () => "'pap-mod'", postReport);
+    watchTable(db, 'mod_actions', 'pap_moderation_actions', () => "'pap-mod'");
   }
 }
 

@@ -9,6 +9,7 @@
  *   renderPage(req, res, 'pages/home', { posts, ...data })
  */
 
+import { liveVersion, liveKey, livePage } from '../services/LiveState.js';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -22,6 +23,7 @@ import { emojiHtml, emojiName, parseQuote } from '../services/NoteRender.js';
 import ActivityPubService from '../services/ActivityPubService.js';
 import { imgProxyUrl } from '../services/ThumbnailService.js';
 import { audioEnabled as audioFeatureEnabled, papEnabled } from '../config/features.js';
+import { papManagementRole } from '../services/PapAccounts.js';
 
 // Add the per-request CSP nonce to every <script> tag that doesn't already have one, so the
 // strict script-src (nonce + 'strict-dynamic') allows them — including scripts in htmx
@@ -122,6 +124,7 @@ export const formatDateTime = (iso) => {
 export async function renderPage(req, res, viewName, data = {}) {
   // Decide: partial (HTMX) or full?
   const isPap = papEnabled();
+  const papManagement = isPap && viewName === 'pages/pap-admin';
   const isPartial = !isPap && (req.headers['hx-request'] === 'true' || req.query.partial === '1');
 
   // Prevent the browser from caching an htmx PARTIAL (only #pcms-main, without <head>/CSS)
@@ -133,7 +136,7 @@ export async function renderPage(req, res, viewName, data = {}) {
   // A full HTML page must always be revalidated so an online visitor gets the
   // fresh site, never a heuristically-cached copy. no-cache (not no-store) still
   // allows bfcache and conditional requests. Partials stay no-store (see above).
-  res.setHeader('Cache-Control', isPartial ? 'no-store' : 'no-cache');
+  res.setHeader('Cache-Control', isPartial || data.noStore ? 'no-store' : 'no-cache');
 
   // Does this (non-god) user own a site? Determines whether they see an "Admin"
   // entry (artist self-manage). god always sees admin (by role).
@@ -141,8 +144,8 @@ export async function renderPage(req, res, viewName, data = {}) {
   // Refresh avatar + role from the DB so a stale session (e.g. after an
   // avatar change or role switch) heals itself without a new login.
   if (_u && _u.id) {
-    const _fresh = db.prepare('SELECT role, lang FROM users WHERE id = ?').get(_u.id);
-    if (_fresh) _u = { ..._u, role: _fresh.role, lang: _fresh.lang };
+    const _fresh = db.prepare('SELECT role, lang, readonly, pap_moderator, pap_status, pap_suspended_at FROM users WHERE id = ?').get(_u.id);
+    if (_fresh) _u = { ..._u, role: _fresh.role, lang: _fresh.lang, papManagementRole: isPap && papManagementRole(_fresh) };
     // ONE image: a user's avatar everywhere (nav, account, comments) is simply their SITE
     // photo — there is no separate account avatar. Falls back to the initial-letter
     // placeholder when the site has no photo yet.
@@ -152,7 +155,8 @@ export async function renderPage(req, res, viewName, data = {}) {
   const userOwnsSite = !!(_u && _u.role !== 'god' &&
     db.prepare('SELECT 1 FROM sites WHERE owner_id = ? LIMIT 1').get(_u.id));
 
-  const _site = data.site || res.locals.site || null;
+  // Instantiebeheer hoort bij de instantie en heeft geen profiel of HTML van een acteur.
+  const _site = papManagement ? null : (data.site || res.locals.site || null);
   // The site header uses the SITE photo (site.profile_photo) — the one and only image,
   // set in site settings. (No separate account-avatar fallback anymore.)
   const siteOwnerAvatar = null;
@@ -179,7 +183,7 @@ export async function renderPage(req, res, viewName, data = {}) {
   const canSeeBeheer = !!(_u && (_role === 'god' || _role === 'admin' || _role === 'kijker' || userOwnsSite));
   // Who may use the fediverse client (timeline/notifications/blocking) — actual
   // site managers only (these routes are requireSiteManager; viewers are excluded).
-  const canManageFedi = !!(_u && (_role === 'god' || _role === 'admin' || userOwnsSite));
+  const canManageFedi = !isPap && !!(_u && (_role === 'god' || _role === 'admin' || userOwnsSite));
 
   // Interface language: session choice (this session) → logged-in user's own preference
   // (users.lang) → admin-set default (Admin → Settings) → env → browser → nl.
@@ -190,6 +194,7 @@ export async function renderPage(req, res, viewName, data = {}) {
 
   // Common locals
   const locals = {
+    papManagement,
     user: _u,
     lang: _lang,
     t: (key, vars) => i18nT(_lang, key, vars),
@@ -269,7 +274,11 @@ export async function renderPage(req, res, viewName, data = {}) {
   try {
     // Step 1: Render the page view to HTML
     const viewPath = path.join(VIEWS_DIR, viewName + '.ejs');
-    const pageContent = await ejs.renderFile(viewPath, locals, { async: false });
+    const topic = req.method !== 'GET' || data.fragmentOnly || req.query.append === '1' ? '' : (data.liveTopic || livePage(viewName, _site, _u, isPap));
+    const key = liveKey(topic, _site, _u);
+    const marker = topic ? '<button hidden type="button" class="btn live-refresh" data-live-view="' + topic
+      + '" data-version="' + liveVersion(db, key) + '">' + i18nT(_lang, 'live.refresh') + '</button>' : '';
+    const pageContent = marker + await ejs.renderFile(viewPath, locals, { async: false });
 
     if (isPartial) {
       // A "Load more" append (hx-swap=beforeend into a sub-list) is NOT a
@@ -325,7 +334,7 @@ export async function renderPage(req, res, viewName, data = {}) {
 
     // Full: wrap content in shell (rendered to a string so we can inject the CSP nonce).
     locals.pageContent = pageContent;
-    const shell = isPap ? 'pap-shell.ejs' : 'shell.ejs';
+    const shell = isPap && !papManagement ? 'pap-shell.ejs' : 'shell.ejs';
     const shellHtml = await ejs.renderFile(path.join(VIEWS_DIR, shell), locals, { async: false });
     res.send(injectCspNonce(shellHtml, res.locals.cspNonce));
   } catch (err) {

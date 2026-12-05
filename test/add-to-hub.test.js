@@ -17,7 +17,7 @@ process.env.KLONKT_HUB_URL = 'https://203.0.113.77';
 const dbMod = await import('../src/config/database.js');
 const db = dbMod.default;
 dbMod.initializeDatabase();
-const AP = (await import('../src/services/ActivityPubService.js')).default;
+const { default: AP, listSentFollowRequests } = await import('../src/services/ActivityPubService.js');
 const G = await import('../src/services/guardianship/index.js');
 const HubInvite = await import('../src/services/hub-invite.js');
 
@@ -169,4 +169,26 @@ test('de Connect-pagina toont de knop, of de bevestiging als hij er al op staat'
 
   const verhuisd = await render({ url: 'https://hub.test', onHub: false, ward: false }, { movedTo: 'https://elders.test/ap/users/x' });
   assert.doesNotMatch(verhuisd, /add-to-hub/, 'na een verhuizing staat de uitgaande kant op slot');
+});
+
+test('een verstuurd volgverzoek op Connect kan worden ingetrokken', async () => {
+  const s = site('s8', 'afzender');
+  const r = await AP.followActor(s, ANDER);
+  assert.ok(r.pending);
+  const ejs = (await import('ejs')).default;
+  const page = await ejs.renderFile('src/views/pages/connect.ejs', {
+    t: (key) => key, avatar: (url) => url, connections: AP.listConnections(s.slug), myGuardians: [],
+    followRequests: [], sentFollowRequests: listSentFollowRequests(s.slug),
+    approveFollowers: true, movedTo: null, success: null, error: null, siteUrlBase: '', site: s, safeSite: {},
+  });
+  assert.match(page, /action="\/sent-follow-requests\/retract"/);
+  assert.ok(page.includes(r.followId));
+  assert.doesNotMatch(page, /action="\/(?:follow-requests\/approve|follow-requests\/deny|news\/unfollow)"/);
+  const response = await fetch(`${await metApp(s.slug)}/sent-follow-requests/retract`, {
+    method: 'POST', redirect: 'manual', body: new URLSearchParams({ id: r.followId, actor_uri: ANDER }),
+    signal: AbortSignal.timeout(5000),
+  });
+  assert.equal(response.status, 303);
+  assert.equal(response.headers.get('location'), '/connect#sent-follow-requests');
+  assert.deepEqual(listSentFollowRequests(s.slug), []);
 });

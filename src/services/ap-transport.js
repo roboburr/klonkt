@@ -19,7 +19,9 @@ import fs from 'fs';
 import dns from 'dns';
 import net from 'net';
 import db from '../config/database.js';
-import { actorId } from './ap-core.js';
+import { papEnabled } from '../config/features.js';
+import { papActorSuspended, papSiteSuspended, papSiteVisible } from './PapAccounts.js';
+import { actorId, canonicalLocalNoteId } from './ap-core.js';
 
 let actorOnInstance, deliverOnInstance;
 export function wireLocalTransport(actor, deliver) {
@@ -141,6 +143,7 @@ export function getOrCreateKeys(slug) {
 // ── HTTP Signatures + delivery ────────────────────────────────────
 // Sign + POST an activity to a remote inbox (draft-cavage HTTP Signatures, RSA-SHA256).
 export async function deliver(inboxUrl, bodyObj, keyId, privatePem) {
+  if (papActorSuspended(keyId?.split('#')[0])) return 403;
   const localStatus = deliverOnInstance?.(inboxUrl, bodyObj, keyId);
   if (localStatus != null) return localStatus;
   const body = JSON.stringify(bodyObj);
@@ -159,6 +162,7 @@ export async function deliver(inboxUrl, bodyObj, keyId, privatePem) {
 }
 
 export async function fetchActor(url, opts = {}) {
+  if (papActorSuspended(url)) return null;
   const local = actorOnInstance?.(url);
   if (local) return local;
   // Authorized fetch (Mastodons secure mode): zo'n instance serveert zijn
@@ -256,7 +260,8 @@ function deliveryStmts() {
     // waarin ze ontstonden.
     _dueDeliv = db.prepare(`SELECT d.* FROM ap_delivery d
       WHERE datetime(d.next_at) <= datetime('now')
-        AND NOT EXISTS (SELECT 1 FROM ap_delivery o WHERE o.inbox = d.inbox AND o.id < d.id)
+        AND ${papSiteVisible('d.slug')}
+        AND NOT EXISTS (SELECT 1 FROM ap_delivery o WHERE o.inbox = d.inbox AND o.id < d.id AND ${papSiteVisible('o.slug')})
       ORDER BY d.id LIMIT 30`);
     _delDeliv = db.prepare('DELETE FROM ap_delivery WHERE id = ?');
     _bumpDeliv = db.prepare('UPDATE ap_delivery SET attempts = ?, next_at = ? WHERE id = ?');
@@ -264,7 +269,7 @@ function deliveryStmts() {
     _hostDeliv = db.prepare('UPDATE ap_delivery SET next_at = ? WHERE host = ? AND datetime(next_at) < datetime(?)');
     // Wij offline: opschuiven, de telling ongemoeid.
     _offDeliv = db.prepare('UPDATE ap_delivery SET next_at = ? WHERE id = ?');
-    _pendInbox = db.prepare('SELECT 1 FROM ap_delivery WHERE inbox = ? LIMIT 1');
+    _pendInbox = db.prepare(`SELECT 1 FROM ap_delivery d WHERE inbox = ? AND ${papSiteVisible('d.slug')} LIMIT 1`);
     _hostWaits = db.prepare("SELECT 1 FROM ap_delivery WHERE host = ? AND datetime(next_at) > datetime('now') LIMIT 1");
   }
   return { ins: _insDeliv, due: _dueDeliv, del: _delDeliv, bump: _bumpDeliv, host: _hostDeliv, off: _offDeliv, pendInbox: _pendInbox, hostWaits: _hostWaits };
@@ -273,13 +278,24 @@ function deliveryStmts() {
 // dit aan: na een mislukte deliver(). Alleen wie in de rij zet zonder te
 // proberen (deliverNowOrQueue bij een wachtende inbox of server) zegt nee.
 export function enqueueDelivery(slug, inbox, activity, { tried = true } = {}) {
-  if (!slug || !inbox || !activity) return;
-  try { deliveryStmts().ins.run(slug, inbox, inboxHost(inbox), JSON.stringify(activity), tried ? 1 : 0); } catch { /* ignore */ }
+  if (!slug || !inbox || !activity || papSiteSuspended(slug)) return;
+  try {
+    if (withdrawnPost(slug, activity)) return;
+    deliveryStmts().ins.run(slug, inbox, inboxHost(inbox), JSON.stringify(activity), tried ? 1 : 0);
+  } catch { /* ignore */ }
 }
 
 function objectIdOf(activity) {
   const o = activity && activity.object;
   return typeof o === 'string' ? o : (o && typeof o.id === 'string' ? o.id : null);
+}
+
+// Een vertraagde Create of Update mag een door PAP ingetrokken post niet opnieuw bezorgen.
+function withdrawnPost(slug, activity) {
+  if (!papEnabled() || (activity?.type !== 'Create' && activity?.type !== 'Update')) return false;
+  const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
+  const id = canonicalLocalNoteId(base, objectIdOf(activity));
+  return id && !!db.prepare("SELECT 1 FROM pap_moderation_actions WHERE slug = ? AND post_id = ? AND action IN ('hide', 'delete') LIMIT 1").get(slug, id);
 }
 
 /**
@@ -339,7 +355,9 @@ function markFollowerDelivery(slug, inbox, ok) {
 // 'cancelled': een Delete van iets dat deze inbox nooit kreeg; er gaat niets
 // heen (zie cancelUndelivered).
 export async function deliverNowOrQueue(slug, inbox, activity, keyId, privPem) {
+  if (papSiteSuspended(slug)) return 'cancelled';
   if (!inbox) return 'queued';
+  if (withdrawnPost(slug, activity)) return 'cancelled';
   if (activity && activity.type === 'Delete') {
     const r = cancelUndelivered(inbox, objectIdOf(activity));
     if (r.cancelled && !r.mayHaveArrived) return 'cancelled';
@@ -372,12 +390,15 @@ export async function processDeliveryQueue() {
     const skipped = [];         // rijen van zo'n server, niet meer geprobeerd
     let answered = false;       // kwam er ergens een HTTP-antwoord?
     for (const row of rows) {
+      if (papSiteSuspended(row.slug)) continue;
       const host = row.host || inboxHost(row.inbox);
       if (host && down.has(host)) { skipped.push(row); continue; }
       let ok = false, network = false;
       try {
+        const activity = JSON.parse(row.body);
+        if (withdrawnPost(row.slug, activity)) { deliveryStmts().del.run(row.id); continue; }
         const keys = getOrCreateKeys(row.slug);
-        const st = await deliver(row.inbox, JSON.parse(row.body), `${actorId(base, row.slug)}#main-key`, keys.private_pem);
+        const st = await deliver(row.inbox, activity, `${actorId(base, row.slug)}#main-key`, keys.private_pem);
         answered = true;
         ok = st >= 200 && st < 300;
       } catch (e) { network = isNetworkError(e); }
@@ -423,8 +444,8 @@ export function startDeliveryWorker() {
  *  (de gedeelde inbox). Gecached: dit draait per binnenkomend verzoek. */
 let _signSlug;
 export function anySigningSlug() {
-  if (_signSlug !== undefined) return _signSlug;
-  try { const r = db.prepare('SELECT slug FROM sites ORDER BY rowid LIMIT 1').get(); _signSlug = (r && r.slug) || null; }
+  if (_signSlug !== undefined && !papSiteSuspended(_signSlug)) return _signSlug;
+  try { const r = db.prepare(`SELECT slug FROM sites s WHERE ${papSiteVisible('s.slug')} ORDER BY rowid LIMIT 1`).get(); _signSlug = (r && r.slug) || null; }
   catch { _signSlug = null; }
   return _signSlug;
 }
@@ -519,7 +540,7 @@ export async function verifyRequest(req, asSlug = null) {
  */
 export function signedGetHeaders(slug, url, accept = 'application/activity+json') {
   const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
-  if (!base || !slug) return null;
+  if (!base || !slug || papSiteSuspended(slug)) return null;
   const me = actorId(base, slug);
   const keys = getOrCreateKeys(slug);
   const u = new URL(url);
@@ -535,6 +556,10 @@ export function signedGetHeaders(slug, url, accept = 'application/activity+json'
 }
 
 export async function signedGetJson(slug, url, onStatus) {
+  if (papActorSuspended(url) || papSiteSuspended(slug)) {
+    onStatus?.(404);
+    return null;
+  }
   const local = actorOnInstance?.(url);
   if (local) {
     onStatus?.(200);

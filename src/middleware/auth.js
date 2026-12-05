@@ -24,6 +24,11 @@ export function safeNext(raw) {
   return raw;
 }
 
+export function hasExpectedOAuthActor(next) {
+  return papEnabled() && next.startsWith('/oauth/authorize?')
+    && new URLSearchParams(next.slice('/oauth/authorize?'.length)).has('expected_actor');
+}
+
 function loginRedirect(req, res) {
   // Preserve the originally-requested URL so login can return us there.
   const next = encodeURIComponent(req.originalUrl || req.url || '/');

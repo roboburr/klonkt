@@ -1,0 +1,56 @@
+<% if (tab === 'storage') { %>
+  <% if (cleared) { %><p role="status">Thumbnail cache cleared.</p><% } %>
+  <dl class="pap-metrics">
+    <% for (const { label, count, bytes } of storage) { %>
+      <div><dt><%= label %></dt><dd><%= (bytes / (1024 * 1024)).toLocaleString(lang, { maximumFractionDigits: 2 }) %> MiB · <%= count %> files</dd></div>
+    <% } %>
+  </dl>
+  <form method="post" action="/admin/storage/thumbnails/clear" class="pap-actions">
+    <button type="submit" class="btn">Clear generated thumbnails</button>
+    <span class="pap-meta">Thumbnails are rebuilt as requested.</span>
+  </form>
+<% } else if (tab === 'community') { %>
+  <% if (saved) { %><p role="status">Community page updated.</p><% } %>
+  <p class="pap-meta">These details are shown on the public sign-in page.</p>
+  <form method="post" action="/admin/community" enctype="multipart/form-data" class="pap-form">
+    <% if (community.graphicUrl) { %>
+      <img class="pap-community-graphic" src="<%= community.graphicUrl %>" alt="<%= community.graphicAlt %>">
+      <label class="pap-checkbox"><input type="checkbox" name="removeGraphic" value="1"> Remove current graphic</label>
+    <% } %>
+    <label>Community graphic <input type="file" name="graphic" accept="image/jpeg,image/png,image/webp" aria-describedby="community-graphic-size"></label>
+    <small id="community-graphic-size" class="pap-meta">JPEG, PNG, or WebP up to 5 MB.</small>
+    <label>Image description <input name="graphicAlt" value="<%= community.graphicAlt %>" maxlength="300"></label>
+    <label>Community description <textarea name="description" rows="4" maxlength="2000"><%= community.description %></textarea></label>
+    <label>Community rules <textarea name="rules" rows="6" maxlength="6000" aria-describedby="community-rules-help"><%= community.rules %></textarea></label>
+    <small id="community-rules-help" class="pap-meta">Enter one rule per line.</small>
+    <button class="btn btn-primary" type="submit">Save community details</button>
+  </form>
+<% } else if (tab === 'stats') { %>
+  <dl class="pap-metrics">
+    <div><dt>Approved accounts</dt><dd><%= stats.approved %></dd></div>
+    <div><dt>Accounts awaiting review</dt><dd><%= stats.pending %></dd></div>
+    <div><dt>Suspended accounts</dt><dd><%= stats.suspended %></dd></div>
+    <div><dt>Published posts</dt><dd><%= stats.published %></dd></div>
+    <div><dt>Hidden posts</dt><dd><%= stats.hidden %></dd></div>
+    <div><dt>Open reports</dt><dd><%= stats.reports %></dd></div>
+    <div><dt>Queued deliveries</dt><dd><%= stats.deliveries %></dd></div>
+  </dl>
+<% } else if (tab === 'updates') { %>
+  <p>Installed version <strong><%= appVersion || 'Unknown' %></strong></p>
+  <p>Stop PAP and back up the data volume before upgrading. In a Docker deployment, update the Klonkt checkout, then rebuild and recreate PAP.</p>
+  <pre class="pap-command"><code>docker compose -f docker-compose.pap.yml up -d --build --wait</code></pre>
+<% } else if (tab === 'manual') { %>
+  <dl class="pap-manual">
+    <dt>Accounts</dt>
+    <dd>Open Accounts to review sign-ups or create a member. Approved members can publish from their existing Shaer session. Select a name to filter flagged posts and audit entries.</dd>
+    <dd>Select an account to see its details and activity, change moderator access or suspend an account to block sign-in and hide its ActivityPub profile and content on this instance. Restore returns the account to its prior approval status. Copies already held by other servers may still be visible there.</dd>
+    <dt>Flagged posts</dt>
+    <dd>Open a report to see the post and reason. Add a content warning, hide the post from timelines and the ActivityPub API, or delete it. Hiding or deleting asks known followers’ servers to remove their copies. Mark the report reviewed when finished.</dd>
+    <dt>Audit log</dt>
+    <dd>Instance administrators can see who created, reviewed, suspended, or restored an account, changed moderator access, or took action on a report or post.</dd>
+    <dt>Storage</dt>
+    <dd>Back up the database, media and generated keys together. Stop the instance before copying its data volume.</dd>
+    <dt>Actor settings</dt>
+    <dd>Use Account for your ActivityPub profile, follower approvals, connected apps and migration.</dd>
+  </dl>
+<% } %>

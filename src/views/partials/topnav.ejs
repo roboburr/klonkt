@@ -12,13 +12,14 @@
 //   - bottom-tab is hidden via CSS, so all nav must live here.
 
 const _siteUrlBase = (typeof siteUrlBase !== 'undefined' && siteUrlBase) ? siteUrlBase : '';
+const _papManagement = !!locals.papManagement;
 const _isAdmin     = typeof bodyClass !== 'undefined' && bodyClass.indexOf('on-admin') >= 0;
 // Fediverse pages (on-special) get the same top-nav "back to site" treatment as admin.
 const _isSpecial   = typeof bodyClass !== 'undefined' && bodyClass.indexOf('on-special') >= 0;
 // In de wardmodus is zoeken dicht voor een bezoeker: geen knop naar een deur op slot.
-const _hasSearch   = (!site || site.show_search === undefined || site.show_search)
+const _hasSearch   = !_papManagement && (!site || site.show_search === undefined || site.show_search)
                      && !(typeof wardProfile !== 'undefined' && wardProfile);
-const _canPost     = user && (typeof canMutate === 'undefined' || canMutate)
+const _canPost     = !_papManagement && user && (typeof canMutate === 'undefined' || canMutate)
                      && permissions && permissions.canCreatePost && permissions.canCreatePost(user, site);
 %>
 
@@ -27,7 +28,9 @@ const _canPost     = user && (typeof canMutate === 'undefined' || canMutate)
 
     <!-- Brand block (always visible) -->
     <div class="masthead-brand">
-      <% if (_isAdmin || _isSpecial) { %>
+      <% if (_papManagement) { %>
+        <a class="site-title" href="/admin">Klonkt-PAP</a>
+      <% } else if (_isAdmin || _isSpecial) { %>
         <a href="<%= _siteUrlBase %>/" class="nav-link nav-link-admin"><%= t('nav.back_to_site') %></a>
       <% } else { %>
         <a class="site-title" href="/">Klonkt</a>
@@ -65,9 +68,11 @@ const _canPost     = user && (typeof canMutate === 'undefined' || canMutate)
         </button>
       <% } %>
 
+      <% if (!_papManagement) { %>
       <button type="button" class="nav-btn" id="pwa-install-btn" hidden aria-label="App installeren" title="App installeren">
         <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
       </button>
+      <% } %>
 
       <button type="button" class="nav-btn" id="theme-toggle" aria-label="Thema wisselen" title="Thema wisselen">
         <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
@@ -117,7 +122,9 @@ const _canPost     = user && (typeof canMutate === 'undefined' || canMutate)
               <% } %>
               <div class="udh-meta">
                 <span class="udh-name"><%= user.username %></span>
-                <% if (user.role === 'god') { %>
+                <% if (_papManagement) { %>
+                  <span class="udh-role"><%= user.papManagementRole %></span>
+                <% } else if (user.role === 'god') { %>
                   <span class="udh-role">God</span>
                 <% } else if (user.role === 'admin' || user.role === 'moderator') { %>
                   <span class="udh-role"><%= user.role.charAt(0).toUpperCase() + user.role.slice(1) %></span>
@@ -131,7 +138,7 @@ const _canPost     = user && (typeof canMutate === 'undefined' || canMutate)
                 <svg class="udi-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
                 <span><%= t('nav.account') %></span>
               </a>
-              <% if (typeof canSeeBeheer !== 'undefined' && canSeeBeheer) { %>
+              <% if (!_papManagement && typeof canSeeBeheer !== 'undefined' && canSeeBeheer) { %>
                 <a href="/admin" role="menuitem" class="udi"
                    hx-get="/admin?partial=1" hx-target="#pcms-main" hx-swap="innerHTML"
                    hx-push-url="/admin" hx-indicator="#pcms-loading">
@@ -179,8 +186,10 @@ const _canPost     = user && (typeof canMutate === 'undefined' || canMutate)
 
 <!-- Het zoeken (gedeeld door de tabbalk op mobiel en de topnav op desktop) -->
 <%# Balk + vak, dezelfde partial als de pagina /search: zie search-surface.ejs. %>
+<% if (!_papManagement) { %>
 <%- include('./search-surface', { mode: 'overlay', t: t, siteUrlBase: _siteUrlBase }) %>
 <%- include('./search-styles') %>
+<% } %>
 
 <%# Het script van de topnav staat in assets/js/mod/chrome.js (shaer-bqr). %>
 
@@ -226,11 +235,11 @@ const _canPost     = user && (typeof canMutate === 'undefined' || canMutate)
    provides all navigation. Admin keeps it because the "← Terug naar site"
    link is the only way back to the public site from /admin/*. */
 @media (max-width: 767px) {
-  body:not(.on-admin) .masthead { display: none; }
+  body:not(.on-admin):not(.on-pap-management) .masthead { display: none; }
   /* The masthead is gone on mobile, so it can't carry the iOS safe-area top inset
      (env() resolves to 0 in the home-screen PWA; --ios-safe-top is set by JS in shell).
      Pad the body instead so the profile-header clears the Dynamic Island / notch. */
-  body:not(.on-admin) { padding-top: var(--ios-safe-top, 0px); }
+  body:not(.on-admin):not(.on-pap-management) { padding-top: var(--ios-safe-top, 0px); }
 }
 
 /* On mobile, center the brand in the masthead */

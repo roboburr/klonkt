@@ -1,0 +1,23 @@
+<aside id="pap-accounts" class="pap-directory" aria-labelledby="pap-accounts-heading">
+  <h2 id="pap-accounts-heading">Accounts</h2>
+  <a href="<%= viewUrl('activity', '') %>"<% if (!selected) { %> aria-current="true"<% } %>>All accounts</a>
+  <ul class="pap-list pap-user-list">
+    <% for (const account of accounts) { %>
+      <li><a class="pap-user-link" href="<%= viewUrl('activity', account.id) %>"<% if (selected?.id === account.id) { %> aria-current="true"<% } %>>
+        <strong><%= account.username %></strong> <span><%= account.pap_suspended_at ? 'Suspended' : account.pap_status === 'pending' ? 'Awaiting review' : account.pap_status %></span>
+        <time datetime="<%= account.last_action %>"><%= formatDateTime(account.last_action) %></time>
+      </a></li>
+    <% } %>
+  </ul>
+  <details class="pap-create"<% if (error) { %> open<% } %>>
+    <summary>Create account</summary>
+    <% if (error) { %><p role="alert" class="pap-error"><%= error %></p><% } %>
+    <form method="post" action="/admin/accounts" class="pap-form">
+      <input type="hidden" name="from" value="<%= returnView %>">
+      <label>Username <input name="username" required pattern="[a-zA-Z0-9_\-]{3,30}" maxlength="30" autocomplete="off"></label>
+      <label>Email <input name="email" type="email" required maxlength="254" autocomplete="off"></label>
+      <label>Initial password <input name="password" type="password" required minlength="8" maxlength="72" autocomplete="new-password"></label>
+      <button class="btn btn-primary" type="submit">Create account</button>
+    </form>
+  </details>
+</aside>

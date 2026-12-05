@@ -21,6 +21,7 @@ import HtmlSanitizerService from './HtmlSanitizerService.js';
 import * as Guardianship from './guardianship/index.js';
 import { t as i18nT } from './i18n.js';
 import { safeUrl, actorId, AP_CONTEXT } from './ap-core.js';
+import { papActorSuspended, papSiteSuspended, papSiteVisible } from './PapAccounts.js';
 import {
   verifyRequest, fetchActor, deliver, deliverWithRetry, signedGetJson,
   apGetJson, anySigningSlug, getOrCreateKeys,
@@ -73,6 +74,20 @@ export function wireInbox(deps) {
     pushPrefix, resolveCard, resolveExternalEmbed, resolveQuote, rid,
     slugFromActorUrl, storeAuthorEmoji, timelineFields, wakeGuardian,
     refreshActorDisplay, ACTOR_TYPES } = deps);
+}
+
+export function plainModerationReason(content) {
+  if (typeof content !== 'string') return '';
+  const entities = { '&amp;': '&', '&lt;': '<', '&gt;': '>' };
+  return HtmlSanitizerService.toPlainText(content.replace(/<br\s*\/?>/gi, ' '))
+    .replace(/&(?:amp|lt|gt);/g, (entity) => entities[entity]).slice(0, 3000);
+}
+
+export function storeModerationReport(slug, reporterUri, reporter, reason, objectUris) {
+  const info = actorInfo(reporter, reporterUri);
+  db.prepare('INSERT INTO ap_reports (slug, actor_uri, actor_name, actor_handle, actor_icon, content, objects, created_at) VALUES (?,?,?,?,?,?,?,CURRENT_TIMESTAMP)')
+    .run(slug, reporterUri || null, info.name, info.handle, info.icon,
+      plainModerationReason(reason), JSON.stringify(objectUris.slice(0, 20)));
 }
 
 /**
@@ -362,6 +377,7 @@ export async function handleInbox(req, slugParam, preVerified = null) {
   // actor it claims to be. No valid signature, or signer ≠ actor → reject (no
   // forged replies/likes/follows/timeline posts). GET/discovery stays open.
   const claimedActor = typeof act.actor === 'string' ? act.actor : (act.actor && act.actor.id);
+  if (papSiteSuspended(slugParam) || papActorSuspended(claimedActor)) return 404;
   // Blocked actor/domain → silently drop (202, don't reveal the block).
   if (claimedActor && isBlockedAny(claimedActor)) { console.log('[AP] inbox dropped (blocked)', claimedActor, 'from', ip); return 202; }
   const GATED = ['Create', 'Like', 'Announce', 'Follow', 'Delete', 'Undo', 'Accept', 'Reject', 'Add', 'Remove', 'Update', 'Flag', 'Offer', 'Move'];
@@ -480,10 +496,8 @@ export async function handleInbox(req, slugParam, preVerified = null) {
     }
     if (!targetSlug) return 202; // not about us / can't tell → drop
     // Flag is GATED, so `verified` is the signer's (reporter's) actor doc already.
-    const ai = actorInfo(verified || null, claimedActor);
     try {
-      db.prepare('INSERT INTO ap_reports (slug, actor_uri, actor_name, actor_handle, actor_icon, content, objects, created_at) VALUES (?,?,?,?,?,?,?,CURRENT_TIMESTAMP)')
-        .run(targetSlug, claimedActor || null, ai.name, ai.handle, ai.icon, HtmlSanitizerService.toPlainText(act.content || '').slice(0, 3000), JSON.stringify(objectUris.slice(0, 20)));
+      storeModerationReport(targetSlug, claimedActor, verified, act.content, objectUris);
       console.log('[AP] report received for', targetSlug, 'from', claimedActor);
     } catch { /* ignore */ }
     return 202;
@@ -564,8 +578,10 @@ export async function handleInbox(req, slugParam, preVerified = null) {
     // opleveren.
     const slug = slugParam || localSlugOf(typeof act.object === 'string' ? act.object : (act.object && act.object.id));
     if (!who || !slug) return 400;
+    if (papSiteSuspended(slug)) return 404;
     const remote = await fetchActor(who);
     if (!remote || !remote.inbox) return 202; // can't reach them → drop quietly
+    if (papSiteSuspended(slug)) return 404;
     const sharedInbox = (remote.endpoints && remote.endpoints.sharedInbox) || null;
     const fi = actorInfo(remote, who);   // cache display for the friends list (shaer-aa3)
     // FEP-633c §5.3: if the followed actor is a WARD (has guardians), the
@@ -693,8 +709,16 @@ export async function handleInbox(req, slugParam, preVerified = null) {
     const ot = act.object.type;
     if (ot === 'Follow') {
       const obj = act.object.object;
-      const slug = slugParam || slugFromActorUrl(typeof obj === 'string' ? obj : (obj && obj.id));
-      if (who && slug) { fStmts().del.run(slug, who); console.log('[AP] Unfollow', who, '→', slug); }
+      const target = typeof obj === 'string' ? obj : obj?.id;
+      const slug = slugFromActorUrl(target);
+      const originalActor = typeof act.object.actor === 'string' ? act.object.actor : act.object.actor?.id;
+      if (!who || !slug || target !== actorId(base, slug) || (slugParam && slugParam !== slug) || (originalActor && originalActor !== who)) return 202;
+      if (typeof act.object.id === 'string' && Guardianship.follows.withdrawPendingFollow(act.object.id, slug, who)) {
+        console.log('[AP] Follow retracted', who, '→', slug);
+      } else {
+        fStmts().del.run(slug, who);
+        console.log('[AP] Unfollow', who, '→', slug);
+      }
       return 202;
     }
     if (ot === 'Like' || ot === 'Announce') {
@@ -768,7 +792,7 @@ export async function handleInbox(req, slugParam, preVerified = null) {
     }
     // Home timeline (client): a top-level post from an account we follow.
     if (actorUri && !isLocalActor && belongsInTimeline(o)) {
-      let subs = []; try { subs = db.prepare('SELECT slug, auto_boost FROM ap_following WHERE actor_uri = ?').all(actorUri); } catch { /* table may not exist yet */ }
+      let subs = []; try { subs = db.prepare(`SELECT slug, auto_boost FROM ap_following f WHERE actor_uri = ? AND ${papSiteVisible('f.slug')}`).all(actorUri); } catch { /* table may not exist yet */ }
       if (subs.length) {
         const ai = actorInfo(await resolveActor(actorUri), actorUri);
         const { html, atts: _atts, url: _url } = timelineFields(o);
@@ -1032,11 +1056,12 @@ export async function handleInbox(req, slugParam, preVerified = null) {
       // A boost FROM an account we follow, of a REMOTE post → show it in the News feed.
       // We only STORE it for display; we NEVER auto-Announce it onward (anti-feedback-loop:
       // re-announcing an incoming Announce would cascade boosts across the network).
-      let subs = []; try { subs = db.prepare('SELECT slug FROM ap_following WHERE actor_uri = ?').all(actorUri); } catch { /* table may not exist */ }
+      let subs = []; try { subs = db.prepare(`SELECT slug FROM ap_following f WHERE actor_uri = ? AND ${papSiteVisible('f.slug')}`).all(actorUri); } catch { /* table may not exist */ }
       if (subs.length) {
         const bn = await fetchNoteAP(objUrl);
         if (bn && bn !== 404 && (bn.type === 'Note' || bn.type === 'Article') && bn.id) {
           const origUri = actorUriOf(bn.attributedTo);
+          if (papActorSuspended(origUri)) return 202;
           // Block completeness: even if you follow the booster, drop a boost whose ORIGINAL
           // author is blocked — otherwise a block is bypassed via someone else's boost.
           if (origUri && isBlockedAny(origUri)) { console.log('[AP] timeline boost dropped (blocked origin)', origUri, 'via', actorUri); return 202; }
@@ -1120,7 +1145,9 @@ export async function handleInbox(req, slugParam, preVerified = null) {
     // onze eigen actor-URI.
     let mij = slugParam;
     if (!mij && act.object && typeof act.object === 'object') mij = slugFromActorUrl(act.object.actor);
-    if (!raak && mij && actorUri) {
+    // Een antwoord op een eerder ingetrokken Follow mag geen nieuw verzoek openen.
+    const klonktFollowId = mij && typeof fid === 'string' && fid.startsWith(`${actorId(base, mij)}#follow-`);
+    if (!raak && mij && actorUri && !klonktFollowId) {
       try { raak = fwStmts().accByActor.run(mij, actorUri).changes; } catch { /* ignore */ }
     }
     // Eerlijk loggen: zonder treffer is er niets geaccepteerd, en dat hoort te
@@ -1130,12 +1157,19 @@ export async function handleInbox(req, slugParam, preVerified = null) {
     // (Robins besluit, 30-7): delivery cannot reach into the past, so the
     // fresh follower pulls the outbox, signed, and the other side now serves
     // the friends-only posts too.
-    if (slugParam && actorUri) backfillFromOutbox(slugParam, actorUri).catch(() => { /* best-effort */ });
+    if (raak && mij && actorUri) backfillFromOutbox(mij, actorUri).catch(() => { /* best-effort */ });
     return 202;
   }
   if (type === 'Reject' && act.object) {
-    const who = actorUri;
-    if (who && slugParam) { try { fwStmts().del.run(slugParam, who); } catch { /* ignore */ } }
+    const fid = typeof act.object === 'string' ? act.object : (typeof act.object.id === 'string' ? act.object.id : null);
+    const originalActor = typeof act.object.actor === 'string' ? act.object.actor : act.object.actor?.id;
+    const slug = slugParam || (originalActor && slugFromActorUrl(originalActor));
+    if (actorUri && slug) {
+      const current = fwStmts().one.get(slug, actorUri);
+      if (current && (!fid || !fid.startsWith(`${actorId(base, slug)}#follow-`) || current.follow_id === fid)) {
+        fwStmts().del.run(slug, actorUri);
+      }
+    }
     return 202;
   }
 
