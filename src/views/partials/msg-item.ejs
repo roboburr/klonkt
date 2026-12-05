@@ -144,6 +144,7 @@
            var _postReply = (_t === 'reply' || _t === 'sent') && !_priv0 && n.visibility !== 'onbekend';
            var _mayAddress = locals.dashboard && _sub && canMutate && !locals.movedTo && _replyId && (!_postReply || locals.mayReply !== false);
            var _mayEdit = _t === 'sent' && n.outboxId && canMutate;
+           var _originalUrl = _t === 'mention' ? n.note_url : _t === 'sent' ? n.in_reply_to : '';
            var _icon = _t === 'sent' && _sub ? locals.site?.profile_photo : n.icon || (_sub && locals.peerIcon);
            var _initial = _t === 'sent' ? locals.site?.title || t('msg.you') : _who;
            var _init = String(_initial || '?').replace(/^@/, '').charAt(0).toUpperCase();
@@ -187,9 +188,7 @@
               <% if (n.published || n.created_at) { %><span class="msg-time"><%= formatDateTime(n.published || n.created_at) %></span><% } %>
             </div>
 
-            <% var _hasWhat = !_sub || _priv
-                 || (_t === 'mention' && (n.help_request || n.wave || n.note_url))
-                 || (_t === 'sent' && n.in_reply_to); %>
+            <% var _hasWhat = !_sub || _priv || (_t === 'mention' && (n.help_request || n.wave)); %>
             <% if (_hasWhat) { %>
             <div class="msg-what">
               <% if (n.count && n.count > 1) { %>
@@ -208,8 +207,6 @@
               <% } else { %><%= t('notif.replied') %><% } %>
               <% if (_priv) { %><span class="msg-priv" title="<%= t('msg.private_hint') %>">🔒 <%= t('msg.private') %></span><% } %>
               <% if (n.post_slug && !_sub) { %><a class="msg-post" href="/<%= n.post_slug %>"><%= n.post_title || n.post_slug %></a><% } %>
-              <% if (_t === 'mention' && n.note_url) { %><a class="msg-post" href="<%= n.note_url %>" target="_blank" rel="nofollow noopener"><%= t('tl.view_original') %></a><% } %>
-              <% if (_t === 'sent' && n.in_reply_to) { %><a class="msg-post" href="<%= n.in_reply_to %>" target="_blank" rel="nofollow noopener"><%= t('tl.view_original') %></a><% } %>
             </div>
             <% } %>
 
@@ -235,7 +232,7 @@
               </div>
             <% } %>
 
-            <% if (_mayEdit || _mayAddress) { %>
+            <% if (_mayEdit || _mayAddress || _originalUrl) { %>
               <div class="msg-actions">
                 <% if (_mayEdit) { %>
                   <details class="msg-edit">
@@ -257,8 +254,16 @@
                     <button type="submit" class="msg-del"><%= t('comments.delete') %></button>
                   </form>
                 <% } %>
+                <% if (_originalUrl) { %>
+                  <a class="msg-icon-action msg-original" href="<%= _originalUrl %>" target="_blank" rel="nofollow noopener"
+                     aria-label="<%= t('msg.view_original') %>" title="<%= t('msg.view_original') %>">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M13 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-7M15 4h5v5M20 4l-9 9"/>
+                    </svg>
+                  </a>
+                <% } %>
                 <% if (_mayAddress) { %>
-                  <button type="button" class="fd-reply-target" data-msg-reply="<%= _t %>" data-message-id="<%= _replyId %>"
+                  <button type="button" class="msg-icon-action fd-reply-target" data-msg-reply="<%= _t %>" data-message-id="<%= _replyId %>"
                           aria-haspopup="dialog" aria-label="<%= t('fedi.reply') %>" title="<%= t('fedi.reply') %>" hidden>
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                       <path d="m9 10-5 5 5 5M4 15h12a4 4 0 0 0 4-4V5"/>

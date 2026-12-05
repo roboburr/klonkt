@@ -128,3 +128,17 @@ test('de gesprekskop, ontvangen berichten en eigen berichten tonen hun eigen ava
   assert.match(html, /class="msg-sub msg-sent"[^>]*>\s*<span[^>]*>\s*<img src="\/media\/ik.png"/);
   assert.match(html, /class="msg-sub msg-mention is-new"[^>]*>\s*<span[^>]*>\s*<img src="\/media\/anna.png"/);
 });
+
+test('links naar originele berichten houden hun bestemming en een toegankelijk label', async () => {
+  const received = 'https://voorbeeld.nl/notes/ontvangen';
+  const parent = 'https://voorbeeld.nl/notes/ouder';
+  const html = await render(draad({
+    messages: [
+      { type: 'mention', note_url: received, created_at: '2026-08-25T09:00:00Z' },
+      { type: 'sent', in_reply_to: parent, created_at: '2026-08-25T10:00:00Z' },
+    ],
+  }));
+  const links = [...html.matchAll(/class="msg-icon-action msg-original" href="([^"]+)" target="_blank" rel="nofollow noopener"\s+aria-label="msg.view_original"[^>]*>\s*<svg/g)];
+  assert.deepEqual(links.map(match => match[1]), [parent, received]);
+  assert.doesNotMatch(html, />\s*tl.view_original\s*</);
+});

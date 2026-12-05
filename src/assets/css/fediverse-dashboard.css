@@ -54,20 +54,6 @@ html:has(.fd-lightbox[open]) { overflow: hidden; }
 .fd-lightbox button { justify-content: center; min-width: 2.75rem; min-height: 2.75rem; }
 .fd-lightbox [hidden] { display: none; }
 .msg-thread:has(.fd-reply-target:not([hidden])) > .msg-thread-actions > .msg-reply { display: none; }
-.fd-reply-target:not([hidden]) { display: grid; place-items: center; }
-.fd-reply-target {
-  position: relative; flex: none; inline-size: 1.65rem; block-size: 1.65rem; padding: 0;
-  margin-inline-start: auto; background: transparent; color: var(--ink-soft); border: 0;
-  cursor: pointer; touch-action: manipulation;
-}
-.fd-reply-target::before {
-  position: absolute; inset: 50% auto auto 50%; transform: translate(-50%, -50%);
-  box-sizing: border-box; content: ''; inline-size: 1.4rem; block-size: 1.4rem;
-  border: 1px solid var(--rule); border-radius: 50%;
-}
-.fd-reply-target svg { position: relative; width: 1rem; height: 1rem; }
-.fd-reply-target:is(:hover, :focus-visible) { color: var(--ink); }
-.fd-reply-target:is(:hover, :focus-visible)::before { border-color: var(--ink-soft); }
 .fd-message-reply {
   box-sizing: border-box; inline-size: min(34rem, calc(100% - 1rem)); max-inline-size: none;
   max-block-size: min(85dvh, 37rem); padding: 0 clamp(.75rem, 3vw, 1.25rem) 1rem;
@@ -117,7 +103,7 @@ html:has(.fd-message-reply[open]) { overflow: hidden; }
 .fd-message-reply .re-editor { min-block-size: 6rem; }
 @media (pointer: coarse), (max-width: 700px) {
   .fd-compose { min-block-size: 2.75rem; }
-  .fd-reply-target, .fd-message-reply .re-toolbar button { inline-size: 2.75rem; block-size: 2.75rem; }
+  .fd-message-reply .re-toolbar button { inline-size: 2.75rem; block-size: 2.75rem; }
   .fd-message-reply {
     max-block-size: calc(min(100dvh, var(--fd-reply-viewport, 100dvh)) - 1rem);
     margin-block: .5rem auto;
