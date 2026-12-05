@@ -33,6 +33,15 @@
 .fd-layout .msg-thread-actions, .fd-layout .re-toolbar { flex-wrap: wrap; }
 .fd-layout .tl-feed { gap: 0; }
 .fd-layout .tl-item { overflow-wrap: anywhere; }
+.fd-layout :is(.tl-author, .tl-handle, .tl-quote-name, .tl-quote-handle),
+.fd-layout #berichten :is(.msg-who, .msg-handle, .msg-time, .msg-poll-name) {
+  min-inline-size: 0; max-inline-size: 100%; white-space: normal;
+  overflow: visible; text-overflow: clip; overflow-wrap: anywhere;
+}
+.fd-layout .tl-time { flex: 0 1 auto; max-inline-size: 40%; white-space: normal; text-align: end; }
+.fd-layout .tl-quote-head { flex-wrap: wrap; }
+.fd-layout .tl-quote-body { max-block-size: none; overflow: visible; }
+.fd-layout .msg-line { flex-wrap: wrap; }
 .fd-filters { display: flex; flex-wrap: wrap; gap: .4rem 1rem; border-bottom: 1px solid var(--rule); margin: .8rem 0; }
 .fd-filters a { padding: .4rem 0; color: var(--ink); text-decoration: none; font-size: .88rem; }
 .fd-filters a[aria-current] { border-bottom: 2px solid currentColor; font-weight: 750; }
@@ -178,8 +187,9 @@ html:has(.fd-message-reply[open]) { overflow: hidden; }
   body.has-audio-player:has(> #pcms-main > .fd-layout) > .site-footer { padding-bottom: 4.2rem; }
   .fd-layout { align-items: stretch; grid-template-rows: minmax(0,1fr); min-height: 0;
     --fd-left-min: 205px; --fd-center-min: 320px; --fd-right-min: 245px; --fd-divider-size: 15px;
-    grid-template-columns: minmax(var(--fd-left-min),var(--fd-left,1.05fr)) var(--fd-divider-size)
-      minmax(var(--fd-center-min),2.7fr) var(--fd-divider-size) minmax(var(--fd-right-min),var(--fd-right,1.05fr));
+    /* Opgeslagen breedtes vullen de zijvariabelen in. Alleen de standaardverhouding verandert. */
+    grid-template-columns: minmax(var(--fd-left-min),var(--fd-left,1.2fr)) var(--fd-divider-size)
+      minmax(var(--fd-center-min),2.4fr) var(--fd-divider-size) minmax(var(--fd-right-min),var(--fd-right,1.5fr));
     column-gap: 0; }
   .fd-layout > :not(.fd-divider) { min-height: 0; overflow-y: auto; overscroll-behavior-y: contain;
     scrollbar-width: thin; scrollbar-gutter: stable; padding-right: .4rem; }

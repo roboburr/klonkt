@@ -82,6 +82,7 @@ else if (_p.indexOf('/auth/login') === 0) _active = 'login';
        hx-swap="innerHTML" hx-push-url="<%= _fediHref %>" hx-indicator="#pcms-loading"
        aria-label="<%= t('nav.fediverse') %>"<% if (_active === 'fediverse') { %> aria-current="page"<% } %>>
       <img class="bottom-tab-icon" src="/assets/img/fediverse.svg" width="24" height="24" alt="">
+      <span class="bottom-tab-label">Fedi</span>
     </a>
   <% } %>
 
@@ -174,8 +175,6 @@ else if (_p.indexOf('/auth/login') === 0) _active = 'login';
   height: 24px;
   flex-shrink: 0;
 }
-
-.bottom-tab-fediverse .bottom-tab-icon { margin-block-end: 12px; }
 
 .bottom-tab-label {
   font-size: 10px;

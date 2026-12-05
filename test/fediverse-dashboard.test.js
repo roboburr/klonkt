@@ -326,6 +326,7 @@ test('Fediverse en Connect staan in de navigatie en alleen nieuwe privéberichte
   assert.doesNotMatch(nav, /id="(?:theme-toggle|pwa-install-btn)"/);
   const bottom = connect.match(/<nav class="bottom-tab"[\s\S]*?<\/nav>/)?.[0];
   assert.match(bottom, /href="\/posts\/new"[\s\S]*?class="bottom-tab-item bottom-tab-fediverse"[\s\S]*?href="\/news\/preview"[\s\S]*?data-profile-sheet-toggle/);
+  assert.match(bottom, /src="\/assets\/img\/fediverse\.svg"[^>]*>\s*<span class="bottom-tab-label">Fedi<\/span>/);
   const profile = connect.match(/<div class="profile-sheet"[\s\S]*?<\/ul>/)?.[0];
   assert.doesNotMatch(profile, /href="\/news\/preview"/);
   assert.doesNotMatch(nav, /href="\/notifications"/);
