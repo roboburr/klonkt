@@ -20,8 +20,8 @@ db.prepare('INSERT INTO ap_following (slug,actor_uri,name,handle,status,icon,dis
   .run('owner',actor,'Peer Studio','@peer@dashboard.example','accepted',avatarUrl);
 db.prepare('INSERT INTO ap_following (slug,actor_uri,name,status,created_at) VALUES (?,?,?,?,?)')
   .run('owner','https://peer.example/pending','Openstaand verzoek','pending','2099-01-01');
-db.prepare('INSERT INTO ap_mentions (slug,object_uri,actor_uri,actor_name,content) VALUES (?,?,?,?,?)')
-  .run('owner',actor+'/note',actor,'Peer Studio','<p>Vraag uit het atelier</p>');
+db.prepare('INSERT INTO ap_mentions (slug,object_uri,note_url,actor_uri,actor_name,actor_handle,content) VALUES (?,?,?,?,?,?,?)')
+  .run('owner',actor+'/note','https://dashboard.example/@peer/note',actor,'Peer Studio','@peer@dashboard.example','<p>Vraag uit het atelier</p>');
 const insert = db.prepare('INSERT INTO ap_timeline (slug,id,author_uri,author_name,content,media_json,published) VALUES (?,?,?,?,?,?,?)');
 const now = new Date();
 for (const [site,id,text,media,date] of [
@@ -132,4 +132,61 @@ test('privébericht vanuit het dashboard komt met de juiste ontvanger in de outb
   assert.equal(sent.to_actor,actor);
   assert.equal(sent.visibility,'direct');
   assert.match(sent.content,/Tot vrijdag/);
+});
+
+const replyTo = (type, id, fields = {}) => fetch(base + '/messages/reply?dashboard=1', {
+  method: 'POST',
+  headers: { 'Test-Account': 'owner', 'X-Requested-With': 'fetch' },
+  body: new URLSearchParams({ message_type: type, message_id: id, text: 'Gericht antwoord', ...fields }),
+});
+
+test('een antwoordpijl kiest de object-URI van een specifiek ontvangen of verzonden bericht', async () => {
+  const fragment = await (await get('/news/preview', 'owner', { 'HX-Request': 'true', 'HX-Target': 'fd-message-pane' })).text();
+  assert.match(fragment, /id="fd-message-reply"/);
+  assert.match(fragment, /data-msg-reply="mention" data-message-id="[^"]+\/ap\/users\/peer\/note"/);
+  assert.match(fragment, /data-msg-reply="sent"/);
+  const r = await replyTo('mention', actor + '/note', { to: 'https://other.example/actor' });
+  assert.deepEqual(await r.json(), { ok: true });
+
+  const sent = db.prepare("SELECT * FROM ap_outbox WHERE site_slug = 'owner' AND in_reply_to = ?").get(actor + '/note');
+  assert.equal(sent.visibility, 'direct');
+  assert.equal(sent.to_actor, actor);
+  const thread = ap.getMessages('owner').find(item => item.messages?.some(msg => msg.objectUri === actor + '/note'));
+  assert.ok(thread.messages.some(msg => msg.outboxId === sent.id));
+  const sentUri = ap.noteId(process.env.PUBLIC_BASE_URL, sent.id);
+  const followup = await replyTo('sent', sent.id);
+  assert.deepEqual(await followup.json(), { ok: true });
+  const row = db.prepare("SELECT id FROM ap_outbox WHERE site_slug = 'owner' AND in_reply_to = ?").get(sentUri);
+  const note = ap.getOutboxNote(process.env.PUBLIC_BASE_URL, row.id);
+  assert.equal(note.inReplyTo, sentUri);
+  assert.deepEqual(note.to, [actor]);
+  assert.deepEqual(note.cc, []);
+});
+
+test('antwoorden bij een lokale post volgen het gekozen bericht en houden privéberichten privé', async () => {
+  db.prepare("INSERT INTO posts (id, site_id, slug, title, author_id) VALUES ('plaatselijk', 'owner', 'lokaal', 'Lokaal', 'owner')").run();
+  const addReply = db.prepare("INSERT INTO ap_interactions (kind, post_id, object_uri, actor_uri, visibility) VALUES ('reply', 'plaatselijk', ?, ?, ?)");
+  const publicUri = actor + '/openbaar';
+  const publicId = addReply.run(publicUri, actor, 'public').lastInsertRowid;
+  const privateUri = actor + '/prive';
+  const privateId = addReply.run(privateUri, actor, 'direct').lastInsertRowid;
+  for (const id of [publicId, privateId]) assert.deepEqual(await (await replyTo('reply', id)).json(), { ok: true });
+  const outbox = db.prepare("SELECT * FROM ap_outbox WHERE site_slug = 'owner' AND in_reply_to = ?");
+  const publicNote = ap.getOutboxNote(process.env.PUBLIC_BASE_URL, outbox.get(publicUri).id);
+  assert.ok(publicNote.cc.includes('https://www.w3.org/ns/activitystreams#Public'));
+  const row = outbox.get(privateUri);
+  assert.equal(row.post_slug, 'lokaal');
+  assert.equal(row.visibility, 'direct');
+  assert.deepEqual(ap.getOutboxNote(process.env.PUBLIC_BASE_URL, row.id).cc, []);
+  assert.deepEqual(ap.getReplyUris(process.env.PUBLIC_BASE_URL, 'plaatselijk'), [publicUri, publicNote.id]);
+});
+
+test('antwoorden kunnen alleen naar een opgeslagen bericht van de beheerde site', async () => {
+  const foreign = actor + '/elders';
+  db.prepare("INSERT INTO ap_mentions (slug, object_uri, actor_uri) VALUES ('peer', ?, ?)").run(foreign, actor);
+  for (const id of [foreign, 'https://dashboard.example/@peer/note']) {
+    const r = await replyTo('mention', id, { to: actor });
+    assert.equal(r.status, 400);
+    assert.deepEqual(await r.json(), { ok: false, error: 'reply_target' });
+  }
 });

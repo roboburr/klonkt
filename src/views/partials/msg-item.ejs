@@ -143,6 +143,8 @@
            // Binnen een draad is dit geen zelfstandige regel: de chip filtert op
            // de draad, niet op de losse zinnen erin.
            var _sub = (typeof inThread !== 'undefined' && inThread);
+           var _replyId = _t === 'reply' ? n.interactionId : _t === 'mention' ? n.objectUri : _t === 'sent' ? n.outboxId : null;
+           var _postReply = (_t === 'reply' || _t === 'sent') && !_priv0 && n.visibility !== 'onbekend';
            var _init = String(_who || '?').replace(/^@/, '').charAt(0).toUpperCase();
            var _priv = (n.visibility === 'followers' || n.visibility === 'direct');
       %>
@@ -253,5 +255,13 @@
               </div>
             <% } %>
           </div>
+          <% if (locals.dashboard && _sub && canMutate && !locals.movedTo && _replyId && (!_postReply || locals.mayReply !== false)) { %>
+            <button type="button" class="fd-reply-target" data-msg-reply="<%= _t %>" data-message-id="<%= _replyId %>"
+                    aria-haspopup="dialog" aria-label="<%= t('fedi.reply') %>" title="<%= t('fedi.reply') %>" hidden>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="m9 10-5 5 5 5M4 15h12a4 4 0 0 0 4-4V5"/>
+              </svg>
+            </button>
+          <% } %>
         </li>
 <% } %>

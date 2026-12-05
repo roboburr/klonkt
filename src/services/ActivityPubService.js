@@ -917,14 +917,19 @@ export function buildNote(base, site, post, opts = {}) {
   return note;
 }
 
-// All reply note URIs on a local post (inbound fediverse replies + our own
-// outbound replies) — backs the Note's `replies` Collection so remote servers
-// can fetch the whole thread.
+// Alleen openbare links in de replies-collectie. Ook een privéantwoord dat
+// in Berichten onder deze post staat, hoort daar niet in.
 export function getReplyUris(base, postId) {
   const out = [];
   try {
-    for (const r of db.prepare("SELECT object_uri FROM ap_interactions WHERE kind = 'reply' AND post_id = ? AND object_uri != '' ORDER BY created_at").all(postId)) out.push(r.object_uri);
-    for (const r of db.prepare('SELECT id FROM ap_outbox WHERE post_id = ? ORDER BY rowid').all(postId)) out.push(`${base}/ap/notes/${r.id}`);
+    const incoming = db.prepare(`SELECT object_uri FROM ap_interactions
+      WHERE kind = 'reply' AND post_id = ? AND object_uri != ''
+        AND COALESCE(visibility, 'public') NOT IN ('direct', 'followers', 'onbekend')
+      ORDER BY created_at`).all(postId);
+    const sent = db.prepare(`SELECT id FROM ap_outbox WHERE post_id = ?
+      AND COALESCE(visibility, 'public') NOT IN ('direct', 'friends') ORDER BY rowid`).all(postId);
+    for (const r of incoming) out.push(r.object_uri);
+    for (const r of sent) out.push(noteId(base, r.id));
   } catch { /* non-fatal */ }
   return out;
 }
@@ -985,6 +990,7 @@ export function getMessages(slug, limit, offset) {
     for (const m of listOutbox(slug).slice(0, need)) {
       items.push({
         type: 'sent', outboxId: m.id, to_handle: m.to_handle, to_actor: m.to_actor, to_actors: m.to_actors,
+        visibility: m.visibility,
         in_reply_to: m.in_reply_to, post_slug: m.post_slug, content: m.content,
         editable: m.editable, language: m.language, created_at: m.created_at,
         // Je eigen bericht hoort er hetzelfde uit te zien als dat van een ander:
@@ -1054,6 +1060,7 @@ export function threadKey(it) {
   if (!it || !CONV_TYPES.has(it.type)) return null;
   if (it.post_slug) return `post:${it.post_slug}`;
   let who = it.handle || it.to_handle || '';
+  if (!who && (it.actorUri || it.to_actor)) who = deriveHandle(it.actorUri || it.to_actor);
   // Een direct bericht kan zonder to_handle in de tabel staan (de handle van de
   // ontvanger was niet af te leiden). De eerste uit to_actors is dan alsnog de
   // tegenpartij, en zonder deze terugval kreeg een gesprek dat JIJ begon geen
@@ -3015,7 +3022,7 @@ export function listOutbox(siteSlug) {
   // waarop een verzonden antwoord bij de ontvangen antwoorden op dezelfde post
   // gaat staan (zie threadKey). Zonder die kolom viel een uitwisseling uit
   // elkaar in "Verzonden" en "Gesprekken".
-  return db.prepare('SELECT id, content, to_handle, to_actor, to_actors, post_slug, in_reply_to, attachments, language, created_at FROM ap_outbox WHERE site_slug = ? ORDER BY created_at DESC')
+  return db.prepare('SELECT id, content, to_handle, to_actor, to_actors, post_slug, in_reply_to, attachments, language, visibility, created_at FROM ap_outbox WHERE site_slug = ? ORDER BY created_at DESC')
     .all(siteSlug).map((r) => { const c = stripLeadingMentions(r.content); return { ...r, content: c, editable: outboxEditableText(c) }; });
 }
 
@@ -4256,7 +4263,7 @@ export function getNotifications(slug, limit) {
     for (const r of db.prepare(`SELECT object_uri, note_url, actor_uri, actor_name, actor_handle, actor_icon, actor_url, content, wave, help_request, created_at, published,
                                        emoji_json, actor_emoji_json, media_json, quote_json, embed_json
                                 FROM ap_mentions WHERE slug = ? ORDER BY created_at DESC LIMIT ?`).all(slug, L)) {
-      out.push({ type: 'mention', name: r.actor_name, handle: r.actor_handle, url: r.actor_url || r.actor_uri, icon: r.actor_icon, content: stripLeadingMentions(r.content), note_url: r.note_url || r.object_uri, wave: r.wave ? 1 : 0, help_request: r.help_request ? 1 : 0, actorUri: r.actor_uri, created_at: r.created_at, published: r.published,
+      out.push({ type: 'mention', name: r.actor_name, handle: r.actor_handle, url: r.actor_url || r.actor_uri, icon: r.actor_icon, content: stripLeadingMentions(r.content), note_url: r.note_url || r.object_uri, objectUri: r.object_uri, wave: r.wave ? 1 : 0, help_request: r.help_request ? 1 : 0, actorUri: r.actor_uri, created_at: r.created_at, published: r.published,
         // Same trimmings a Krant row has, so Berichten renders the post identically.
         emoji_json: r.emoji_json, actor_emoji_json: r.actor_emoji_json, media_json: r.media_json, quote_json: r.quote_json, embed_json: r.embed_json });
     }

@@ -1103,18 +1103,57 @@ router.post('/messages/quick-reply', requireSiteManager, express.urlencoded({ ex
   return mis('quickreply');
 });
 
-// Antwoorden vanuit een gesprek in Berichten. Twee paden, en welke het wordt
-// bepaalt de draad zelf (zie groupConversations → replyTo):
-//   - hangt de draad aan een post van jou, dan is dit een gewone reply op het
-//     nieuwste ontvangen bericht erin: deliverReply, publiek zoals de thread;
-//   - hangt hij aan een persoon, dan is het een direct bericht terug.
-// Rijk in beide gevallen: `content` is de HTML uit de reply-editor, `text` de
-// platte versie die de editor er altijd bij levert (en die het no-JS-formulier
-// als enige stuurt).
+// Een gekozen bericht wordt opnieuw opgezocht binnen de beheerde site.
+// Alleen de opgeslagen ouder en ontvangers bepalen waar het antwoord heen gaat.
+function messageReplyTarget(site, type, id) {
+  const postById = (postId) => db.prepare('SELECT id, slug, fan_only, ap_visibility FROM posts WHERE site_id = ? AND id = ?').get(site.id, postId);
+  if (type === 'mention') {
+    const note = db.prepare('SELECT actor_uri, actor_handle, object_uri FROM ap_mentions WHERE slug = ? AND object_uri = ?').get(site.slug, id);
+    return note && { recipients: [note.actor_uri], inReplyTo: note.object_uri, toHandle: note.actor_handle };
+  }
+  if (type === 'reply') {
+    const parent = ActivityPubService.getInteractionById(id);
+    if (parent?.kind !== 'reply' || !parent.object_uri) return null;
+    const post = postById(parent.post_id);
+    if (!post) return null;
+    if (['followers', 'direct', 'onbekend'].includes(parent.visibility) || post.ap_visibility === 'direct') {
+      return { recipients: [parent.actor_uri], inReplyTo: parent.object_uri, post };
+    }
+    return { parent, postId: post.id, postSlug: post.slug, visibility: ActivityPubService.noteAudience(post) === 'followers' ? 'friends' : undefined };
+  }
+  if (type === 'sent') {
+    const row = ActivityPubService.getSentRow(id);
+    if (row?.site_slug !== site.slug) return null;
+    const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
+    const inReplyTo = ActivityPubService.noteId(base, row.id);
+    const post = row.post_id ? postById(row.post_id) : null;
+    if (row.visibility === 'direct' || post?.ap_visibility === 'direct') {
+      let recipients;
+      try { recipients = JSON.parse(row.to_actors); } catch { /* oud bericht met één ontvanger */ }
+      if (!Array.isArray(recipients) || !recipients.length) recipients = [row.to_actor];
+      return { recipients, inReplyTo, post, toHandle: recipients[0] === row.to_actor ? row.to_handle : undefined };
+    }
+    return {
+      postId: post?.id || '', postSlug: post?.slug,
+      parent: { object_uri: inReplyTo, actor_uri: row.to_actor, actor_handle: row.to_handle },
+      visibility: row.visibility === 'friends' || ActivityPubService.noteAudience(post) === 'followers' ? 'friends' : undefined,
+    };
+  }
+  return null;
+}
+
+// De antwoordpijl stuurt het gekozen bericht mee. Het oudere draadformulier
+// levert de interactie van het nieuwste antwoord of de tegenpartij aan.
+// Beide gebruiken de rijke HTML uit de editor of het platte tekstveld.
 router.post('/messages/reply', requireSiteManager, async (req, res) => {
   const site = res.locals.site;
   const back = messageReturn(req, res);
   if (!site) return res.status(404).send('Site required');
+  const type = String(req.body.message_type || '');
+  const id = String(req.body.message_id || '');
+  const addressed = type || id;
+  const json = addressed && req.get('X-Requested-With') === 'fetch';
+  const fail = (error) => json ? res.status(400).json({ ok: false, error }) : res.redirect(back + '?error=' + error);
   const text = String(req.body.text || '');
   const html = String(req.body.content || '');
   let attachments = [];
@@ -1123,32 +1162,41 @@ router.post('/messages/reply', requireSiteManager, async (req, res) => {
   try { if (req.body.mentions !== undefined) mentions = JSON.parse(req.body.mentions || '[]'); } catch { mentions = undefined; }
   const language = String(req.body.language || '');
   // Leeg is leeg: een bericht zonder tekst EN zonder media is geen bericht.
-  if (!text.trim() && !html.trim() && !attachments.length) return res.redirect(back + '?error=reply_empty');
+  if (!text.trim() && !html.trim() && !(Array.isArray(attachments) && attachments.length)) return fail('reply_empty');
 
   const interactionId = parseInt(req.body.interaction_id, 10) || 0;
   const postSlug = String(req.body.post_slug || '');
   const toActor = String(req.body.to || '');
   try {
-    if (interactionId && postSlug) {
+    if (addressed) {
+      if (ActivityPubService.movedLock(site).locked) return fail('reply_failed');
+      const target = messageReplyTarget(site, type, id);
+      if (!target) return fail('reply_target');
+      const content = { text, html, attachments, language };
+      const reply = target.parent
+        ? await ActivityPubService.deliverReply(site, { ...target, ...content })
+        : await Guardianship.deliverDirectNote(site, { ...target, ...content });
+      if (!reply || reply.error) return fail('reply_failed');
+    } else if (interactionId && postSlug) {
       const post = db.prepare('SELECT id, slug FROM posts WHERE site_id = ? AND slug = ?').get(site.id, postSlug);
       const parent = ActivityPubService.getInteractionById(interactionId);
       // De parent MOET bij deze post horen: anders zou een gemanipuleerd
       // formulier een antwoord onder andermans draad kunnen hangen.
-      if (!post || !parent || parent.post_id !== post.id) return res.redirect(back + '?error=reply_target');
+      if (!post || !parent || parent.post_id !== post.id) return fail('reply_target');
       await ActivityPubService.deliverReply(site, {
         postId: post.id, postSlug: post.slug, parent, text, html, attachments, mentions, language,
       });
     } else if (/^https?:\/\//i.test(toActor)) {
       const r = await Guardianship.deliverDirectNote(site, { recipients: [toActor], text, html, language, attachments });
-      if (!r) return res.redirect(back + '?error=reply_failed');
+      if (!r) return fail('reply_failed');
     } else {
-      return res.redirect(back + '?error=reply_target');
+      return fail('reply_target');
     }
   } catch (e) {
     console.warn('[AP] reply from Berichten failed:', e.message);
-    return res.redirect(back + '?error=reply_failed');
+    return fail('reply_failed');
   }
-  res.redirect(back + '?success=reply_sent');
+  return json ? res.json({ ok: true }) : res.redirect(back + '?success=reply_sent');
 });
 
 router.get('/fediverse', requireSiteManager, (req, res) => res.redirect(`${res.locals.siteUrlBase || ''}/messages`));

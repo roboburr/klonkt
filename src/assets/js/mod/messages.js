@@ -21,6 +21,8 @@
 // Alles gedelegeerd op document, met een slot: de module kan een tweede keer
 // geladen worden en mag dan geen tweede stel luisteraars neerzetten.
 
+import { initForm as initReplyEditor } from './reply-editor.js';
+
 (function () {
   'use strict';
   if (window.__msgWired) return;
@@ -53,6 +55,9 @@
     var l = list();
     items = l ? Array.prototype.slice.call(l.querySelectorAll(':scope > .msg-item')) : [];
     items.forEach(function (li) { if (!li._search) indexItem(li); });
+    if (document.getElementById('fd-message-reply')?.showModal) {
+      l?.querySelectorAll('[data-msg-reply][hidden]').forEach(button => { button.hidden = false; });
+    }
   }
 
   function isExpanded(thread) {
@@ -111,6 +116,83 @@
     if (e.target.id !== 'msg-q') return;
     for (var item of items) item.removeAttribute('data-search-collapsed');
     apply();
+  });
+
+  document.addEventListener('click', function (event) {
+    const opener = event.target.closest('[data-msg-reply]');
+    if (!opener) return;
+    const dialog = document.getElementById('fd-message-reply');
+    if (!dialog?.showModal || dialog.open) return;
+
+    const contents = dialog.querySelector('template').content.cloneNode(true);
+    const form = contents.querySelector('form');
+    const head = form.querySelector('.re-head');
+    const close = head.querySelector('.re-cancel');
+    head.querySelector('.re-head-title').id = 'fd-message-reply-title';
+    close.autofocus = true;
+    const preview = contents.querySelector('.fd-reply-source');
+    head.after(preview);
+    const message = opener.closest('.msg-sub');
+    preview.querySelector('strong').textContent = message.querySelector('.msg-who').textContent.trim();
+    preview.querySelector('small').textContent = message.querySelector('.msg-time')?.textContent || '';
+    const source = preview.querySelector('p');
+    const excerpt = (message.querySelector('.msg-content')?.innerText || '').trim();
+    source.textContent = excerpt.length > 220 ? excerpt.slice(0, 220) + '…' : excerpt;
+    source.hidden = !excerpt;
+
+    form.elements.message_type.value = opener.dataset.msgReply;
+    form.elements.message_id.value = opener.dataset.messageId;
+    const slot = dialog.querySelector('.fd-reply-form');
+    slot.replaceChildren(contents);
+    const controller = new AbortController();
+    const { signal } = controller;
+    initReplyEditor(form, signal);
+
+    const error = dialog.querySelector('.fd-reply-error');
+    const send = form.querySelector('.re-send');
+    error.hidden = true;
+    dialog.addEventListener('cancel', (e) => {
+      if (form.dataset.sending) e.preventDefault();
+    }, { signal });
+    dialog.addEventListener('close', () => {
+      controller.abort();
+      slot.replaceChildren();
+      if (opener.isConnected) opener.focus({ preventScroll: true });
+    }, { once: true });
+
+    form.addEventListener('submit', async (e) => {
+      if (e.defaultPrevented) return;
+      e.preventDefault();
+      if (form.dataset.sending || form.querySelector('.re-att-busy')) return;
+      form.dataset.sending = '1';
+      close.disabled = send.disabled = true;
+      error.hidden = true;
+      try {
+        const response = await fetch(form.action, {
+          method: 'POST', body: new URLSearchParams(new FormData(form)),
+          headers: { 'X-Requested-With': 'fetch' }, credentials: 'same-origin', signal,
+        });
+        if (!response.ok || !(await response.json()).ok) throw new Error();
+        dialog.close();
+      } catch {
+        if (!signal.aborted) error.hidden = false;
+      } finally {
+        delete form.dataset.sending;
+        close.disabled = send.disabled = false;
+      }
+    }, { signal });
+
+    // Op een telefoon houdt de lightbox rekening met het schermtoetsenbord.
+    const viewport = window.visualViewport;
+    const fit = () => dialog.style.setProperty('--fd-reply-viewport', viewport.height + 'px');
+    if (viewport) {
+      fit();
+      viewport.addEventListener('resize', fit, { signal });
+    }
+    dialog.showModal();
+    if (window.matchMedia('(min-width: 701px) and (pointer: fine)').matches) {
+      form.querySelector('.re-editor').focus({ preventScroll: true });
+    }
   });
 
   document.body.addEventListener('htmx:afterSettle', function (e) {
