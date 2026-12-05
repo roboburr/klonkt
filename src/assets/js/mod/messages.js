@@ -55,6 +55,10 @@
     items.forEach(function (li) { if (!li._search) indexItem(li); });
   }
 
+  function isExpanded(thread) {
+    return !thread.classList.contains('is-collapsed') || thread.classList.contains('is-search-open');
+  }
+
   function apply() {
     document.querySelectorAll('.msg-chip').forEach(function (chip) {
       chip.classList.toggle('is-on', chip.getAttribute('data-show') === kind);
@@ -69,10 +73,10 @@
       li.style.display = ok ? '' : 'none';
       // Een treffer die in een dichtgeklapt gesprek zit, laat anders alleen de
       // naam zien: je zoekt iets, het staat er, en je ziet het niet. Zolang er
-      // gezocht wordt gaat zo'n gesprek open; daarna keert hij terug naar de
-      // stand die de lezer zelf koos.
+      // gezocht wordt gaat zo'n gesprek open, tenzij de lezer het dichtklapt.
       if (li.classList.contains('msg-thread')) {
-        li.classList.toggle('is-search-open', !!term && ok);
+        li.classList.toggle('is-search-open', !!term && ok && !li.hasAttribute('data-search-collapsed'));
+        li.querySelector('.msg-thread-who').setAttribute('aria-expanded', String(isExpanded(li)));
       }
       if (ok) shown++;
     });
@@ -88,8 +92,11 @@
   document.addEventListener('click', function (e) {
     var who = e.target.closest && e.target.closest('.msg-thread-who'); if (!who) return;
     var li = who.closest('.msg-thread'); if (!li) return;
-    var collapsed = li.classList.toggle('is-collapsed');
-    who.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+    var collapse = isExpanded(li);
+    li.classList.toggle('is-collapsed', collapse);
+    li.classList.remove('is-search-open');
+    li.toggleAttribute('data-search-collapsed', collapse && !!query()?.value.trim());
+    who.setAttribute('aria-expanded', String(!collapse));
   });
 
   document.addEventListener('click', function (e) {
@@ -101,7 +108,9 @@
   // Gedelegeerd in plaats van op het invoerveld zelf: dat veld wordt bij een
   // navigatie vervangen.
   document.addEventListener('input', function (e) {
-    if (e.target && e.target.id === 'msg-q') apply();
+    if (e.target.id !== 'msg-q') return;
+    for (var item of items) item.removeAttribute('data-search-collapsed');
+    apply();
   });
 
   document.body.addEventListener('htmx:afterSettle', function (e) {

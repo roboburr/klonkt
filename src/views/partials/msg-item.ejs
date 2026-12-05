@@ -4,7 +4,7 @@
            // Een draad is nieuw zodra EEN bericht erin nieuw is. Wat je zelf
            // stuurde is nooit ongelezen (shaer-evoq): een draad waarin alleen jij
            // iets toevoegde heeft niets nieuws voor je.
-           var _tnew = !!_tseen && (n.messages || []).some(function (m) {
+           var _tnew = (n.messages || []).some(function (m) {
              return m.type !== 'sent' && m.created_at && Date.parse(m.created_at) > _tseen;
            });
            var _tpeople = (n.people || []).map(function (p) { return p.name || p.handle || '?'; });
@@ -35,7 +35,7 @@
                 gesprek staat alleen wat nieuw is sinds je laatste bezoek, en
                 een gesprek zonder nieuws is alleen zijn kop. Zonder JavaScript
                 doet de knop niets; daarom zet een noscript-regel in
-                pages/messages alles dan weer open. %>
+                de shell alles dan weer open. %>
             <button type="button" class="msg-thread-who" aria-expanded="false">
               <span class="msg-thread-name"><%= _tlabel %></span>
               <% if (n.count > 1) { %><span class="msg-thread-count"><%= n.count %></span><% } %>
@@ -126,7 +126,7 @@
            var _seen = (typeof seen !== 'undefined' && seen) ? seen : 0;
            var _t = n.type === 'announce' ? 'boost' : n.type; // reply|mention|report|like|boost|follow|sent
            // Je eigen bericht is nooit ongelezen (shaer-evoq).
-           var _new = _t !== 'sent' && _seen && n.created_at ? (Date.parse(n.created_at) > _seen) : false;
+           var _new = _t !== 'sent' && Date.parse(n.created_at) > _seen;
            var _who = n.name || n.handle || '';
            var _priv0 = (n.visibility === 'followers' || n.visibility === 'direct');
            // Emmers: Activiteit = likes/boosts/follows/polls, Moderatie =

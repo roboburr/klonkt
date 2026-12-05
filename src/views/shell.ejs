@@ -129,12 +129,12 @@ if (typeof post !== 'undefined' && post && post.slug) {
 // Ophogen bij ELKE wijziging in assets/js/mod -- /assets wordt buiten
 // ontwikkeling een jaar gecachet, dus zonder bump bereikt een reparatie
 // iedereen behalve wie de fout al heeft.
-const MOD_V = 71;
+const MOD_V = 72;
 const assetSuffix = locals.assetVersion ? '-' + locals.assetVersion : '';
 %><!DOCTYPE html>
 <html lang="<%- _e(lang) %>" data-palette="<%- _e((typeof palette !== 'undefined' && palette) ? palette : (safeSite.palette || 'klonkt')) %>">
 <head>
-<script defer src="/assets/js/live-views.js?v=<%= locals.assetVersion || '2' %>"></script>
+<script defer src="/assets/js/live-views.js?v=<%= locals.assetVersion || '3' %>"></script>
 <%- include('partials/live-styles') %>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
@@ -370,6 +370,15 @@ const _embedUrl = _postAudio
   "/assets/js/shared/post-music-type.js": "/assets/js/shared/post-music-type.js?v=<%= MOD_V %><%= assetSuffix %>"
 }}
 </script>
+
+<%# Alleen in het volledige document. HTMX kan een style in een noscript uit
+    een fragment alsnog activeren, waardoor gesprekken open blijven staan. %>
+<noscript><style>
+  .msg-thread.is-collapsed .msg-thread-msgs,
+  .msg-thread.is-collapsed .msg-thread-msgs > .msg-sub,
+  .msg-thread.is-collapsed .msg-thread-actions { display: flex !important; }
+  .msg-thread.is-collapsed .msg-thread-chevron { display: none; }
+</style></noscript>
 
 <!-- Per-site custom <head> HTML (analytics, verification, etc.) -->
 <% if (safeSite.custom_head_html) { %>

@@ -71,6 +71,15 @@ test('een gesprek begint ingeklapt, en de knop zegt dat', async () => {
   assert.match(html, /class="msg-thread-who" aria-expanded="false"/);
 });
 
+test('ontvangen berichten zijn ongelezen zolang er geen leesmoment is', async () => {
+  const d = draad();
+  d.messages.push({ type: 'sent', name: 'EIGEN', created_at: '2026-08-25T10:30:00Z' });
+  const html = await render(d);
+  assert.match(html, /class="msg-item msg-thread is-collapsed is-new"/);
+  assert.equal((html.match(/class="msg-sub msg-mention is-new"/g) || []).length, 3);
+  assert.doesNotMatch(html, /class="msg-sub msg-sent is-new"/);
+});
+
 test('ongelezen is wat je ONTVING na je laatste bezoek, nooit wat je zelf stuurde', async () => {
   const d = draad({
     messages: [

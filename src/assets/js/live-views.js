@@ -22,7 +22,8 @@
     const selection = getSelection();
     return document.hidden || dirty(pane) || pane.querySelector('input:focus, textarea:focus, select:focus, [contenteditable=true]:focus') ||
       selection?.toString() && (pane.contains(selection.anchorNode) || pane.contains(selection.focusNode)) ||
-      pane.querySelector('dialog[open], details[open], .is-open, form[data-sending]') ||
+      pane.querySelector('dialog[open], .is-open, form[data-sending]') ||
+      [...pane.querySelectorAll('details[open]')].some(details => details.getClientRects().length) ||
       (pane.dataset.fdLive === 'feed' && document.querySelector('#fd-lightbox[open], .fedi-remote-form')) ||
       [...pane.querySelectorAll('audio,video')].some(player => !player.paused && !(player.muted && player.loop));
   }
@@ -83,7 +84,10 @@
     if (request.automatic) {
       request.scroll = target.parentElement.scrollTop;
       request.query = target.querySelector('#msg-q')?.value;
-      request.threads = new Set([...target.querySelectorAll('[data-thread]:not(.is-collapsed)')].map(el => el.dataset.thread));
+      request.threads = new Map([...target.querySelectorAll('[data-thread]')].map(thread => [thread.dataset.thread, {
+        expanded: !thread.classList.contains('is-collapsed'),
+        searchCollapsed: thread.hasAttribute('data-search-collapsed'),
+      }]));
     }
   });
   document.addEventListener('htmx:afterSwap', ({ detail }) => {
@@ -98,9 +102,11 @@
     const search = pane.querySelector('#msg-q');
     if (search && request.query !== undefined) search.value = request.query;
     for (const thread of pane.querySelectorAll('[data-thread]')) {
-      if (!request.threads.has(thread.dataset.thread)) continue;
-      thread.classList.remove('is-collapsed');
-      thread.querySelector('.msg-thread-who')?.setAttribute('aria-expanded', 'true');
+      const state = request.threads.get(thread.dataset.thread);
+      if (!state) continue;
+      thread.classList.toggle('is-collapsed', !state.expanded);
+      thread.toggleAttribute('data-search-collapsed', state.searchCollapsed);
+      thread.querySelector('.msg-thread-who')?.setAttribute('aria-expanded', String(state.expanded));
     }
     if (paneVersions && Number(pane.dataset.revision) > paneVersions[name]) {
       paneVersions[name] = Number(pane.dataset.revision);

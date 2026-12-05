@@ -111,6 +111,7 @@ test('Connect en Berichten krijgen afgeschermde HTMX-fragmenten', async () => {
     assert.match(html, new RegExp(`^<[^>]+ id="${id}"[^>]+ data-revision="\\d+"`));
     assert.ok(html.includes(includes));
     assert.doesNotMatch(html, excludes);
+    assert.doesNotMatch(html, /<noscript>/i, 'een fragment mag de noscript-stijlen uit de shell niet activeren');
   }
 });
 
