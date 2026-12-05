@@ -555,9 +555,11 @@ export function timelineAttachments(mediaJson) {
   try {
     const list = mediaJson ? JSON.parse(mediaJson) : [];
     const rows = (Array.isArray(list) ? list : [])
-      .filter((m) => m && m.url)
+      .filter((m) => m && (m.url || m.mixtape))
       .map((m) => {
+        if (m.mixtape) return m.mixtape;
         const a = { type: 'Document', mediaType: m.type || undefined, url: m.url };
+        if (m.name) a.name = m.name;
         if (m.poster) a.icon = { type: 'Image', url: m.poster }; // the video's still (shaer-zowq)
         return a;
       });
@@ -585,17 +587,26 @@ export function extractEmojiTags(tag) {
 /** Bijlagen door de beeld- en muziekpoort. Leeg wordt undefined, zoals de
  *  serialisatie dat overal doet. */
 export function gateAttachments(atts, { images = true, audio = true, video = true } = {}) {
-  if (!Array.isArray(atts)) return atts;
-  const out = atts.filter((a) => {
+  if (!atts) return atts;
+  const list = Array.isArray(atts) ? atts : [atts];
+  const out = list.filter((a) => {
     const mt = String((a && a.mediaType) || '');
     if (!images && mt.startsWith('image/')) return false;
-    if (!audio && (mt.startsWith('audio/') || (a && a.type === 'Audio'))) return false;
+    if (!audio && (mt.startsWith('audio/') || a?.type === 'Audio' || a?.type === 'Mixtape')) return false;
     // Film hoorde hier ook thuis (shaer-mxh2) en stond er niet: met plaatjes en
     // muziek dicht kwam een video er nog steeds gewoon doorheen.
     if (!video && (mt.startsWith('video/') || (a && a.type === 'Video'))) return false;
     return true;
+  }).map((a) => {
+    if (images || a?.type !== 'Mixtape') return a;
+    return {
+      ...a, image: undefined, icon: undefined,
+      orderedItems: Array.isArray(a.orderedItems)
+        ? a.orderedItems.map((track) => ({ ...track, image: undefined, icon: undefined }))
+        : a.orderedItems,
+    };
   });
-  return out.length ? out : undefined;
+  return Array.isArray(atts) ? (out.length ? out : undefined) : out[0];
 }
 
 /** Tag-array zonder de FEP-9098 Emoji-tags, voor een dichte emoji-poort. De

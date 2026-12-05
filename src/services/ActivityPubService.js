@@ -236,6 +236,40 @@ function pickLink(url, test) {
   return null;
 }
 
+// Bewaar de volgorde en de speelbare links wanneer een bandje via federatie binnenkomt.
+function readMixtape(object) {
+  if (object?.type !== 'Mixtape' || typeof object.id !== 'string' || !safeUrl(object.id)
+      || !Array.isArray(object.orderedItems)) return null;
+  const text = (value) => typeof value === 'string' ? value.trim().slice(0, 1500) || undefined : undefined;
+  const orderedItems = [];
+  for (const track of object.orderedItems) {
+    if (track?.type !== 'Audio') continue;
+    const stream = pickLink(track.url, (mime) => /^audio\//i.test(mime))
+      || (typeof track.url === 'string' && (!track.mediaType || /^audio\//i.test(track.mediaType))
+        ? pickLink(track.url, () => true) : null);
+    if (!stream) continue;
+    orderedItems.push({
+      type: 'Audio', name: text(track.name), duration: text(track.duration),
+      mediaType: stream.mediaType || track.mediaType || 'audio/mpeg', url: stream.href,
+    });
+  }
+  if (!orderedItems.length) return null;
+  const credit = object.artist_credit?.[0];
+  const artist = text(credit?.credit) || text(credit?.artist?.name);
+  const image = pickLink(object.image?.url ?? object.image, () => true);
+  return {
+    type: 'Mixtape', id: safeUrl(object.id), name: text(object.name), duration: text(object.duration),
+    artist_credit: artist ? [{ credit: artist }] : undefined,
+    image: image ? { type: 'Image', url: image.href } : undefined,
+    orderedItems, totalItems: orderedItems.length,
+  };
+}
+
+function mixtapesFromNote(note) {
+  const attachments = Array.isArray(note.attachment) ? note.attachment : [note.attachment];
+  return attachments.map(readMixtape).filter(Boolean);
+}
+
 /**
  * De `url` van de actor als kanaal (shaer-0nh): de webpagina en, als die er is,
  * de RSS-feed ernaast.
@@ -286,23 +320,15 @@ export function contentWarning(o) {
 }
 
 export function timelineFields(o) {
-  // De hoes: een `image` op het object. Bij een Note alleen als terugval (daar
-  // is het de kaart-afbeelding van een player-post), bij een Audio altijd,
-  // want daar IS het de albumhoes.
-  const hoes = () => {
-    if (!o.image) return null;
-    const im = Array.isArray(o.image) ? o.image[0] : o.image;
-    const iu = safeUrl(typeof im === 'string' ? im : (im && im.url));
-    return iu ? { url: iu, type: (im && im.mediaType) || 'image/jpeg' } : null;
-  };
-
   if (o.type === 'Audio') {
     const geluid = pickLink(o.url, (mt) => /^audio\//i.test(mt));
     // De webpagina van de track. Zonder mediaType is dat de veilige aanname:
     // er een speler op zetten zou een HTML-pagina als geluid aanbieden.
     const pagina = pickLink(o.url, (mt) => /^text\/html/i.test(mt)) || pickLink(o.url, (mt) => !mt);
     const atts = [];
-    const h = hoes(); if (h) atts.push(h);              // eerst kijken, dan luisteren
+    const im = Array.isArray(o.image) ? o.image[0] : o.image;
+    const cover = safeUrl(typeof im === 'string' ? im : im?.url);
+    if (cover) atts.push({ url: cover, type: im?.mediaType || 'image/jpeg' });
     if (geluid) atts.push({ url: geluid.href, type: geluid.mediaType || 'audio/mpeg' });
     // Een Audio heeft geen `content`; de titel is wat er te lezen valt. Door de
     // sanitizer, want hij komt van een vreemde server.
@@ -321,7 +347,7 @@ export function timelineFields(o) {
   // antwoordpad zeggen eindelijk hetzelfde.
   if (o.type && o.type !== 'Note' && typeof o.name === 'string' && o.name.trim()) {
     const kop = `<p><strong>${HtmlSanitizerService.escape ? HtmlSanitizerService.escape(o.name) : o.name}</strong></p>`;
-    const atts = mediaFromNote(o);
+    const atts = noteMedia(o);
     const pagina = pickLink(o.url, (mt) => !mt || /html/i.test(mt));
     return {
       html: HtmlSanitizerService.sanitize(kop + (o.content || '')),
@@ -330,15 +356,8 @@ export function timelineFields(o) {
     };
   }
 
-  // Note / Question -- ongewijzigd gedrag.
-  const atts = (Array.isArray(o.attachment) ? o.attachment : [])
-    .map((a) => ({ url: safeUrl(a && a.url), type: (a && a.mediaType) || '' }))
-    .filter((m) => m.url);
-  if (!atts.some((m) => !m.type || /image/i.test(m.type))) {
-    const h = hoes(); if (h) atts.push(h);
-  }
   const pagina = pickLink(o.url, () => true);
-  return { html: HtmlSanitizerService.sanitize(o.content || ''), atts, url: pagina ? pagina.href : null };
+  return { html: HtmlSanitizerService.sanitize(o.content || ''), atts: noteMedia(o), url: pagina ? pagina.href : null };
 }
 
 /**
@@ -2799,7 +2818,8 @@ function readerNote(o, actorUri, authorDoc, parentFallback = null) {
       const arr = Array.isArray(o.attachment) ? o.attachment : (o.attachment ? [o.attachment] : []);
       const out = arr.map((a) => ({ type: 'Document', mediaType: (a && a.mediaType) || undefined, url: safeUrl(a && a.url), name: (a && typeof a.name === 'string') ? a.name.slice(0, 1500) : undefined }))
         .filter((a) => a.url);
-      return out.length ? out.slice(0, 8) : undefined;
+      const attachments = [...mixtapesFromNote(o), ...out.slice(0, 8)];
+      return attachments.length ? attachments : undefined;
     })(),
     // FEP-9098: de custom emoji van het antwoord (":shortcode:" -> plaatje).
     // Zonder deze tags rendert een reply van een Mastodon-account zijn emoji
@@ -3166,9 +3186,10 @@ async function fetchNoteAP(url) {
   } catch { /* unreachable */ }
   return null;
 }
-function mediaFromNote(note) {
+function noteMedia(note) {
   const atts = (Array.isArray(note.attachment) ? note.attachment : []).map((a) => {
     const m = { url: safeUrl(a && a.url), type: (a && a.mediaType) || '' };
+    if (typeof a?.name === 'string') m.name = a.name.slice(0, 1500);
     // A federated video may carry its poster as an AS2 icon (shaer-zowq).
     const iconUrl = a && a.icon && safeUrl(typeof a.icon === 'string' ? a.icon : a.icon.url);
     if (iconUrl && /^video\//i.test(m.type)) m.poster = iconUrl;
@@ -3179,7 +3200,12 @@ function mediaFromNote(note) {
     const iu = safeUrl(typeof im === 'string' ? im : (im && im.url));
     if (iu) atts.push({ url: iu, type: (im && im.mediaType) || 'image/jpeg' });
   }
-  return JSON.stringify(atts);
+  atts.push(...mixtapesFromNote(note).map((mixtape) => ({ mixtape })));
+  return atts;
+}
+
+function mediaFromNote(note) {
+  return JSON.stringify(noteMedia(note));
 }
 
 // FEP-044f, emit side. The mirror of extractQuoteUrl (ingest): when one of our

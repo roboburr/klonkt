@@ -513,7 +513,7 @@ function replyItem(m, { base, me, myHandle, p }) {
       published: AP.isoStamp(m.published || m.created_at),
       to: [me],
       tag: [{ type: 'Mention', href: me, name: myHandle }, ...(AP.timelineEmojis(m.emoji_json) || [])],
-      attachment: AP.timelineAttachments(m.media_json),
+      attachment: AP.gateAttachments(AP.timelineAttachments(m.media_json), { images: p.imagesAllowed, audio: p.musicAllowed, video: p.videoAllowed }),
       quote: p.quotesAllowed ? AP.quoteObject(m.quote_json) : undefined,
       preview: p.embedsAllowed ? AP.previewObject(m.embed_json, { playback: p.playbackAllowed }) : undefined,
     },
