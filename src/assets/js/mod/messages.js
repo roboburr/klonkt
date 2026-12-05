@@ -56,7 +56,7 @@ import { initForm as initReplyEditor } from './reply-editor.js';
     items = l ? Array.prototype.slice.call(l.querySelectorAll(':scope > .msg-item')) : [];
     items.forEach(function (li) { if (!li._search) indexItem(li); });
     if (document.getElementById('fd-message-reply')?.showModal) {
-      l?.querySelectorAll('[data-msg-reply][hidden]').forEach(button => { button.hidden = false; });
+      l?.querySelectorAll(':is([data-msg-reply], [data-msg-edit])[hidden]').forEach(button => { button.hidden = false; });
       const compose = document.querySelector('[data-msg-compose]');
       if (compose) compose.hidden = false;
     }
@@ -205,12 +205,14 @@ import { initForm as initReplyEditor } from './reply-editor.js';
   }
 
   document.addEventListener('click', function (event) {
-    const opener = event.target.closest('[data-msg-reply], [data-msg-compose]');
+    const opener = event.target.closest('[data-msg-reply], [data-msg-compose], [data-msg-edit]');
     if (!opener) return;
     const dialog = document.getElementById('fd-message-reply');
     if (!dialog?.showModal || dialog.open) return;
 
-    const contents = dialog.querySelector('template').content.cloneNode(true);
+    const editing = opener.hasAttribute('data-msg-edit');
+    const template = dialog.querySelector(editing ? 'template[data-msg-edit-form]' : 'template:not([data-msg-edit-form])');
+    const contents = template.content.cloneNode(true);
     const form = contents.querySelector('form');
     const head = form.querySelector('.re-head');
     const close = head.querySelector('.re-cancel');
@@ -220,7 +222,18 @@ import { initForm as initReplyEditor } from './reply-editor.js';
     const recipientBlock = contents.querySelector('.fd-recipient');
     const preview = contents.querySelector('.fd-reply-source');
     const editor = form.querySelector('.re-editor');
-    if (compose) {
+    if (editing) {
+      close.autofocus = true;
+      title.textContent = opener.getAttribute('aria-label');
+      form.action = opener.dataset.msgEdit;
+      editor.innerHTML = opener.dataset.editHtml;
+      const lang = form.elements.language;
+      const originalLang = opener.dataset.editLanguage;
+      if (originalLang) {
+        if (![...lang.options].some(option => option.value === originalLang)) lang.add(new Option(originalLang, originalLang));
+        lang.value = originalLang;
+      }
+    } else if (compose) {
       preview.remove();
       head.after(recipientBlock);
       form.elements.recipient.autofocus = true;
@@ -250,6 +263,7 @@ import { initForm as initReplyEditor } from './reply-editor.js';
     if (recipient) initRecipient(form, signal);
 
     const error = dialog.querySelector('.fd-reply-error');
+    error.textContent = editing ? error.dataset.editError : error.dataset.replyError;
     const send = form.querySelector('.re-send');
     error.hidden = true;
     dialog.addEventListener('cancel', (e) => {

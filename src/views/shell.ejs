@@ -129,7 +129,7 @@ if (typeof post !== 'undefined' && post && post.slug) {
 // Ophogen bij ELKE wijziging in assets/js/mod -- /assets wordt buiten
 // ontwikkeling een jaar gecachet, dus zonder bump bereikt een reparatie
 // iedereen behalve wie de fout al heeft.
-const MOD_V = 74;
+const MOD_V = 75;
 const assetSuffix = locals.assetVersion ? '-' + locals.assetVersion : '';
 %><!DOCTYPE html>
 <html lang="<%- _e(lang) %>" data-palette="<%- _e((typeof palette !== 'undefined' && palette) ? palette : (safeSite.palette || 'klonkt')) %>">
@@ -376,8 +376,8 @@ const _embedUrl = _postAudio
     een fragment alsnog activeren, waardoor gesprekken open blijven staan. %>
 <noscript><style>
   .msg-thread.is-collapsed .msg-thread-msgs,
-  .msg-thread.is-collapsed .msg-thread-msgs > .msg-sub,
   .msg-thread.is-collapsed .msg-thread-actions { display: flex !important; }
+  .msg-thread.is-collapsed .msg-thread-msgs > .msg-sub { display: grid !important; }
   .msg-thread.is-collapsed .msg-thread-chevron { display: none; }
 </style></noscript>
 

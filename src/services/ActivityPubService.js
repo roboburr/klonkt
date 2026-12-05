@@ -3061,7 +3061,7 @@ export async function deliverOutboxUpdate(site, outboxId, newText, opts = {}) {
   const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
   if (!base) return false;
   const me = actorId(base, site.slug);
-  const toActor = row.to_actor ? await fetchActor(row.to_actor).catch(() => null) : null;
+  const toActor = row.to_actor ? await fetchActor(row.to_actor, { asSlug: site.slug }).catch(() => null) : null;
   const toProfile = row.to_actor ? (actorInfo(toActor, row.to_actor).url || row.to_actor) : '';
   const _h = row.to_handle || deriveHandle(row.to_actor);
   const toHandle = _h && _h[0] === '@' ? _h : '@' + (_h || '');
@@ -3086,8 +3086,12 @@ export async function deliverOutboxUpdate(site, outboxId, newText, opts = {}) {
   }
   // Language may be updated with the edit; attachments always survive untouched.
   const newLang = /^[a-z]{2,3}(-[A-Za-z0-9-]+)?$/.test(String(opts.language || '')) ? opts.language : null;
-  db.prepare('UPDATE ap_outbox SET content = ?, language = COALESCE(?, language) WHERE id = ?').run(content, newLang, outboxId);
-  const note = buildReplyNote(base, site, iStmts().getO.get(outboxId));
+  const saved = db.prepare('UPDATE ap_outbox SET content = ?, language = COALESCE(?, language) WHERE id = ? AND site_slug = ? RETURNING *')
+    .get(content, newLang, outboxId, site.slug);
+  if (!saved) return false;
+  const note = buildReplyNote(base, site, saved);
+  const direct = saved.visibility === 'direct';
+  if (direct && (!Array.isArray(note.to) || !note.to.length)) note.to = row.to_actor ? [row.to_actor] : [];
   note.updated = new Date().toISOString();
   const update = {
     '@context': AP_CONTEXT,
@@ -3096,11 +3100,22 @@ export async function deliverOutboxUpdate(site, outboxId, newText, opts = {}) {
   };
   const keys = getOrCreateKeys(site.slug);
   const inboxes = new Set();
-  if (toActor) inboxes.add((toActor.endpoints && toActor.endpoints.sharedInbox) || toActor.inbox);
-  for (const f of fStmts().list.all(site.slug)) inboxes.add(f.shared_inbox || f.inbox);
-  mres.inboxes.forEach((i) => inboxes.add(i)); // people @mentioned inline in the edit
-  inboxes.delete(`${me}/inbox`); inboxes.delete(`${base}/ap/inbox`);
   let delivered = 0;
+  // Een bewerkt privébericht gaat alleen naar de oorspronkelijke ontvangers.
+  for (const uri of new Set(direct ? note.to : [row.to_actor])) {
+    if (!uri || uri === me) continue;
+    if (direct && localActor(uri)) {
+      if ((await deliverToActor(site, uri, update)).delivered) delivered++;
+      continue;
+    }
+    const target = uri === row.to_actor ? toActor : await fetchActor(uri, { asSlug: site.slug }).catch(() => null);
+    if (target) inboxes.add(target.endpoints?.sharedInbox || target.inbox);
+  }
+  if (!direct) {
+    for (const f of fStmts().list.all(site.slug)) inboxes.add(f.shared_inbox || f.inbox);
+    mres.inboxes.forEach((i) => inboxes.add(i));
+  }
+  inboxes.delete(`${me}/inbox`); inboxes.delete(`${base}/ap/inbox`);
   // Langs de volgorde per inbox (shaer-xzab.3): een bewerking die vóór de nog
   // wachtende Create aankomt, wordt genegeerd, en daarna brengt de Create de
   // oude tekst.

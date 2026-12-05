@@ -232,14 +232,43 @@
               </div>
             <% } %>
 
-            <% if (_mayEdit || _mayAddress || _originalUrl) { %>
-              <div class="msg-actions">
-                <% if (_mayEdit) { %>
+          </div>
+          <% if (_mayEdit || _mayAddress || _originalUrl) { %>
+            <div class="msg-actions">
+              <% if (_originalUrl) { %>
+                <a class="msg-icon-action msg-original" href="<%= _originalUrl %>" target="_blank" rel="nofollow noopener"
+                   aria-label="<%= t('msg.view_original') %>" title="<%= t('msg.view_original') %>">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M13 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-7M15 4h5v5M20 4l-9 9"/>
+                  </svg>
+                </a>
+              <% } %>
+              <% if (_mayAddress) { %>
+                <button type="button" class="msg-icon-action fd-reply-target" data-msg-reply="<%= _t %>" data-message-id="<%= _replyId %>"
+                        aria-haspopup="dialog" aria-label="<%= t('fedi.reply') %>" title="<%= t('fedi.reply') %>" hidden>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="m9 10-5 5 5 5M4 15h12a4 4 0 0 0 4-4V5"/>
+                  </svg>
+                </button>
+              <% } %>
+              <% if (_mayEdit) {
+                   const base = (locals.siteUrlBase || '') + '/fediverse/' + encodeURIComponent(n.outboxId);
+                   const dashboardQuery = locals.dashboard ? '?dashboard=1' : '';
+                   const pencil = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                     <path d="m13.5 6.5 4 4M4 20l4.8-1 11-11a2.8 2.8 0 0 0-4-4l-11 11Z"/>
+                   </svg>`;
+              %>
+                <% if (locals.dashboard && !locals.movedTo) { %>
+                  <button type="button" class="msg-icon-action" data-msg-edit="<%= base + '/edit' + dashboardQuery %>"
+                          data-edit-html="<%= n.content %>" data-edit-language="<%= n.language || '' %>"
+                          aria-haspopup="dialog" aria-label="<%= t('fedi.edit') %>" title="<%= t('fedi.edit') %>" hidden><%- pencil %></button>
+                <% } else { %>
                   <details class="msg-edit">
-                    <summary><%= t('fedi.edit') %></summary>
+                    <summary class="msg-icon-action" aria-label="<%= t('fedi.edit') %>" title="<%= t('fedi.edit') %>"><%- pencil %></summary>
                     <div class="msg-edit-form">
                       <%- include('../partials/reply-editor', {
-                        action: '/fediverse/' + n.outboxId + '/edit' + (locals.dashboard ? '?dashboard=1' : ''),
+                        action: base + '/edit' + dashboardQuery,
                         placeholder: t('fedi.reply_ph'),
                         submitLabel: t('fedi.save_edit'),
                         rows: 2,
@@ -250,28 +279,16 @@
                       }) %>
                     </div>
                   </details>
-                  <form method="post" action="/fediverse/<%= n.outboxId %>/delete<%= locals.dashboard ? '?dashboard=1' : '' %>" data-confirm="<%= t('fedi.delete_confirm') %>">
-                    <button type="submit" class="msg-del"><%= t('comments.delete') %></button>
-                  </form>
                 <% } %>
-                <% if (_originalUrl) { %>
-                  <a class="msg-icon-action msg-original" href="<%= _originalUrl %>" target="_blank" rel="nofollow noopener"
-                     aria-label="<%= t('msg.view_original') %>" title="<%= t('msg.view_original') %>">
+                <form class="msg-delete" method="post" action="<%= base + '/delete' + dashboardQuery %>" data-confirm="<%= t('fedi.delete_confirm') %>">
+                  <button type="submit" class="msg-icon-action msg-del" aria-label="<%= t('comments.delete') %>" title="<%= t('comments.delete') %>">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                      <path d="M13 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-7M15 4h5v5M20 4l-9 9"/>
-                    </svg>
-                  </a>
-                <% } %>
-                <% if (_mayAddress) { %>
-                  <button type="button" class="msg-icon-action fd-reply-target" data-msg-reply="<%= _t %>" data-message-id="<%= _replyId %>"
-                          aria-haspopup="dialog" aria-label="<%= t('fedi.reply') %>" title="<%= t('fedi.reply') %>" hidden>
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                      <path d="m9 10-5 5 5 5M4 15h12a4 4 0 0 0 4-4V5"/>
+                      <path d="M4 6h16M9 6V3h6v3m3 0-1 14H7L6 6m4 4v6m4-6v6"/>
                     </svg>
                   </button>
-                <% } %>
-              </div>
-            <% } %>
-          </div>
+                </form>
+              <% } %>
+            </div>
+          <% } %>
         </li>
 <% } %>

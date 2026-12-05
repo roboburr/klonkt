@@ -175,6 +175,34 @@ test('een volledige onbekende handle gebruikt de bestaande WebFinger-resolver', 
   assert.deepEqual(row, { to_actor: actor, to_handle: '@extern@example.test' });
 });
 
+test('de lightbox werkt een eigen bericht bij met behoud van ontvangers en bijlagen', async () => {
+  assert.deepEqual(await (await composeMessage('@peer@dashboard.example', 'Voor de bewerking')).json(), { ok: true });
+  const row = db.prepare("SELECT * FROM ap_outbox WHERE site_slug='owner' AND content LIKE '%Voor de bewerking%'").get();
+  const media = JSON.stringify([{ url: '/media/reply-media/foto.webp', mediaType: 'image/webp' }]);
+  db.prepare('UPDATE ap_outbox SET attachments = ?, language = ? WHERE id = ?').run(media, 'nl-BE', row.id);
+  const edit = (id) => fetch(base + '/fediverse/' + id + '/edit?dashboard=1', {
+    method: 'POST',
+    headers: { 'Test-Account': 'owner', 'X-Requested-With': 'fetch' },
+    body: new URLSearchParams({ content: '<p>Na de <em>bewerking</em></p>', language: 'nl-BE' }),
+  });
+  const fragment = await (await get('/news/preview', 'owner', { 'HX-Request': 'true', 'HX-Target': 'fd-message-pane' })).text();
+  assert.ok(fragment.includes('/fediverse/' + row.id + '/edit?dashboard=1'));
+  assert.match(fragment, /template data-msg-edit-form/);
+  assert.deepEqual(await (await edit(row.id)).json(), { ok: true });
+  const saved = ap.getSentRow(row.id);
+  assert.match(saved.content, /Na de <em>bewerking<\/em>/);
+  assert.equal(saved.attachments, media);
+  assert.equal(saved.language, 'nl-BE');
+  assert.equal(saved.to_actors, row.to_actors);
+  assert.equal(saved.visibility, row.visibility);
+  assert.equal(saved.in_reply_to, row.in_reply_to);
+
+  db.prepare("INSERT INTO ap_outbox (id, site_slug, post_id, content) VALUES ('van-peer','peer','','Dat is van Peer')").run();
+  const foreign = await edit('van-peer');
+  assert.equal(foreign.status, 400);
+  assert.equal(ap.getSentRow('van-peer').content, 'Dat is van Peer');
+});
+
 const replyTo = (type, id, fields = {}) => fetch(base + '/messages/reply?dashboard=1', {
   method: 'POST',
   headers: { 'Test-Account': 'owner', 'X-Requested-With': 'fetch' },

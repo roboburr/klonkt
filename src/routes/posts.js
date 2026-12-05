@@ -1285,13 +1285,16 @@ router.post('/fediverse/:id/edit', requireSiteManager, async (req, res) => {
   const site = res.locals.site;
   const text = String(req.body.text || '');
   const html = String(req.body.content || '');   // rich reply editor HTML (sanitized in deliverOutboxUpdate)
+  let saved = false;
   if (site && (text.trim() || html.trim())) {
     try {
-      await ActivityPubService.deliverOutboxUpdate(site, req.params.id, text, {
+      const update = await ActivityPubService.deliverOutboxUpdate(site, req.params.id, text, {
         html, language: String(req.body.language || ''),
       });
+      saved = !!update?.ok;
     } catch (e) { console.warn('[AP] outbox edit failed:', e.message); }
   }
+  if (req.get('X-Requested-With') === 'fetch') return res.status(saved ? 200 : 400).json({ ok: saved });
   res.redirect(req.query.dashboard === '1' ? messageReturn(req, res) + '#berichten' : (req.get('Referer') || `${res.locals.siteUrlBase || ''}/fediverse`));
 });
 

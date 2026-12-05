@@ -6,7 +6,8 @@
   <% if (canMutate && !locals.movedTo) { %>
   <dialog id="fd-message-reply" class="fd-message-reply" aria-labelledby="fd-message-reply-title">
     <div class="fd-reply-form"></div>
-    <p class="fd-reply-error" role="alert" hidden><%= t('msg.reply_failed') %></p>
+    <p class="fd-reply-error" role="alert" data-reply-error="<%= t('msg.reply_failed') %>"
+       data-edit-error="<%= t('msg.edit_failed') %>" hidden></p>
     <template>
       <%- include('reply-editor', {
         action: moreBase + '/messages/reply?dashboard=1',
@@ -30,6 +31,11 @@
         <input type="hidden" name="to" value="">
         <p id="fd-recipient-error" role="alert" hidden><%= t('msg.recipient_error') %></p>
       </div>
+    </template>
+    <template data-msg-edit-form>
+      <%- include('reply-editor', {
+        action: '', placeholder: t('fedi.reply_ph'), submitLabel: t('fedi.save_edit'), rows: 4, noAttach: true,
+      }) %>
     </template>
   </dialog>
   <% } %>
