@@ -57,7 +57,7 @@ const _base = (typeof siteUrlBase !== 'undefined' && siteUrlBase) ? siteUrlBase 
       </li>
       <% if (typeof canManageFedi !== 'undefined' && canManageFedi && apEnabled) { %>
       <li role="none">
-        <a href="<%= _base %>/news/preview#berichten" class="profile-sheet-item" role="menuitem" data-close-sheet>
+        <a href="<%= _base %>/news/preview#berichten" class="profile-sheet-item" role="menuitem" data-close-sheet data-full-load>
           <svg class="psi-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
           <span class="psi-label"><%= t('msg.title') %><% if (typeof notifUnread !== 'undefined' && notifUnread > 0) { %> (<%= notifUnread %>)<% } %></span>
           <svg class="psi-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>

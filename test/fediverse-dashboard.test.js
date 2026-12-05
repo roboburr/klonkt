@@ -324,7 +324,12 @@ test('Fediverse en Connect staan in de navigatie en alleen nieuwe privéberichte
   assert.doesNotMatch(bell(nav), /is-unread/);
   const partial = await get('/news/preview', 'owner', { 'HX-Request': 'true', 'HX-Target': 'pcms-main' });
   assert.match(JSON.parse(partial.headers.get('HX-Trigger-After-Settle')).pcmsNav.bodyClass, /\bon-fedi-desktop\b/);
-  assert.match(await partial.text(), /<nav class="fd-jumps"[^>]*>[^\n]*<\/nav>\s*<link rel="stylesheet" href="\/assets\/css\/fediverse-dashboard\.css/);
+  const fragment = await partial.text();
+  assert.match(fragment, /<nav class="fd-jumps"[^>]*>[\s\S]*?<\/nav>\s*<link rel="stylesheet" href="\/assets\/css\/fediverse-dashboard\.css/);
+  assert.match(fragment, /href="#krant"[\s\S]*?href="#connect"[\s\S]*?href="#berichten"/);
+  assert.match(fragment, /class="fd-layout" data-fd-start="krant"/);
+  const feedback = await (await get('/news/preview?success=reply_sent')).text();
+  assert.match(feedback, /class="fd-layout" data-fd-start="berichten"/);
 
   assert.equal(await addMention('direct-bericht', [owner]), 202);
   assert.equal(visibility('direct-bericht'), 'direct');

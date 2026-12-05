@@ -129,6 +129,7 @@ function wireGifVideos(){
 function wireReadMore(){
   var _d = pageData(); var RM = _d.readMore || 'Lees meer', SL = _d.showLess || 'Toon minder';
   document.querySelectorAll('.tl-content:not(.nsfw-media):not([data-rm])').forEach(function(c){
+    if (!c.getClientRects().length) return;
     c.setAttribute('data-rm', '1');
     if (c.scrollHeight > 360) {
       c.classList.add('tl-clamp');
@@ -146,3 +147,4 @@ function wireReadMore(){
 // init() draait per NAVIGATIE, en een pagineer-swap is er geen. Een keer,
 // gedelegeerd; op andere pagina's vinden de scanners niets en doen ze niets.
 document.body.addEventListener('htmx:afterSettle', function () { wireGifVideos(); wireReadMore(); });
+document.addEventListener('fd:section-changed', wireReadMore);

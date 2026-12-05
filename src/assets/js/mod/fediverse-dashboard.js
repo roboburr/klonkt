@@ -2,6 +2,7 @@ const desktop = matchMedia('(min-width: 1000px)');
 const storageKey = 'klonkt.fediverse.columns';
 const wired = new WeakSet();
 let refreshWidths;
+let refreshSection;
 
 function storedWidths() {
   try {
@@ -119,14 +120,75 @@ function wireColumns(layout) {
   refreshWidths = fit;
 }
 
+function wireSections(layout) {
+  const nav = layout.parentElement.querySelector('.fd-jumps');
+  const links = [...nav.querySelectorAll('a[href^="#"]')];
+  const sections = new Map(links.map(link => {
+    const id = link.hash.slice(1);
+    return [id, layout.querySelector('#' + id)];
+  }));
+  const positions = new Map();
+  let current;
+
+  function show(id, reset = false) {
+    if (id === current && !reset) return;
+    const previous = current;
+    if (!desktop.matches && previous && previous !== id) positions.set(previous, window.scrollY);
+    current = id;
+    for (const [sectionId, section] of sections) section.toggleAttribute('data-fd-inactive', sectionId !== id);
+    for (const link of links) {
+      if (link.hash === '#' + id) link.setAttribute('aria-current', 'location');
+      else link.removeAttribute('aria-current');
+    }
+    if (!desktop.matches) {
+      if (previous || id !== layout.dataset.fdStart) window.scrollTo({ top: reset ? 0 : positions.get(id) || 0, behavior: 'instant' });
+      layout.dispatchEvent(new Event('fd:section-changed', { bubbles: true }));
+    }
+  }
+
+  function open(id, reset = false) {
+    if (location.hash !== '#' + id) history.pushState(history.state, '', '#' + id);
+    show(id, reset);
+  }
+
+  nav.addEventListener('click', event => {
+    const link = event.target.closest('a');
+    if (!links.includes(link) || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    open(link.hash.slice(1));
+  });
+  layout.addEventListener('htmx:afterSwap', ({ detail }) => {
+    if (!desktop.matches && current === 'connect' && detail.elt?.id === 'reader-feed' &&
+        detail.requestConfig?.elt?.closest('#fd-contacts')) {
+      open('krant', true);
+      sections.get('krant').focus({ preventScroll: true });
+    }
+  });
+
+  function sync() {
+    if (!layout.isConnected) return;
+    const hash = location.hash.slice(1);
+    show(sections.has(hash) ? hash : layout.dataset.fdStart);
+  }
+  refreshSection = sync;
+  sync();
+}
+
 export function init() {
   const layout = document.querySelector('.fd-layout');
   if (!layout || wired.has(layout)) return;
   wired.add(layout);
   wireColumns(layout);
+  wireSections(layout);
 }
 
 window.addEventListener('resize', () => refreshWidths?.());
+window.addEventListener('popstate', () => refreshSection?.());
+window.addEventListener('hashchange', () => refreshSection?.());
+desktop.addEventListener('change', () => document.dispatchEvent(new Event('fd:section-changed')));
 document.addEventListener('pcmsNav', () => {
-  if (!document.querySelector('.fd-layout')) refreshWidths = null;
+  if (!document.querySelector('.fd-layout')) {
+    refreshWidths = null;
+    refreshSection = null;
+  }
 });
