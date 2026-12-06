@@ -5,15 +5,17 @@
   const url = feedUrl({ actor: person.actor_uri, filter: 'latest', q: '' });
   const direction = { mutual: '↔', following: '→', follower: '←' }[person.direction];
 %>
-<li data-fd-recipient="<%= person.actor_uri %>" data-fd-recipient-name="<%= profile.display %>" data-fd-recipient-handle="<%= handle %>">
-  <a class="fd-contact-link" href="<%= url %>" hx-get="<%= url %>" data-fd-actor="<%= person.actor_uri %>"
-     hx-target="#reader-feed" hx-swap="outerHTML scroll:#krant:top show:#krant:top"
-     title="<%= t('tl.connect_posts_by', { name: profile.display }) %>"<% if (actor === person.actor_uri) { %> aria-current="true"<% } %>>
-    <span class="fd-avatar" aria-hidden="true"><% if (person.icon) { %><img src="<%= avatar(person.icon, 96) %>" alt="" loading="lazy"><% } else { %><%= profile.initial %><% } %></span>
-    <b><%= profile.display %></b>
-    <span class="fd-contact-current" aria-hidden="true">✓</span>
-  </a>
-  <% if (handle) { %><small class="fd-handle"><% if (domainAt > 0) { %><%= handle.slice(0, domainAt) %><wbr><%= handle.slice(domainAt) %><% } else { %><%= handle %><% } %></small><% } %>
+<li class="fd-contact-card" data-fd-recipient="<%= person.actor_uri %>" data-fd-recipient-name="<%= profile.display %>" data-fd-recipient-handle="<%= handle %>">
+  <div class="fd-contact-identity">
+    <a class="fd-contact-link" href="<%= url %>" hx-get="<%= url %>" data-fd-actor="<%= person.actor_uri %>"
+       hx-target="#reader-feed" hx-swap="outerHTML scroll:#krant:top show:#krant:top"
+       title="<%= t('tl.connect_posts_by', { name: profile.display }) %>"<% if (actor === person.actor_uri) { %> aria-current="true"<% } %>>
+      <span class="fd-avatar" aria-hidden="true"><% if (person.icon) { %><img src="<%= avatar(person.icon, 96) %>" alt="" loading="lazy"><% } else { %><%= profile.initial %><% } %></span>
+      <b><%= profile.display %></b>
+      <span class="fd-contact-current" aria-hidden="true">✓</span>
+    </a>
+    <% if (handle) { %><small class="fd-handle"><% if (domainAt > 0) { %><%= handle.slice(0, domainAt) %><wbr><%= handle.slice(domainAt) %><% } else { %><%= handle %><% } %></small><% } %>
+  </div>
   <details class="fd-contact-details" data-fd-connect-key="<%= person.actor_uri %>">
     <summary>
       <span class="conn-dir conn-dir--<%= person.direction %>"><%= direction %> <%= t('tl.dir_' + person.direction) %></span>
