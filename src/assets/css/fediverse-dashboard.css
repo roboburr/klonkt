@@ -132,9 +132,10 @@ html:has(.fd-lightbox[open]) { overflow: hidden; }
 .msg-thread:has(.fd-reply-target:not([hidden])) > .msg-thread-actions > .msg-reply { display: none; }
 .msg-thread-reply[hidden],
 .msg-thread-actions:has(> .msg-thread-reply[hidden]:only-child) { display: none; }
-.msg-thread-reply:not([hidden]) {
+.msg-thread-reply:not([hidden]),
+.msg-thread-actions .msg-wave > .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: .3rem;
-  min-block-size: 2.75rem; padding: .35rem .5rem; border-radius: .65rem;
+  min-inline-size: 2.75rem; min-block-size: 2.75rem; padding: .35rem .5rem; border-radius: .65rem;
   font: 600 .8rem/1.3 var(--font-ui,system-ui);
 }
 .msg-thread-reply svg { inline-size: 1rem; block-size: 1rem; flex: none; }
