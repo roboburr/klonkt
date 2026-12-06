@@ -38,14 +38,6 @@
               <% if (n.count > 1) { %><span class="msg-thread-count"><%= n.count %></span><% } %>
               <svg class="msg-thread-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
             </button>
-            <% if (locals.dashboard && canMutate && !locals.movedTo) { %>
-              <button type="button" class="btn msg-thread-reply" data-msg-thread-reply aria-haspopup="dialog" hidden>
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="m9 10-5 5 5 5M4 15h12a4 4 0 0 0 4-4V5"/>
-                </svg>
-                <%= t('fedi.reply') %>
-              </button>
-            <% } %>
             <%# De context bij de draad: waar gaat dit gesprek over? Zonder deze
                 link is een antwoord in een lijst niet te plaatsen. %>
             <% if (n.post) { %>
@@ -72,32 +64,43 @@
               (dat is een bericht, andere poort). Alleen de eerste verbergen. %>
           <% var _rt = n.replyTo || {}; var _thread = _rt.interactionId && _rt.postSlug; %>
           <% var _kan = canMutate && ((_thread && locals.mayReply !== false) || (!_thread && _rt.actorUri)); %>
-          <% if (_kan) { %>
+          <% var _dashboardReply = locals.dashboard && canMutate && !locals.movedTo; %>
+          <% if (_kan || _dashboardReply) { %>
             <%# Heette msg-thread-foot toen hij onderaan stond. Een naam die
                 zegt waar iets staat is een leugen zodra het verhuist, dus nu
                 zegt hij wat het IS. %>
             <div class="msg-thread-actions">
-              <details class="msg-reply">
-                <summary><%= t('fedi.reply') %></summary>
-                <div class="msg-reply-form">
-                  <%- include('../partials/reply-editor', {
-                    action: (typeof siteUrlBase !== 'undefined' ? siteUrlBase : '') + '/messages/reply' + (locals.dashboard ? '?dashboard=1' : ''),
-                    hiddenFields: [
-                      { name: 'interaction_id', value: _rt.interactionId || '' },
-                      { name: 'post_slug', value: _rt.postSlug || '' },
-                      { name: 'to', value: _rt.actorUri || '' },
-                      { name: 'message_type', value: _rt.messageId ? _rt.messageType : '' },
-                      { name: 'message_id', value: _rt.messageId || '' },
-                    ],
-                    placeholder: t('fedi.reply_ph'),
-                    submitLabel: t('fedi.reply'),
-                    rows: 2,
-                  }) %>
-                </div>
-              </details>
+              <% if (_dashboardReply) { %>
+                <button type="button" class="btn msg-thread-reply" data-msg-thread-reply aria-haspopup="dialog" hidden>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="m9 10-5 5 5 5M4 15h12a4 4 0 0 0 4-4V5"/>
+                  </svg>
+                  <%= t('fedi.reply') %>
+                </button>
+              <% } %>
+              <% if (_kan) { %>
+                <details class="msg-reply">
+                  <summary><%= t('fedi.reply') %></summary>
+                  <div class="msg-reply-form">
+                    <%- include('../partials/reply-editor', {
+                      action: (typeof siteUrlBase !== 'undefined' ? siteUrlBase : '') + '/messages/reply' + (locals.dashboard ? '?dashboard=1' : ''),
+                      hiddenFields: [
+                        { name: 'interaction_id', value: _rt.interactionId || '' },
+                        { name: 'post_slug', value: _rt.postSlug || '' },
+                        { name: 'to', value: _rt.actorUri || '' },
+                        { name: 'message_type', value: _rt.messageId ? _rt.messageType : '' },
+                        { name: 'message_id', value: _rt.messageId || '' },
+                      ],
+                      placeholder: t('fedi.reply_ph'),
+                      submitLabel: t('fedi.reply'),
+                      rows: 2,
+                    }) %>
+                  </div>
+                </details>
+              <% } %>
               <%# De zwaai blijft een eigen knop: het is geen antwoord maar een
                   seintje (FEP-633c), en die twee horen niet op een hoop. %>
-              <% if (_rt.actorUri) { %>
+              <% if (_kan && _rt.actorUri) { %>
                 <form method="post" action="<%= (typeof siteUrlBase !== 'undefined' ? siteUrlBase : '') %>/messages/quick-reply<%= locals.dashboard ? '?dashboard=1' : '' %>" class="msg-wave" data-sent="<%= t('msg.wave_sent') %>">
                   <input type="hidden" name="to" value="<%= _rt.actorUri %>">
                   <button class="btn small" name="text" value="&#128075;" title="<%= t('msg.wave_back') %>">&#128075;</button>
