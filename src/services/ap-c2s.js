@@ -52,6 +52,7 @@ export function wireC2S(deps) {
 const c2sIdOf = (x) => (typeof x === 'string' ? x : (x && (x.id || x.href))) || null;
 
 import { canFederate, papSiteSuspended } from './PapAccounts.js';
+import { normalizeEmojiStory } from './emoji-story.js';
 
 export async function ingestOutboxActivity(site, user, activity) {
   const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
@@ -467,12 +468,19 @@ async function c2sCreatePost(base, site, user, object) {
       return entry;
     });
   if (!html.trim() && !media.length) return { status: 400, error: 'empty_note' };
+  // Een Emoji Story (shaer-4tnc.3): de bron gaat mee de kolom in, en zijn PNG
+  // blijft van de webpagina af -- daar staat de tabel al. Hij federeert wel,
+  // via c2s_attachments, want elders is de PNG het enige dat overkomt.
+  // Een render die niet tussen de eigen bijlagen zit, wijst nergens heen.
+  const story = normalizeEmojiStory(object['shaer:emojiStory']);
+  if (story && story.render && !media.some((a) => a.url === story.render)) delete story.render;
+  const webMedia = story && story.render ? media.filter((a) => a.url !== story.render) : media;
   // The web reads the post's content, so the media goes IN it (we build these
   // tags ourselves from validated paths, after the sanitizer). buildNote
   // strips <img> back out into AS2 attachments; audio/video tags stay for the
   // web player and federate via c2s_attachments below.
   const esc = (t) => String(t).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
-  const mediaHtml = media.map((a) => {
+  const mediaHtml = webMedia.map((a) => {
     if (a.mediaType.startsWith('image/')) return `<p><img src="${a.url}" alt="${esc(a.name)}"></p>`;
     // data-poster: <audio> has no poster attribute, but the tile derivation
     // reads this one to show the waveform (post-tile/post-card).
@@ -524,13 +532,14 @@ async function c2sCreatePost(base, site, user, object) {
               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
     .run(postId, site.id, slug, user.id, title, html + mediaHtml, '', 'published', 'post', object.language || 'nl', fanOnly, vis, tags.length ? JSON.stringify(tags) : null, now, now, now);
   if (media.length) { try { db.prepare('UPDATE posts SET c2s_attachments = ? WHERE id = ?').run(JSON.stringify(media), postId); } catch { /* column exists via ensureColumn */ } }
+  if (story) { try { db.prepare('UPDATE posts SET emoji_story_json = ? WHERE id = ?').run(JSON.stringify(story), postId); } catch { /* column exists via ensureColumn */ } }
   try { db.prepare('UPDATE posts SET content_rendered = ? WHERE id = ?').run(bakePostContent(html + mediaHtml), postId); } catch { /* render fallback covers it */ }
   bakePostContentWithMentions(html + mediaHtml).then((h) => { try { db.prepare('UPDATE posts SET content_rendered = ? WHERE id = ?').run(h, postId); } catch { /* keep sync bake */ } }).catch(() => {});
   // Ook in de zoekindex, en niet alleen in de kolom (shaer-uply): anders is
   // een getitelde C2S-post wel te zien maar niet op zijn titel te vinden.
   try { db.prepare('INSERT INTO posts_fts(content, title, author, post_id) VALUES (?,?,?,?)').run(HtmlSanitizerService.toPlainText(html), title, user.username || '', postId); } catch { /* FTS non-fatal */ }
   if (vis !== 'direct') {
-    deliverCreate(site, { id: postId, slug, title, content: html + mediaHtml, published_at: now, created_at: now, fan_only: fanOnly, ap_visibility: vis, tags: tags.length ? JSON.stringify(tags) : null, c2s_attachments: media.length ? JSON.stringify(media) : null }).catch(() => { /* best-effort */ });
+    deliverCreate(site, { id: postId, slug, title, content: html + mediaHtml, published_at: now, created_at: now, fan_only: fanOnly, ap_visibility: vis, tags: tags.length ? JSON.stringify(tags) : null, c2s_attachments: media.length ? JSON.stringify(media) : null, emoji_story_json: story ? JSON.stringify(story) : null }).catch(() => { /* best-effort */ });
   }
   return { status: 201, id: postId, url: `${base}/ap/notes/${postId}` };
 }

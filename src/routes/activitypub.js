@@ -1581,7 +1581,7 @@ router.get('/ap/users/:slug/featured', (req, res) => {
   // niet publiek bedoeld is hoort niet in een publieke collectie, ook niet als
   // hij vastgezet is.
   const posts = db.prepare(
-    `SELECT id, slug, title, content, cover_image_url, cover_video_url, nsfw, content_warning, c2s_attachments, published_at, created_at,
+    `SELECT id, slug, title, content, cover_image_url, cover_video_url, nsfw, content_warning, c2s_attachments, emoji_story_json, published_at, created_at,
             fan_only, ap_visibility, paid, paid_min_cents, excerpt
      FROM posts WHERE site_id = ? AND status = 'published' AND (fan_only IS NULL OR fan_only = 0)
        AND IFNULL(ap_visibility, 'public') IN ('public', 'quiet')

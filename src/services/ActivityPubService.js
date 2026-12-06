@@ -115,6 +115,7 @@ export {
 // Stap 9 (shaer-drc): de inbox woont in ap-inbox.js. De schakelkast krijgt
 // onderaan zijn vierendertig werktuigen via wireInbox.
 import { handleInbox, plainModerationReason, storeModerationReport, wireInbox } from './ap-inbox.js';
+import { parseEmojiStory } from './emoji-story.js';
 export { handleInbox };
 // Stap 10 (shaer-drc): de Cirkel woont in ap-cirkel.js. Geen wire: hij leest
 // alleen db.
@@ -913,6 +914,10 @@ export function buildNote(base, site, post, opts = {}) {
   // FEP-044f: this post quotes a fediverse object. Emit it the way the network
   // actually reads it, and address the quoted author so they get told.
   applyQuoteProps(note, post.quote_uri, post.quote_actor);
+  // De bron van een Emoji Story reist mee (shaer-4tnc.3), met een absolute
+  // `render`: elders is de relatieve /media-url nergens.
+  const story = parseEmojiStory(post.emoji_story_json);
+  if (story) note['shaer:emojiStory'] = story.render ? { ...story, render: abs(story.render) } : story;
   if (post.nsfw) note.summary = post.content_warning || 'Gevoelige inhoud';
   if (attachment.length) note.attachment = attachment;
   // When the cover attachment is suppressed (hosted audio OR an external embed/link-only track →
@@ -2278,7 +2283,7 @@ async function backfillNewFollower(base, slug, inbox) {
   // (Barts melding, 15 augustus 2026.)
   const recent = db.prepare(
     `SELECT id, slug, title, excerpt, content, cover_image_url, cover_video_url, nsfw, content_warning,
-            c2s_attachments, published_at, created_at, fan_only, ap_visibility, paid, paid_min_cents
+            c2s_attachments, emoji_story_json, published_at, created_at, fan_only, ap_visibility, paid, paid_min_cents
      FROM posts WHERE site_id = ? AND status = 'published' AND (fan_only IS NULL OR fan_only = 0)
        AND IFNULL(ap_visibility, 'public') = 'public'
      ORDER BY ${isoSql('COALESCE(published_at, created_at)')} DESC LIMIT 20`
