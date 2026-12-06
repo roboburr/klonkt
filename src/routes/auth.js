@@ -122,7 +122,7 @@ router.get('/enroll', (req, res) => {
   if (!enrollmentEnabled()) return res.sendStatus(404);
   const next = safeNext(req.query.next) || '/account';
   if (hasExpectedOAuthActor(next)) return res.redirect('/auth/login?switch=1&next=' + encodeURIComponent(next));
-  return renderPage(req, res, 'pages/pap-enroll', { pageTitle: 'Create account', next, error: null });
+  return renderPage(req, res, 'pages/pap-enroll', { pageTitle: 'Create account', bodyClass: 'on-special on-auth', next, error: null });
 });
 
 router.post('/enroll', registerLimiter, (req, res, handleError) => {
@@ -133,7 +133,7 @@ router.post('/enroll', registerLimiter, (req, res, handleError) => {
     const result = createPendingAccount(req.body);
     if (result.error) {
       return renderPage(req, res.status(result.status), 'pages/pap-enroll', {
-        pageTitle: 'Create account', next, error: result.error,
+        pageTitle: 'Create account', bodyClass: 'on-special on-auth', next, error: result.error,
       });
     }
     return signInWithNewSession(req, res, handleError, result.user, next, 303);

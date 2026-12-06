@@ -11,7 +11,8 @@ function _e(s) {
     .replace(/"/g, '&quot;');
 }
 
-const inPapManagement = !!locals.papManagement;
+// De PAP-kop (shaer-b8xs): op elke PAP-pagina, niet alleen in het beheer.
+const inPapManagement = !!(locals.papChrome || locals.papManagement);
 const safeSite     = site || {};
 const safeUrlBase  = (typeof siteUrlBase !== 'undefined' && siteUrlBase) ? siteUrlBase : '';
 const safeAccent   = safeSite.accent && /^#[0-9a-fA-F]{6}$/.test(safeSite.accent) ? safeSite.accent : '#e8b04b';
@@ -302,7 +303,7 @@ const _embedUrl = _postAudio
 <%- include('partials/shared-styles') %>
 <%- include('partials/form-styles') %>
 <% if (inPapManagement) { %>
-  <link rel="stylesheet" href="/assets/css/pap.css?v=5">
+  <link rel="stylesheet" href="/assets/css/pap.css?v=7">
   <% if (locals.isAdmin) { %><script defer src="/assets/js/pap-dashboard.js?v=1"></script><% } %>
 <% } %>
 
@@ -395,7 +396,7 @@ const _embedUrl = _postAudio
 <% } %>
 </head>
 
-<body class="<%= bodyClass || 'on-home' %><%= inPapManagement ? '' : ' has-bottom-tab' %>" data-js="chrome<%= (typeof pageJs !== 'undefined' && pageJs) ? ' ' + pageJs : '' %>" data-feed-view="<%- _e(safeSite.feed_view_default === 'grid' ? 'grid' : (["timeline","auto"].indexOf(safeSite.feed_alt_view) >= 0 ? safeSite.feed_alt_view : "reader")) %>" data-feed-alt="<%- _e(["timeline","auto"].indexOf(safeSite.feed_alt_view) >= 0 ? safeSite.feed_alt_view : "reader") %>" data-reader-pages="<%- safeSite.reader_full_page ? 1 : 0 %>" data-grid-cols="3" data-site-base="<%- _e((typeof siteUrlBase !== 'undefined' && siteUrlBase) ? siteUrlBase : '') %>"<% if (fediAssets) { %> hx-headers='{"X-Klonkt-Fediverse-CSS":"<%= locals.fediverseCssVersion %>"}'<% } %>>
+<body class="<%= bodyClass || 'on-home' %><%= inPapManagement ? ' on-pap' : ' has-bottom-tab' %>" data-js="chrome<%= (typeof pageJs !== 'undefined' && pageJs) ? ' ' + pageJs : '' %>" data-feed-view="<%- _e(safeSite.feed_view_default === 'grid' ? 'grid' : (["timeline","auto"].indexOf(safeSite.feed_alt_view) >= 0 ? safeSite.feed_alt_view : "reader")) %>" data-feed-alt="<%- _e(["timeline","auto"].indexOf(safeSite.feed_alt_view) >= 0 ? safeSite.feed_alt_view : "reader") %>" data-reader-pages="<%- safeSite.reader_full_page ? 1 : 0 %>" data-grid-cols="3" data-site-base="<%- _e((typeof siteUrlBase !== 'undefined' && siteUrlBase) ? siteUrlBase : '') %>"<% if (fediAssets) { %> hx-headers='{"X-Klonkt-Fediverse-CSS":"<%= locals.fediverseCssVersion %>"}'<% } %>>
 
 <% if (typeof isViewer !== 'undefined' && isViewer) { %>
   <div class="viewer-banner" role="status">

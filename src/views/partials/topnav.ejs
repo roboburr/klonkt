@@ -3,7 +3,8 @@
 // Op desktop staan de acties naast het merk of de teruglink.
 
 const _siteUrlBase = (typeof siteUrlBase !== 'undefined' && siteUrlBase) ? siteUrlBase : '';
-const _papManagement = !!locals.papManagement;
+// De PAP-kop op elke PAP-pagina (shaer-b8xs), niet alleen in het beheer.
+const _papManagement = !!(locals.papChrome || locals.papManagement);
 const _isAdmin     = typeof bodyClass !== 'undefined' && bodyClass.indexOf('on-admin') >= 0;
 // Fediverse pages (on-special) get the same top-nav "back to site" treatment as admin.
 const _isSpecial   = typeof bodyClass !== 'undefined' && bodyClass.indexOf('on-special') >= 0;
@@ -24,7 +25,7 @@ const _canPost     = !_papManagement && user && (typeof canMutate === 'undefined
     <!-- Brand block (always visible) -->
     <div class="masthead-brand">
       <% if (_papManagement) { %>
-        <a class="site-title" href="/admin">Klonkt-PAP</a>
+        <a class="site-title" href="<%= locals.papManagement ? '/admin' : '/' %>">Klonkt-PAP</a>
       <% } else if (_isAdmin || _isSpecial) { %>
         <a href="<%= _siteUrlBase %>/" class="nav-link nav-link-admin"><%= t('nav.back_to_site') %></a>
       <% } else { %>
@@ -36,7 +37,7 @@ const _canPost     = !_papManagement && user && (typeof canMutate === 'undefined
     <nav class="top-nav top-nav-desktop" aria-label="Hoofdnavigatie">
 
       <%# Niet in de wardmodus: daar is het archief dicht voor een bezoeker. %>
-      <% if (!_isAdmin && !_isSpecial && !(typeof wardProfile !== 'undefined' && wardProfile)) { %>
+      <% if (!_papManagement && !_isAdmin && !_isSpecial && !(typeof wardProfile !== 'undefined' && wardProfile)) { %>
         <a class="nav-link" href="<%= _siteUrlBase %>/archive"
            hx-get="<%= _siteUrlBase %>/archive?partial=1" hx-target="#pcms-main"
            hx-swap="innerHTML" hx-push-url="<%= _siteUrlBase %>/archive"
@@ -119,6 +120,20 @@ const _canPost     = !_papManagement && user && (typeof canMutate === 'undefined
                 <svg class="udi-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
                 <span><%= t('nav.account') %></span>
               </a>
+              <%# Terug naar het beheer vanaf elke PAP-pagina (shaer-b8xs); de kale
+                  pap-shell had deze twee in zijn kop. Engels, zoals de rest van
+                  het PAP-beheer. %>
+              <% if (_papManagement && user.papManagementRole === 'administrator') { %>
+                <a href="/admin" role="menuitem" class="udi">
+                  <svg class="udi-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3h7v7H3z"/><path d="M14 3h7v7h-7z"/><path d="M14 14h7v7h-7z"/><path d="M3 14h7v7H3z"/></svg>
+                  <span>Instance management</span>
+                </a>
+              <% } else if (_papManagement && user.papManagementRole === 'moderator') { %>
+                <a href="/admin/reports" role="menuitem" class="udi">
+                  <svg class="udi-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg>
+                  <span>Moderation</span>
+                </a>
+              <% } %>
               <% if (!_papManagement && typeof canSeeBeheer !== 'undefined' && canSeeBeheer) { %>
                 <a href="/admin" role="menuitem" class="udi"
                    hx-get="/admin?partial=1" hx-target="#pcms-main" hx-swap="innerHTML"
@@ -216,11 +231,11 @@ const _canPost     = !_papManagement && user && (typeof canMutate === 'undefined
    provides all navigation. Admin keeps it because the "← Terug naar site"
    link is the only way back to the public site from /admin/*. */
 @media (max-width: 767px) {
-  body:not(.on-admin):not(.on-pap-management) .masthead { display: none; }
+  body:not(.on-admin):not(.on-pap-management):not(.on-pap) .masthead { display: none; }
   /* The masthead is gone on mobile, so it can't carry the iOS safe-area top inset
      (env() resolves to 0 in the home-screen PWA; --ios-safe-top is set by JS in shell).
      Pad the body instead so the profile-header clears the Dynamic Island / notch. */
-  body:not(.on-admin):not(.on-pap-management) { padding-top: var(--ios-safe-top, 0px); }
+  body:not(.on-admin):not(.on-pap-management):not(.on-pap) { padding-top: var(--ios-safe-top, 0px); }
 }
 
 /* On mobile, center the brand in the masthead */
