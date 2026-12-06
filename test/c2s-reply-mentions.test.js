@@ -60,8 +60,10 @@ test('drie meegestuurde mentions worden er drie, niet een', async () => {
     { type: 'Mention', href: BART, name: '@bart@pruts.nl' },
     { type: 'Mention', href: ESMEE, name: '@esmee@boiert.eu' },
   ]);
-  assert.deepEqual(mentionsVan(note), [ESMEE, BART, AP.actorId('https://test.example', 'kid')].sort(),
-    'alle drie de genoemden staan als Mention op de note');
+  // De ouder is hier een EIGEN post, en jezelf noem je nooit (shaer-shjv):
+  // kid valt af, de andere twee blijven.
+  assert.deepEqual(mentionsVan(note), [ESMEE, BART].sort(),
+    'de andere genoemden staan als Mention op de note, jijzelf niet');
 });
 
 test('een dubbele mention telt een keer, en een raar adres telt niet mee', async () => {
@@ -74,9 +76,11 @@ test('een dubbele mention telt een keer, en een raar adres telt niet mee', async
   assert.deepEqual(mentionsVan(note), [BART], 'ontdubbeld, en alleen echte Mentions met een http-adres');
 });
 
-test('zonder tags blijft het oude gedrag: de auteur van de ouder', async () => {
-  // Een client die geen tags kent hoort niet stil zonder mentions te eindigen.
+test('zonder tags blijft het oude gedrag: de auteur van de ouder -- behalve als jij dat bent', async () => {
+  // Een client die geen tags kent hoort niet stil zonder mentions te eindigen;
+  // maar op je eigen post is de ouder-auteur jijzelf, en die noem je niet
+  // (shaer-shjv: een video-antwoord was zo niets dan je eigen handle).
   const note = await antwoord(null);
-  assert.deepEqual(mentionsVan(note), [AP.actorId('https://test.example', 'kid')],
-    'de ouder-auteur wordt genoemd, zoals altijd');
+  assert.deepEqual(mentionsVan(note), [], 'geen mention van jezelf');
+  assert.ok(!String(note.content).includes('@kid@test.example'), 'ook niet in de tekst');
 });

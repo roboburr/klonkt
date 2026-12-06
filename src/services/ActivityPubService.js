@@ -1767,7 +1767,7 @@ function iStmts() {
     _insI = db.prepare(`INSERT OR IGNORE INTO ap_interactions (kind, post_id, object_uri, actor_uri, actor_name, actor_handle, actor_url, actor_icon, content, published, parent_uri, visibility, emoji_json, actor_emoji_json, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,${NU_ISO})`);
     _delLA = db.prepare('DELETE FROM ap_interactions WHERE kind = ? AND post_id = ? AND actor_uri = ?');
     _delReply = db.prepare("DELETE FROM ap_interactions WHERE kind = 'reply' AND object_uri = ?");
-    _listI = db.prepare('SELECT id, kind, object_uri, parent_uri, actor_uri, actor_name, actor_handle, actor_url, actor_icon, content, published, created_at, acted_boost, acted_like, visibility, emoji_json, actor_emoji_json FROM ap_interactions WHERE post_id = ? ORDER BY created_at ASC');
+    _listI = db.prepare('SELECT id, kind, object_uri, parent_uri, actor_uri, actor_name, actor_handle, actor_url, actor_icon, content, published, created_at, acted_boost, acted_like, visibility, emoji_json, actor_emoji_json, media_json FROM ap_interactions WHERE post_id = ? ORDER BY created_at ASC');
     _getI = db.prepare('SELECT * FROM ap_interactions WHERE id = ?');
     _insO = db.prepare(`INSERT INTO ap_outbox (id, site_slug, post_id, post_slug, in_reply_to, to_actor, to_handle, content, language, attachments, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,${NU_ISO})`);
     _listO = db.prepare('SELECT * FROM ap_outbox WHERE post_id = ? ORDER BY created_at ASC');
@@ -1890,6 +1890,22 @@ export function stripLeadingMentions(html) {
 
 // View-ready threaded view of a post's fediverse activity (inbound replies +
 // our outbound replies, nested), plus like/boost counts.
+/** media_json van een binnenkomende reactie ({url, type, name, poster}) in de
+ *  vorm van onze eigen antwoorden ({url, mediaType, name, poster}). Alleen
+ *  http(s); een bandje (mixtape) hoort niet in een reactie. */
+function replyMedia(json) {
+  let lijst = [];
+  try { lijst = JSON.parse(json || '[]'); } catch { return []; }
+  if (!Array.isArray(lijst)) return [];
+  return lijst
+    .filter((m) => m && typeof m.url === 'string' && /^https?:\/\//i.test(m.url))
+    .slice(0, 4)
+    .map((m) => ({
+      url: m.url, mediaType: String(m.type || m.mediaType || ''), name: typeof m.name === 'string' ? m.name : '',
+      ...(typeof m.poster === 'string' && /^https?:\/\//i.test(m.poster) ? { poster: m.poster } : {}),
+    }));
+}
+
 export function getInteractions(postId, base, site) {
   const s = iStmts();
   // Privacy: a followers-only or direct (DM) reply is addressed to people, not to the
@@ -1929,6 +1945,11 @@ export function getInteractions(postId, base, site) {
       actor_name: r.actor_name, actor_handle: r.actor_handle, actor_url: r.actor_url,
       actor_icon: r.actor_icon, content: stripLeadingMentions(r.content), created_at: r.published || r.created_at,
       emoji_json: r.emoji_json, actor_emoji_json: r.actor_emoji_json,   // FEP-9098 (thread render)
+      // De media van een ander (shaer-oi26). De inbox bewaarde ze al in
+      // media_json, maar hier werden ze nooit gelezen: een video-reactie stond
+      // op de postpagina als lege reactie. Zelfde vorm als onze eigen
+      // antwoorden hieronder, zodat fedi-node er één tekening voor heeft.
+      media: replyMedia(r.media_json),
       acted_boost: ik.boosted, acted_like: ik.liked,
       children: [],
     });
@@ -2683,9 +2704,12 @@ export async function deliverReply(site, { postId, postSlug, parent, text, html,
   // parent author). An ARRAY (possibly empty) = the kept conversation partners
   // exactly as the bar shows them; the mention prefix, the Mention tags (via
   // mentionTags over the content) and the delivery targets all follow it.
+  // Nooit onszelf noemen (shaer-shjv): een antwoord op je EIGEN post begon
+  // met je eigen handle, en een video-antwoord was zo niets dan
+  // "@boiert@boiert.eu" plus de video (boiert.eu/n-ab850cb7, 4-12).
   const kept = Array.isArray(mentions)
     ? mentions
-      .filter((m) => m && typeof m.uri === 'string' && /^https?:\/\//i.test(m.uri))
+      .filter((m) => m && typeof m.uri === 'string' && /^https?:\/\//i.test(m.uri) && m.uri !== me)
       .slice(0, 8)
       .map((m) => ({
         uri: m.uri,
@@ -2700,7 +2724,7 @@ export async function deliverReply(site, { postId, postSlug, parent, text, html,
   const handle = parent.actor_handle || deriveHandle(parent.actor_uri);
   const mention = kept
     ? kept.map((k) => mentionAnchor(k.uri, k.url, k.handle)).join('')
-    : (parent.actor_uri ? mentionAnchor(parent.actor_uri, parent.actor_url, handle) : '');
+    : (parent.actor_uri && parent.actor_uri !== me ? mentionAnchor(parent.actor_uri, parent.actor_url, handle) : '');
   // Who the stored reply is "to": the parent when kept, else the first kept chip.
   const parentKept = !kept || kept.some((k) => k.uri === parent.actor_uri);
   const toActorUri = parentKept ? (parent.actor_uri || null) : (kept[0] ? kept[0].uri : null);
@@ -2725,6 +2749,8 @@ export async function deliverReply(site, { postId, postSlug, parent, text, html,
     mres = await resolveMentionsInText(base, body); // link inline @mentions + collect their inboxes
     content = `<p>${mention}${linkUrls(linkHashtags(base, mres.html))}</p>`;
   }
+  // Alleen media, en niemand te noemen: dan geen lege alinea als inhoud.
+  if (content === '<p></p>') content = '';
   const replyLang = /^[a-z]{2,3}(-[A-Za-z0-9-]+)?$/.test(String(language || '')) ? language : null;
   // Dedup: skip if the exact same reply was already sent (double-submit guard).
   // Attachments count toward "the same": two media-only replies share content.
