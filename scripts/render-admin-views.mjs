@@ -56,7 +56,8 @@ for (const naam of Object.keys(gevuld)) {
       if (actief !== 1) fouten.push(`${actief} actieve tabs i.p.v. 1`);
       // De gedeelde opmaak moet mee zijn gekomen.
       if (!html.includes('.ax-tab[aria-current')) fouten.push('admin-styles ontbreekt');
-      if (!html.includes('class="container ax-page"')) fouten.push('ax-page-romp ontbreekt');
+      // De romp: ax-page, en sinds shaer-b8xs ook ui-page (de gedeelde laag).
+      if (!/class="container ax-page[^"]*\bui-page\b/.test(html)) fouten.push('ax-page/ui-page-romp ontbreekt');
       // De terugknop, met NAAM en al. Robin zag op 16-8 dat hij van grootte
       // verschilde: drie pagina's hadden ax-btn en twee de globale btn, en dat
       // scheelt 10px hoogte en een andere radius. Dit is de regel die dat
@@ -64,7 +65,10 @@ for (const naam of Object.keys(gevuld)) {
       // ziet er in de bron uit als hetzelfde.
       const terug = /<a href="\/admin" class="([^"]+)">/.exec(markup);
       if (!terug) fouten.push('geen terugknop naar /admin');
-      else if (terug[1] !== 'ax-btn') fouten.push('terugknop heeft class="' + terug[1] + '" i.p.v. ax-btn');
+      // Sinds shaer-b8xs is de terugweg op ALLE beheerpagina's dezelfde link,
+      // .ui-back (44px blijft, uit ui.css) -- nog steeds één naam, en die staat
+      // er letterlijk.
+      else if (terug[1] !== 'ui-back') fouten.push('terugknop heeft class="' + terug[1] + '" i.p.v. ui-back');
       // Twee vormen van stille schade die er goed uitzien in de bron.
       if (markup.includes("[object Promise]")) fouten.push('onopgeloste include');
       if (html.includes('aria-current=&quot;')) fouten.push('aria-current is ge-escaped');

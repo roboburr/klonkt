@@ -1,0 +1,12 @@
+<%# Een premium-functie zonder Patreon-koppeling (shaer-b8xs). Was een kale
+    tekst-403 zonder pagina eromheen, op twee plekken in het Nederlands ook
+    voor wie Engels koos. Nu een gewone beheerpagina met de weg naar de
+    instelling die hem opent. %>
+<div class="container admin-page ui-page">
+  <p class="ui-back-row"><a href="/admin" class="ui-back">&larr; <%= t('nav.admin') %></a></p>
+  <header class="ui-head">
+    <h1><%= featureName %></h1>
+    <p class="ui-lede"><%= t('aset.premium_gate', { feature: featureName }) %></p>
+  </header>
+  <p><a class="btn btn-primary" href="/admin/settings"><%= t('aset.title') %></a></p>
+</div>

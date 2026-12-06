@@ -1,6 +1,6 @@
-<div class="container admin-page">
+<div class="container admin-page ui-page">
   <h1><%= t('aset.title') %></h1>
-  <p><a href="/admin" class="btn">&larr; <%= t('aset.back_admin') %></a></p>
+  <p class="ui-back-row"><a href="/admin" class="ui-back">&larr; <%= t('aset.back_admin') %></a></p>
 
   <% if (success) { %><div class="alert alert-success"><%= success %></div><% } %>
   <% if (typeof error !== 'undefined' && error) { %><div class="alert alert-error"><%= error %></div><% } %>
@@ -20,10 +20,7 @@
         <input type="radio" name="mode" value="cirkels" <%= (typeof apEnabledSetting === 'undefined' || apEnabledSetting) ? 'checked' : '' %>>
         <span><strong><%= t('aset.mode_cirkels') %></strong><small><%= t('aset.mode_cirkels_help') %></small></span>
       </label>
-      <div style="display:flex;gap:.6rem;align-items:flex-start;margin:.7rem 0 .2rem;padding:.7rem .85rem;border-radius:10px;border:1px solid color-mix(in srgb,var(--accent) 30%,transparent);background:color-mix(in srgb,var(--accent) 7%,transparent)">
-        <span style="font-size:1.05rem;line-height:1.4;flex:0 0 auto" aria-hidden="true">🔞</span>
-        <span style="font-size:.85rem;line-height:1.5;color:var(--ink)"><%= t('aset.mode_18plus') %></span>
-      </div>
+      <p class="alert ui-note"><span aria-hidden="true">🔞</span> <%= t('aset.mode_18plus') %></p>
       <div class="set-actions"><button type="submit" class="btn btn-primary"><%= t('aset.save') %></button></div>
     </form>
     <%# Het script van deze pagina staat in assets/js/mod/admin-settings.js (shaer-bqr). %>

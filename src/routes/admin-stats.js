@@ -14,12 +14,13 @@ import { renderPage } from '../middleware/render.js';
 import { requireGod } from '../middleware/auth.js';
 import { premiumUnlocked } from '../services/PatreonService.js';
 import { getStats, currentIp, getExcludedIps, setExcludedIps } from '../services/StatsService.js';
+import { renderPremiumGate } from './premium-gate.js';
 
 const router = express.Router();
 
 router.get('/', requireGod, (req, res) => {
   if (!premiumUnlocked()) {
-    return res.status(403).send('Statistieken is een premium-functie — koppel Patreon in Beheer → Instellingen.');
+    return renderPremiumGate(req, res, 'admin.t_stats');
   }
   // Link-in-bio clicks (premium #6) for the current site.
   let linkClicks = [];

@@ -19,6 +19,7 @@ import { mailerConfigured, sendMail } from '../config/mailer.js';
 import { confirmedFor, counts } from '../services/SubscriberService.js';
 import { getSetting, setSetting } from '../services/SettingsService.js';
 import { t, resolveLang } from '../services/i18n.js';
+import { renderPremiumGate } from './premium-gate.js';
 
 const router = express.Router();
 
@@ -30,7 +31,7 @@ function fullUrl(req, p) {
 function premiumGate(req, res, next) {
   if (!premiumUnlocked()) {
     const lang = resolveLang(req, { defaultLang: getSetting('default_lang') });
-    return res.status(403).send(t(lang, 'aset.premium_gate', { feature: t(lang, 'admin.t_shows') }));
+    return renderPremiumGate(req, res, 'admin.t_shows');
   }
   next();
 }

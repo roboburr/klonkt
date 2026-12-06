@@ -1,19 +1,18 @@
-<div class="container" style="max-width:640px;margin:1.5rem auto 3rem;padding:0 1rem">
-  <h1 style="margin:0 0 .3rem"><%= t('apaid.t') %></h1>
-  <p style="color:var(--ink-soft,#888);margin:0 0 1.2rem">
-    <%= t('apaid.intro') %>
-  </p>
+<div class="container ui-page">
+  <p class="ui-back-row"><a href="/admin" class="ui-back">&larr; <%= t('admin.back') %></a></p>
+  <header class="ui-head">
+    <h1><%= t('apaid.t') %></h1>
+    <p class="ui-lede"><%= t('apaid.intro') %></p>
+  </header>
 
-  <% if (saved) { %><p style="color:var(--accent);font-weight:600"><%= t('apaid.saved') %></p><% } %>
-  <% if (error) { %><p style="color:#c0392b"><%= error %></p><% } %>
-  <% if (!secretReady) { %>
-    <p style="color:#c0392b"><%= t('apaid.nokey') %></p>
-  <% } %>
+  <% if (saved) { %><p class="alert alert-success" role="status"><%= t('apaid.saved') %></p><% } %>
+  <% if (error) { %><p class="alert alert-error" role="alert"><%= error %></p><% } %>
+  <% if (!secretReady) { %><p class="alert alert-error"><%= t('apaid.nokey') %></p><% } %>
 
-  <p style="margin:.2rem 0 1.2rem">
+  <p class="ui-status">
     <%= t('apaid.status') %>
     <% if (status.connected) { %>
-      <strong style="color:var(--accent)"><%= t('apaid.connected') %></strong> (<%= t('apaid.campaign') %> <%= status.campaignId %>)
+      <strong class="ui-status-on"><%= t('apaid.connected') %></strong> (<%= t('apaid.campaign') %> <%= status.campaignId %>)
     <% } else if (status.configured) { %>
       <strong><%= t('apaid.configured') %></strong>
     <% } else { %>
@@ -21,54 +20,52 @@
     <% } %>
   </p>
 
-  <div style="border:1px solid var(--border,#333);border-radius:10px;padding:.9rem 1rem;margin:0 0 1.3rem;background:color-mix(in srgb,var(--accent,#6b8f71) 8%,transparent)">
-    <p style="margin:0 0 .4rem;font-weight:600"><%= t('apaid.redirect_h') %></p>
-    <p style="margin:0 0 .6rem;color:var(--ink-soft,#888);font-size:.9rem">
-      <%= t('apaid.redirect_p') %>
-    </p>
-    <div style="display:flex;gap:.5rem;align-items:center">
-      <input id="pd-redirect" type="text" readonly value="<%= redirectUri %>" style="flex:1;min-width:0;font-family:monospace;font-size:.9rem">
+  <section class="ui-section">
+    <h2><%= t('apaid.redirect_h') %></h2>
+    <p class="ui-help"><%= t('apaid.redirect_p') %></p>
+    <div class="ui-inline">
+      <input id="pd-redirect" class="ui-mono" type="text" readonly value="<%= redirectUri %>">
       <button type="button" id="pd-copy" class="btn" data-copied="<%= t('apaid.copied') %>"><%= t('apaid.copy') %></button>
     </div>
-  </div>
+  </section>
 
-  <form method="post" action="/admin/paid" style="display:flex;flex-direction:column;gap:.9rem">
-    <label><%= t('apaid.client_id') %>
-      <input type="text" name="client_id" value="<%= status.clientId || '' %>" autocomplete="off" style="width:100%">
-    </label>
-    <label><%= t('apaid.client_secret') %>
-      <input type="password" name="client_secret" placeholder="<%= status.hasSecret ? t('apaid.unchanged') : '' %>" autocomplete="off" style="width:100%">
-      <small style="color:var(--ink-soft,#888)"><%= t('apaid.keep') %></small>
-    </label>
-    <label><%= t('apaid.campaign_id') %>
-      <input type="text" name="campaign_id" value="<%= status.campaignId || '' %>" autocomplete="off" style="width:100%">
-    </label>
-    <label><%= t('apaid.public_page') %>
-      <input type="url" name="patreon_url" value="<%= status.patreonUrl || '' %>" placeholder="https://www.patreon.com/jouwnaam" autocomplete="off" style="width:100%">
-      <small style="color:var(--ink-soft,#888)"><%= t('apaid.public_help') %></small>
-    </label>
-    <label><%= t('apaid.access') %>
-      <input type="password" name="access_token" placeholder="<%= t('apaid.unchanged') %>" autocomplete="off" style="width:100%">
-    </label>
-    <label><%= t('apaid.refresh') %>
-      <input type="password" name="refresh_token" placeholder="<%= t('apaid.unchanged') %>" autocomplete="off" style="width:100%">
-      <small style="color:var(--ink-soft,#888)"><%= t('apaid.token_help') %></small>
-    </label>
-    <label><%= t('apaid.min_eur') %>
-      <input type="text" name="default_min_eur" value="<%= status.defaultMinCents ? (status.defaultMinCents/100).toFixed(2) : '' %>" inputmode="decimal" style="width:120px">
-    </label>
-    <div style="display:flex;gap:.6rem;align-items:center">
-      <button type="submit" class="btn btn-primary"><%= t('apaid.save') %></button>
-    </div>
-  </form>
+  <section class="ui-section">
+    <form method="post" action="/admin/paid" class="ui-form">
+      <label><%= t('apaid.client_id') %>
+        <input type="text" name="client_id" value="<%= status.clientId || '' %>" autocomplete="off">
+      </label>
+      <label><%= t('apaid.client_secret') %>
+        <input type="password" name="client_secret" placeholder="<%= status.hasSecret ? t('apaid.unchanged') : '' %>" autocomplete="off">
+        <small><%= t('apaid.keep') %></small>
+      </label>
+      <label><%= t('apaid.campaign_id') %>
+        <input type="text" name="campaign_id" value="<%= status.campaignId || '' %>" autocomplete="off">
+      </label>
+      <label><%= t('apaid.public_page') %>
+        <input type="url" name="patreon_url" value="<%= status.patreonUrl || '' %>" placeholder="https://www.patreon.com/jouwnaam" autocomplete="off">
+        <small><%= t('apaid.public_help') %></small>
+      </label>
+      <label><%= t('apaid.access') %>
+        <input type="password" name="access_token" placeholder="<%= t('apaid.unchanged') %>" autocomplete="off">
+      </label>
+      <label><%= t('apaid.refresh') %>
+        <input type="password" name="refresh_token" placeholder="<%= t('apaid.unchanged') %>" autocomplete="off">
+        <small><%= t('apaid.token_help') %></small>
+      </label>
+      <label><%= t('apaid.min_eur') %>
+        <input class="ui-narrow" type="text" name="default_min_eur" value="<%= status.defaultMinCents ? (status.defaultMinCents/100).toFixed(2) : '' %>" inputmode="decimal">
+      </label>
+      <div class="ui-actions"><button type="submit" class="btn btn-primary"><%= t('apaid.save') %></button></div>
+    </form>
+  </section>
 
   <% if (status.configured || status.connected) { %>
-    <form method="post" action="/admin/paid/disconnect" data-confirm="<%= t('apaid.disconnect_confirm') %>" style="margin-top:1rem">
-      <button type="submit" class="btn btn-danger"><%= t('apaid.disconnect') %></button>
-    </form>
+    <section class="ui-section">
+      <form method="post" action="/admin/paid/disconnect" data-confirm="<%= t('apaid.disconnect_confirm') %>">
+        <button type="submit" class="btn btn-danger"><%= t('apaid.disconnect') %></button>
+      </form>
+    </section>
   <% } %>
-
-  <p style="margin-top:1.5rem"><a href="/admin">&larr; <%= t('admin.back') %></a></p>
 </div>
 
 <%# Het script van deze pagina staat in assets/js/mod/admin-paid.js (shaer-bqr). %>
