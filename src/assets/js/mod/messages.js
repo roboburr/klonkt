@@ -51,12 +51,19 @@ import { initForm as initReplyEditor } from './reply-editor.js';
       (poll ? poll.textContent : '')).toLowerCase();
   }
 
+  function conversationTarget(opener) {
+    const thread = opener.closest('.msg-thread');
+    const buttons = ':scope > .msg-thread-msgs > .msg-sub [data-msg-reply]';
+    return thread?.querySelector(buttons + ':not([data-msg-reply="sent"])') || thread?.querySelector(buttons);
+  }
+
   function reindex() {
     var l = list();
     items = l ? Array.prototype.slice.call(l.querySelectorAll(':scope > .msg-item')) : [];
     items.forEach(function (li) { if (!li._search) indexItem(li); });
     if (document.getElementById('fd-message-reply')?.showModal) {
       l?.querySelectorAll(':is([data-msg-reply], [data-msg-edit])[hidden]').forEach(button => { button.hidden = false; });
+      l?.querySelectorAll('[data-msg-thread-reply]').forEach(button => { button.hidden = !conversationTarget(button); });
       const compose = document.querySelector('[data-msg-compose]');
       if (compose) compose.hidden = false;
     }
@@ -205,10 +212,14 @@ import { initForm as initReplyEditor } from './reply-editor.js';
   }
 
   document.addEventListener('click', function (event) {
-    const opener = event.target.closest('[data-msg-reply], [data-msg-compose], [data-msg-edit]');
+    const opener = event.target.closest('[data-msg-thread-reply], [data-msg-reply], [data-msg-compose], [data-msg-edit]');
     if (!opener) return;
     const dialog = document.getElementById('fd-message-reply');
     if (!dialog?.showModal || dialog.open) return;
+
+    const conversation = opener.hasAttribute('data-msg-thread-reply');
+    const target = conversation ? conversationTarget(opener) : opener;
+    if (!target) return;
 
     const editing = opener.hasAttribute('data-msg-edit');
     const template = dialog.querySelector(editing ? 'template[data-msg-edit-form]' : 'template:not([data-msg-edit-form])');
@@ -244,15 +255,15 @@ import { initForm as initReplyEditor } from './reply-editor.js';
       recipientBlock.remove();
       close.autofocus = true;
       head.after(preview);
-      const message = opener.closest('.msg-sub');
+      const message = target.closest('.msg-sub');
       preview.querySelector('strong').textContent = message.querySelector('.msg-who').textContent.trim();
       preview.querySelector('small').textContent = message.querySelector('.msg-time')?.textContent || '';
       const source = preview.querySelector('p');
       const excerpt = (message.querySelector('.msg-content')?.innerText || '').trim();
       source.textContent = excerpt.length > 220 ? excerpt.slice(0, 220) + '…' : excerpt;
       source.hidden = !excerpt;
-      form.elements.message_type.value = opener.dataset.msgReply;
-      form.elements.message_id.value = opener.dataset.messageId;
+      form.elements.message_type.value = target.dataset.msgReply;
+      form.elements.message_id.value = target.dataset.messageId;
     }
     const slot = dialog.querySelector('.fd-reply-form');
     slot.replaceChildren(contents);
@@ -317,7 +328,7 @@ import { initForm as initReplyEditor } from './reply-editor.js';
     }
     dialog.showModal();
     if (compose) recipient.focus({ preventScroll: true });
-    else if (window.matchMedia('(min-width: 701px) and (pointer: fine)').matches) editor.focus({ preventScroll: true });
+    else if (conversation || window.matchMedia('(min-width: 701px) and (pointer: fine)').matches) editor.focus({ preventScroll: true });
   });
 
   document.body.addEventListener('htmx:afterSettle', function (e) {

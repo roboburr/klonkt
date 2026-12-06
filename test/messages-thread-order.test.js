@@ -114,6 +114,19 @@ test('een draad waarin alleen jij iets toevoegde, is niet nieuw', async () => {
   assert.doesNotMatch(html.slice(0, html.indexOf('>')), /is-new/);
 });
 
+test('de dashboard-gesprekskop bevat een snel antwoord naast de uitklapknop', async () => {
+  const thread = draad({
+    messages: [{ type: 'mention', name: 'Anna', objectUri: 'https://voorbeeld.nl/notes/12', created_at: '2026-08-25T09:00:00Z' }],
+    replyTo: { actorUri: 'https://voorbeeld.nl/anna', messageType: 'mention', messageId: 'https://voorbeeld.nl/notes/12' },
+  });
+  const html = await ejs.renderFile(partial, { ...helpers, n: thread, dashboard: true, canMutate: true });
+  assert.match(html, /aria-expanded="false"[\s\S]*?class="btn msg-thread-reply" data-msg-thread-reply aria-haspopup="dialog" hidden[\s\S]*?class="msg-thread-msgs"/);
+  assert.match(html, /data-msg-reply="mention" data-message-id="https:\/\/voorbeeld.nl\/notes\/12"/);
+  assert.doesNotMatch(await render(thread), /data-msg-thread-reply/);
+  const moved = await ejs.renderFile(partial, { ...helpers, n: thread, dashboard: true, canMutate: true, movedTo: 'https://elders.test/anna' });
+  assert.doesNotMatch(moved, /data-msg-thread-reply/);
+});
+
 test('de gesprekskop, ontvangen berichten en eigen berichten tonen hun eigen avatar', async () => {
   const d = draad({
     people: [{ name: 'Anna', handle: '@anna@voorbeeld.nl', icon: '/media/anna.png' }],
