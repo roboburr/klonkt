@@ -153,6 +153,8 @@
            var _priv = (n.visibility === 'followers' || n.visibility === 'direct');
       %>
         <li class="<%= _sub ? 'msg-sub' : 'msg-item' %> msg-<%= _t %><%= _new ? ' is-new' : '' %>"<% if (!_sub) { %> data-kind="<%= _kind %>"<% } %> data-who="<%= String(_who).toLowerCase() %>">
+          <%# Toon de publicatiedatum. De ontvangsttijd bepaalt nog steeds de volgorde en het ongelezen bolletje. %>
+          <% if (n.published || n.created_at) { %><span class="msg-time"><%= formatDateTime(n.published || n.created_at) %></span><% } %>
           <span class="msg-av<%= _t === 'sent' ? ' msg-av-sent' : '' %>" aria-hidden="true">
             <% if (_icon) { %><img src="<%= avatar(_icon, 96) %>" alt="" loading="lazy">
             <% } else if (_t === 'sent' && !_sub) { %><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
@@ -184,10 +186,6 @@
                 <% if (n.handle && n.name && !_sub) { %><span class="msg-handle"><%= n.handle %></span><% } %>
               <% } %>
               <% if (_new) { %><span class="msg-new" title="<%= t('msg.new') %>"></span><% } %>
-              <% /* When the post was written, like de Krant and de Guardian PWA
-                    show it. created_at (when it reached us) stays the sort key
-                    and drives the "new since your last visit" dot above. */ %>
-              <% if (n.published || n.created_at) { %><span class="msg-time"><%= formatDateTime(n.published || n.created_at) %></span><% } %>
             </div>
 
             <% var _hasWhat = !_sub || _priv || (_t === 'mention' && (n.help_request || n.wave)); %>

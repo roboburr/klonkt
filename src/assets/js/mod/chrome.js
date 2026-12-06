@@ -223,7 +223,7 @@ function toggleTheme() {
   // Enter blijft waar hij is: het vak IS de resultaten. Zonder JS gaat het
   // formulier naar /search, dat er precies zo uitziet.
   document.addEventListener('submit', function(e) {
-    var f = e.target.closest && e.target.closest('.search-bar-form');
+    var f = e.target.closest && e.target.closest('.search-surface .search-bar-form');
     if (!f) return;
     e.preventDefault();
     runSearch(f.closest('.search-surface'), true);

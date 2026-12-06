@@ -137,6 +137,37 @@ test('Connect opent de volledige krant en de lijst met blokkeringen vanuit de ko
   assert.match(back, /href="#connect" aria-current="location"/);
 });
 
+test('Connect beheert vervolgacties in het paneel en bewaart de geselecteerde actor', async () => {
+  const panel = { 'HX-Request': 'true', 'HX-Target': 'fd-contacts' };
+  const page = await (await get('/news/preview?' + new URLSearchParams({ actor }))).text();
+  assert.match(page, /class="fd-contact-link"[^>]+aria-current="true"/);
+  assert.match(page, /class="fd-actor-heading"[\s\S]*?Peer Studio[\s\S]*?@peer@dashboard\.example/);
+  assert.match(page, /class="fd-search search-bar-form"/);
+  for (const action of ['/news/follow', '/connect/approve-followers', '/connect/add-to-hub', '/news/autoboost', '/news/unfollow']) {
+    assert.ok(page.includes('action="' + action + '?dashboard=1"'), action);
+  }
+
+  const change = (account, on) => fetch(base + '/connect/approve-followers?dashboard=1', {
+    method: 'POST', redirect: 'manual', headers: { ...panel, 'Test-Account': account },
+    body: new URLSearchParams(on ? { on: '1' } : {}),
+  });
+  const original = db.prepare("SELECT approve_followers FROM sites WHERE id = 'owner'").get().approve_followers;
+  try {
+    assert.equal((await change('peer', false)).status, 403);
+    const response = await change('owner', false);
+    assert.equal(response.status, 303);
+    const back = response.headers.get('location');
+    assert.equal(back, '/news/preview?panel=connect#connect');
+    const fragment = await get(back, 'owner', panel);
+    assert.equal(fragment.headers.get('X-Klonkt-Pane'), 'contacts');
+    const html = await fragment.text();
+    assert.match(html, /name="on" value="1"\s*data-autosubmit/);
+    assert.doesNotMatch(html, /id="reader-feed"|id="fd-message-pane"/);
+  } finally {
+    await change('owner', original);
+  }
+});
+
 test('Krant-posts tonen datum en tijd boven de auteur, samen met een eventuele boost', async () => {
   db.prepare('UPDATE ap_timeline SET reblog_name = ? WHERE id = ? AND slug = ?')
     .run('Iemand die boost', actor + '/sound', 'owner');
@@ -344,7 +375,7 @@ test('Fediverse en Connect staan in de navigatie en alleen nieuwe privéberichte
   const nav = connect.match(/<nav class="top-nav top-nav-desktop"[\s\S]*?<\/nav>/)?.[0];
   assert.match(nav, /id="nav-direct-messages"[\s\S]*?<\/span>\s*<\/span>\s*<\/span>\s*<a class="nav-btn" href="\/news\/preview"/);
   assert.match(nav, /<a class="nav-btn" href="\/news\/preview"\s+aria-label="Fediverse"[^>]*>\s*<img src="\/assets\/img\/fediverse\.svg"[^>]*>\s*<\/a>/);
-  assert.match(nav, /class="user-dropdown"[\s\S]*?<a href="\/connect" role="menuitem" class="udi"/);
+  assert.match(nav, /class="user-dropdown"[\s\S]*?<a href="\/news\/preview\?panel=connect" role="menuitem" class="udi"/);
   assert.doesNotMatch(nav, /id="(?:theme-toggle|pwa-install-btn)"/);
   const bottom = connect.match(/<nav class="bottom-tab"[\s\S]*?<\/nav>/)?.[0];
   assert.match(bottom, /href="\/posts\/new"[\s\S]*?class="bottom-tab-item bottom-tab-fediverse"[\s\S]*?href="\/news\/preview"[\s\S]*?data-profile-sheet-toggle/);

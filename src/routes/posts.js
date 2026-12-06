@@ -23,7 +23,7 @@ import { toWebp } from '../services/ImageWebpService.js';
 import VideoCoverService from '../services/VideoCoverService.js';
 import ActivityPubService, { decideOwnerFollowRequest, listSentFollowRequests, retractFollowRequest } from '../services/ActivityPubService.js';
 import { deletePost } from '../services/PostDeletion.js';
-import { normalizeAccountHandle } from '../services/ap-core.js';
+import { normalizeAccountHandle, safeUrl } from '../services/ap-core.js';
 import * as Guardianship from '../services/guardianship/index.js';
 import * as HubInvite from '../services/hub-invite.js';
 import { premiumUnlocked } from '../services/PatreonService.js';
@@ -1442,25 +1442,37 @@ router.get('/news/preview', requireSiteManager, (req, res) => {
     dashboardUrl, feedUrl, moreBase, revisions, success: null, error: null, movedTo: res.locals.movedTo || null,
   };
   res.set('X-Robots-Tag', 'noindex, nofollow');
+  const connectPanel = req.query.panel === 'connect';
+  if (!pane || pane === 'contacts') {
+    Object.assign(common, connectPageData(site, moreBase, true));
+    common.connectSuccess = connectPanel && typeof req.query.success === 'string' ? req.query.success : null;
+    common.connectError = connectPanel && typeof req.query.error === 'string' ? req.query.error : null;
+  }
   if (!pane || pane === 'feed') {
     const rows = site ? dashboardTimeline(site.slug, {
       filter, q, actor, offset, limit: FEED_PAGE + 1, timezone: getSetting('timezone') || undefined,
     }) : [];
     Object.assign(common, pageTimeline(site, res, rows));
-  }
-  if (!pane || pane === 'contacts') {
-    const connections = site ? ActivityPubService.listConnections(site.slug, { includePending: true }).map(person => ({
-      ...person, recipientHandle: contactHandle(person),
-    })) : [];
-    const pendingOnly = (person) => !person.follower && person.status === 'pending';
-    common.connections = connections.sort((a, b) => Number(pendingOnly(a)) - Number(pendingOnly(b)));
+    if (site && actor) {
+      const connections = common.connections || ActivityPubService.listConnections(site.slug, { includePending: true });
+      const contact = connections.find(person => person.actor_uri === actor);
+      const post = rows.find(row => row.author_uri === actor);
+      if (contact || post) {
+        const handle = contact ? contactHandle(contact) : post.author_handle || ActivityPubService.deriveHandle(actor);
+        common.selectedActor = {
+          handle, name: contact?.name || post?.author_name || handle,
+          icon: contact?.icon || post?.author_icon,
+          url: safeUrl(contact?.url || post?.author_url || actor),
+        };
+      }
+    }
   }
   if (!pane || pane === 'messages') {
     const count = pane && Number(req.query.messageCount);
     const limit = Number.isSafeInteger(count) ? Math.min(1000, Math.max(FEED_PAGE, count)) : FEED_PAGE;
     Object.assign(common, {
       inbox: inboxPageData(site, 0, limit), guardianOffers: pendingGuardianOffers(site),
-      messageSuccess: !pane && req.query.success, messageError: !pane && req.query.error,
+      messageSuccess: !pane && !connectPanel && req.query.success, messageError: !pane && !connectPanel && req.query.error,
     });
   }
   if (pane) {
@@ -1471,7 +1483,7 @@ router.get('/news/preview', requireSiteManager, (req, res) => {
   if (site) ActivityPubService.refreshStaleDisplaysSoon(site.slug);
   return renderPage(req, res, 'previews/fediverse-desktop', {
     ...common, pageTitleKey: 'tl.title', bodyClass: 'on-special on-fedi-desktop',
-    dashboardSection: req.query.panel === 'connect' ? 'connect' : 'krant',
+    dashboardSection: connectPanel ? 'connect' : 'krant',
     pageJs: 'news messages reply-editor feed-photos fediverse-dashboard', mayReply: res.locals.mayReply,
   });
 });
@@ -1498,71 +1510,82 @@ router.get('/news', requireSiteManager, (req, res) => {
 // Connect = who you follow + who follows you, merged into one page with direction
 // (following →, follower ←, mutual ↔) and per-account delivery health. Replaces the
 // separate Following/Followers pages, which redirect here so old links keep working.
+function connectDisplay(person) {
+  const handle = person.handle || ActivityPubService.deriveHandle(person.actor_uri);
+  const display = person.name || handle || person.actor_uri;
+  return {
+    handle, display, initial: display.replace(/^@/, '').charAt(0).toUpperCase(),
+    profileUrl: safeUrl(person.url || person.actor_uri),
+  };
+}
+
+function connectPageData(site, moreBase, dashboard = false) {
+  const connectAction = path => moreBase + path + (dashboard ? '?dashboard=1' : '');
+  const connectFormAttrs = dashboard
+    ? 'data-connect-post hx-boost="true" hx-target="#fd-contacts" hx-swap="outerHTML show:none"'
+    : '';
+  const guardians = site ? Guardianship.listGuardians(site.slug) : [];
+  const statuses = site ? new Map(
+    Guardianship.availability.statusesFor(site.slug, guardians.map(g => g.other_uri), Date.now())
+      .map(status => [status.id, status]),
+  ) : new Map();
+  const myGuardians = guardians.map(g => ({
+    handle: g.other_handle?.startsWith('@') ? g.other_handle : ActivityPubService.deriveHandle(g.other_uri),
+    availability: statuses.get(g.other_uri)?.['shaer:availability'] || 'active',
+    awayUntil: statuses.get(g.other_uri)?.['shaer:awayUntil'] || null,
+  }));
+  const connections = site ? ActivityPubService.listConnections(site.slug, { includePending: dashboard }) : [];
+  return {
+    connections, myGuardians, connectDisplay, connectAction, connectFormAttrs,
+    // Voor wards ligt de beslissing bij hun guardians.
+    followRequests: site && !guardians.length ? Guardianship.follows.listForWard(site.slug) : [],
+    sentFollowRequests: site ? listSentFollowRequests(site.slug) : [],
+    approveFollowers: !!site?.approve_followers,
+    hub: site ? { url: HubInvite.hubUrl(), onHub: HubInvite.onHub(site.slug), ward: guardians.length > 0 } : null,
+    movedTo: ActivityPubService.movedLock(site).movedTo,
+  };
+}
+
 router.get('/connect', requireSiteManager, (req, res) => {
   const site = res.locals.site;
   if (site) ActivityPubService.refreshStaleDisplaysSoon(site.slug);
-  const connections = site ? ActivityPubService.listConnections(site.slug) : [];
-  // FEP-633c §2: the ward always sees who guards it, and §3.6 how available
-  // each of them is. Connect is where "who am I connected to" belongs; a
-  // guardian is the one connection a ward should never have to hunt for.
-  // Owner-only by construction: this page is the owner's.
-  const guardianHandle = (uri, cached) => {
-    if (cached && cached.charAt(0) === '@') return cached;
-    try { const u = new URL(uri); return `@${u.pathname.split('/').filter(Boolean).pop()}@${u.host}`; }
-    catch { return uri; }
-  };
-  const gStatus = site ? Object.fromEntries(
-    Guardianship.availability.statusesFor(site.slug, Guardianship.listGuardians(site.slug).map((g) => g.other_uri), Date.now())
-      .map((s) => [s.id, s]),
-  ) : {};
-  const myGuardians = (site ? Guardianship.listGuardians(site.slug) : [])
-    .map((g) => ({
-      uri: g.other_uri,
-      handle: guardianHandle(g.other_uri, g.other_handle),
-      availability: (gStatus[g.other_uri] || {})['shaer:availability'] || 'active',
-      awayUntil: (gStatus[g.other_uri] || {})['shaer:awayUntil'] || null,
-    }));
-  // De eigenaarspoort: openstaande volgverzoeken, alleen buiten voogdij.
-  // Een ward-follow beslissen de guardians — die tonen we hier dus NIET,
-  // anders is deze pagina een deur naast hun poort.
-  const followRequests = (site && !myGuardians.length)
-    ? Guardianship.follows.listForWard(site.slug) : [];
   renderPage(req, res, 'pages/connect', {
-    pageTitle: 'Connect', bodyClass: 'on-special',
-    connections, myGuardians, followRequests,
-    sentFollowRequests: site ? listSentFollowRequests(site.slug) : [],
-    approveFollowers: !!(site && site.approve_followers),
-    // [Add to HUB]: staat hij er al op, dan een bevestiging in plaats van de knop.
-    hub: site ? { url: HubInvite.hubUrl(), onHub: HubInvite.onHub(site.slug), ward: myGuardians.length > 0 } : null,
-    // Na een verhuizing staat de uitgaande kant op slot. Dat hoort te blijken
-    // VOORDAT je op een knop drukt, niet daarna uit een foutmelding.
-    movedTo: ActivityPubService.movedLock(site).movedTo,
+    ...connectPageData(site, res.locals.siteUrlBase || ''), pageTitleKey: 'tl.connect',
+    bodyClass: 'on-special', privatePage: true,
     success: req.query.success || null, error: req.query.error || null,
   });
 });
+
+// Gebruik dezelfde beheeracties in de losse pagina en in het Connect-paneel.
+function connectResult(req, res, query = '', anchor = '', status = 302) {
+  const base = res.locals.siteUrlBase || '';
+  if (req.query.dashboard === '1') {
+    return res.redirect(303, `${base}/news/preview?panel=connect${query ? '&' + query : ''}#connect`);
+  }
+  return res.redirect(status, `${base}/connect${query ? '?' + query : ''}${anchor}`);
+}
+
 router.get('/following', requireSiteManager, (req, res) => res.redirect(`${res.locals.siteUrlBase || ''}/connect`));
 router.get('/followers', requireSiteManager, (req, res) => res.redirect(`${res.locals.siteUrlBase || ''}/connect`));
 
 router.post('/followers/:id/remove', requireSiteManager, (req, res) => {
   const site = res.locals.site;
-  const base = res.locals.siteUrlBase || '';
-  if (!site) return res.redirect(`${base}/connect`);
+  if (!site) return connectResult(req, res);
   const ok = ActivityPubService.removeFollower(site.slug, parseInt(req.params.id, 10) || 0);
-  return res.redirect(`${base}/connect?` + (ok
+  return connectResult(req, res, ok
     ? 'success=' + encodeURIComponent('Volger verwijderd')
-    : 'error=' + encodeURIComponent('Volger niet gevonden')));
+    : 'error=' + encodeURIComponent('Volger niet gevonden'));
 });
 
 // De poort zelf aan- of uitzetten, op de plek waar de verzoeken toch al
 // staan (Robins wens, 18-8: "op de connect is logischer").
 router.post('/connect/approve-followers', requireSiteManager, (req, res) => {
   const site = res.locals.site;
-  const base = res.locals.siteUrlBase || '';
-  if (site) {
+  if (site && !Guardianship.listGuardians(site.slug).length) {
     db.prepare('UPDATE sites SET approve_followers = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?')
       .run(req.body.on ? 1 : 0, site.id);
   }
-  return res.redirect(`${base}/connect`);
+  return connectResult(req, res);
 });
 
 // [Add to HUB] (Robin, 30-9): zet deze klonkt op de Klonkt Hub.
@@ -1578,10 +1601,9 @@ router.post('/connect/approve-followers', requireSiteManager, (req, res) => {
 // niet langs het formulier. Bij een WARD nooit: daar beslissen de guardians.
 router.post('/connect/add-to-hub', requireSiteManager, async (req, res) => {
   const site = res.locals.site;
-  const base = res.locals.siteUrlBase || '';
-  if (!site) return res.redirect(`${base}/connect`);
+  if (!site) return connectResult(req, res);
   if (ActivityPubService.movedLock(site).movedTo) {
-    return res.redirect(`${base}/connect?error=` + encodeURIComponent('Dit account is verhuisd'));
+    return connectResult(req, res, 'error=' + encodeURIComponent('Dit account is verhuisd'));
   }
   const pub = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
   const handle = ActivityPubService.deriveHandle(ActivityPubService.actorId(pub, site.slug)).replace(/^@/, '');
@@ -1606,8 +1628,12 @@ router.post('/sent-follow-requests/retract', requireSiteManager, async (req, res
   if (!site) return res.sendStatus(404);
   try {
     const result = await retractFollowRequest(site, req.body.actor_uri, req.body.id);
-    if (result.error) return res.sendStatus(result.status);
-    res.redirect(303, `${res.locals.siteUrlBase || ''}/connect#sent-follow-requests`);
+    if (result.error) {
+      if (req.query.dashboard !== '1') return res.sendStatus(result.status);
+      return connectResult(req, res, 'error=' + encodeURIComponent('Verzoek kon niet worden ingetrokken'));
+    }
+    const feedback = req.query.dashboard === '1' ? 'success=' + encodeURIComponent('Verzoek ingetrokken') : '';
+    return connectResult(req, res, feedback, '#sent-follow-requests', 303);
   } catch (error) {
     next(error);
   }
@@ -1619,25 +1645,24 @@ router.post('/sent-follow-requests/retract', requireSiteManager, async (req, res
 // hij geen sluiproute naast die poort wordt.
 router.post('/follow-requests/:decision', requireSiteManager, async (req, res) => {
   const site = res.locals.site;
-  const base = res.locals.siteUrlBase || '';
   const { decision } = req.params;
-  if (!site || !['approve', 'deny'].includes(decision)) return res.redirect(`${base}/connect`);
+  if (!site || !['approve', 'deny'].includes(decision)) return connectResult(req, res);
   if (Guardianship.listGuardians(site.slug).length) {
-    return res.redirect(`${base}/connect?error=` + encodeURIComponent('Volgverzoeken lopen via je guardians'));
+    return connectResult(req, res, 'error=' + encodeURIComponent('Volgverzoeken lopen via je guardians'));
   }
   const pending = Guardianship.follows.getPending(String(req.body.id || ''));
   if (!pending || pending.ward_slug !== site.slug || pending.status !== 'pending') {
-    return res.redirect(`${base}/connect?error=` + encodeURIComponent('Verzoek niet gevonden'));
+    return connectResult(req, res, 'error=' + encodeURIComponent('Verzoek niet gevonden'));
   }
   if (pending.quorum === 'owner') {
     const result = await decideOwnerFollowRequest(site, pending.id, decision === 'approve' ? 'approve' : 'reject');
-    if (result.error) return res.redirect(`${base}/connect?error=` + encodeURIComponent('Verzoek niet gevonden'));
+    if (result.error) return connectResult(req, res, 'error=' + encodeURIComponent('Verzoek niet gevonden'));
   } else {
     if (decision === 'approve') await ActivityPubService.acceptGatedFollow(pending);
     else await ActivityPubService.rejectGatedFollow(pending);
     Guardianship.follows.remove(pending.id);
   }
-  return res.redirect(`${base}/connect?success=` + encodeURIComponent(
+  return connectResult(req, res, 'success=' + encodeURIComponent(
     decision === 'approve' ? 'Volger geaccepteerd' : 'Verzoek geweigerd'));
 });
 
@@ -1662,7 +1687,7 @@ router.post('/news/follow', requireSiteManager, async (req, res) => {
       }
     } catch (e) { q = 'error=' + encodeURIComponent('Volgen mislukt'); }
   }
-  res.redirect('/following?' + q);
+  return connectResult(req, res, q);
 });
 
 // ── Je volglijst meenemen ─────────────────────────────────────────
@@ -1730,7 +1755,7 @@ router.post('/news/unfollow', requireSiteManager, async (req, res) => {
   const site = res.locals.site;
   const actorUri = (req.body.actor_uri || '').toString();
   if (site && actorUri) { try { await ActivityPubService.unfollowActor(site, actorUri); } catch (e) { /* ignore */ } }
-  res.redirect('/following?success=' + encodeURIComponent('Ontvolgd'));
+  return connectResult(req, res, 'success=' + encodeURIComponent('Ontvolgd'));
 });
 
 // Toggle "Featured" (show this account's posts in your Cirkel) on an account you follow.
@@ -1738,7 +1763,7 @@ router.post('/news/autoboost', requireSiteManager, (req, res) => {
   const site = res.locals.site;
   const actorUri = (req.body.actor_uri || '').toString();
   if (site && actorUri) ActivityPubService.setAutoBoost(site.slug, actorUri, !!req.body.auto_boost);
-  res.redirect('/following?success=' + encodeURIComponent(req.body.auto_boost ? 'Uitgelicht ✨' : 'Niet meer uitgelicht'));
+  return connectResult(req, res, 'success=' + encodeURIComponent(req.body.auto_boost ? 'Uitgelicht ✨' : 'Niet meer uitgelicht'));
 });
 
 // Like / unlike a feed post — a toggle. Fetch request → JSON {on} (stay on the page,

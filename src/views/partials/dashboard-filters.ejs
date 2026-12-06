@@ -1,16 +1,18 @@
-<nav class="fd-filters" aria-label="Krantfilter" hx-target="#reader-feed" hx-swap="outerHTML">
-  <% for (const [key,label] of Object.entries({latest:'Nieuwste',today:'Vandaag',yesterday:'Gisteren',likes:'Mijn likes',video:'Video',audio:'Audio',post:'Post'})) {
+<nav class="fd-filters" aria-label="<%= t('tl.dashboard_filters') %>" hx-target="#reader-feed" hx-swap="outerHTML">
+  <% for (const key of ['latest', 'today', 'yesterday', 'likes', 'video', 'audio', 'post']) {
        const url = feedUrl({filter:key}); %>
-    <a href="<%= url %>" hx-get="<%= url %>" <% if(filter === key){ %>aria-current="true"<% } %>><%= label %></a>
+    <a href="<%= url %>" hx-get="<%= url %>" <% if(filter === key){ %>aria-current="true"<% } %>><%= t('tl.dashboard_' + key) %></a>
   <% } %>
 </nav>
-<form class="fd-search" role="search" method="get" action="<%= moreBase %>/news/preview"
+<form class="fd-search search-bar-form" role="search" method="get" action="<%= moreBase %>/news/preview"
       hx-get="<%= moreBase %>/news/preview" hx-target="#reader-feed" hx-swap="outerHTML" hx-sync="#reader-feed:replace">
   <% if (actor) { %><input type="hidden" name="actor" value="<%= actor %>"><% } %>
   <% if (filter !== 'latest') { %><input type="hidden" name="filter" value="<%= filter %>"><% } %>
-  <input type="search" id="fd-q" name="q" value="<%= q %>" aria-label="Zoek in de krant" placeholder="Zoek in de krant" maxlength="250">
-  <button type="submit">Zoek</button>
+  <input type="search" id="fd-q" name="q" value="<%= q %>" aria-label="<%= t('tl.dashboard_search') %>" placeholder="<%= t('tl.dashboard_search') %>" maxlength="250">
+  <button type="submit" class="search-bar-btn" aria-label="<%= t('search.button') %>" title="<%= t('search.button') %>">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m16 16 5 5"/></svg>
+  </button>
 </form>
 <% if (q || actor || filter !== 'latest') { const reset = feedUrl({q:'',actor:'',filter:'latest'}); %>
-  <p class="fd-reset"><% if(actor) { %><%= actor %> · <% } %><a href="<%= reset %>" hx-get="<%= reset %>" hx-target="#reader-feed" hx-swap="outerHTML">Wis selectie</a></p>
+  <p class="fd-reset"><% if(actor && !locals.selectedActor) { %><%= actor %> · <% } %><a href="<%= reset %>" hx-get="<%= reset %>" hx-target="#reader-feed" hx-swap="outerHTML"><%= t('tl.dashboard_reset') %></a></p>
 <% } %>

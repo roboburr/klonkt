@@ -1,7 +1,7 @@
 // De teller wijzigt in dezelfde transactie als de data. Ook andere processen
 // en rechtstreeks geïmporteerde rijen worden daardoor na de commit zichtbaar.
-export function watchTable(db, name, table, key, predicate = () => '1', columns = '') {
-  for (const op of ['INSERT', 'UPDATE', 'DELETE']) {
+export function watchTable(db, name, table, key, predicate = () => '1', columns = '', operations = ['INSERT', 'UPDATE', 'DELETE']) {
+  for (const op of operations) {
     const row = op === 'DELETE' ? 'OLD' : 'NEW';
     const change = op === 'UPDATE' && columns ? 'UPDATE OF ' + columns : op;
     const bump = (alias, when) => `INSERT INTO live_revisions (topic, rev)
@@ -41,6 +41,15 @@ export function installLiveState(db) {
     'slug, actor_uri, name, handle, icon, status');
   watchTable(db, 'dashboard_followers', 'ap_followers', r => dashboard('contacts', r + '.slug'), undefined,
     'slug, actor_uri, name, handle, icon');
+  // Beheeracties wijzigen ook velden die eerder niet in de korte contactenlijst stonden.
+  watchTable(db, 'dashboard_connect_cirkel', 'ap_following', r => dashboard('contacts', r + '.slug'), undefined,
+    'auto_boost, url', ['UPDATE']);
+  watchTable(db, 'dashboard_connect_delivery', 'ap_followers', r => dashboard('contacts', r + '.slug'), undefined,
+    'last_delivery_at, last_error_at', ['UPDATE']);
+  watchTable(db, 'dashboard_connect_requests', 'ap_pending_follows', r => dashboard('contacts', r + '.ward_slug'));
+  watchTable(db, 'dashboard_connect_guardians', 'ap_guardianships', r => dashboard('contacts', r + '.slug'));
+  watchTable(db, 'dashboard_connect_settings', 'sites', r => dashboard('contacts', r + '.slug'), undefined,
+    'approve_followers, moved_to, hub_invite_until', ['UPDATE']);
   watchTable(db, 'dashboard_new_followers', 'ap_followers', r => dashboard('messages', r + '.slug'), undefined,
     'slug, actor_uri, created_at');
   for (const table of ['ap_mentions', 'ap_reports', 'ap_guardian_offers', 'ap_guardian_offer_accepts', 'ap_guardianships']) {

@@ -73,4 +73,10 @@ test('een lezer krijgt vastgelegde publieke wijzigingen, ook bij opnieuw verbind
   const dm = once(dashboard, 'message');
   db.prepare("INSERT INTO ap_mentions (slug, object_uri) VALUES ('owner', 'https://remote.test/message')").run();
   assert.deepEqual(await panes(dm), { contacts: 1, feed: 1, messages: 1 });
+  const featured = once(dashboard, 'message');
+  db.prepare("UPDATE ap_following SET auto_boost = 1 WHERE slug = 'owner'").run();
+  assert.deepEqual(await panes(featured), { contacts: 2, feed: 1, messages: 1 });
+  const request = once(dashboard, 'message');
+  db.prepare("INSERT INTO ap_pending_follows (id, ward_slug, follower_uri) VALUES ('follow', 'owner', 'https://other.test/actor')").run();
+  assert.deepEqual(await panes(request), { contacts: 3, feed: 1, messages: 1 });
 });

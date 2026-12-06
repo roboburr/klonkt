@@ -155,7 +155,7 @@ test('wacht er al een verzoek van de hub, dan IS de klik het ja', async () => {
 
 test('de Connect-pagina toont de knop, of de bevestiging als hij er al op staat', async () => {
   const ejs = (await import('ejs')).default;
-  const basis = { t: (k) => k, avatar: (x) => x, connections: [], myGuardians: [], followRequests: [],
+  const basis = { t: (k) => k, avatar: (x) => x, canMutate: true, connectAction: path => path, connectFormAttrs: '', connections: [], myGuardians: [], followRequests: [],
     approveFollowers: true, movedTo: null, success: null, error: null, siteUrlBase: '', site: { slug: 'x' }, safeSite: {} };
   const render = (hub, extra = {}) => ejs.renderFile('src/views/pages/connect.ejs', { ...basis, ...extra, hub });
 
@@ -175,16 +175,12 @@ test('een verstuurd volgverzoek op Connect kan worden ingetrokken', async () => 
   const s = site('s8', 'afzender');
   const r = await AP.followActor(s, ANDER);
   assert.ok(r.pending);
-  const ejs = (await import('ejs')).default;
-  const page = await ejs.renderFile('src/views/pages/connect.ejs', {
-    t: (key) => key, avatar: (url) => url, connections: AP.listConnections(s.slug), myGuardians: [],
-    followRequests: [], sentFollowRequests: listSentFollowRequests(s.slug),
-    approveFollowers: true, movedTo: null, success: null, error: null, siteUrlBase: '', site: s, safeSite: {},
-  });
+  const server = await metApp(s.slug);
+  const page = await (await fetch(server + '/connect')).text();
   assert.match(page, /action="\/sent-follow-requests\/retract"/);
   assert.ok(page.includes(r.followId));
   assert.doesNotMatch(page, /action="\/(?:follow-requests\/approve|follow-requests\/deny|news\/unfollow)"/);
-  const response = await fetch(`${await metApp(s.slug)}/sent-follow-requests/retract`, {
+  const response = await fetch(`${server}/sent-follow-requests/retract`, {
     method: 'POST', redirect: 'manual', body: new URLSearchParams({ id: r.followId, actor_uri: ANDER }),
     signal: AbortSignal.timeout(5000),
   });

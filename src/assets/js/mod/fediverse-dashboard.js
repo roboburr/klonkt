@@ -159,7 +159,29 @@ function wireSections(layout) {
     event.preventDefault();
     open(link.hash.slice(1));
   });
+  const connectDetails = new WeakMap();
+  layout.addEventListener('htmx:beforeSwap', ({ detail }) => {
+    if (detail.target?.id !== 'fd-contacts' || !detail.shouldSwap) return;
+    connectDetails.set(detail.xhr, new Set(
+      [...detail.target.querySelectorAll('details[open]')].map(entry => entry.dataset.fdConnectKey),
+    ));
+  });
   layout.addEventListener('htmx:afterSwap', ({ detail }) => {
+    if (detail.elt?.id === 'fd-contacts') {
+      const open = connectDetails.get(detail.xhr);
+      if (open) {
+        for (const entry of detail.elt.querySelectorAll('[data-fd-connect-key]')) {
+          entry.open = open.has(entry.dataset.fdConnectKey);
+        }
+      }
+    }
+    if (detail.elt?.id === 'fd-contacts' || detail.elt?.id === 'reader-feed') {
+      const actor = layout.querySelector('#reader-feed')?.dataset.fdSelectedActor || '';
+      for (const link of layout.querySelectorAll('a[data-fd-actor]')) {
+        if (link.dataset.fdActor === actor) link.setAttribute('aria-current', 'true');
+        else link.removeAttribute('aria-current');
+      }
+    }
     if (!desktop.matches && current === 'connect' && detail.elt?.id === 'reader-feed' &&
         detail.requestConfig?.elt?.closest('#fd-contacts')) {
       open('krant', true);

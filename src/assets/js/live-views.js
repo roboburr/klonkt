@@ -23,7 +23,8 @@
     return document.hidden || dirty(pane) || pane.querySelector('input:focus, textarea:focus, select:focus, [contenteditable=true]:focus') ||
       selection?.toString() && (pane.contains(selection.anchorNode) || pane.contains(selection.focusNode)) ||
       pane.querySelector('dialog[open], .is-open, form[data-sending]') ||
-      [...pane.querySelectorAll('details[open]')].some(details => details.getClientRects().length) ||
+      pane.querySelector('summary:focus') ||
+      [...pane.querySelectorAll('details[open]:not([data-fd-connect-key])')].some(details => details.getClientRects().length) ||
       (pane.dataset.fdLive === 'feed' && document.querySelector('#fd-lightbox[open], .fedi-remote-form')) ||
       [...pane.querySelectorAll('audio,video')].some(player => !player.paused && !(player.muted && player.loop));
   }

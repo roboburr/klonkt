@@ -1,5 +1,5 @@
 <% const inDashboard = !!locals.dashboard; %>
-<div class="tl-wrap"<% if(inDashboard) { %> id="reader-feed" data-fd-live="feed" data-revision="<%= revisions.feed %>" data-live-url="<%= feedUrl({ offset }) %>"<% } %>>
+<div class="tl-wrap"<% if(inDashboard) { %> id="reader-feed" data-fd-live="feed" data-revision="<%= revisions.feed %>" data-fd-selected-actor="<%= actor %>" data-live-url="<%= feedUrl({ offset }) %>"<% } %>>
   <% if (!inDashboard) { %><%- include('../partials/fedi-tabs', { active: 'feed' }) %><% } %>
   <div class="tl-titlebar">
     <h1 class="tl-title"><%= t('tl.title') %></h1>
@@ -8,6 +8,17 @@
       <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
     </button>
   </div>
+  <% if (inDashboard && locals.selectedActor) { const account = locals.selectedActor; %>
+    <div class="fd-actor-heading">
+      <span class="fd-avatar" aria-hidden="true">
+        <% if (account.icon) { %><img src="<%= avatar(account.icon, 96) %>" alt=""><% } else { %><%= account.name.replace(/^@/, '').charAt(0).toUpperCase() %><% } %>
+      </span>
+      <div>
+        <h2><% if (account.url) { %><a href="<%= account.url %>" target="_blank" rel="noopener noreferrer"><%= account.name %></a><% } else { %><%= account.name %><% } %></h2>
+        <% if (account.handle && account.handle !== account.name) { %><small class="fd-handle"><%= account.handle %></small><% } %>
+      </div>
+    </div>
+  <% } %>
   <% if (typeof movedTo !== 'undefined' && movedTo) { %>
     <%# Eén uitleg bovenaan in plaats van een tooltip per knop: een tooltip op een
         uitgeschakelde knop is toch onzichtbaar. Lezen blijft werken, dus de Krant

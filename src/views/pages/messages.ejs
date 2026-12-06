@@ -146,14 +146,12 @@
   .msg-sub.msg-sent { align-self: flex-end; grid-template-columns: minmax(0, 1fr) auto;
     background: color-mix(in srgb, var(--accent) 10%, var(--msg-bubble));
     border-color: color-mix(in srgb, var(--accent) 16%, var(--msg-bubble-rule)); }
-  .msg-sub.msg-sent > .msg-av { grid-column: 2; grid-row: 1; }
-  .msg-sub.msg-sent > .msg-body { grid-column: 1; grid-row: 1; }
+  .msg-sub.msg-sent > .msg-av { order: 1; }
   .msg-thread .msg-thread-avatar { flex-basis: 2rem; width: 2rem; height: 2rem; }
   .msg-thread .msg-sub > .msg-av { flex-basis: 1.65rem; width: 1.65rem; height: 1.65rem; }
   .msg-sub > .msg-body { min-inline-size: 0; }
   .msg-sub .msg-line { min-block-size: 1.65rem; align-items: center; gap: .25rem .4rem; }
-  .msg-sub .msg-line .msg-who, .msg-sub .msg-line .msg-time { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; }
-  .msg-sub .msg-line .msg-time { flex: 0 1 auto; }
+  .msg-sub .msg-line .msg-who { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; }
   .msg-sub .msg-content { margin: .25rem 0 0; padding: 0; background: transparent; border-radius: 0; }
   .msg-sub .msg-content :is(audio, video, iframe, img) { max-inline-size: 100%; }
   .msg-sub .msg-what :is(.msg-post, .msg-priv) { margin-inline-start: 0; }
@@ -210,7 +208,8 @@
   a.msg-who:hover { text-decoration: underline; }
   .msg-handle { color: var(--ink-soft, #888); font-size: .82rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
   .msg-new { width: 8px; height: 8px; border-radius: 50%; background: var(--accent, #06c); flex: 0 0 auto; align-self: center; }
-  .msg-time { color: var(--ink-soft, #999); font-size: .76rem; margin-left: auto; flex: 0 0 auto; white-space: nowrap; }
+  .msg-time { grid-column: 1 / -1; justify-self: end; text-align: right;
+    color: var(--ink-soft, #999); font-size: .76rem; line-height: 1.25; }
   .msg-what { color: var(--ink-soft, #aaa); margin-top: .12rem; line-height: 1.4; }
   .msg-what .msg-post { color: var(--accent, #06c); font-weight: 600; margin-left: .25rem; }
   .msg-priv { display: inline-block; margin-left: .3rem; padding: .05rem .5rem; border-radius: 999px; font-size: .72rem; font-weight: 700;

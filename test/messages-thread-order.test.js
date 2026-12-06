@@ -125,8 +125,8 @@ test('de gesprekskop, ontvangen berichten en eigen berichten tonen hun eigen ava
   const html = await ejs.renderFile(partial, { ...helpers, n: d, site: { profile_photo: '/media/ik.png' } });
   assert.match(html, /class="msg-av msg-thread-avatar"[^>]*>\s*<img src="\/media\/anna.png"/);
   assert.match(html, /class="msg-thread-handle">@anna@voorbeeld.nl<\/small>/);
-  assert.match(html, /class="msg-sub msg-sent"[^>]*>\s*<span[^>]*>\s*<img src="\/media\/ik.png"/);
-  assert.match(html, /class="msg-sub msg-mention is-new"[^>]*>\s*<span[^>]*>\s*<img src="\/media\/anna.png"/);
+  assert.match(html, /class="msg-sub msg-sent"[^>]*>\s*<span class="msg-time">[^<]+<\/span>\s*<span class="msg-av[^"]*"[^>]*>\s*<img src="\/media\/ik.png"/);
+  assert.match(html, /class="msg-sub msg-mention is-new"[^>]*>\s*<span class="msg-time">[^<]+<\/span>\s*<span class="msg-av"[^>]*>\s*<img src="\/media\/anna.png"/);
 });
 
 test('links naar originele berichten houden hun bestemming en een toegankelijk label', async () => {
