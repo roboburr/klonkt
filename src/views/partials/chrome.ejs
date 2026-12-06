@@ -14,7 +14,9 @@
 //                 GEEN profielkop (hub: hero = header).
 //   anders      → topnav + profielkop (+ view-switcher buiten admin).
 var _isAdmin   = typeof bodyClass === 'string' && bodyClass.indexOf('on-admin') >= 0;
-var _isAuth    = typeof bodyClass === 'string' && bodyClass.indexOf('on-auth') >= 0;
+// In PAP staat de kop ook boven aanmelden (Barts wens, 6-12, shaer-b8xs):
+// overal dezelfde kop als het beheer, ook aan de deur.
+var _isAuth    = typeof bodyClass === 'string' && bodyClass.indexOf('on-auth') >= 0 && !locals.papChrome;
 var _isChat    = typeof bodyClass === 'string' && bodyClass.indexOf('on-chat') >= 0;
 var hubLanding = (typeof bodyClass === 'string' && bodyClass.indexOf('on-hub') >= 0);
 // Zelfstandige premium-feature-pagina's hebben hun eigen kop → geen profielkop/

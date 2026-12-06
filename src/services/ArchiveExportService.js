@@ -19,6 +19,7 @@ import path from 'path';
 import crypto from 'crypto';
 import db, { isoSql } from '../config/database.js';
 import { MEDIA_ROOT, resolveAudioPath } from '../config/paths.js';
+import { parseEmojiStory } from './emoji-story.js';
 
 // v2: audio zit er eindelijk echt in. Tot v1 kon dat niet: gehoste audio staat
 // BUITEN MEDIA_ROOT (eigen gated route, zie routes/audio.js), en het archief
@@ -338,6 +339,9 @@ function postObject(post, site, origin, attachments, audioKaart) {
     'shaer:paid': post.paid ? true : undefined,
     // 0 is een prijs, geen 'niets' (shaer-e56n); null blijft weg.
     'shaer:paidMinCents': post.paid ? (post.paid_min_cents ?? undefined) : undefined,
+    // De bron van een Emoji Story (shaer-4tnc.3). `render` blijft het pad op
+    // deze server; de importer zoekt het op tussen de bijlagen.
+    'shaer:emojiStory': parseEmojiStory(post.emoji_story_json) || undefined,
     'shaer:apVisibility': post.ap_visibility || undefined,
     'shaer:publishAt': toISO(post.publish_at) || undefined,
     'shaer:coverAlt': post.cover_alt || undefined,

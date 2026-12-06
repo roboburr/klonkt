@@ -206,13 +206,18 @@
   overflow-wrap: anywhere;
 }
 
-.on-pap-management .masthead-inner,
+/* De kop van het beheer, op ELKE PAP-pagina (shaer-b8xs): on-pap staat op de
+   body van alles in PAP, on-pap-management alleen op het beheer zelf. */
+.on-pap .masthead-inner,
 .on-pap-management .pap-main { width: min(100% - 2rem, 88rem); max-width: none; padding-inline: 0; }
-.on-pap-management .masthead-brand .site-title { display: inline-block; }
+.on-pap .masthead-brand .site-title { display: inline-block; }
 .on-pap-management .pap-main { padding-block: 1.5rem; }
 
 .pap-workspace-head { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; margin-bottom: 1.25rem; }
-.pap-workspace-head h1 { margin: 0; flex: 1 1 auto; }
+/* De paginakop van het beheer, strak (Barts wens, 6-12, shaer-b8xs). */
+.pap-workspace-head h1 {
+  margin: 0; flex: 1 1 auto;
+  font: 600 clamp(1.7rem, 2.4vw, 2.2rem)/1.05 var(--font-display); letter-spacing: -.03em; }
 .pap-tools { position: relative; margin-inline-start: auto; }
 .pap-tools summary, .pap-directory summary { cursor: pointer; }
 .pap-tools summary { padding: .5rem .75rem; }
@@ -225,7 +230,11 @@
 .pap-workspace.has-accounts { grid-template-columns: minmax(15rem, 22rem) minmax(0, 1fr); gap: clamp(1rem, 3vw, 3rem); }
 .pap-directory-slot { border-inline-end: 1px solid var(--rule); padding-inline-end: 1rem; }
 .pap-directory { overflow-wrap: anywhere; }
-.pap-directory h2 { margin: 0 0 .5rem; }
+/* Accounts is de kop van een kolom: dezelfde maat als in het dashboard. */
+.pap-directory h2 { margin: 0 0 .5rem; font: 600 1.55rem/1.05 var(--font-display); letter-spacing: -.025em; }
+/* Sectiekoppen in een kolom: de UI-letter. */
+.pap-directory h3, .pap-results h2 { font-family: var(--font-ui, system-ui), sans-serif; letter-spacing: 0; }
+.pap-results h2 { font-size: 1rem; font-weight: 650; }
 .pap-directory h3 { margin: 1rem 0 .25rem; }
 .pap-directory h3 small, .pap-directory .pap-meta { font-size: .85rem; }
 .pap-user-list { margin-block: 0 1rem; }
@@ -250,8 +259,8 @@
   .pap-directory-slot { position: sticky; top: 4.5rem; max-height: calc(100dvh - 5.25rem); overflow-y: auto; }
 }
 @media (max-width: 767px) {
-  .on-pap-management .masthead-inner { justify-content: space-between !important; }
-  .on-pap-management .top-nav-desktop { display: flex !important; }
+  .on-pap .masthead-inner { justify-content: space-between !important; }
+  .on-pap .top-nav-desktop { display: flex !important; }
 }
 @media (max-width: 48rem) {
   .pap-workspace-head h1 { flex-basis: 100%; }

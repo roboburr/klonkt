@@ -5242,3 +5242,23 @@ body:not(.has-audio-player) #pcms-audio-player.is-hidden {
     touch-action: manipulation;
     user-select: none;
 }
+
+/* ── Emoji Story (shaer-4tnc.3) ─────────────────────────────────────
+   Een raster van emoji, met een gedachtenballon rechtsboven wie iets denkt:
+   de 💭-vorm, maar met een stippelrand -- een gedachte, geen uitspraak.
+   Dezelfde tekening als in Shaer (ThoughtBubble). De tabel komt uit de app al
+   bijgesneden tot wat er staat; lege vakjes houden hun maat, anders schuift
+   het verhaal in elkaar. */
+.emoji-story { border-collapse: collapse; margin: 1.6em 0 .8em; table-layout: fixed; }
+.emoji-story td { position: relative; width: 1.9em; height: 1.9em; padding: 0;
+  text-align: center; vertical-align: middle; font-size: 1.6em; line-height: 1; border: 0; }
+.emoji-story-bubble { position: absolute; left: 62%; bottom: 70%; z-index: 1;
+  font-size: .42em; line-height: 1.25; font-weight: 500; white-space: nowrap; max-width: 14em;
+  overflow: hidden; text-overflow: ellipsis; vertical-align: baseline;
+  padding: .2em .6em; border-radius: 1em; color: #1a1a1a; background: rgba(255,255,255,.92);
+  border: 1.5px dashed color-mix(in srgb, var(--ink, #000) 55%, transparent); }
+.emoji-story-bubble::before, .emoji-story-bubble::after { content: ''; position: absolute;
+  border-radius: 50%; background: rgba(255,255,255,.92);
+  border: 1.2px dashed color-mix(in srgb, var(--ink, #000) 55%, transparent); }
+.emoji-story-bubble::before { width: .6em; height: .6em; left: .15em; bottom: -.75em; }
+.emoji-story-bubble::after { width: .38em; height: .38em; left: -.25em; bottom: -1.25em; }

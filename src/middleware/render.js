@@ -120,6 +120,13 @@ export async function renderPage(req, res, viewName, data = {}) {
   // Decide: partial (HTMX) or full?
   const isPap = papEnabled();
   const papManagement = isPap && viewName === 'pages/pap-admin';
+  // OVERAL DEZELFDE KOP IN PAP (Barts wens, 6-12, shaer-b8xs). Alleen het
+  // instantiebeheer kreeg de Klonkt-shell met zijn ingelogde menu; elke andere
+  // pagina -- aanmelden, account, wachtwoord -- stond in een kale pap-shell
+  // zonder Klonkt-opmaak. Nu is het overal de kop van het beheer. Wat
+  // specifiek het beheer is (geen site, de beheerscripts) blijft aan
+  // papManagement hangen.
+  const papChrome = isPap;
   const isPartial = !isPap && (req.headers['hx-request'] === 'true' || req.query.partial === '1');
 
   // Prevent the browser from caching an htmx PARTIAL (only #pcms-main, without <head>/CSS)
@@ -194,6 +201,7 @@ export async function renderPage(req, res, viewName, data = {}) {
   // Common locals
   const locals = {
     papManagement,
+    papChrome,
     user: _u,
     lang: _lang,
     t: (key, vars) => i18nT(_lang, key, vars),
@@ -339,7 +347,7 @@ export async function renderPage(req, res, viewName, data = {}) {
 
     // Full: wrap content in shell (rendered to a string so we can inject the CSP nonce).
     locals.pageContent = pageContent;
-    const shell = isPap && !papManagement ? 'pap-shell.ejs' : 'shell.ejs';
+    const shell = 'shell.ejs';
     const shellHtml = await ejs.renderFile(path.join(VIEWS_DIR, shell), locals, { async: false });
     res.send(injectCspNonce(shellHtml, res.locals.cspNonce));
   } catch (err) {
