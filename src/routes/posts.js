@@ -21,7 +21,7 @@ import { audioEnabled } from '../config/features.js';
 import { audioUrl } from '../services/AudioStreamService.js';
 import { toWebp } from '../services/ImageWebpService.js';
 import VideoCoverService from '../services/VideoCoverService.js';
-import ActivityPubService, { decideOwnerFollowRequest, listSentFollowRequests, retractFollowRequest } from '../services/ActivityPubService.js';
+import ActivityPubService, { decideOwnerFollowRequest, listSentFollowRequests, retractFollowRequest, threadKey } from '../services/ActivityPubService.js';
 import { deletePost } from '../services/PostDeletion.js';
 import { normalizeAccountHandle, safeUrl } from '../services/ap-core.js';
 import * as Guardianship from '../services/guardianship/index.js';
@@ -1065,7 +1065,7 @@ router.get('/messages', requireSiteManager, (req, res) => {
   renderPage(req, res, 'pages/messages', {
     pageTitleKey: 'msg.title', bodyClass: 'on-special', pageJs: 'messages reply-editor',
     ...inbox, moreBase, guardianOffers: pendingGuardianOffers(site),
-    success: req.query.success || null, error: req.query.error || null,
+    openThread: req.query.openThread, success: req.query.success || null, error: req.query.error || null,
   });
 });
 
@@ -1119,15 +1119,24 @@ router.post('/messages/quick-reply', requireSiteManager, express.urlencoded({ ex
   const back = messageReturn(req, res);
   const to = String(req.body.to || '').trim();
   const text = String(req.body.text || '').trim().slice(0, 200);
-  // Zwaaien is een seintje, en een seintje hoort de pagina niet te herladen.
-  // De module stuurt hem met X-Requested-With: fetch en krijgt JSON terug;
-  // zonder JS blijft het formulier gewoon posten en omleiden.
+  // Het dashboard ververst alleen Berichten. Een gewone formulierpost opent
+  // het gesprek met de opgeslagen zwaai.
   const viaFetch = req.get('X-Requested-With') === 'fetch';
   const mis = (reden) => (viaFetch ? res.status(400).json({ ok: false, error: reden }) : res.redirect(back + '?error=' + reden));
   if (!site || !/^https?:\/\//i.test(to) || !text) return mis('quickreply');
   try {
-    const r = await ActivityPubService.deliverDirectNote(site, { recipients: [to], text, wave: true });
-    if (r) return viaFetch ? res.json({ ok: true }) : res.redirect(back + '?success=wave_sent');
+    const toHandle = ActivityPubService.actorDisplay(site.slug, to).handle;
+    const r = await ActivityPubService.deliverDirectNote(site, { recipients: [to], toHandle, text, wave: true });
+    if (r) {
+      const dashboard = req.query.dashboard === '1';
+      const sent = ActivityPubService.getSentRow(r.id);
+      const thread = sent && threadKey({ ...sent, type: 'sent' });
+      if (viaFetch && dashboard) {
+        return res.json({ ok: true, revision: dashboardRevision(db, site.slug, 'messages'), thread });
+      }
+      const location = back + (thread ? '?openThread=' + encodeURIComponent(thread) : '') + (dashboard ? '#berichten' : '');
+      return viaFetch ? res.json({ ok: true, location }) : res.redirect(location);
+    }
   } catch { /* fall through */ }
   return mis('quickreply');
 });
@@ -1472,6 +1481,7 @@ router.get('/news/preview', requireSiteManager, (req, res) => {
     const limit = Number.isSafeInteger(count) ? Math.min(1000, Math.max(FEED_PAGE, count)) : FEED_PAGE;
     Object.assign(common, {
       inbox: inboxPageData(site, 0, limit), guardianOffers: pendingGuardianOffers(site),
+      openThread: req.query.openThread,
       messageSuccess: !pane && !connectPanel && req.query.success, messageError: !pane && !connectPanel && req.query.error,
     });
   }
@@ -1483,7 +1493,7 @@ router.get('/news/preview', requireSiteManager, (req, res) => {
   if (site) ActivityPubService.refreshStaleDisplaysSoon(site.slug);
   return renderPage(req, res, 'previews/fediverse-desktop', {
     ...common, pageTitleKey: 'tl.title', bodyClass: 'on-special on-fedi-desktop',
-    dashboardSection: connectPanel ? 'connect' : 'krant',
+    dashboardSection: connectPanel ? 'connect' : common.openThread ? 'berichten' : 'krant',
     pageJs: 'news messages reply-editor feed-photos fediverse-dashboard', mayReply: res.locals.mayReply,
   });
 });

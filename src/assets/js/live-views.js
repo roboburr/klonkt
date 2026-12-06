@@ -3,7 +3,7 @@
   let marker, socket, retry, delay = 1000, pending = false;
   const edited = new Set();
   let extended = false;
-  let paneVersions, paneTimer;
+  let paneVersions, paneTimer, sentThread;
   const paneRequests = new Map();
 
   function dirty(scope) {
@@ -38,7 +38,8 @@
   function refreshPanes() {
     if (!paneVersions || !marker?.isConnected || !window.htmx) return;
     for (const pane of marker.querySelectorAll('[data-fd-live]')) {
-      if (paneVersions[pane.dataset.fdLive] === Number(pane.dataset.revision) ||
+      const revision = paneVersions[pane.dataset.fdLive];
+      if (!Number.isSafeInteger(revision) || revision <= Number(pane.dataset.revision) ||
           paneRequests.has(pane.id) || paneOccupied(pane)) continue;
       const url = new URL(pane.dataset.liveUrl, location.href);
       if (url.origin !== location.origin) continue;
@@ -88,16 +89,22 @@
     pane.parentElement.scrollTop = request.scroll;
     const search = pane.querySelector('#msg-q');
     if (search && request.query !== undefined) search.value = request.query;
+    const revision = Number(pane.dataset.revision);
+    const revealThread = name === 'messages' && sentThread?.revision <= revision ? sentThread.thread : null;
+    let reveal;
     for (const thread of pane.querySelectorAll('[data-thread]')) {
       const state = request.threads.get(thread.dataset.thread);
-      if (!state) continue;
-      thread.classList.toggle('is-collapsed', !state.expanded);
-      thread.toggleAttribute('data-search-collapsed', state.searchCollapsed);
-      thread.querySelector('.msg-thread-who')?.setAttribute('aria-expanded', String(state.expanded));
+      const sent = thread.dataset.thread === revealThread;
+      if (!state && !sent) continue;
+      const expanded = sent || state.expanded;
+      thread.classList.toggle('is-collapsed', !expanded);
+      thread.toggleAttribute('data-search-collapsed', !sent && state.searchCollapsed);
+      thread.querySelector('.msg-thread-who')?.setAttribute('aria-expanded', String(expanded));
+      if (sent) reveal = thread.querySelector('.msg-thread-msgs > .msg-sub');
     }
-    if (paneVersions && Number(pane.dataset.revision) > paneVersions[name]) {
-      paneVersions[name] = Number(pane.dataset.revision);
-    }
+    if (revealThread) sentThread = null;
+    if (reveal?.getClientRects().length) reveal.scrollIntoView({ block: 'nearest' });
+    if (paneVersions && revision > (paneVersions[name] ?? 0)) paneVersions[name] = revision;
   });
   document.addEventListener('htmx:afterRequest', ({ detail }) => {
     const id = detail.target?.id;
@@ -145,6 +152,7 @@
         try {
           const versions = JSON.parse(event.data);
           if (['contacts', 'feed', 'messages'].every(pane => Number.isSafeInteger(versions?.[pane]))) {
+            versions.messages = Math.max(versions.messages, paneVersions?.messages || 0);
             paneVersions = versions;
             refreshPanes();
           }
@@ -164,6 +172,7 @@
     clearTimeout(retry);
     clearTimeout(paneTimer);
     paneVersions = null;
+    sentThread = null;
     paneRequests.clear();
     const old = socket;
     socket = null;
@@ -180,6 +189,15 @@
     marker = next;
     if (marker) { delay = 1000; connect(); }
   }
+  document.addEventListener('fd:messages-changed', event => {
+    if (event.target.dataset.fdLive !== 'messages' || !marker?.contains(event.target)) return;
+    const { revision, thread } = event.detail;
+    if (!Number.isSafeInteger(revision)) return;
+    paneVersions ||= {};
+    paneVersions.messages = Math.max(paneVersions.messages || 0, revision);
+    sentThread = thread ? { thread, revision } : null;
+    schedulePanes(0);
+  });
   document.addEventListener('input', event => { if (marker) edited.add(event.target); });
   document.addEventListener('change', event => { if (marker) edited.add(event.target); });
   document.addEventListener('click', event => { if (marker && event.target.closest('.live-refresh') === marker) refresh(true); });

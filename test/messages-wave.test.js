@@ -19,7 +19,15 @@ const APmod = await import('../src/services/ActivityPubService.js');
 const AP = APmod.default;
 let bezorgd = [];
 let bezorgingLukt = true;
-AP.deliverDirectNote = async (site, opts) => { bezorgd.push(opts); return bezorgingLukt; };
+let sequence = 0;
+AP.deliverDirectNote = async (site, opts) => {
+  bezorgd.push(opts);
+  if (!bezorgingLukt) return null;
+  const id = 'zwaai-' + ++sequence;
+  db.prepare("INSERT INTO ap_outbox (id, site_slug, post_id, to_actor, to_handle, content, visibility, wave) VALUES (?, ?, '', ?, ?, ?, 'direct', 1)")
+    .run(id, site.slug, opts.recipients[0], opts.toHandle, opts.text);
+  return { id };
+};
 
 const express = (await import('express')).default;
 const session = (await import('express-session')).default;
@@ -45,7 +53,7 @@ const server = app.listen(0);
 await new Promise((r) => server.once('listening', r));
 const base = `http://127.0.0.1:${server.address().port}`;
 
-const zwaai = (velden, headers = {}) => fetch(base + '/messages/quick-reply', {
+const zwaai = (velden, headers = {}, query = '') => fetch(base + '/messages/quick-reply' + query, {
   method: 'POST', redirect: 'manual',
   headers: { 'Content-Type': 'application/x-www-form-urlencoded', ...headers },
   body: new URLSearchParams(velden),
@@ -56,18 +64,33 @@ test('met de fetch-header: JSON terug, geen omleiding', async () => {
   const r = await zwaai({ to: 'https://elders.example/users/kim', text: '👋' }, { 'X-Requested-With': 'fetch' });
   assert.equal(r.status, 200);
   assert.equal((r.headers.get('content-type') || '').split(';')[0], 'application/json');
-  assert.deepEqual(await r.json(), { ok: true });
+  assert.deepEqual(await r.json(), { ok: true, location: '/messages?openThread=actor%3Akim%40elders.example' });
   assert.equal(bezorgd.length, 1);
   assert.equal(bezorgd[0].text, '👋');
   assert.equal(bezorgd[0].wave, true, 'het blijft een zwaai, geen gewoon bericht');
 });
 
-test('zonder die header blijft het de oude weg: omleiden met wave_sent', async () => {
+test('zonder JavaScript opent de omleiding het gesprek met het verzonden bericht', async () => {
   bezorgd = []; bezorgingLukt = true;
   const r = await zwaai({ to: 'https://elders.example/users/kim', text: 'Wat leuk!' });
   assert.equal(r.status, 302);
-  assert.match(r.headers.get('location'), /\/messages\?success=wave_sent$/);
+  const location = r.headers.get('location');
+  assert.equal(location, '/messages?openThread=actor%3Akim%40elders.example');
   assert.equal(bezorgd[0].text, 'Wat leuk!', 'de gekozen tekst, niet een vaste');
+  const html = await (await fetch(base + location)).text();
+  assert.match(html, /class="msg-item msg-thread" data-kind="conv" data-thread="actor:kim@elders.example"/);
+  assert.match(html, /class="msg-thread-who" aria-expanded="true"/);
+  assert.match(html, /class="msg-content msg-note"[\s\S]*?Wat leuk!/);
+  assert.doesNotMatch(html, /Zwaai verstuurd|Wave sent/);
+});
+
+test('het dashboard krijgt de revisie van Berichten en de sleutel van het verzonden gesprek', async () => {
+  const r = await zwaai({ to: 'https://elders.example/users/kim', text: '👋' },
+    { 'X-Requested-With': 'fetch' }, '?dashboard=1');
+  const { ok, thread, revision } = await r.json();
+  assert.equal(ok, true);
+  assert.equal(thread, 'actor:kim@elders.example');
+  assert.ok(Number.isSafeInteger(revision) && revision > 0);
 });
 
 test('een zwaai zonder tekst wordt geweigerd -- de val bij meerdere verzendknoppen', async () => {

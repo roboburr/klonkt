@@ -15,6 +15,7 @@
              ? _tpeople.map(p => p.name || p.handle || '?').join(', ')
              : _peer.name || _thandle || n.post?.title || t('msg.you');
            var _tid = 'msg-thread-' + encodeURIComponent(n.key);
+           var _open = locals.openThread === n.key;
            // Zwaaide er iemand in dit gesprek? Dan hoort dat in de KOP
            // (Robins aanwijzing, 25-8). Ingeklapt zijn de bubbels weg, en juist
            // een zwaai is het bericht dat om een antwoord vraagt zonder iets te
@@ -23,9 +24,9 @@
            // is geen uitnodiging aan jezelf.
            var _twave = (n.messages || []).some(function (m) { return m.type === 'mention' && m.wave; });
       %>
-        <li class="msg-item msg-thread is-collapsed<%= _tnew ? ' is-new' : '' %>" data-kind="conv" data-thread="<%= n.key %>" data-who="<%= (_tlabel + ' ' + _thandle).toLowerCase() %>">
+        <li class="msg-item msg-thread<%= _open ? '' : ' is-collapsed' %><%= _tnew ? ' is-new' : '' %>" data-kind="conv" data-thread="<%= n.key %>" data-who="<%= (_tlabel + ' ' + _thandle).toLowerCase() %>">
           <div class="msg-thread-head">
-            <button type="button" class="msg-thread-who" aria-expanded="false" aria-controls="<%= _tid %>">
+            <button type="button" class="msg-thread-who" aria-expanded="<%= _open %>" aria-controls="<%= _tid %>">
               <span class="msg-av msg-thread-avatar" aria-hidden="true">
                 <% if (_peer.icon) { %><img src="<%= avatar(_peer.icon, 96) %>" alt="" loading="lazy">
                 <% } else { %><%= _tlabel.replace(/^@/, '').charAt(0).toUpperCase() %><% } %>
@@ -101,7 +102,7 @@
               <%# De zwaai blijft een eigen knop: het is geen antwoord maar een
                   seintje (FEP-633c), en die twee horen niet op een hoop. %>
               <% if (_kan && _rt.actorUri) { %>
-                <form method="post" action="<%= (typeof siteUrlBase !== 'undefined' ? siteUrlBase : '') %>/messages/quick-reply<%= locals.dashboard ? '?dashboard=1' : '' %>" class="msg-wave" data-sent="<%= t('msg.wave_sent') %>">
+                <form method="post" action="<%= (typeof siteUrlBase !== 'undefined' ? siteUrlBase : '') %>/messages/quick-reply<%= locals.dashboard ? '?dashboard=1' : '' %>" class="msg-wave">
                   <input type="hidden" name="to" value="<%= _rt.actorUri %>">
                   <button class="btn small" name="text" value="&#128075;" title="<%= t('msg.wave_back') %>">&#128075;</button>
                 </form>
@@ -224,7 +225,7 @@
             <% if (_t === 'report' && n.content) { %><div class="msg-content"><%= n.content %></div>
             <% } else if ((_t === 'reply' || _t === 'mention' || _t === 'sent') && n.content) { %><div class="msg-content msg-note"><%- include('../partials/note-body', { nb: n }) %></div>
               <% if (_t === 'mention' && n.wave && n.actorUri && canMutate) { %>
-                <form class="msg-quickreply" method="post" action="<%= (typeof siteUrlBase !== 'undefined' ? siteUrlBase : '') %>/messages/quick-reply<%= locals.dashboard ? '?dashboard=1' : '' %>" data-sent="<%= t('msg.wave_sent') %>" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
+                <form class="msg-quickreply" method="post" action="<%= (typeof siteUrlBase !== 'undefined' ? siteUrlBase : '') %>/messages/quick-reply<%= locals.dashboard ? '?dashboard=1' : '' %>" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
                   <input type="hidden" name="to" value="<%= n.actorUri %>">
                   <button class="btn small" name="text" value="<%= t('msg.wave_r1') %>"><%= t('msg.wave_r1') %></button>
                   <button class="btn small" name="text" value="<%= t('msg.wave_r2') %>"><%= t('msg.wave_r2') %></button>

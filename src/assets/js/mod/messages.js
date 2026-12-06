@@ -386,13 +386,14 @@ import { initForm as initReplyEditor } from './reply-editor.js';
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (j) {
         if (!j || !j.ok) throw new Error('geweigerd');
-        // Gelukt: de knoppen maken plaats voor de bevestiging. Zwaaien is
-        // eenmalig -- anders dan een like valt het niet terug te draaien, dus
-        // een aan/uit-knop zou liegen over wat er kan.
-        var klaar = document.createElement('span');
-        klaar.className = 'msg-wave-done';
-        klaar.textContent = '👋 ' + (f.dataset.sent || '');
-        f.replaceChildren(klaar);
+        delete f.dataset.sending;
+        if (!f.isConnected) return;
+        const pane = f.closest('#fd-message-pane');
+        if (pane && Number.isSafeInteger(j.revision)) {
+          pane.dispatchEvent(new CustomEvent('fd:messages-changed', { bubbles: true, detail: j }));
+        } else if (j.location) {
+          location.assign(j.location);
+        }
       })
       .catch(function () {
         // Mislukt: alles terug zoals het was, zodat een tweede poging kan.

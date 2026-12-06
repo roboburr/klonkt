@@ -1,7 +1,7 @@
 <div class="msg-wrap">
   <% if (!locals.dashboard) { %><%- include('../partials/fedi-tabs', { active: 'berichten' }) %>
   <h1 class="msg-title"><%= t('msg.title') %></h1><% } %>
-  <% if (typeof success !== 'undefined' && success) { %><div class="alert alert-success"><%= success === 'guardian_accepted' ? t('msg.guard_accepted') : (success === 'guardian_rejected' ? t('msg.guard_rejected') : (success === 'wave_sent' ? t('msg.wave_sent') : (success === 'reply_sent' ? t('msg.reply_sent') : success))) %></div><% } %>
+  <% if (typeof success !== 'undefined' && success && success !== 'wave_sent') { %><div class="alert alert-success"><%= success === 'guardian_accepted' ? t('msg.guard_accepted') : (success === 'guardian_rejected' ? t('msg.guard_rejected') : (success === 'reply_sent' ? t('msg.reply_sent') : success)) %></div><% } %>
   <% if (typeof error !== 'undefined' && error) { %><div class="alert alert-error"><%= error === 'guardianship' ? t('msg.guard_failed') : (error === 'reply_empty' ? t('msg.reply_empty') : ((error === 'reply_failed' || error === 'reply_target') ? t('msg.reply_failed') : error)) %></div><% } %>
 
   <%# FEP-633c: a pending guardianship offer is a special message: the kid
@@ -169,12 +169,7 @@
   .msg-reply-form { min-width: 0; }
   .msg-wave button { line-height: 1.2; }
 
-  /* Zwaaien gebeurt ter plekke (mod/messages.js). Twee toestanden na de klik:
-     gelukt, dan vervangt de bevestiging de knoppen -- en mislukt, dan komen de
-     knoppen terug met een schud, zodat een tweede poging voor de hand ligt.
-     De bestaande klasse `nudge` kon hier niet voor dienen: die heeft alleen
-     CSS op authorize-interaction, dus op deze pagina zou hij niets doen. */
-  .msg-wave-done { font-size: .82rem; color: var(--ink-soft, #888); white-space: nowrap; }
+  /* Bij een mislukte zwaai schudt de knop en kan de bezoeker opnieuw proberen. */
   .msg-wave.is-failed, .msg-quickreply.is-failed { animation: msg-wave-shake .4s ease; }
   @keyframes msg-wave-shake {
     0%, 100% { transform: translateX(0); }
