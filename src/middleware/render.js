@@ -307,12 +307,13 @@ export async function renderPage(req, res, viewName, data = {}) {
       const _navAccent = (_site && _site.accent && /^#[0-9a-fA-F]{6}$/.test(_site.accent))
         ? _site.accent : '#e8b04b';
       const _navPalette = (_site && _site.palette) ? _site.palette : 'klonkt';
+      const _navTheme = ['dark', 'light'].includes(_site?.theme_override) ? _site.theme_override : '';
       // Welke modules de nieuwe pagina wil (shaer-bqr). De bootstrap in de shell
       // zet dit op de body en haalt op wat er nieuw bij staat; 'chrome' hoort er
       // altijd bij, want die komt bij elke navigatie opnieuw binnen.
       const _navJs = ('chrome ' + (locals.pageJs || '')).trim();
       const triggerJson = JSON.stringify({
-        pcmsNav: { bodyClass: locals.bodyClass, accent: _navAccent, palette: _navPalette, js: _navJs },
+        pcmsNav: { bodyClass: locals.bodyClass, accent: _navAccent, palette: _navPalette, theme: _navTheme, js: _navJs },
         pcmsPostSwap: data.post ? {
           title: data.post.title,
           slug: data.post.slug,

@@ -112,6 +112,15 @@
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape') close(); });
 })();
 
+function toggleTheme() {
+  const root = document.documentElement;
+  const theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
+  root.dataset.theme = theme;
+  try {
+    localStorage.setItem('pcms-theme', JSON.stringify({ theme, siteDefault: root.dataset.siteTheme || '' }));
+  } catch (_) {}
+}
+
 // ── de topnav ──────────────────────────────────────────────────
 // Zat inline in partials/topnav.ejs. De zoekteksten komen nu van het
 // overlay-element (data-i18n) in plaats van uit interpolatie.
@@ -124,12 +133,6 @@
   if (window.__pcmsChromeWired) return;
   window.__pcmsChromeWired = true;
 
-  function toggleTheme() {
-    var cur = document.documentElement.getAttribute('data-theme') || 'dark';
-    var next = cur === 'dark' ? 'light' : 'dark';
-    document.documentElement.setAttribute('data-theme', next);
-    try { localStorage.setItem('pcms-theme', next); } catch (e) {}
-  }
   // ── Het zoeken: de balk bovenaan, het vak met resultaten eronder ─────
   // Twee plekken, één vorm (Robins ontwerp, 30-9): de overlay die op elke
   // pagina kan openen, en de pagina /search?q=... zelf. Alles hieronder werkt
@@ -387,10 +390,7 @@
   }
   if (themeBtn) {
     themeBtn.addEventListener('click', function() {
-      const cur = document.documentElement.getAttribute('data-theme') || 'dark';
-      const next = cur === 'dark' ? 'light' : 'dark';
-      document.documentElement.setAttribute('data-theme', next);
-      try { localStorage.setItem('pcms-theme', next); } catch (e) {}
+      toggleTheme();
       syncTheme();
     });
   }

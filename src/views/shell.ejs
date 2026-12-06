@@ -130,7 +130,7 @@ if (typeof post !== 'undefined' && post && post.slug) {
 // Ophogen bij ELKE wijziging in assets/js/mod -- /assets wordt buiten
 // ontwikkeling een jaar gecachet, dus zonder bump bereikt een reparatie
 // iedereen behalve wie de fout al heeft.
-const MOD_V = 79;
+const MOD_V = 80;
 const assetSuffix = locals.assetVersion ? '-' + locals.assetVersion : '';
 const fediAssets = !inPapManagement && (locals.canManageFedi || locals.isViewer || locals.dashboard);
 %><!DOCTYPE html>
@@ -325,40 +325,35 @@ const _embedUrl = _postAudio
 <style id="pcms-custom-css"><%- safeSite.custom_css %></style>
 <% } %>
 
-<!-- Apply theme ASAP, before paint. Precedence (first match wins):
-     1. localStorage override (visitor toggled earlier on this browser)
-     2. Site default (theme_override + palette) — what new visitors see
-     3. Device prefers-color-scheme (only if site default is empty/auto)
-     4. 'dark' as last-ditch fallback
-     Note: PALETTE never has a localStorage layer anymore. There's no UI for
-     visitors to pick a palette, so any cached pcms-palette is stale data
-     from old code paths and gets cleaned up here. Site default always wins
-     for palette. -->
+<!-- Pas de site-instelling toe vóór de eerste paint. Een browserkeuze kan
+     alleen de site-instelling overschrijven waaronder hij is gemaakt. -->
 <script>
   (function() {
-    try {
-      var siteDefault   = '<%= safeSite.theme_override || "" %>';
-      var sitePalette   = '<%= (typeof palette !== 'undefined' && palette) ? palette : (safeSite.palette || 'klonkt') %>';
+    var root = document.documentElement;
 
-      // One-time cleanup: drop the orphan pcms-palette key set by P43-P57
-      // bootstrap. After this it never re-appears because nothing writes it.
-      try { localStorage.removeItem('pcms-palette'); } catch(_) {}
+    window.pcmsApplyTheme = function(siteDefault) {
+      var mode = siteDefault === 'dark' || siteDefault === 'light' ? siteDefault : '';
+      var storedTheme;
+      try {
+        var raw = localStorage.getItem('pcms-theme');
+        if (raw === 'dark' || raw === 'light') {
+          // Oude keuzes hebben geen site-instelling. Behoud ze alleen in Auto.
+          if (!mode) storedTheme = raw;
+        } else if (raw) {
+          var preference = JSON.parse(raw);
+          if (preference && preference.siteDefault === mode) storedTheme = preference.theme;
+        }
+      } catch(_) {}
+      var deviceDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+      root.dataset.siteTheme = mode;
+      root.dataset.theme = storedTheme === 'dark' || storedTheme === 'light'
+        ? storedTheme : mode || (deviceDark ? 'dark' : 'light');
+    };
 
-      // Theme: localStorage > site override > device pref > dark
-      var storedTheme = null;
-      try { storedTheme = localStorage.getItem('pcms-theme'); } catch(_) {}
-      var deviceDark = window.matchMedia &&
-                       window.matchMedia('(prefers-color-scheme: dark)').matches;
-      var t = storedTheme
-           || siteDefault
-           || (deviceDark ? 'dark' : 'light');
-
-      // Palette: site default only.
-      document.documentElement.setAttribute('data-theme', t);
-      document.documentElement.setAttribute('data-palette', sitePalette);
-    } catch(e) {
-      document.documentElement.setAttribute('data-theme', 'dark');
-    }
+    // De site bepaalt het palet. Oude browserversies bewaarden ook een eigen palet.
+    try { localStorage.removeItem('pcms-palette'); } catch(_) {}
+    window.pcmsApplyTheme('<%= safeSite.theme_override || "" %>');
+    root.dataset.palette = '<%= (typeof palette !== 'undefined' && palette) ? palette : (safeSite.palette || 'klonkt') %>';
   })();
 </script>
 
@@ -512,6 +507,9 @@ const _embedUrl = _postAudio
     }
     if (d.palette && /^[a-z0-9-]+$/i.test(d.palette)) {
       document.documentElement.setAttribute('data-palette', d.palette);
+    }
+    if (typeof d.theme === 'string' && d.theme !== document.documentElement.dataset.siteTheme) {
+      window.pcmsApplyTheme(d.theme);
     }
 
     // Welke modules deze pagina wil (shaer-bqr). De bootstrap hieronder leest

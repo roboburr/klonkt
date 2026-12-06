@@ -80,11 +80,8 @@
         <% }); %>
       </fieldset>
 
-      <%# ── Default theme for new visitors ───────────────────────────
-          'auto' (empty value) lets the browser/OS decide via prefers-color-scheme.
-          'light' / 'dark' force the site default for visitors who haven't picked
-          their own preference yet. Logged-in users with users.theme set, and
-          visitors with a localStorage override, still win over this default. %>
+      <%# Auto volgt het apparaat. Een browserkeuze hoort bij de site-instelling
+          waaronder die is gemaakt. %>
       <fieldset class="theme-default">
         <legend><%= t('asite.theme_default') %></legend>
         <% const td = site.theme_override || ''; %>
