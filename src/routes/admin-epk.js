@@ -15,7 +15,6 @@ import { requireGod } from '../middleware/auth.js';
 import { getSetting, setSetting } from '../services/SettingsService.js';
 import { premiumUnlocked } from '../services/PatreonService.js';
 import { t, resolveLang } from '../services/i18n.js';
-import { renderPremiumGate } from './premium-gate.js';
 
 const router = express.Router();
 
@@ -25,7 +24,7 @@ router.get('/', requireGod, (req, res) => {
   const site = res.locals.site;
   if (!site) return res.status(404).send('Site required');
   if (!premiumUnlocked()) {
-    return renderPremiumGate(req, res, 'search.page_perskit');
+    return res.status(403).send('Press kit is a premium feature.');
   }
   const allTracks = db.prepare(
     `SELECT id, title, artist FROM audio_tracks WHERE site_id = ? ORDER BY position ASC, created_at ASC`

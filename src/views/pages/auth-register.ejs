@@ -2,10 +2,11 @@
   <h1><%= t('setup.title') %></h1>
   <p class="auth-intro"><%= t('setup.intro') %></p>
 
-  <div class="setup-lang ui-chips">
-    <span><%= t('setup.lang_label') %></span>
+  <div class="setup-lang" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 20px">
+    <span style="opacity:.7;font-size:.9rem"><%= t('setup.lang_label') %>:</span>
     <% (typeof langs !== 'undefined' ? langs : []).forEach(function(L){ %>
-      <a href="/lang/<%= L.code %>?r=/auth/register"<% if (L.active) { %> aria-current="true"<% } %>><%= L.name %></a>
+      <a href="/lang/<%= L.code %>?r=/auth/register"
+         style="padding:5px 13px;border-radius:8px;text-decoration:none;font-weight:600;font-size:.9rem;border:1px solid <%= L.active ? 'var(--accent)' : 'var(--rule, #2b3140)' %>;color:<%= L.active ? 'var(--accent)' : 'inherit' %>"><%= L.name %></a>
     <% }) %>
   </div>
 
@@ -35,4 +36,8 @@
   </form>
 </div>
 
+<style>
+  .setup-handle-hint { display: block; margin-top: .35rem; font-size: .82rem; line-height: 1.4; color: var(--ink-soft, #888); }
+  .setup-handle-hint code { color: var(--accent); font-weight: 600; background: color-mix(in srgb, var(--accent) 12%, transparent); padding: .05rem .35rem; border-radius: 6px; white-space: nowrap; }
+</style>
 <%# Het script van deze pagina staat in assets/js/mod/auth-register.js (shaer-bqr). %>

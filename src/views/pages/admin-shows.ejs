@@ -4,8 +4,8 @@
   var smtp = (typeof smtp !== 'undefined') ? smtp : false;
   var nc = (typeof notifyCount !== 'undefined') ? notifyCount : 0;
 %>
-<section class="ash ui-page">
-  <p class="ui-back-row"><a href="/admin" class="ui-back">&larr; <%= t('ashow.back_admin') %></a></p>
+<section class="ash">
+  <p><a href="/admin" class="btn">&larr; <%= t('ashow.back_admin') %></a></p>
   <h1><%= t('ashow.title') %></h1>
 
   <% if (msg) { %><div class="ash-msg ash-<%= (typeof msgKind!=='undefined')?msgKind:'' %>"><%= msg %></div><% } %>

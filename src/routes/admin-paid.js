@@ -14,7 +14,6 @@ import { requireGod } from '../middleware/auth.js';
 import { premiumUnlocked } from '../services/PatreonService.js';
 import { cryptoBoxReady } from '../services/CryptoBox.js';
 import PaidPatreon from '../services/PaidPatreonService.js';
-import { renderPremiumGate } from './premium-gate.js';
 
 const router = express.Router();
 
@@ -26,7 +25,7 @@ const redirectUri = (req) =>
 
 function gate(req, res) {
   if (!premiumUnlocked()) {
-    renderPremiumGate(req, res, 'apaid.t');
+    res.status(403).send('Betaalde posts is een premium-functie: koppel Patreon in Beheer, Instellingen.');
     return false;
   }
   if (!res.locals.site) { res.status(400).send('Geen site.'); return false; }
