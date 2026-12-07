@@ -1,0 +1,9 @@
+<% if (replyDisabled) { %>
+  <button type="button" class="<%= replyClass %>" disabled title="<%= t('fedi.remote_reply') %>" aria-label="<%= t('fedi.remote_reply') %>">
+<% } else { %>
+  <a class="<%= replyClass %>" href="<%= locals.siteUrlBase || '' %>/authorize_interaction?uri=<%= encodeURIComponent(replyUri) %>&amp;reply=1#rp-reply"
+     data-post-reply data-full-load aria-haspopup="dialog" title="<%= t('fedi.remote_reply') %>" aria-label="<%= t('fedi.remote_reply') %>">
+<% } %>
+    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 17 4 12 9 7"/><path d="M20 18v-2a4 4 0 0 0-4-4H4"/></svg>
+    <% if (showReplyLabel) { %><span><%= t('fedi.reply_short') %></span><% } %>
+<% if (replyDisabled) { %></button><% } else { %></a><% } %>

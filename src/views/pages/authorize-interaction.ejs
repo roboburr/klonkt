@@ -1,5 +1,13 @@
 <div class="auth-interact">
-  <% if (typeof manage !== 'undefined' && manage) { %>
+  <% if (locals.replyOnly) { %>
+    <div data-post-reply-content>
+      <% if (target) { %>
+        <%- include('../partials/remote-object', { target, uri, siteTitle, replyOnly: true, replyOpen: true }) %>
+      <% } else { %>
+        <p class="auth-interact-note" role="status"><%= t('fedi.remote_notfound') %></p>
+      <% } %>
+    </div>
+  <% } else if (typeof manage !== 'undefined' && manage) { %>
     <%- include('../partials/fedi-tabs', { active: 'reacties' }) %>
     <h1 class="auth-interact-title"><%= t('fedi.manage_title') %></h1>
 

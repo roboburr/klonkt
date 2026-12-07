@@ -226,6 +226,7 @@ html:has(.fd-message-reply[open]) { overflow: hidden; }
   .fd-layout:not([data-fd-ready]) > :target[data-fd-inactive] { display: block; }
   .fd-layout > [id] { scroll-margin-block-start: calc(3rem + var(--ios-safe-top, 0px)); }
   .fd-layout #berichten { border: 0; padding: 0; }
+  .fd-connect-head { position: sticky; inset-block-start: calc(45px + var(--ios-safe-top, 0px)); z-index: 1; background: var(--paper); }
   .fd-network { order: 2; border: 0; padding-inline: var(--fd-connect-inset); }
   .fd-jumps {
     display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));

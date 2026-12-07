@@ -136,8 +136,24 @@ function wireHubPlayer(layout, nav, openPlayer) {
     pending = null;
   }
 
+  function sendAppearance() {
+    if (!layout.isConnected) { appearanceObserver.disconnect(); return; }
+    if (!ready) return;
+    const root = document.documentElement;
+    const theme = root.dataset.theme;
+    const style = getComputedStyle(root);
+    const colors = Object.fromEntries(Object.entries({
+      bg: '--paper', text: '--ink', muted: '--ink-soft', line: '--rule', hover: '--paper-2', accent: '--accent',
+    }).map(([name, token]) => [name, style.getPropertyValue(token).trim()]));
+    frame.style.colorScheme = theme;
+    frame.contentWindow.postMessage({ type: 'klonkt-hub:appearance', theme, colors }, new URL(frame.src).origin);
+  }
+
+  const appearanceObserver = new MutationObserver(sendAppearance);
+
   function mount(source) {
     if (source === playerUrl) return;
+    appearanceObserver.disconnect();
     slot.replaceChildren();
     playerUrl = source;
     frame = null;
@@ -154,7 +170,14 @@ function wireHubPlayer(layout, nav, openPlayer) {
     frame.style.colorScheme = theme;
     frame.title = panel.querySelector('h2').textContent;
     frame.allow = 'autoplay; encrypted-media; fullscreen; picture-in-picture';
-    frame.addEventListener('fd:hub-ready', () => { ready = true; send(); });
+    frame.addEventListener('fd:hub-ready', () => {
+      ready = true;
+      sendAppearance();
+      send();
+    });
+    appearanceObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-palette'] });
+    const accent = document.getElementById('pcms-site-accent');
+    if (accent) appearanceObserver.observe(accent, { childList: true, characterData: true, subtree: true });
     frame.src = url.href;
     slot.append(frame);
   }

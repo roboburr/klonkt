@@ -1,0 +1,25 @@
+<% if (hub) { const hubFeedUrl = (locals.siteUrlBase || '') + '/news/preview?hub=1'; %>
+  <a class="btn conn-hub-button" href="<%= hubFeedUrl %>" data-fd-hub-link
+     <% if (locals.dashboard) { %>hx-get="<%= hubFeedUrl %>" hx-target="#reader-feed" hx-sync="#reader-feed:replace"
+     hx-swap="outerHTML scroll:#krant:top show:#krant:top" hx-indicator="#pcms-loading"<% } %>
+     <% if (locals.hubMode) { %>aria-current="true"<% } %>>
+    <img src="/assets/img/klonkt-hub.svg" width="30" height="30" alt="">
+    <span><%= t('tl.hub_title') %></span>
+  </a>
+<% } %>
+
+<% if (locals.dashboard && (canMutate && !myGuardians.length)) { %>
+  <details class="conn-settings" data-fd-connect-key="settings">
+    <summary><%= t('tl.connect_settings') %></summary>
+<% } %>
+
+<%# De eigenaarspoort (Robins wens, 18-8): volgverzoeken die wachten op
+    een beslissing van de eigenaar. Alleen buiten voogdij — een ward ziet
+    dit nooit, want daar beslissen de guardians. De poort zelf zit hier
+    ook: aan/uit op de plek waar de verzoeken staan. %>
+<% if (canMutate && !myGuardians.length) { %>
+  <form method="post" action="<%= connectAction('/connect/approve-followers') %>" class="tl-foll-ab"
+        title="<%= t('tl.approve_toggle_hint') %>" <%- connectFormAttrs %>>
+    <label><input type="checkbox" name="on" value="1" <%= (typeof approveFollowers !== 'undefined' && approveFollowers) ? 'checked' : '' %> data-autosubmit> &#128737; <%= t('tl.approve_toggle') %></label>
+  </form>
+<% } %>

@@ -1,0 +1,9 @@
+<dialog id="post-reply-lightbox" class="post-reply-lightbox" aria-label="<%= t('fedi.remote_title') %>"
+        data-loading="<%= t('search.fedi_looking') %>" data-error="<%= t('fedi.remote_notfound') %>"
+        data-send-error="<%= t('fedi.reply_failed') %>" data-sent="<%= t('fedi.remote_sent_title') %>">
+  <form method="dialog" class="post-reply-close">
+    <button class="btn" autofocus><%= t('cfeed.close') %></button>
+  </form>
+  <p data-post-reply-status role="status" hidden></p>
+  <div data-post-reply-slot></div>
+</dialog>

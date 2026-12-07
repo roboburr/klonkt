@@ -185,3 +185,5 @@
 </style>
 <%- include('../partials/page-data', { pageData: { readMore: t('tl.read_more'), showLess: t('tl.show_less') } }) %>
 </div>
+
+<% if (!inDashboard) { %><%- include('../partials/post-reply-dialog') %><% } %>

@@ -26,7 +26,7 @@
       pane.querySelector('dialog[open], .is-open, form[data-sending]') ||
       pane.querySelector('summary:focus') ||
       [...pane.querySelectorAll('details[open]:not([data-fd-connect-key])')].some(details => details.getClientRects().length) ||
-      (pane.dataset.fdLive === 'feed' && document.querySelector('#fd-lightbox[open], .fedi-remote-form')) ||
+      (pane.dataset.fdLive === 'feed' && document.querySelector('#fd-lightbox[open], #post-reply-lightbox[open]')) ||
       [...pane.querySelectorAll('audio,video')].some(player => !player.paused && !(player.muted && player.loop));
   }
 

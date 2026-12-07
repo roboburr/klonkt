@@ -5,6 +5,7 @@
 // pageData(); interpolatie kan niet in een statisch bestand.
 
 import { pageData } from './lib.js';
+import { initForm as initReplyEditor } from './reply-editor.js';
 
 // De twee gedelegeerde blokken dragen een window-vlag en zijn bij een tweede
 // init een no-op; de twee SCANNERS (gif-video's, lees-meer) moeten juist wel
@@ -52,36 +53,6 @@ function run() {
   })();
   
 
-// ── volgend blok ──
-
-(function(){
-  if (window.__fediRemoteWired) return; window.__fediRemoteWired = true;
-  var current = null, currentBtn = null;
-  function close(){ if (current) { current.remove(); current = null; currentBtn = null; } }
-  function go(raw, uri){ var d=(raw||'').trim().replace(/^@?[^@\s]*@/,'').replace(/^https?:\/\//i,'').replace(/\/.*$/,'').trim(); if(d){ try{ localStorage.setItem('pcmsFediServer', d); }catch(e){} location.href='https://'+d+'/authorize_interaction?uri='+encodeURIComponent(uri||''); } }
-  function place(f, b){ var r=b.getBoundingClientRect(); f.style.top=(r.bottom+window.scrollY+6)+'px'; f.style.left=Math.max(8, Math.min(r.left+window.scrollX, window.scrollX+window.innerWidth-340))+'px'; }
-  document.addEventListener('click', function(e){
-    if (e.target.closest && e.target.closest('.fedi-remote-cancel')) { close(); return; }
-    if (current && e.target.closest && e.target.closest('.fedi-remote-form')) return;
-    var b = e.target.closest && e.target.closest('.fedi-remote-reply-btn');
-    if (b) {
-      e.preventDefault();
-      if (currentBtn === b) { close(); return; }
-      close();
-      var f = document.createElement('form'); f.className='fedi-remote-form'; f.dataset.uri = b.getAttribute('data-fedi-uri')||'';
-      f.innerHTML = '<input type="text" autocomplete="off" spellcheck="false"><button type="submit" class="btn btn-primary fedi-remote-go" aria-label="ok">&rarr;</button><button type="button" class="fedi-remote-cancel" aria-label="x">&times;</button>';
-      var _inp = f.querySelector('input'); _inp.placeholder = b.getAttribute('data-fedi-ph') || 'mastodon.social';
-      try{ var _sv = localStorage.getItem('pcmsFediServer'); if(_sv) _inp.value = _sv; }catch(e){}
-      document.body.appendChild(f); place(f, b); current=f; currentBtn=b; _inp.focus(); _inp.select();
-      return;
-    }
-    if (current) close();
-  });
-  document.addEventListener('submit', function(e){ var f=e.target.closest && e.target.closest('.fedi-remote-form'); if(!f) return; e.preventDefault(); go(f.querySelector('input').value, f.dataset.uri); });
-  document.addEventListener('keydown', function(e){ if (e.key === 'Escape') close(); });
-  window.addEventListener('scroll', close, true);
-})();
-
 /* Short feed videos (gif/cover loops like an animated cover) autoplay + loop muted like a GIF;
    longer real videos keep their controls. Decided on the actual duration once metadata loads. */
 wireGifVideos();
@@ -112,6 +83,85 @@ wireGifVideos();
 // prevents double-wiring.
 wireReadMore();
 }
+
+document.addEventListener('click', async event => {
+  const link = event.target.closest('a[data-post-reply]');
+  if (!link || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  const dialog = document.getElementById('post-reply-lightbox');
+  if (!dialog?.showModal || dialog.open) return;
+  event.preventDefault();
+
+  const url = new URL(link.href);
+  url.hash = '';
+  url.searchParams.set('dialog', '1');
+  const controller = new AbortController();
+  const { signal } = controller;
+  const slot = dialog.querySelector('[data-post-reply-slot]');
+  const status = dialog.querySelector('[data-post-reply-status]');
+  const close = dialog.querySelector('.post-reply-close button');
+
+  function message(value) {
+    status.textContent = value;
+    status.hidden = !value;
+  }
+
+  message(dialog.dataset.loading);
+  dialog.showModal();
+  dialog.addEventListener('close', () => {
+    controller.abort();
+    slot.replaceChildren();
+    close.disabled = false;
+    if (link.isConnected) link.focus({ preventScroll: true });
+  }, { once: true });
+  dialog.addEventListener('cancel', event => { if (close.disabled) event.preventDefault(); }, { signal });
+  dialog.addEventListener('submit', async event => {
+    const form = event.target;
+    if (!form.matches('form[data-re]') || event.defaultPrevented) return;
+    event.preventDefault();
+    if (close.disabled) return;
+    close.disabled = true;
+    const send = form.querySelector('[type="submit"]');
+    send.disabled = true;
+    message('');
+    try {
+      const response = await fetch(form.action, {
+        method: 'POST', headers: { 'X-Requested-With': 'fetch' },
+        body: new URLSearchParams(new FormData(form)), signal,
+      });
+      if (!response.ok || response.redirected || !(await response.json()).ok) throw new Error();
+      slot.replaceChildren();
+      message(dialog.dataset.sent);
+    } catch {
+      if (!signal.aborted) {
+        message(dialog.dataset.sendError);
+        send.disabled = false;
+      }
+    } finally {
+      close.disabled = false;
+      if (!signal.aborted && !slot.firstChild) close.focus();
+    }
+  }, { signal });
+
+  try {
+    const response = await fetch(url, { headers: { 'HX-Request': 'true' }, signal });
+    if (!response.ok || response.redirected) throw new Error();
+    const html = await response.text();
+    if (signal.aborted || !dialog.isConnected) return;
+    slot.innerHTML = html;
+    if (!slot.querySelector('[data-post-reply-content]')) throw new Error();
+    message('');
+    const form = slot.querySelector('form[data-re]');
+    if (form) {
+      initReplyEditor(form, signal);
+      form.querySelector('.re-editor:not([hidden]), textarea:not([hidden])')?.focus();
+    }
+  } catch {
+    if (!signal.aborted) {
+      slot.replaceChildren();
+      message(dialog.dataset.error);
+    }
+  }
+});
 
 /* Short feed videos: zie de opmerking bij de aanroep in run(). */
 function wireGifVideos(){

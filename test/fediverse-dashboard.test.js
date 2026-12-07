@@ -115,6 +115,9 @@ test('de Hub-knop kiest de outbox met de gedeelde speler, vrienden houden hun ei
   const response = await get(hub);
   assert.equal(response.status, 200);
   const html = await response.text();
+  assert.match(html, /<h1 class="tl-title">Latest Hub News<\/h1>/);
+  assert.ok(html.indexOf('class="fd-connect-head"') < html.indexOf('data-fd-hub-link'));
+  assert.ok(html.indexOf('data-fd-hub-link') < html.indexOf('<details class="conn-settings"'));
   assert.match(html, /href="\/news\/preview\?hub=1" data-fd-hub-link[^>]+aria-current="true"/);
   assert.match(html, /data-hub-consent aria-haspopup="dialog"/);
   assert.match(html, /id="connect-hub-consent"[^>]+aria-labelledby="connect-hub-title"/);
@@ -140,6 +143,30 @@ test('de Hub-knop kiest de outbox met de gedeelde speler, vrienden houden hun ei
   assert.match(connected, /data-fd-hub-link/);
   assert.doesNotMatch(connected, /id="connect-hub-consent"/);
   db.prepare("DELETE FROM ap_followers WHERE slug='owner' AND actor_uri=?").run(hubActor);
+});
+
+test('Reply gebruikt de interactiepagina als lightbox en verstuurt via de eigen Klonkt', async (t) => {
+  const parent = { actor_uri: actor, actor_name: 'Peer Studio', actor_handle: '@peer@dashboard.example',
+    object_uri: actor + '/note', content: '<p>Bericht voor een reactie</p>' };
+  const lookup = t.mock.method(ap, 'resolveRemoteNote', async () => parent);
+  const delivery = t.mock.method(ap, 'deliverReply', async () => ({ id: 'antwoord' }));
+  const r = await get('/authorize_interaction?' + new URLSearchParams({ uri: parent.object_uri, reply: '1', dialog: '1' }),
+    'owner', { 'HX-Request': 'true' });
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get('HX-Trigger-After-Settle'), null);
+  const html = await r.text();
+  assert.match(html, /data-post-reply-content[\s\S]*Bericht voor een reactie/);
+  assert.match(html, /id="rp-reply">[\s\S]*action="\/authorize_interaction"/);
+  assert.doesNotMatch(html, /<form[^>]*class="(?:rp-report-form|auth-interact-form)"|id="pcms-chrome"/);
+  const reply = await fetch(base + '/authorize_interaction', {
+    method: 'POST',
+    headers: { 'Test-Account': 'owner', 'X-Requested-With': 'fetch' },
+    body: new URLSearchParams({ uri: parent.object_uri, text: 'Antwoord via eigen Klonkt' }),
+  });
+  assert.deepEqual(await reply.json(), { ok: true });
+  assert.deepEqual(lookup.mock.calls.map(call => call.arguments), [[parent.object_uri, { asSlug: 'owner' }], [parent.object_uri, { asSlug: 'owner' }]]);
+  assert.equal(delivery.mock.calls[0].arguments[0].slug, 'owner');
+  assert.equal(delivery.mock.calls[0].arguments[1].parent.object_uri, parent.object_uri);
 });
 
 test('revisies voor terugval via HTTP zijn privé en volgen de gewijzigde kolom', async () => {

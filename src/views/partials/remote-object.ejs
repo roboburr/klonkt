@@ -26,6 +26,7 @@
 %>
 <%
   const _compact = !!locals.compact;
+  const _replyOnly = !!locals.replyOnly;
   const _mayReply = locals.mayReply !== false;
   const _full = '/authorize_interaction?uri=' + encodeURIComponent(uri);
   const _cancel = locals.cancelUrl || _full;
@@ -72,7 +73,7 @@
   <% } %>
 
   <% if (target.poll) { var _pl = target.poll; var _tot = _pl.options.reduce(function(s,o){return s+(o.count||0);},0); var _vn = (_pl.voters!=null?_pl.voters:_tot); %>
-    <% if (!_pl.closed) { %>
+    <% if (!_pl.closed && !_replyOnly) { %>
       <form method="post" action="/authorize_interaction/vote" class="rp-poll">
         <input type="hidden" name="uri" value="<%= uri %>">
         <% _pl.options.forEach(function(o){ %>
@@ -96,6 +97,7 @@
   <%# Eén rij. Op een smalle telefoon vallen de woorden weg en blijven de
       tekens staan, elk minstens 44 punten groot: een duim is geen muis. De
       woorden blijven voor een schermlezer wel gewoon bestaan. %>
+  <% if (!_replyOnly) { %>
   <footer class="rp-actions">
     <% if (_mayReply) { %>
       <a class="rp-act rp-reply-btn" href="<%= _full %>&amp;reply=1#rp-reply" data-rp-reply<% if (!_compact) { %> aria-controls="rp-reply" aria-expanded="<%= locals.replyOpen ? 'true' : 'false' %>"<% } %>>
@@ -122,6 +124,7 @@
       <span class="rp-act-label"><%= t('fedi.src_short') %></span>
     </a>
   </footer>
+  <% } %>
 </article>
 
 <% if (_compact) { %>
@@ -133,7 +136,7 @@
   <section class="rp-reply" id="rp-reply"<%= locals.replyOpen ? '' : ' hidden' %>>
     <p class="rp-reply-where"><%= t('fedi.reply_where') %></p>
     <%- include('./reply-editor', {
-      action: '/authorize_interaction',
+      action: (_replyOnly ? (locals.siteUrlBase || '') : '') + '/authorize_interaction',
       hiddenFields: [{ name: 'uri', value: uri }],
       placeholder: t('fedi.reply_ph'),
       submitLabel: t('fedi.send'),
@@ -144,10 +147,11 @@
         handle: target.actor_handle || '',
       }] : [],
     }) %>
-    <div class="rp-reply-foot"><a href="<%= _cancel %>" class="rp-act" data-rp-reply-close><%= t('comments.cancel') %></a></div>
+    <% if (!_replyOnly) { %><div class="rp-reply-foot"><a href="<%= _cancel %>" class="rp-act" data-rp-reply-close><%= t('comments.cancel') %></a></div><% } %>
   </section>
   <% } %>
   <p class="rp-as"><%= t('fedi.remote_as', { site: siteTitle }) %></p>
+  <% if (!_replyOnly) { %>
   <details class="rp-report" id="rp-report"<%= locals.reportOpen ? ' open' : '' %>>
     <summary><%= t('fedi.report_open') %></summary>
     <form method="post" action="/authorize_interaction/report" class="rp-report-form">
@@ -158,4 +162,5 @@
       <div><button type="submit" class="btn btn-danger"><%= t('fedi.report_send') %></button></div>
     </form>
   </details>
+  <% } %>
 <% } %>

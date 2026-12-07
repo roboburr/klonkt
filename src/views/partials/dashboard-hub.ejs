@@ -33,6 +33,9 @@
       <% } else if (hubPlayerUrl && item.id && item.embed) { %>
         <button class="btn fd-hub-play" type="button" aria-controls="fd-hub-player" data-hub-play="0"><span aria-hidden="true">▶</span> <%= t('tl.hub_play') %></button>
       <% } %>
+      <% if (item.id && canMutate) { %>
+        <%- include('post-reply-button', { replyUri: item.id, replyDisabled: !!movedTo, replyClass: 'btn fd-hub-play', showReplyLabel: true }) %>
+      <% } %>
       <% if (item.url) { %><a class="fd-hub-original" href="<%= item.url %>" target="_blank" rel="noopener noreferrer"><%= t('tl.view_original') %></a><% } %>
       <% if (item.sensitive || item.warning) { %></details><% } %>
     </article>

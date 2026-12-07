@@ -880,6 +880,7 @@ function postNeighbors(site, post) {
 router.get('/authorize_interaction', requireSiteManager, async (req, res) => {
   const site = res.locals.site;
   const uri = (req.query.uri || '').toString();
+  const replyOnly = req.query.dialog === '1' && req.get('HX-Request') === 'true';
   const sent = !!req.query.sent;
   const followed = !!req.query.followed;
   const voted = !!req.query.voted;
@@ -891,7 +892,7 @@ router.get('/authorize_interaction', requireSiteManager, async (req, res) => {
     // "niet gevonden" over een post die de preview wel liet zien.
     try { target = await ActivityPubService.resolveRemoteNote(uri, site ? { asSlug: site.slug } : {}); } catch { /* ignore */ }
     // Not a post? Maybe the URI is a profile/actor → offer Follow, not reply.
-    if (!target) { try { followTarget = await ActivityPubService.resolveRemoteActor(uri, site ? { asSlug: site.slug } : {}); } catch { /* ignore */ } }
+    if (!target && !replyOnly) { try { followTarget = await ActivityPubService.resolveRemoteActor(uri, site ? { asSlug: site.slug } : {}); } catch { /* ignore */ } }
   }
   renderPage(req, res, 'pages/authorize-interaction', {
     pageJs: 'authorize-interaction reply-editor',
@@ -910,7 +911,10 @@ router.get('/authorize_interaction', requireSiteManager, async (req, res) => {
     siteTitle: site ? site.title : '',
     // De knoppen in de preview wijzen hierheen met ?reply=1 of ?report=1: dan
     // staat dat deel al open en hoef je niet twee keer te tikken.
-    replyOpen: !!req.query.reply,
+    replyOnly,
+    fragmentOnly: replyOnly,
+    privatePage: replyOnly,
+    replyOpen: replyOnly || !!req.query.reply,
     reportOpen: !!req.query.report,
   });
 });
@@ -999,7 +1003,7 @@ router.post('/authorize_interaction/follow', requireSiteManager, (req, res) => {
     });
 });
 
-router.post('/authorize_interaction', requireSiteManager, (req, res) => {
+router.post('/authorize_interaction', requireSiteManager, async (req, res) => {
   const site = res.locals.site;
   const uri = (req.body.uri || '').toString();
   const text = (req.body.text || '').toString();
@@ -1009,12 +1013,28 @@ router.post('/authorize_interaction', requireSiteManager, (req, res) => {
   try { attachments = JSON.parse(req.body.attachments || '[]'); } catch { /* geen media */ }
   let mentions;   // undefined = geen balk meegestuurd (legacy addressing)
   try { if (req.body.mentions !== undefined) mentions = JSON.parse(req.body.mentions || '[]'); } catch { mentions = undefined; }
-  if (site && uri && (text.trim() || html.trim() || (Array.isArray(attachments) && attachments.length))) {
-    // Resolve + deliver in the background so Send responds instantly.
-    ActivityPubService.resolveRemoteNote(uri)
-      .then((parent) => parent && ActivityPubService.deliverReply(site, { postId: parent.localPostId || '', postSlug: null, parent, text, html, language, attachments, mentions }))
-      .catch((e) => console.warn('[AP] remote reply failed:', e.message));
+  const viaFetch = req.get('X-Requested-With') === 'fetch';
+  const replyOptions = { text, html, language, attachments, mentions };
+  const hasContent = text.trim() || html.trim() || (Array.isArray(attachments) && attachments.length);
+  const send = async (onStored) => {
+    const parent = await ActivityPubService.resolveRemoteNote(uri, { asSlug: site.slug });
+    return parent && ActivityPubService.deliverReply(site, {
+      postId: parent.localPostId || '', postSlug: null, parent, ...replyOptions, onStored,
+    });
+  };
+  if (viaFetch) {
+    if (!site || !uri || !hasContent) return res.status(400).json({ ok: false });
+    try {
+      const reply = await send(() => res.json({ ok: true }));
+      if (res.headersSent) return;
+      if (reply?.id) return res.json({ ok: true });
+    } catch (e) {
+      console.warn('[AP] remote reply failed:', e.message);
+      if (res.headersSent) return;
+    }
+    return res.status(422).json({ ok: false });
   }
+  if (site && uri && hasContent) send().catch((e) => console.warn('[AP] remote reply failed:', e.message));
   res.redirect('/authorize_interaction?sent=1&uri=' + encodeURIComponent(uri));
 });
 

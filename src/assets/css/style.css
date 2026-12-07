@@ -5262,3 +5262,18 @@ body:not(.has-audio-player) #pcms-audio-player.is-hidden {
   border: 1.2px dashed color-mix(in srgb, var(--ink, #000) 55%, transparent); }
 .emoji-story-bubble::before { width: .6em; height: .6em; left: .15em; bottom: -.75em; }
 .emoji-story-bubble::after { width: .38em; height: .38em; left: -.25em; bottom: -1.25em; }
+
+.post-reply-lightbox {
+  box-sizing: border-box;
+  width: min(44rem, calc(100% - 1.5rem));
+  max-width: none;
+  max-height: calc(100dvh - 1.5rem);
+  padding: .8rem;
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  border-radius: .75rem;
+}
+.post-reply-lightbox::backdrop { background: rgb(0 0 0 / 65%); }
+.post-reply-close { display: flex; justify-content: flex-end; margin-bottom: .5rem; }
+.post-reply-lightbox .rp-reply { margin-bottom: .5rem; }
