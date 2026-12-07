@@ -88,11 +88,15 @@ export function dashboardRevision(db, slug, pane) {
   return liveVersion(db, 'dashboard-' + pane + ':' + slug);
 }
 
+export function dashboardRevisions(db, slug) {
+  return Object.fromEntries(dashboardPanes.map(pane => [pane, dashboardRevision(db, slug, pane)]));
+}
+
 export function livePayload(db, key) {
   const prefix = 'fediverse-dashboard:';
   if (!key.startsWith(prefix)) return String(liveVersion(db, key));
   const slug = key.slice(prefix.length);
-  return JSON.stringify(Object.fromEntries(dashboardPanes.map(pane => [pane, dashboardRevision(db, slug, pane)])));
+  return JSON.stringify(dashboardRevisions(db, slug));
 }
 
 export function liveKey(topic, site, user) {

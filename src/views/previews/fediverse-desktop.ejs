@@ -9,7 +9,8 @@
   <link rel="stylesheet" href="/assets/css/fediverse-dashboard.css?v=<%= fediverseCssVersion %>">
 <% } %>
 <div class="fd-layout" data-fd-start="<%= firstSection %>"
-     data-live-view="fediverse-dashboard" data-live-site="<%= site?.slug || '' %>">
+     data-live-view="fediverse-dashboard" data-live-site="<%= site?.slug || '' %>"
+     data-live-revisions-url="<%= dashboardUrl %>/revisions">
   <aside id="connect" class="fd-network" tabindex="0" aria-label="Connect"<% if (firstSection !== 'connect') { %> data-fd-inactive<% } %>>
     <%- include('../partials/dashboard-contacts') %>
   </aside>

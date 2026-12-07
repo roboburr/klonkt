@@ -4,6 +4,7 @@ import express from 'express';
 
 process.env.DATABASE_PATH = ':memory:';
 process.env.PUBLIC_BASE_URL = 'https://dashboard.example';
+process.env.AP_ALLOW_HOSTS = 'slow.test';
 const { default: db, initializeDatabase } = await import('../src/config/database.js');
 initializeDatabase();
 const { default: posts } = await import('../src/routes/posts.js');
@@ -76,6 +77,25 @@ test('alleen de sitebeheerder ziet de echte krant, connecties en privéberichten
   assert.ok(!html.includes('Andere tijdlijn'));
   assert.ok(!html.includes('met fictieve inhoud'));
   assert.equal(ap.notificationsSeenAt('owner'),0);
+});
+
+test('revisies voor terugval via HTTP zijn privé en volgen de gewijzigde kolom', async () => {
+  const path = '/news/preview/revisions';
+  assert.equal((await get(path, null)).status, 302);
+  assert.equal((await get(path, 'peer')).status, 403);
+  const response = await get(path);
+  assert.match(response.headers.get('cache-control'), /private, no-store/);
+  const before = await response.json();
+  assert.deepEqual(Object.keys(before).sort(), ['contacts', 'feed', 'messages']);
+  assert.ok(Object.values(before).every(Number.isSafeInteger));
+  const bump = db.prepare('UPDATE ap_timeline SET content = content WHERE slug = ? AND id = ?');
+  bump.run('peer', actor + '/other');
+  assert.deepEqual(await (await get(path)).json(), before);
+  bump.run('owner', actor + '/print');
+  const current = await (await get(path)).json();
+  assert.equal(current.contacts, before.contacts);
+  assert.equal(current.messages, before.messages);
+  assert.ok(current.feed > before.feed);
 });
 
 test('krantfilters werken op de eigen tijdlijn vóór paginering',()=>{
@@ -185,7 +205,11 @@ test('Krant-posts tonen datum en tijd boven de auteur, samen met een eventuele b
 test('privébericht vanuit het dashboard komt met de juiste ontvanger in de outbox',async()=>{
   const r=await fetch(base+'/messages/reply?dashboard=1',{method:'POST',redirect:'manual',
     headers:{'Test-Account':'owner'},body:new URLSearchParams({to:actor,text:'Tot vrijdag'})});
-  assert.equal(r.headers.get('location'),'/news/preview?success=reply_sent');
+  const back = new URL(r.headers.get('location'), base);
+  assert.equal(back.pathname, '/news/preview');
+  assert.equal(back.searchParams.get('success'), 'reply_sent');
+  assert.equal(back.searchParams.get('openThread'), 'actor:peer@dashboard.example');
+  assert.equal(back.hash, '#berichten');
   const sent=db.prepare('SELECT to_actor,visibility,content FROM ap_outbox WHERE site_slug=?').get('owner');
   assert.equal(sent.to_actor,actor);
   assert.equal(sent.visibility,'direct');
@@ -198,10 +222,22 @@ const composeMessage = (recipient, text, to = '') => fetch(base + '/messages/rep
   body: new URLSearchParams({ recipient, to, text }),
 });
 
+async function messageChange(response, thread, messageId) {
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.ok, true);
+  assert.ok(Number.isSafeInteger(result.revision) && result.revision > 0);
+  if (thread !== undefined) assert.equal(result.thread, thread);
+  if (messageId !== undefined) assert.equal(result.messageId, messageId);
+  else assert.ok(ap.getSentRow(result.messageId));
+  return result;
+}
+
 test('aanvullen adresseert een privébericht zonder een eerdere ouder', async () => {
   const response = await composeMessage('@peer@dashboard.example', 'Een nieuw privébericht', actor);
-  assert.deepEqual(await response.json(), { ok: true });
-  const row = db.prepare("SELECT * FROM ap_outbox WHERE site_slug='owner' AND content LIKE '%Een nieuw privébericht%'").get();
+  const saved = await messageChange(response, 'actor:peer@dashboard.example');
+  const row = ap.getSentRow(saved.messageId);
+  assert.match(row.content, /Een nieuw privébericht/);
   const note = ap.getOutboxNote(process.env.PUBLIC_BASE_URL, row.id);
   assert.equal(note.inReplyTo, undefined);
   assert.deepEqual(note.to, [actor]);
@@ -222,14 +258,14 @@ test('een gewijzigde of onvolledige ontvanger stuurt niets naar een oude adreske
 test('een volledige onbekende handle gebruikt de bestaande WebFinger-resolver', async (t) => {
   const lookup = t.mock.method(ap, 'webfingerResolve', async () => actor);
   const response = await composeMessage('@extern@EXAMPLE.TEST', 'Een verre groet');
-  assert.deepEqual(await response.json(), { ok: true });
+  await messageChange(response, 'actor:extern@example.test');
   assert.deepEqual(lookup.mock.calls.map(call => call.arguments), [['@extern@example.test']]);
   const row = db.prepare("SELECT to_actor, to_handle FROM ap_outbox WHERE site_slug='owner' AND content LIKE '%Een verre groet%'").get();
   assert.deepEqual(row, { to_actor: actor, to_handle: '@extern@example.test' });
 });
 
 test('de lightbox werkt een eigen bericht bij met behoud van ontvangers en bijlagen', async () => {
-  assert.deepEqual(await (await composeMessage('@peer@dashboard.example', 'Voor de bewerking')).json(), { ok: true });
+  const composed = await messageChange(await composeMessage('@peer@dashboard.example', 'Voor de bewerking'));
   const row = db.prepare("SELECT * FROM ap_outbox WHERE site_slug='owner' AND content LIKE '%Voor de bewerking%'").get();
   const media = JSON.stringify([{ url: '/media/reply-media/foto.webp', mediaType: 'image/webp' }]);
   db.prepare('UPDATE ap_outbox SET attachments = ?, language = ? WHERE id = ?').run(media, 'nl-BE', row.id);
@@ -241,7 +277,8 @@ test('de lightbox werkt een eigen bericht bij met behoud van ontvangers en bijla
   const fragment = await (await get('/news/preview', 'owner', { 'HX-Request': 'true', 'HX-Target': 'fd-message-pane' })).text();
   assert.ok(fragment.includes('/fediverse/' + row.id + '/edit?dashboard=1'));
   assert.match(fragment, /template data-msg-edit-form/);
-  assert.deepEqual(await (await edit(row.id)).json(), { ok: true });
+  const updated = await messageChange(await edit(row.id), null, null);
+  assert.ok(updated.revision > composed.revision);
   const saved = ap.getSentRow(row.id);
   assert.match(saved.content, /Na de <em>bewerking<\/em>/);
   assert.equal(saved.attachments, media);
@@ -262,22 +299,71 @@ const replyTo = (type, id, fields = {}) => fetch(base + '/messages/reply?dashboa
   body: new URLSearchParams({ message_type: type, message_id: id, text: 'Gericht antwoord', ...fields }),
 });
 
+test('een dashboardreply wordt zichtbaar terwijl de andere server nog bezig is', async (t) => {
+  const remote = 'https://slow.test/users/peer';
+  const inbox = 'https://slow.test/inbox';
+  const parent = remote + '/note';
+  db.prepare('INSERT INTO ap_mentions (slug,object_uri,actor_uri,actor_handle,visibility) VALUES (?,?,?,?,?)')
+    .run('owner', parent, remote, '@peer@slow.test', 'direct');
+  let finishCreate;
+  const waiting = new Promise(resolve => { finishCreate = resolve; });
+  let createStarted;
+  const started = new Promise(resolve => { createStarted = resolve; });
+  const calls = [];
+  const fetchLocal = globalThis.fetch;
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (String(url) === remote) return Response.json({ id: remote, preferredUsername: 'peer', inbox });
+    if (String(url) !== inbox) return fetchLocal(url, options);
+    const activity = JSON.parse(options.body);
+    calls.push(activity.type);
+    if (activity.type === 'Create') {
+      createStarted();
+      await waiting;
+    }
+    return new Response(null, { status: 202 });
+  });
+
+  // Een time-out houdt een regressie in deze test begrensd, ook bij een wachtende Create.
+  const signal = AbortSignal.timeout(3000);
+  let edit;
+  try {
+    const reply = await fetch(base + '/messages/reply?dashboard=1', {
+      method: 'POST', signal,
+      headers: { 'Test-Account': 'owner', 'X-Requested-With': 'fetch' },
+      body: new URLSearchParams({ message_type: 'mention', message_id: parent, text: 'Antwoord terwijl de inbox wacht' }),
+    });
+    const saved = await messageChange(reply, 'actor:peer@slow.test');
+    await started;
+    const pane = await get('/news/preview', 'owner', { 'HX-Request': 'true', 'HX-Target': 'fd-message-pane' });
+    assert.match(await pane.text(), /Antwoord terwijl de inbox wacht/);
+    const site = db.prepare("SELECT * FROM sites WHERE slug='owner'").get();
+    edit = ap.deliverOutboxUpdate(site, saved.messageId, 'Bijgewerkt terwijl de inbox wacht');
+    assert.match(ap.getSentRow(saved.messageId).content, /Antwoord terwijl de inbox wacht/);
+    assert.deepEqual(calls, ['Create']);
+  } finally {
+    finishCreate();
+    await edit;
+  }
+  assert.deepEqual(calls, ['Create', 'Update']);
+});
+
 test('een antwoordpijl kiest de object-URI van een specifiek ontvangen of verzonden bericht', async () => {
   const fragment = await (await get('/news/preview', 'owner', { 'HX-Request': 'true', 'HX-Target': 'fd-message-pane' })).text();
   assert.match(fragment, /id="fd-message-reply"/);
   assert.match(fragment, /data-msg-reply="mention" data-message-id="[^"]+\/ap\/users\/peer\/note"/);
   assert.match(fragment, /data-msg-reply="sent"/);
   const r = await replyTo('mention', actor + '/note', { to: 'https://other.example/actor' });
-  assert.deepEqual(await r.json(), { ok: true });
+  const change = await messageChange(r, 'actor:peer@dashboard.example');
 
   const sent = db.prepare("SELECT * FROM ap_outbox WHERE site_slug = 'owner' AND in_reply_to = ?").get(actor + '/note');
+  assert.equal(sent.id, change.messageId);
   assert.equal(sent.visibility, 'direct');
   assert.equal(sent.to_actor, actor);
   const thread = ap.getMessages('owner').find(item => item.messages?.some(msg => msg.objectUri === actor + '/note'));
   assert.ok(thread.messages.some(msg => msg.outboxId === sent.id));
   const sentUri = ap.noteId(process.env.PUBLIC_BASE_URL, sent.id);
   const followup = await replyTo('sent', sent.id);
-  assert.deepEqual(await followup.json(), { ok: true });
+  await messageChange(followup, 'actor:peer@dashboard.example');
   const row = db.prepare("SELECT id FROM ap_outbox WHERE site_slug = 'owner' AND in_reply_to = ?").get(sentUri);
   const note = ap.getOutboxNote(process.env.PUBLIC_BASE_URL, row.id);
   assert.equal(note.inReplyTo, sentUri);
@@ -303,7 +389,7 @@ test('een geslaagde reply markeert alleen hetzelfde gesprek tot en met het gekoz
   assert.equal(empty.status, 400);
   assert.equal(states()[actor + '/oud'], false);
 
-  assert.deepEqual(await (await replyTo('mention', actor + '/gekozen')).json(), { ok: true });
+  await messageChange(await replyTo('mention', actor + '/gekozen'));
   const read = states();
   assert.equal(read[actor + '/oud'], true);
   assert.equal(read[actor + '/gekozen'], true);
@@ -312,7 +398,7 @@ test('een geslaagde reply markeert alleen hetzelfde gesprek tot en met het gekoz
   assert.equal(read[foreign], false);
   assert.equal(ap.countUnseenNotifications('owner'), before - 2);
 
-  assert.deepEqual(await (await replyTo('mention', actor + '/oud')).json(), { ok: true });
+  await messageChange(await replyTo('mention', actor + '/oud'));
   assert.equal(states()[actor + '/gekozen'], true);
   assert.equal(states()[actor + '/dezelfde-ms'], false);
 });
@@ -324,7 +410,7 @@ test('antwoorden bij een lokale post volgen het gekozen bericht en houden privé
   const publicId = addReply.run(publicUri, actor, 'public').lastInsertRowid;
   const privateUri = actor + '/prive';
   const privateId = addReply.run(privateUri, actor, 'direct').lastInsertRowid;
-  for (const id of [publicId, privateId]) assert.deepEqual(await (await replyTo('reply', id)).json(), { ok: true });
+  for (const id of [publicId, privateId]) await messageChange(await replyTo('reply', id), 'post:lokaal');
   const outbox = db.prepare("SELECT * FROM ap_outbox WHERE site_slug = 'owner' AND in_reply_to = ?");
   const publicNote = ap.getOutboxNote(process.env.PUBLIC_BASE_URL, outbox.get(publicUri).id);
   assert.ok(publicNote.cc.includes('https://www.w3.org/ns/activitystreams#Public'));
@@ -378,7 +464,7 @@ test('Fediverse en Connect staan in de navigatie en alleen nieuwe privéberichte
   assert.match(nav, /class="user-dropdown"[\s\S]*?<a href="\/news\/preview\?panel=connect" role="menuitem" class="udi"/);
   assert.doesNotMatch(nav, /id="(?:theme-toggle|pwa-install-btn)"/);
   const bottom = connect.match(/<nav class="bottom-tab"[\s\S]*?<\/nav>/)?.[0];
-  assert.match(bottom, /href="\/posts\/new"[\s\S]*?class="bottom-tab-item bottom-tab-fediverse"[\s\S]*?href="\/news\/preview"[\s\S]*?data-profile-sheet-toggle/);
+  assert.match(bottom, /href="\/posts\/new"[\s\S]*?class="bottom-tab-item bottom-tab-fediverse"[\s\S]*?href="\/news\/preview#krant"[\s\S]*?data-profile-sheet-toggle/);
   assert.match(bottom, /src="\/assets\/img\/fediverse\.svg"[^>]*>\s*<span class="bottom-tab-label">Fedi<\/span>/);
   const profile = connect.match(/<div class="profile-sheet"[\s\S]*?<\/ul>/)?.[0];
   assert.doesNotMatch(profile, /href="\/news\/preview"/);

@@ -78,8 +78,8 @@ else if (_p.indexOf('/auth/login') === 0) _active = 'login';
 
   <% if (user && locals.canManageFedi && locals.apEnabled) { %>
     <a class="bottom-tab-item bottom-tab-fediverse<%= _active === 'fediverse' ? ' is-active' : '' %>"
-       href="<%= _fediHref %>" hx-get="<%= _fediHref %>?partial=1" hx-target="#pcms-main"
-       hx-swap="innerHTML" hx-push-url="<%= _fediHref %>" hx-indicator="#pcms-loading"
+       href="<%= _fediHref %>#krant" hx-get="<%= _fediHref %>?partial=1" hx-target="#pcms-main"
+       hx-swap="innerHTML" hx-push-url="<%= _fediHref %>#krant" hx-indicator="#pcms-loading"
        aria-label="<%= t('nav.fediverse') %>"<% if (_active === 'fediverse') { %> aria-current="page"<% } %>>
       <img class="bottom-tab-icon" src="/assets/img/fediverse.svg" width="24" height="24" alt="">
       <span class="bottom-tab-label">Fedi</span>

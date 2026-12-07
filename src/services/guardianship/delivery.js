@@ -10,6 +10,7 @@
  * needs (actor fetch, key material, delivery, note building) are provided
  * once via wireDelivery(deps) at ActivityPubService load time.
  */
+import { deliverStored } from '../OutboxDelivery.js';
 import crypto from 'crypto';
 import db, { NU_ISO } from '../../config/database.js';
 import { carriesGuardians } from './context.js';
@@ -95,7 +96,7 @@ export function directNoteHasContent({ text, html, attachments } = {}) {
 // so no boosts and no timelines. The same S2S leg a Mastodon DM takes, so a
 // guardian on any instance receives it as a private mention (the ward
 // call-for-help path).
-export async function deliverDirectNote(site, { recipients, text, html, language, inReplyTo, attachments, helpRequest, wave, awayUntil, helpMark, gateRequest, post, toHandle }) {
+export async function deliverDirectNote(site, { recipients, text, html, language, inReplyTo, attachments, helpRequest, wave, awayUntil, helpMark, gateRequest, post, toHandle, onStored }) {
   // EEN MARKERING IS EEN ANTWOORD op de hulpvraag waar hij over gaat (Barts
   // vraag, 26-8: "welke context heeft 'Ik kijk hiernaar' als ik erop klik?" --
   // geen). De verwijzing reisde al mee als shaer:-veld, maar dat veld haalt de
@@ -210,23 +211,25 @@ export async function deliverDirectNote(site, { recipients, text, html, language
   };
   const keys = getOrCreateKeys(site.slug);
   const keyId = `${me}#main-key`;
-  let delivered = 0;
-  // A recipient on this machine takes the loopback (deliverToActor), which
-  // hands the Create to the same inbox handler an HTTP POST would reach: the
-  // note is stored, the mention is stored, and a shaer:away on it is applied,
-  // all by the code that does it for everyone else. A hairpin POST to our own
-  // hostname is not that code path, it is a second one that only appears to be.
-  for (const r of resolved.filter((x) => x.local)) {
-    const res = await deliverTo(site, r.uri, create).catch(() => null);
-    if (res && res.delivered) delivered++;
-  }
-  // Remote: one POST per inbox, so two guardians on the same server share it.
-  // Langs de volgorde per inbox (shaer-xzab.3), zoals elke bezorging.
-  for (const inbox of [...new Set(resolved.filter((x) => !x.local).map((r) => r.inbox))]) {
-    if ((await deliverNowOrQueue(site.slug, inbox, create, keyId, keys.private_pem)) === 'sent') delivered++;
-  }
-  console.log('[AP] direct note', site.slug, '→', resolved.length, 'recipient(s), delivered', delivered);
-  return { id, content, delivered, teapots };
+  return deliverStored(id, onStored, async () => {
+    let delivered = 0;
+    // A recipient on this machine takes the loopback (deliverToActor), which
+    // hands the Create to the same inbox handler an HTTP POST would reach: the
+    // note is stored, the mention is stored, and a shaer:away on it is applied,
+    // all by the code that does it for everyone else. A hairpin POST to our own
+    // hostname is not that code path, it is a second one that only appears to be.
+    for (const r of resolved.filter((x) => x.local)) {
+      const res = await deliverTo(site, r.uri, create).catch(() => null);
+      if (res && res.delivered) delivered++;
+    }
+    // Remote: one POST per inbox, so two guardians on the same server share it.
+    // Langs de volgorde per inbox (shaer-xzab.3), zoals elke bezorging.
+    for (const inbox of [...new Set(resolved.filter((x) => !x.local).map((r) => r.inbox))]) {
+      if ((await deliverNowOrQueue(site.slug, inbox, create, keyId, keys.private_pem)) === 'sent') delivered++;
+    }
+    console.log('[AP] direct note', site.slug, '→', resolved.length, 'recipient(s), delivered', delivered);
+    return { id, content, delivered, teapots };
+  });
 }
 
 export default { wireDelivery, c2sVisibility, deliverDirectNote };
