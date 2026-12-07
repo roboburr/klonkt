@@ -189,7 +189,7 @@ export async function renderPage(req, res, viewName, data = {}) {
   const canManageFedi = !isPap && !_isViewer && PermissionsService.canAdminSite(_u, _site);
   const federationEnabled = apEnabled();
   const assetVersion = buildRevision?.slice(0, 12) || '';
-  const fediverseCssVersion = assetVersion || '11';
+  const fediverseCssVersion = assetVersion || '12';
 
   // Interface language: session choice (this session) → logged-in user's own preference
   // (users.lang) → admin-set default (Admin → Settings) → env → browser → nl.

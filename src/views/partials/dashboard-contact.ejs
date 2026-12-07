@@ -8,7 +8,7 @@
 <li class="fd-contact-card" data-fd-recipient="<%= person.actor_uri %>" data-fd-recipient-name="<%= profile.display %>" data-fd-recipient-handle="<%= handle %>">
   <div class="fd-contact-identity">
     <a class="fd-contact-link" href="<%= url %>" hx-get="<%= url %>" data-fd-actor="<%= person.actor_uri %>"
-       hx-target="#reader-feed" hx-swap="outerHTML scroll:#krant:top show:#krant:top"
+       hx-target="#reader-feed" hx-sync="#reader-feed:replace" hx-indicator="#pcms-loading" hx-swap="outerHTML scroll:#krant:top show:#krant:top"
        title="<%= t('tl.connect_posts_by', { name: profile.display }) %>"<% if (actor === person.actor_uri) { %> aria-current="true"<% } %>>
       <span class="fd-avatar" aria-hidden="true"><% if (person.icon) { %><img src="<%= avatar(person.icon, 96) %>" alt="" loading="lazy"><% } else { %><%= profile.initial %><% } %></span>
       <b><%= profile.display %></b>

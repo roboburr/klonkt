@@ -39,6 +39,14 @@
     }
   });
 
+  document.addEventListener('click', event => {
+    if (!event.target.closest('[data-hub-consent]')) return;
+    document.getElementById('connect-hub-consent')?.showModal();
+  });
+  document.addEventListener('submit', event => {
+    if (event.target.matches('[data-hub-approve]')) event.target.closest('dialog')?.close();
+  });
+
   // De zoekknop in de bottom-tab opent de overlay. De overlay zelf wordt bij een
   // htmx-navigatie vervangen, dus hem hier vasthouden zou na een klik binnen de
   // site niets meer opleveren: elke keer opnieuw opzoeken.

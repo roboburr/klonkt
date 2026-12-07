@@ -4,7 +4,8 @@ import express from 'express';
 
 process.env.DATABASE_PATH = ':memory:';
 process.env.PUBLIC_BASE_URL = 'https://dashboard.example';
-process.env.AP_ALLOW_HOSTS = 'slow.test';
+process.env.AP_ALLOW_HOSTS = 'slow.test,hub.test';
+process.env.KLONKT_HUB_URL = 'https://hub.test';
 const { default: db, initializeDatabase } = await import('../src/config/database.js');
 initializeDatabase();
 const { default: posts } = await import('../src/routes/posts.js');
@@ -77,6 +78,57 @@ test('alleen de sitebeheerder ziet de echte krant, connecties en privéberichten
   assert.ok(!html.includes('Andere tijdlijn'));
   assert.ok(!html.includes('met fictieve inhoud'));
   assert.equal(ap.notificationsSeenAt('owner'),0);
+});
+
+test('Hub-toestemming en een aangesloten Connect-kanaal gebruiken de juiste panelen', async (t) => {
+  const member = 'https://katwijk.test/ap/users/radio';
+  const hubActor = 'https://hub.test/ap/actor';
+  const fetchLocal = globalThis.fetch;
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async (url, opts) => {
+    if (!String(url).startsWith('https://hub.test/api/channel')) return fetchLocal(url, opts);
+    const requested = new URL(url).searchParams.get('actor');
+    calls.push(requested);
+    if (requested !== member) return new Response(null, { status: 404 });
+    return Response.json({
+      actor: member, handle: 'radio@katwijk.test', name: 'Radio Katwijk', items: [{
+        id: member + '/plaat', title: 'Een Hub-plaat', image: 'https://katwijk.test/hoes.webp',
+        content: '<p>Een beschrijving</p><audio src="https://katwijk.test/verborgen.mp3" autoplay></audio>',
+        tracks: [{ url: 'https://katwijk.test/plaat.mp3', title: 'De track', type: 'audio/mpeg' }],
+      }],
+    });
+  });
+  db.prepare("INSERT INTO ap_following (slug, actor_uri, name, status) VALUES ('owner', ?, 'Radio Katwijk', 'accepted')").run(member);
+  const contact = '/news/preview?actor=' + encodeURIComponent(member);
+  const response = await get(contact);
+  assert.equal(response.status, 200);
+  const html = await response.text();
+  assert.match(html, /data-hub-consent aria-haspopup="dialog"/);
+  assert.match(html, /id="connect-hub-consent"[^>]+aria-labelledby="connect-hub-title"/);
+  assert.match(html, /method="post" action="\/connect\/add-to-hub\?dashboard=1"[^>]+data-hub-approve/);
+  assert.equal(db.prepare("SELECT hub_invite_until FROM sites WHERE slug='owner'").get().hub_invite_until, null);
+  assert.match(html, /id="reader-feed"[^>]+data-fd-hub-feed/);
+  assert.match(html, /Een Hub-plaat[\s\S]*data-url="https:\/\/katwijk\.test\/plaat\.mp3"/);
+  assert.match(html, /aria-labelledby="fd-hub-player-title"/);
+  assert.doesNotMatch(html, /verborgen\.mp3/);
+  const paneHeaders = { 'HX-Request': 'true', 'HX-Target': 'reader-feed' };
+  const partial = await get(contact, 'owner', paneHeaders);
+  assert.equal(partial.headers.get('X-Klonkt-Pane'), 'feed');
+  assert.match(await partial.text(), /data-fd-hub-feed/);
+  assert.deepEqual(calls, [member]);
+
+  await get('/news/preview?actor=' + encodeURIComponent('https://anders.test/users/onbekend'));
+  assert.deepEqual(calls, [member], 'een actor buiten Connect wordt niet aan de Hub doorgegeven');
+  const normal = await get('/news/preview?actor=' + encodeURIComponent(actor), 'owner', paneHeaders);
+  const normalHtml = await normal.text();
+  assert.match(normalHtml, /id="reader-feed" data-fd-live="feed"/);
+  assert.doesNotMatch(normalHtml, /data-fd-hub-feed/);
+
+  db.prepare("INSERT INTO ap_followers (slug, actor_uri) VALUES ('owner', ?)").run(hubActor);
+  const connected = await (await get('/connect')).text();
+  assert.match(connected, /<a class="btn conn-hub-button" href="https:\/\/hub\.test/);
+  assert.doesNotMatch(connected, /id="connect-hub-consent"/);
+  db.prepare("DELETE FROM ap_followers WHERE slug='owner' AND actor_uri=?").run(hubActor);
 });
 
 test('revisies voor terugval via HTTP zijn privé en volgen de gewijzigde kolom', async () => {

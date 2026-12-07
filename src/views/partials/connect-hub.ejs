@@ -1,0 +1,24 @@
+<% if (hub.onHub) { %>
+  <a class="btn conn-hub-button" href="<%= hub.url %>" target="_blank" rel="noopener noreferrer" title="<%= t('tl.hub_on') %>">
+    <img src="/assets/img/klonkt-hub.svg" width="30" height="30" alt="">
+    <span><%= t('tl.hub_title') %></span><span aria-hidden="true">↗</span>
+  </a>
+<% } else { %>
+  <button type="button" class="btn conn-hub-button" data-hub-consent aria-haspopup="dialog">
+    <img src="/assets/img/klonkt-hub.svg" width="30" height="30" alt="">
+    <span><%= t('tl.hub_submit') %></span>
+  </button>
+  <dialog id="connect-hub-consent" class="conn-hub-dialog" aria-labelledby="connect-hub-title">
+    <header>
+      <img src="/assets/img/klonkt-hub.svg" width="52" height="52" alt="">
+      <h2 id="connect-hub-title"><%= t('tl.hub_title') %></h2>
+    </header>
+    <p><%= t(hub.ward ? 'tl.hub_consent_ward' : 'tl.hub_consent') %></p>
+    <div class="conn-hub-actions">
+      <form method="dialog"><button class="btn" autofocus><%= t('fedi.cancel') %></button></form>
+      <form method="post" action="<%= connectAction('/connect/add-to-hub') %>" target="_blank" rel="noopener" data-hub-approve>
+        <button type="submit" class="btn btn-primary"><%= t('tl.hub_confirm') %></button>
+      </form>
+    </div>
+  </dialog>
+<% } %>

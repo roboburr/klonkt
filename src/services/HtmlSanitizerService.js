@@ -53,10 +53,10 @@ class HtmlSanitizerService {
    * Empty input → empty string. Anything that would have rendered as a
    * <script>, inline event handler, or javascript: URL is stripped.
    */
-  static sanitize(html) {
+  static sanitize(html, { media = true } = {}) {
     if (!html || typeof html !== 'string') return '';
     return sanitizeHtml(html, {
-      allowedTags: ALLOWED_TAGS,
+      allowedTags: media ? ALLOWED_TAGS : ALLOWED_TAGS.filter(tag => !['audio', 'video', 'source', 'img'].includes(tag)),
       allowedAttributes: ALLOWED_ATTRS,
       allowedSchemes: ALLOWED_SCHEMES,
       allowedSchemesByTag: ALLOWED_SCHEMES_BY_TAG,

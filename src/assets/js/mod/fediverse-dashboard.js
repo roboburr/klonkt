@@ -121,6 +121,85 @@ function wireColumns(layout) {
   refreshWidths = fit;
 }
 
+function wireHubPlayer(layout, nav, openPlayer) {
+  const panel = layout.querySelector('#fd-hub-player');
+  const screen = panel.querySelector('[data-hub-screen]');
+  const heading = panel.querySelector('[data-hub-playing]');
+  const hint = panel.querySelector('[data-hub-player-hint]');
+  const transport = panel.querySelector('[data-hub-transport]');
+  const previous = transport.querySelector('[data-hub-step="-1"]');
+  const next = transport.querySelector('[data-hub-step="1"]');
+  let actor;
+  let queue = [];
+  let index = 0;
+  let mixtape = false;
+
+  function reset() {
+    screen.querySelector('audio,video')?.pause();
+    screen.replaceChildren();
+    heading.textContent = '';
+    hint.hidden = false;
+    transport.hidden = true;
+    queue = [];
+  }
+
+  function play(position) {
+    const item = queue[position];
+    if (!item) return;
+    index = position;
+    const { kind, url, artist } = item.dataset;
+    const title = item.textContent;
+    heading.textContent = artist ? title + ' · ' + artist : title;
+    hint.hidden = true;
+    transport.hidden = mixtape || queue.length < 2;
+    previous.disabled = position === 0;
+    next.disabled = position + 1 === queue.length;
+
+    const player = document.createElement(kind === 'embed' ? 'iframe' : kind);
+    if (kind === 'embed') {
+      player.title = title;
+      player.allow = 'autoplay; encrypted-media; fullscreen; picture-in-picture';
+      player.referrerPolicy = 'strict-origin-when-cross-origin';
+    } else {
+      player.controls = true;
+      player.playsInline = true;
+      player.addEventListener('ended', () => { if (player.isConnected) play(position + 1); }, { once: true });
+    }
+    player.src = url;
+    screen.querySelector('audio,video')?.pause();
+    screen.replaceChildren(player);
+    if (kind !== 'embed') player.play().catch(() => { /* De bediening blijft beschikbaar. */ });
+  }
+
+  layout.addEventListener('click', event => {
+    const button = event.target.closest('[data-hub-play]');
+    if (button) {
+      const card = button.closest('[data-hub-card]');
+      queue = [...card.querySelector('template[data-hub-queue]').content.children];
+      mixtape = card.hasAttribute('data-hub-mixtape');
+      openPlayer();
+      play(Number(button.dataset.hubPlay));
+    }
+    const step = event.target.closest('[data-hub-step]');
+    if (step) play(index + Number(step.dataset.hubStep));
+  });
+
+  function sync() {
+    const feed = layout.querySelector('[data-fd-hub-feed]');
+    const selected = feed?.dataset.fdSelectedActor;
+    if (selected !== actor) reset();
+    actor = selected;
+    layout.toggleAttribute('data-fd-hub', !!feed);
+    nav.toggleAttribute('data-fd-hub', !!feed);
+    layout.querySelector('#berichten').setAttribute('aria-labelledby', feed ? 'fd-hub-player-title' : 'fd-message-title');
+    const label = nav.querySelector('#fd-jump-content [data-fd-' + (feed ? 'hub' : 'default') + '-label]');
+    if (label) layout.querySelector('#krant').setAttribute('aria-label', label.textContent);
+  }
+
+  sync();
+  return sync;
+}
+
 function wireSections(layout) {
   const nav = layout.parentElement.querySelector('.fd-jumps');
   const links = [...nav.querySelectorAll('a[href^="#"]')];
@@ -159,6 +238,9 @@ function wireSections(layout) {
     event.preventDefault();
     open(link.hash.slice(1));
   });
+  const syncHub = wireHubPlayer(layout, nav, () => {
+    if (!desktop.matches) open('berichten', true);
+  });
   const connectDetails = new WeakMap();
   layout.addEventListener('htmx:beforeSwap', ({ detail }) => {
     if (detail.target?.id !== 'fd-contacts' || !detail.shouldSwap) return;
@@ -175,6 +257,7 @@ function wireSections(layout) {
         }
       }
     }
+    if (detail.elt?.id === 'reader-feed') syncHub();
     if (detail.elt?.id === 'fd-contacts' || detail.elt?.id === 'reader-feed') {
       const actor = layout.querySelector('#reader-feed')?.dataset.fdSelectedActor || '';
       for (const link of layout.querySelectorAll('a[data-fd-actor]')) {
@@ -210,6 +293,11 @@ export function init() {
   }
 }
 
+document.addEventListener('htmx:beforeSwap', ({ detail }) => {
+  if (detail.target?.id === 'pcms-main' && detail.shouldSwap) {
+    detail.target.querySelector('#fd-hub-player :is(audio,video)')?.pause();
+  }
+});
 document.addEventListener('htmx:afterSwap', ({ detail }) => {
   if (detail.target?.id === 'pcms-main') init();
 });

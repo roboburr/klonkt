@@ -26,6 +26,7 @@ import { deletePost } from '../services/PostDeletion.js';
 import { normalizeAccountHandle, safeUrl } from '../services/ap-core.js';
 import * as Guardianship from '../services/guardianship/index.js';
 import * as HubInvite from '../services/hub-invite.js';
+import { hubChannel } from '../services/HubCatalog.js';
 import { premiumUnlocked } from '../services/PatreonService.js';
 import { requiredCents as paidRequiredCents, patreonUrl as paidPatronUrl } from '../services/PaidPatreonService.js';
 import { verifyBlob } from '../services/CryptoBox.js';
@@ -1465,13 +1466,14 @@ router.get('/news/preview/revisions', requireSiteManager, (req, res) => {
   res.json(dashboardRevisions(db, site.slug));
 });
 
-router.get('/news/preview', requireSiteManager, (req, res) => {
+router.get('/news/preview', requireSiteManager, async (req, res) => {
   const site = res.locals.site;
   const filter = dashboardFilters.includes(req.query.filter) ? req.query.filter : 'latest';
   const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 250) : '';
   const actor = typeof req.query.actor === 'string' ? req.query.actor.slice(0, 2048) : '';
   const rawOffset = Number(req.query.offset);
   const offset = Number.isSafeInteger(rawOffset) && rawOffset > 0 ? rawOffset : 0;
+  const hubBefore = typeof req.query.hubBefore === 'string' ? req.query.hubBefore.slice(0, 160) : '';
   const moreBase = res.locals.siteUrlBase || '';
   const dashboardUrl = moreBase + '/news/preview';
   const feedUrl = (changes = {}) => {
@@ -1496,21 +1498,28 @@ router.get('/news/preview', requireSiteManager, (req, res) => {
     common.connectError = connectPanel && typeof req.query.error === 'string' ? req.query.error : null;
   }
   if (!pane || pane === 'feed') {
-    const rows = site ? dashboardTimeline(site.slug, {
-      filter, q, actor, offset, limit: FEED_PAGE + 1, timezone: getSetting('timezone') || undefined,
-    }) : [];
-    Object.assign(common, pageTimeline(site, res, rows));
-    if (site && actor) {
-      const connections = common.connections || ActivityPubService.listConnections(site.slug, { includePending: true });
-      const contact = connections.find(person => person.actor_uri === actor);
-      const post = rows.find(row => row.author_uri === actor);
-      if (contact || post) {
-        const handle = contact ? contactHandle(contact) : post.author_handle || ActivityPubService.deriveHandle(actor);
-        common.selectedActor = {
-          handle, name: contact?.name || post?.author_name || handle,
-          icon: contact?.icon || post?.author_icon,
-          url: safeUrl(contact?.url || post?.author_url || actor),
-        };
+    const contact = site && actor && (common.connections || ActivityPubService.listConnections(site.slug, { includePending: true }))
+      .find(person => person.actor_uri === actor && person.status !== 'pending');
+    common.hubBefore = hubBefore;
+    common.hubChannel = contact && req.get('X-Klonkt-Live') !== '1' ? await hubChannel(actor, hubBefore) : null;
+    if (common.hubChannel) {
+      common.hubEmbeds = playbackAllowedFor(site);
+      common.hubPlayback = common.hubEmbeds || !isWardSite(site);
+    } else {
+      const rows = site ? dashboardTimeline(site.slug, {
+        filter, q, actor, offset, limit: FEED_PAGE + 1, timezone: getSetting('timezone') || undefined,
+      }) : [];
+      Object.assign(common, pageTimeline(site, res, rows));
+      if (actor) {
+        const post = rows.find(row => row.author_uri === actor);
+        if (contact || post) {
+          const handle = contact ? contactHandle(contact) : post.author_handle || ActivityPubService.deriveHandle(actor);
+          common.selectedActor = {
+            handle, name: contact?.name || post?.author_name || handle,
+            icon: contact?.icon || post?.author_icon,
+            url: safeUrl(contact?.url || post?.author_url || actor),
+          };
+        }
       }
     }
   }
@@ -1525,7 +1534,7 @@ router.get('/news/preview', requireSiteManager, (req, res) => {
   }
   if (pane) {
     res.set('X-Klonkt-Pane', pane);
-    const views = { contacts: 'partials/dashboard-contacts', feed: 'pages/news', messages: 'partials/dashboard-messages' };
+    const views = { contacts: 'partials/dashboard-contacts', feed: common.hubChannel ? 'partials/dashboard-hub' : 'pages/news', messages: 'partials/dashboard-messages' };
     return renderPage(req, res, views[pane], { ...common, fragmentOnly: true, messageBellOob: pane === 'messages' });
   }
   if (site) ActivityPubService.refreshStaleDisplaysSoon(site.slug);

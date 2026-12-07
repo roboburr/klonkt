@@ -1,0 +1,49 @@
+<div id="reader-feed" class="tl-wrap fd-hub-feed" data-fd-selected-actor="<%= actor %>" data-fd-hub-feed>
+  <div class="fd-hub-heading">
+    <img src="/assets/img/klonkt-hub.svg" width="46" height="46" alt="">
+    <div><h1 class="tl-title"><%= hubChannel.name || hubChannel.handle || t('tl.hub_title') %></h1>
+      <% if (hubChannel.url) { %><a href="<%= hubChannel.url %>" target="_blank" rel="noopener noreferrer"><%= t('tl.hub_open') %></a><% } %>
+    </div>
+  </div>
+  <% if (!hubChannel.items.length) { %><p><%= t('tl.hub_empty') %></p><% } %>
+  <% for (const item of hubChannel.items) { %>
+    <article class="fd-hub-item" data-hub-card<% if (item.mixtape) { %> data-hub-mixtape<% } %>>
+      <% if (item.date) { %><time datetime="<%= item.date %>"><%= formatDateTime(item.date) %></time><% } %>
+      <% if (item.sensitive || item.warning) { %><details><summary><%= item.warning || t('fedi.sensitive') %></summary><% } %>
+      <% if (item.image) { %><img class="fd-hub-cover" src="<%= item.image %>" alt="" loading="lazy" referrerpolicy="no-referrer"><% } %>
+      <% if (item.title) { %><h2><%= item.title %></h2><% } %>
+      <% if (item.content) { %><div class="tl-content"><%- item.content %></div><% } %>
+      <% const playable = hubPlayback && item.tracks.length; %>
+      <% if (playable) { %>
+        <ol class="fd-hub-tracklist">
+          <% for (const [index, track] of item.tracks.entries()) { %>
+            <li>
+              <% if (!item.mixtape || index === 0) { %>
+                <button class="btn fd-hub-play" type="button" aria-controls="fd-hub-player" data-hub-play="<%= index %>"><span aria-hidden="true">▶</span>
+                  <%= item.mixtape ? t('tl.hub_play_tape') : track.title || t('tl.hub_play') %>
+                </button>
+              <% } else { %><%= track.title %><% } %>
+            </li>
+          <% } %>
+        </ol>
+        <template data-hub-queue>
+          <% for (const track of item.tracks) { %>
+            <span data-url="<%= track.url %>" data-kind="<%= track.kind %>" data-artist="<%= track.artist %>"><%= track.title || item.title || t('tl.hub_play') %></span>
+          <% } %>
+        </template>
+      <% } else if (item.embed && hubEmbeds) { %>
+        <button class="btn fd-hub-play" type="button" aria-controls="fd-hub-player" data-hub-play="0"><span aria-hidden="true">▶</span> <%= t('tl.hub_play') %></button>
+        <template data-hub-queue><span data-url="<%= item.embed %>" data-kind="embed"><%= item.title || t('tl.hub_play') %></span></template>
+      <% } %>
+      <% if (item.url) { %><a class="fd-hub-original" href="<%= item.url %>" target="_blank" rel="noopener noreferrer"><%= t('tl.view_original') %></a><% } %>
+      <% if (item.sensitive || item.warning) { %></details><% } %>
+    </article>
+  <% } %>
+  <% if (hubBefore || hubChannel.before) { %><nav class="fd-hub-pagination" aria-label="<%= t('tl.hub_title') %>">
+    <% for (const [cursor, label] of [[hubBefore ? '' : null, t('tl.hub_latest')], [hubChannel.before || null, t('feed.load_more')]]) {
+      if (cursor === null) continue;
+      const link = feedUrl({ hubBefore: cursor }); %>
+      <a class="btn" href="<%= link %>" hx-get="<%= link %>" hx-target="#reader-feed" hx-sync="#reader-feed:replace" hx-swap="outerHTML scroll:#krant:top"><%= label %></a>
+    <% } %>
+  </nav><% } %>
+</div>

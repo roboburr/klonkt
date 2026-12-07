@@ -1,30 +1,42 @@
 <% const firstSection = messageSuccess || messageError ? 'berichten' : (locals.dashboardSection || 'krant'); %>
-<nav class="fd-jumps" aria-label="<%= t('nav.fediverse') %>">
-  <a href="#krant"<% if (firstSection === 'krant') { %> aria-current="location"<% } %>><%= t('tl.tab_feed') %></a>
+<nav class="fd-jumps"<% if (locals.hubChannel) { %> data-fd-hub<% } %> aria-label="<%= t('nav.fediverse') %>">
+  <a href="#krant" id="fd-jump-content"<% if (firstSection === 'krant') { %> aria-current="location"<% } %>><span data-fd-default-label><%= t('tl.tab_feed') %></span><span data-fd-hub-label><%= t('tl.hub_title') %></span></a>
   <a href="#connect"<% if (firstSection === 'connect') { %> aria-current="location"<% } %>><%= t('tl.tab_connect') %></a>
-  <a href="#berichten"<% if (firstSection === 'berichten') { %> aria-current="location"<% } %>><%= t('msg.title') %><span class="fd-jump-unread nav-dm-label"><%= t('nav.dm_new') %></span></a>
+  <a href="#berichten"<% if (firstSection === 'berichten') { %> aria-current="location"<% } %>><span data-fd-default-label><%= t('msg.title') %></span><span data-fd-hub-label><%= t('tl.hub_player') %></span><span class="fd-jump-unread nav-dm-label"><%= t('nav.dm_new') %></span></a>
 </nav>
 <%# Een open tabblad met een oudere shell heeft de stylesheet nog niet geladen. %>
 <% if (fediverseCssFallback) { %>
   <link rel="stylesheet" href="/assets/css/fediverse-dashboard.css?v=<%= fediverseCssVersion %>">
 <% } %>
-<div class="fd-layout" data-fd-start="<%= firstSection %>"
+<div class="fd-layout"<% if (locals.hubChannel) { %> data-fd-hub<% } %> data-fd-start="<%= firstSection %>"
      data-live-view="fediverse-dashboard" data-live-site="<%= site?.slug || '' %>"
      data-live-revisions-url="<%= dashboardUrl %>/revisions">
   <aside id="connect" class="fd-network" tabindex="0" aria-label="Connect"<% if (firstSection !== 'connect') { %> data-fd-inactive<% } %>>
     <%- include('../partials/dashboard-contacts') %>
   </aside>
   <div class="fd-divider" data-fd-divider="left" role="separator" aria-orientation="vertical" aria-label="<%= t('tl.resize_connect') %>" aria-controls="connect krant" tabindex="0"></div>
-  <section id="krant" tabindex="0" aria-label="Krant"<% if (firstSection !== 'krant') { %> data-fd-inactive<% } %>><%- include('../pages/news') %></section>
+  <section id="krant" tabindex="0" aria-label="<%= t(locals.hubChannel ? 'tl.hub_title' : 'tl.tab_feed') %>"<% if (firstSection !== 'krant') { %> data-fd-inactive<% } %>><%- include(locals.hubChannel ? '../partials/dashboard-hub' : '../pages/news') %></section>
   <div class="fd-divider" data-fd-divider="right" role="separator" aria-orientation="vertical" aria-label="<%= t('tl.resize_messages') %>" aria-controls="krant berichten" tabindex="0"></div>
-  <aside id="berichten" tabindex="0" aria-labelledby="fd-message-title"<% if (firstSection !== 'berichten') { %> data-fd-inactive<% } %>>
-    <h2 id="fd-message-title"><%= t('msg.title') %></h2>
-    <% if(canMutate && !movedTo) { %>
-      <button type="button" class="btn fd-compose" data-msg-compose="<%= t('msg.compose_placeholder') %>" aria-haspopup="dialog" hidden>
-        <%= t('msg.compose_private') %>
-      </button>
-    <% } %>
-    <%- include('../partials/dashboard-messages') %>
+  <aside id="berichten" tabindex="0" aria-labelledby="<%= locals.hubChannel ? 'fd-hub-player-title' : 'fd-message-title' %>"<% if (firstSection !== 'berichten') { %> data-fd-inactive<% } %>>
+    <div class="fd-message-content">
+      <h2 id="fd-message-title"><%= t('msg.title') %></h2>
+      <% if(canMutate && !movedTo) { %>
+        <button type="button" class="btn fd-compose" data-msg-compose="<%= t('msg.compose_placeholder') %>" aria-haspopup="dialog" hidden>
+          <%= t('msg.compose_private') %>
+        </button>
+      <% } %>
+      <%- include('../partials/dashboard-messages') %>
+    </div>
+    <section id="fd-hub-player" aria-labelledby="fd-hub-player-title">
+      <h2 id="fd-hub-player-title"><%= t('tl.hub_player') %></h2>
+      <p data-hub-player-hint><%= t('tl.hub_choose_media') %></p>
+      <div data-hub-playing aria-live="polite"></div>
+      <div data-hub-screen></div>
+      <div class="fd-hub-transport" data-hub-transport hidden>
+        <button type="button" class="btn" data-hub-step="-1" aria-label="<%= t('tl.hub_previous') %>">←</button>
+        <button type="button" class="btn" data-hub-step="1" aria-label="<%= t('tl.hub_next') %>">→</button>
+      </div>
+    </section>
   </aside>
 </div>
 <dialog id="fd-lightbox" class="fd-lightbox" aria-label="<%= t('pedit.tb_image') %>">
