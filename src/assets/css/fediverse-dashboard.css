@@ -335,4 +335,18 @@ body:has(.nav-dm-indicator.is-unread) .fd-jumps[data-fd-hub] a[href="#berichten"
 .fd-hub-byline img { border-radius: 50%; object-fit: cover; }
 .fd-hub-byline time { margin-inline-start: auto; }
 .conn-hub-button[aria-current="true"] { border-color: var(--accent); }
-[data-hub-player-frame] iframe { display: block; inline-size: 100%; block-size: max(24rem, calc(100dvh - 13rem)); border: 0; }
+.fd-layout[data-fd-hub] > #berichten { padding: 0; scrollbar-gutter: auto; }
+[data-hub-player-frame] iframe { display: block; inline-size: 100%; block-size: 100%; border: 0; }
+#fd-hub-player, [data-hub-player-frame] { block-size: 100%; }
+@media (min-width: 1000px) {
+  .fd-layout[data-fd-hub] > #berichten { overflow: hidden; }
+}
+@media (width < 1000px) {
+  .fd-layout[data-fd-hub]:has(> #berichten:not([data-fd-inactive])) { padding-block: 0; }
+  .fd-layout[data-fd-hub] > #berichten { block-size: max(18rem, calc(100dvh - 45px - var(--ios-safe-top, 0px))); }
+}
+@media (width < 768px) {
+  .fd-layout[data-fd-hub] > #berichten {
+    block-size: max(18rem, calc(100dvh - 102px - var(--ios-safe-top, 0px) - env(safe-area-inset-bottom, 0px)));
+  }
+}

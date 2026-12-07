@@ -147,7 +147,11 @@ function wireHubPlayer(layout, nav, openPlayer) {
 
     const url = new URL(source);
     url.searchParams.set('parent', location.origin);
+    const theme = document.documentElement.dataset.theme ||
+      (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+    url.searchParams.set('theme', theme);
     frame = document.createElement('iframe');
+    frame.style.colorScheme = theme;
     frame.title = panel.querySelector('h2').textContent;
     frame.allow = 'autoplay; encrypted-media; fullscreen; picture-in-picture';
     frame.addEventListener('fd:hub-ready', () => { ready = true; send(); });
