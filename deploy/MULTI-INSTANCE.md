@@ -152,15 +152,16 @@ follows, and after the next update the site can 500 on pages whose template
 and route no longer match. Repair it once:
 
 ```bash
-sudo systemctl restart klonkt@<slug>                        # load the current code now
-sudo bash /opt/klonkt/scripts/klonkt-refresh-updater.sh     # fix the updater for good
+sudo bash /opt/klonkt/scripts/klonkt-refresh-updater.sh
+sudo klonkt-update
 ```
 
 The migration script does this by itself nowadays.
 
-That pulls the code once into `/opt/klonkt`, reinstalls dependencies only when
-`package-lock.json` changed, and restarts every instance it finds under
-`/var/lib/klonkt`. There is one copy of the code, so no instance can lag behind.
+That updates the shared checkout in `/opt/klonkt` and reconciles dependencies
+with its manifests and Node runtime before restarting the instances under
+`/var/lib/klonkt`. It also repairs dependencies if the code was already updated
+by hand.
 
 Watch one instance while it comes back:
 
