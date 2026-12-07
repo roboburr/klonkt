@@ -1,5 +1,5 @@
 <% if (!reports.length) { %><p class="pap-meta">No reports.</p><% } %>
-<ul class="pap-list">
+<ul class="pap-cards">
   <% for (const report of reports) { %>
     <%- include('pap-report', { report }) %>
   <% } %>

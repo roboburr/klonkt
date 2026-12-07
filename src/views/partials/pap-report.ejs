@@ -1,47 +1,72 @@
-<li id="report-<%= report.id %>">
-  <strong>Report · @<%= report.slug %></strong>
-  <span class="pap-meta"><%= formatDateTime(report.created_at) %> · <%= report.seen ? 'Reviewed' : 'Pending' %></span>
-  <p class="pap-meta">Reported by <%= report.actor_handle || report.actor_uri || 'unknown actor' %></p>
-  <% if (report.content) { %><p class="pap-report"><%= report.content %></p><% } %>
-  <% if (!report.targets.length) { %><p class="pap-meta">This report has no local post available for review.</p><% } %>
+<%#
+  Een melding als kaart, zoals een post in de Krant (shaer-j0yy): wie meldde en
+  wanneer bovenaan, de reden, en dan de gemelde post zelf als postkaart met de
+  moderatieknoppen eronder. De post staat open: wie modereert moet hem lezen, en
+  een inhoudswaarschuwing houdt het beeld nog steeds achter een sluier.
+-%>
+<% const reporter = report.actor_name || report.actor_handle || report.actor_uri || 'Unknown actor';
+   const reporterHandle = report.actor_name && report.actor_handle ? report.actor_handle : ''; %>
+<li id="report-<%= report.id %>" class="pap-card pap-report-card">
+  <header class="pap-card-head">
+    <span class="pap-avatar pap-avatar-report" aria-hidden="true"><% if (report.actor_icon) { %><img src="<%= avatar(report.actor_icon, 96) %>" alt="" loading="lazy"><% } else { %><%= reporter.replace(/^@/, '').charAt(0).toUpperCase() %><% } %></span>
+    <span class="pap-card-id">
+      <span><strong><%= reporter %></strong> reported <strong>@<%= report.slug %></strong></span>
+      <% if (reporterHandle) { %><span class="pap-meta"><%= reporterHandle %></span><% } %>
+    </span>
+    <span class="pap-card-side">
+      <span class="pap-badge<%= report.seen ? '' : ' is-open' %>"><%= report.seen ? 'Reviewed' : 'Pending' %></span>
+      <time class="pap-card-time" datetime="<%= report.created_at %>"><%= formatDateTime(report.created_at) %></time>
+    </span>
+  </header>
+  <% if (report.content) { %><p class="pap-reason"><%= report.content %></p><% } %>
+  <% if (!report.targets.length) { %><p class="pap-meta pap-card-note">This report has no local post available for review.</p><% } %>
   <% for (const { id, uri, post, actions, preview } of report.targets) { %>
-    <article class="pap-flagged-post">
-      <strong><%= post?.title || (post ? 'Reported post' : 'Deleted post') %></strong>
-      <% if (post?.status === 'moderated') { %><span class="pap-meta">Hidden</span><% } %>
-      <p class="pap-meta"><code><%= uri %></code></p>
+    <article class="pap-post<%= post?.status === 'moderated' ? ' is-hidden' : '' %><%= post ? '' : ' is-gone' %>">
+      <header class="pap-card-head">
+        <span class="pap-avatar" aria-hidden="true"><%= report.slug.charAt(0).toUpperCase() %></span>
+        <span class="pap-card-id">
+          <strong><%= post?.title || (post ? 'Reported post' : 'Deleted post') %></strong>
+          <span class="pap-meta">@<%= report.slug %><% if (post?.published_at) { %> · <time datetime="<%= post.published_at %>"><%= formatDateTime(post.published_at) %></time><% } %></span>
+        </span>
+        <% if (post?.status === 'moderated') { %><span class="pap-badge">Hidden</span><% } %>
+      </header>
       <% if (post) { %>
-        <details class="pap-preview">
-          <summary>View post<%= post.nsfw ? ' · ' + (post.content_warning || 'Sensitive content') : '' %></summary>
-          <div class="pap-preview-body"><%- include('note-body', { nb: preview }) %></div>
-        </details>
-        <% const actionUrl = '/admin/reports/' + report.id + '/posts/' + encodeURIComponent(id); %>
-        <% if (post.status === 'published') { %>
-          <form method="post" action="<%= actionUrl %>" class="pap-actions">
-            <input type="hidden" name="from" value="<%= returnView %>">
-            <label>Content warning <input name="warning" value="<%= post.content_warning || '' %>" maxlength="500" required></label>
-            <button class="btn" type="submit" name="action" value="warning">Apply warning</button>
-          </form>
-          <form method="post" action="<%= actionUrl %>" class="pap-actions">
-            <input type="hidden" name="from" value="<%= returnView %>">
-            <button class="btn" type="submit" name="action" value="hide">Hide post</button>
-          </form>
-        <% } %>
-        <details class="pap-delete">
-          <summary>Delete post</summary>
-          <form method="post" action="<%= actionUrl %>" class="pap-actions">
-            <input type="hidden" name="from" value="<%= returnView %>">
-            <label><input type="checkbox" name="confirm" value="1" required> Permanently delete this post</label>
-            <button class="btn" type="submit" name="action" value="delete">Delete permanently</button>
-          </form>
-        </details>
+        <div class="pap-post-body"><%- include('note-body', { nb: Object.assign({}, preview, { nsfw: post.nsfw, cw: post.content_warning }), wrapTimelineImages: true }) %></div>
       <% } %>
+      <code class="pap-post-uri"><%= uri %></code>
       <% if (actions.length) { %>
-        <p class="pap-meta"><%= { warning: 'Content warning applied', hide: 'Post hidden', delete: 'Post deleted' }[actions[0].action] %> by <%= actions[0].username || 'a former moderator' %> · <%= formatDateTime(actions[0].created_at) %></p>
+        <p class="pap-post-history"><%= { warning: 'Content warning applied', hide: 'Post hidden', delete: 'Post deleted' }[actions[0].action] %> by <%= actions[0].username || 'a former moderator' %> · <%= formatDateTime(actions[0].created_at) %></p>
+      <% } %>
+      <% if (post) { %>
+        <% const actionUrl = '/admin/reports/' + report.id + '/posts/' + encodeURIComponent(id); %>
+        <div class="pap-post-tools">
+          <% if (post.status === 'published') { %>
+            <form method="post" action="<%= actionUrl %>">
+              <input type="hidden" name="from" value="<%= returnView %>">
+              <input name="warning" value="<%= post.content_warning || '' %>" maxlength="500" required aria-label="Content warning" placeholder="Content warning">
+              <button class="btn" type="submit" name="action" value="warning">Apply warning</button>
+            </form>
+            <form method="post" action="<%= actionUrl %>">
+              <input type="hidden" name="from" value="<%= returnView %>">
+              <button class="btn" type="submit" name="action" value="hide">Hide post</button>
+            </form>
+          <% } %>
+          <details class="pap-delete">
+            <summary class="btn">Delete post</summary>
+            <form method="post" action="<%= actionUrl %>">
+              <input type="hidden" name="from" value="<%= returnView %>">
+              <label><input type="checkbox" name="confirm" value="1" required> Permanently delete this post</label>
+              <button class="btn pap-danger" type="submit" name="action" value="delete">Delete permanently</button>
+            </form>
+          </details>
+        </div>
       <% } %>
     </article>
   <% } %>
-  <form method="post" action="/admin/reports/<%= report.id %>/review" class="pap-actions">
-    <input type="hidden" name="from" value="<%= returnView %>">
-    <button type="submit" class="btn" name="seen" value="<%= report.seen ? 0 : 1 %>"><%= report.seen ? 'Reopen' : 'Mark reviewed' %></button>
-  </form>
+  <footer class="pap-card-foot">
+    <form method="post" action="/admin/reports/<%= report.id %>/review">
+      <input type="hidden" name="from" value="<%= returnView %>">
+      <button type="submit" class="btn<%= report.seen ? '' : ' btn-primary' %>" name="seen" value="<%= report.seen ? 0 : 1 %>"><%= report.seen ? 'Reopen' : 'Mark reviewed' %></button>
+    </form>
+  </footer>
 </li>

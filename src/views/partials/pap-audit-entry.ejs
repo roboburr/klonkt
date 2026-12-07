@@ -1,12 +1,20 @@
-<li>
-  <strong><%= auditActionLabels[entry.action] || entry.action %></strong>
-  <span class="pap-meta">· By <%= entry.actor_name || entry.actor_id %> · <time datetime="<%= entry.created_at %>"><%= formatDateTime(entry.created_at) %></time></span>
-  <p class="pap-meta">
-    <% if (entry.report_id) { %>
-      <a href="/admin/reports#report-<%= entry.report_id %>">Report #<%= entry.report_id %></a> · @<%= entry.target_name %>
-      <% if (entry.action.startsWith('moderation.post.')) { %> · Post <code><%= entry.target_id %></code><% } %>
-    <% } else { %>
-      @<%= entry.target_name %>
-    <% } %>
-  </p>
+<%# Een auditregel als kleine kaart (shaer-j0yy): wie, wat, op wie, en wanneer. %>
+<% const who = entry.actor_name || entry.actor_id;
+   const kind = entry.action.startsWith('moderation.') ? 'moderation' : 'account'; %>
+<li class="pap-card pap-audit-card is-<%= kind %>">
+  <div class="pap-card-head">
+    <span class="pap-avatar" aria-hidden="true"><%= String(who).charAt(0).toUpperCase() %></span>
+    <span class="pap-card-id">
+      <span><strong><%= auditActionLabels[entry.action] || entry.action %></strong> <span class="pap-meta">· By <%= who %></span></span>
+      <span class="pap-meta">
+        <% if (entry.report_id) { %>
+          <a href="/admin/reports#report-<%= entry.report_id %>">Report #<%= entry.report_id %></a> · @<%= entry.target_name %>
+          <% if (entry.action.startsWith('moderation.post.')) { %> · Post <code><%= entry.target_id %></code><% } %>
+        <% } else { %>
+          @<%= entry.target_name %>
+        <% } %>
+      </span>
+    </span>
+    <time class="pap-card-time" datetime="<%= entry.created_at %>"><%= formatDateTime(entry.created_at) %></time>
+  </div>
 </li>

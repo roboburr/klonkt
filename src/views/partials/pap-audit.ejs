@@ -9,7 +9,7 @@
   <button type="submit" class="btn">Filter</button>
 </form>
 <% if (!auditEntries.length) { %><p class="pap-meta">No audit entries to show.</p><% } %>
-<ol class="pap-list">
+<ol class="pap-cards">
   <% for (const entry of auditEntries) { %>
     <%- include('pap-audit-entry', { entry }) %>
   <% } %>

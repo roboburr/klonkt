@@ -34,7 +34,7 @@ export function readPapActivity(account, before = '') {
   )
   SELECT p.kind, p.id, p.epoch, coalesce(a.created_at, r.created_at) AS created_at,
     a.actor_id, a.actor_name, a.action, a.target_name, a.target_id, a.report_id,
-    r.slug, r.content, r.seen, r.actor_handle, r.actor_uri, r.objects
+    r.slug, r.content, r.seen, r.actor_name, r.actor_handle, r.actor_uri, r.actor_icon, r.objects
     FROM page p LEFT JOIN pap_audit_events a ON p.kind = 1 AND a.id = p.id
     LEFT JOIN ap_reports r ON p.kind = 0 AND r.id = p.id
     ORDER BY p.epoch DESC, p.kind DESC, p.id DESC`).all({
