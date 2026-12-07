@@ -115,7 +115,7 @@ export {
 // Stap 9 (shaer-drc): de inbox woont in ap-inbox.js. De schakelkast krijgt
 // onderaan zijn vierendertig werktuigen via wireInbox.
 import { handleInbox, plainModerationReason, storeModerationReport, wireInbox } from './ap-inbox.js';
-import { parseEmojiStory } from './emoji-story.js';
+import { normalizeEmojiStory, parseEmojiStory } from './emoji-story.js';
 export { handleInbox };
 // Stap 10 (shaer-drc): de Cirkel woont in ap-cirkel.js. Geen wire: hij leest
 // alleen db.
@@ -577,6 +577,13 @@ function mixtapeAttachment(base, site, post) {
 }
 
 // A single post as an AS2 Note (the object), and as a Create activity (for outbox/delivery).
+/** De bron van een Emoji Story op een antwoord, met een absolute render. */
+function replyStoryProps(base, row) {
+  const story = parseEmojiStory(row.emoji_story_json);
+  if (!story) return {};
+  return { 'shaer:emojiStory': story.render ? { ...story, render: base + story.render } : story };
+}
+
 export function buildNote(base, site, post, opts = {}) {
   const id = noteId(base, post.id);
   // Replies are Notes too. buildNote is the single entry point for ALL Notes; a reply is
@@ -634,6 +641,8 @@ export function buildNote(base, site, post, opts = {}) {
       ...Guardianship.awayProps(post),
       // FEP-633c §2.2: object hint that the author is a ward.
       ...Guardianship.hasGuardiansProps(site.slug),
+      // De bron van een Emoji Story als antwoord (shaer-v3pc), zoals op een post.
+      ...replyStoryProps(base, post),
       tag: [
         ...mentionTags(post.content),
         ...hashtagTags(base, post.content),
@@ -1962,7 +1971,14 @@ export function getInteractions(postId, base, site) {
     nodes.push({
       noteId: baseClean ? `${baseClean}/ap/notes/${o.id}` : o.id, parent: o.in_reply_to || null,
       mine: true, outboxId: o.id, content: stripLeadingMentions(o.content), created_at: o.created_at,
-      media: (() => { try { return o.attachments ? JSON.parse(o.attachments) : []; } catch { return []; } })(),
+      // De PNG van een Emoji Story blijft van de webpagina af (shaer-v3pc):
+      // daar staat de tabel al, net als op een post.
+      media: (() => {
+        let m = [];
+        try { m = o.attachments ? JSON.parse(o.attachments) : []; } catch { return []; }
+        const st = parseEmojiStory(o.emoji_story_json);
+        return st && st.render ? m.filter((a) => a && a.url !== st.render) : m;
+      })(),
       actor_name: siteName, actor_handle: siteHandle, actor_url: siteUrl, actor_icon: siteIcon,
       children: [],
     });
@@ -2671,7 +2687,7 @@ export function proposeGate(site, wardUri, feature, allow) {
   return { status: 200, ok: true, allow, state: 'open', offerId, ...(progress || { federated: true }) };
 }
 
-export async function deliverReply(site, { postId, postSlug, parent, text, html, language, attachments, mentions, visibility }) {
+export async function deliverReply(site, { postId, postSlug, parent, text, html, language, attachments, mentions, visibility, emojiStory }) {
   const _mv = movedRefusal(site, 'reply'); if (_mv) return _mv;
   const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
   // Rich replies: `html` is the reply editor's HTML (sanitized here); `text` is
@@ -2767,6 +2783,11 @@ export async function deliverReply(site, { postId, postSlug, parent, text, html,
   // Followers-only reply (shaer detail-view): mark the row so buildNote drops
   // Public from cc. Default (undefined/'public'/'quiet') stays quiet-public.
   if (visibility === 'friends') { try { db.prepare('UPDATE ap_outbox SET visibility = ? WHERE id = ?').run('friends', id); } catch { /* ignore */ } }
+  // Een Emoji Story als antwoord (shaer-v3pc): de bron gaat mee, net als op
+  // een post. Een render die niet tussen de eigen bijlagen zit wijst nergens heen.
+  const story = normalizeEmojiStory(emojiStory);
+  if (story && story.render && !media.some((a) => a.url === story.render)) delete story.render;
+  if (story) { try { db.prepare('UPDATE ap_outbox SET emoji_story_json = ? WHERE id = ?').run(JSON.stringify(story), id); } catch { /* column via ensureColumn */ } }
   const row = iStmts().getO.get(id);
   const note = buildReplyNote(base, site, row);
   const create = {
@@ -3220,11 +3241,31 @@ export async function deliverOutboxUpdate(site, outboxId, newText, opts = {}) {
     mres = await resolveMentionsInText(base, escHtml(text).replace(/\r?\n/g, '<br>'));
     content = `<p>${mention}${linkUrls(linkHashtags(base, mres.html))}</p>`;
   }
-  // Language may be updated with the edit; attachments always survive untouched.
+  // Language may be updated with the edit. Attachments survive untouched,
+  // unless the edit brings its own (shaer-v3pc: a re-drawn Emoji Story has a
+  // new PNG): then the same rule as deliverReply, own /media only, max 4.
   const newLang = /^[a-z]{2,3}(-[A-Za-z0-9-]+)?$/.test(String(opts.language || '')) ? opts.language : null;
-  const saved = db.prepare('UPDATE ap_outbox SET content = ?, language = COALESCE(?, language) WHERE id = ? AND site_slug = ? RETURNING *')
+  let saved = db.prepare('UPDATE ap_outbox SET content = ?, language = COALESCE(?, language) WHERE id = ? AND site_slug = ? RETURNING *')
     .get(content, newLang, outboxId, site.slug);
   if (!saved) return false;
+  if (Array.isArray(opts.attachments)) {
+    const media = opts.attachments
+      .filter((a) => a && typeof a.url === 'string' && /^\/media\/[\w./-]+$/.test(a.url)
+        && /^(image|audio|video)\//.test(String(a.mediaType || '')))
+      .slice(0, 4)
+      .map((a) => ({ url: a.url, mediaType: String(a.mediaType), name: String(a.name || '').slice(0, 120) }));
+    saved = db.prepare('UPDATE ap_outbox SET attachments = ? WHERE id = ? RETURNING *')
+      .get(media.length ? JSON.stringify(media) : null, outboxId) || saved;
+  }
+  // De bron van een Emoji Story: `undefined` laat hem staan, null haalt hem weg.
+  if (opts.emojiStory !== undefined) {
+    const story = normalizeEmojiStory(opts.emojiStory);
+    let media = [];
+    try { media = saved.attachments ? JSON.parse(saved.attachments) : []; } catch { /* geen media */ }
+    if (story && story.render && !media.some((a) => a && a.url === story.render)) delete story.render;
+    saved = db.prepare('UPDATE ap_outbox SET emoji_story_json = ? WHERE id = ? RETURNING *')
+      .get(story ? JSON.stringify(story) : null, outboxId) || saved;
+  }
   const note = buildReplyNote(base, site, saved);
   const direct = saved.visibility === 'direct';
   if (direct && (!Array.isArray(note.to) || !note.to.length)) note.to = row.to_actor ? [row.to_actor] : [];
@@ -4867,6 +4908,7 @@ wireC2S({
   followActor, unfollowActor, blockTarget, unblock, deliverDelete,
   deliverOutboxDelete, bakePostContent, bakePostContentWithMentions,
   deliverCreate, decideOwnerFollowRequest, retractFollowRequest, reportPost,
+  deliverUpdate, deliverOutboxUpdate,
 });
 // En de tijdlijn-leeskant zijn ene werktuig (stap 5): liked/boosted komen
 // sinds stap 6 uit ap-reactions, maar de koppeling blijft HIER lopen -- twee

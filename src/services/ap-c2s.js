@@ -35,13 +35,15 @@ let proposeGate, deriveHandle, resolveRemoteNote, deliverReply, markRead,
   postIdFromNoteUrl, sendInteraction, setReaction, gateOutgoingFollow,
   followActor, unfollowActor, blockTarget, unblock, deliverDelete,
   deliverOutboxDelete, bakePostContent, bakePostContentWithMentions,
-  deliverCreate, decideOwnerFollowRequest, retractFollowRequest, reportPost;
+  deliverCreate, decideOwnerFollowRequest, retractFollowRequest, reportPost,
+  deliverUpdate, deliverOutboxUpdate;
 export function wireC2S(deps) {
   ({ proposeGate, deriveHandle, resolveRemoteNote, deliverReply, markRead,
     postIdFromNoteUrl, sendInteraction, setReaction, gateOutgoingFollow,
     followActor, unfollowActor, blockTarget, unblock, deliverDelete,
     deliverOutboxDelete, bakePostContent, bakePostContentWithMentions,
-    deliverCreate, decideOwnerFollowRequest, retractFollowRequest, reportPost } = deps);
+    deliverCreate, decideOwnerFollowRequest, retractFollowRequest, reportPost,
+    deliverUpdate, deliverOutboxUpdate } = deps);
 }
 
 // ── ActivityPub Client-to-Server: ingest an activity POSTed to the outbox ──
@@ -52,7 +54,7 @@ export function wireC2S(deps) {
 const c2sIdOf = (x) => (typeof x === 'string' ? x : (x && (x.id || x.href))) || null;
 
 import { canFederate, papSiteSuspended } from './PapAccounts.js';
-import { normalizeEmojiStory } from './emoji-story.js';
+import { normalizeEmojiStory, parseEmojiStory } from './emoji-story.js';
 
 export async function ingestOutboxActivity(site, user, activity) {
   const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
@@ -285,6 +287,8 @@ export async function ingestOutboxActivity(site, user, activity) {
             html: object.content || null, attachments: atts,
             language: object.language || null, visibility: c2sVisibility(object),
             mentions: mentions.length ? mentions : undefined,
+            // Een Emoji Story als antwoord (shaer-v3pc): de bron reist mee.
+            emojiStory: storyFrom(base, object),
           });
           if (!r || !r.id) return { status: 502, error: 'reply_failed' };
           return { status: 201, id: r.id, url: `${base}/ap/notes/${r.id}` };
@@ -428,8 +432,30 @@ export async function ingestOutboxActivity(site, user, activity) {
         }
         return { status: 404, error: 'not_your_note' };
       }
-      // Update of arbitrary objects needs the post-edit pipeline; tracked
-      // separately (klonkt-demo-c2s-del). Reject clearly rather than half-doing it.
+      // Bewerk je EIGEN note (shaer-v3pc: een Emoji Story opnieuw tekenen).
+      // Zelfde reikwijdte als Delete: de posts van dit account en zijn
+      // uitgaande antwoorden. Wat de Update niet noemt blijft staan; wat hij
+      // noemt vervangt het oude. Zichtbaarheid verandert niet: wie de post al
+      // had, krijgt de bewerking, en niemand anders.
+      case 'Update': {
+        if (!object || typeof object !== 'object') return { status: 400, error: 'missing_object' };
+        const targetUri = c2sIdOf(object);
+        const pid = targetUri ? postIdFromNoteUrl(targetUri, base) : null;
+        if (!pid) return { status: 404, error: 'not_your_note' };
+        const post = db.prepare('SELECT * FROM posts WHERE id = ?').get(pid);
+        if (post) {
+          if (post.site_id !== site.id) return { status: 403, error: 'not_your_note' };
+          return await c2sUpdatePost(base, site, user, post, object);
+        }
+        const plain = (object.source && object.source.content) || HtmlSanitizerService.toPlainText(object.content || '');
+        const ok = await deliverOutboxUpdate(site, pid, plain, {
+          html: object.content || null,
+          language: object.language || null,
+          attachments: Array.isArray(object.attachment) ? localMedia(base, object.attachment) : undefined,
+          emojiStory: 'shaer:emojiStory' in object ? storyFrom(base, object) : undefined,
+        });
+        return ok ? { status: 200, url: targetUri } : { status: 404, error: 'not_your_note' };
+      }
       default:
         return { status: 400, error: 'unsupported_type', detail: String(type || 'none') };
     }
@@ -439,14 +465,35 @@ export async function ingestOutboxActivity(site, user, activity) {
   }
 }
 
-// Create a top-level microblog post from a C2S Note and federate it. Minimal
-// sibling of the /posts/create route: sanitized HTML content, no title/cover.
-async function c2sCreatePost(base, site, user, object) {
-  const html = HtmlSanitizerService.sanitize(object.content || (object.source && object.source.content) || '');
-  // Media on a top-level post (shaer-j3uh/-oqxk/-df3i): same rules as
-  // deliverReply — only our OWN uploads, image/audio/video, max 4. They used
-  // to be silently dropped here, so a photo post from the app arrived naked.
-  const media = (Array.isArray(object.attachment) ? object.attachment : [])
+// Wat een client als bijlage meestuurt, als eigen /media-paden: onze eigen
+// absolute URL's worden relatief, zodat dezelfde controle als bij een
+// antwoord geldt.
+function localMedia(base, list) {
+  const re = new RegExp('^' + base.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  return (Array.isArray(list) ? list : [])
+    .map((a) => (a && typeof a === 'object' ? {
+      url: String(a.url || '').replace(re, ''),
+      mediaType: String(a.mediaType || ''),
+      name: String(a.name || '').slice(0, 120),
+    } : null))
+    .filter(Boolean);
+}
+
+// De bron van een Emoji Story uit een note, met een eigen absolute render
+// teruggebracht tot zijn pad (Shaer stuurt terug wat het las).
+function storyFrom(base, object) {
+  const raw = object && object['shaer:emojiStory'];
+  if (!raw || typeof raw !== 'object') return null;
+  const render = typeof raw.render === 'string' && base && raw.render.startsWith(base + '/')
+    ? raw.render.slice(base.length) : raw.render;
+  return normalizeEmojiStory({ ...raw, render });
+}
+
+// Media on a top-level post (shaer-j3uh/-oqxk/-df3i): same rules as
+// deliverReply — only our OWN uploads, image/audio/video, max 4. They used
+// to be silently dropped here, so a photo post from the app arrived naked.
+function c2sMedia(list) {
+  return (Array.isArray(list) ? list : [])
     .filter((a) => a && typeof a.url === 'string' && /^\/media\/[\w./-]+$/.test(a.url)
       && /^(image|audio|video)\//.test(String(a.mediaType || '')))
     .slice(0, 4)
@@ -467,12 +514,15 @@ async function c2sCreatePost(base, site, user, object) {
       }
       return entry;
     });
-  if (!html.trim() && !media.length) return { status: 400, error: 'empty_note' };
+}
+
+// De Emoji Story en de media-tags voor de webpagina, uit de bijlagen van een post.
+function c2sStoryAndMedia(normalized, media) {
   // Een Emoji Story (shaer-4tnc.3): de bron gaat mee de kolom in, en zijn PNG
   // blijft van de webpagina af -- daar staat de tabel al. Hij federeert wel,
   // via c2s_attachments, want elders is de PNG het enige dat overkomt.
   // Een render die niet tussen de eigen bijlagen zit, wijst nergens heen.
-  const story = normalizeEmojiStory(object['shaer:emojiStory']);
+  const story = normalized ? { ...normalized } : null;
   if (story && story.render && !media.some((a) => a.url === story.render)) delete story.render;
   const webMedia = story && story.render ? media.filter((a) => a.url !== story.render) : media;
   // The web reads the post's content, so the media goes IN it (we build these
@@ -488,6 +538,16 @@ async function c2sCreatePost(base, site, user, object) {
     const poster = a.poster ? ` poster="${a.poster}"` : '';
     return `<p><video controls playsinline preload="metadata"${poster} src="${a.url}"></video></p>`;
   }).join('');
+  return { story, mediaHtml };
+}
+
+// Create a top-level microblog post from a C2S Note and federate it. Minimal
+// sibling of the /posts/create route: sanitized HTML content, no title/cover.
+async function c2sCreatePost(base, site, user, object) {
+  const html = HtmlSanitizerService.sanitize(object.content || (object.source && object.source.content) || '');
+  const media = c2sMedia(object.attachment);
+  if (!html.trim() && !media.length) return { status: 400, error: 'empty_note' };
+  const { story, mediaHtml } = c2sStoryAndMedia(storyFrom(base, object), media);
   // De titel (shaer-uply): AS2 zet hem in `name`, en die werd hier nooit
   // gelezen -- een client kon hem zetten en hij verdween geruisloos, het
   // slechtste van de drie mogelijke gedragingen. Platte tekst, want dat is wat
@@ -542,4 +602,43 @@ async function c2sCreatePost(base, site, user, object) {
     deliverCreate(site, { id: postId, slug, title, content: html + mediaHtml, published_at: now, created_at: now, fan_only: fanOnly, ap_visibility: vis, tags: tags.length ? JSON.stringify(tags) : null, c2s_attachments: media.length ? JSON.stringify(media) : null, emoji_story_json: story ? JSON.stringify(story) : null }).catch(() => { /* best-effort */ });
   }
   return { status: 201, id: postId, url: `${base}/ap/notes/${postId}` };
+}
+
+// Bewerk een eigen post uit een C2S Update (shaer-v3pc). Het broertje van
+// c2sCreatePost: dezelfde regels voor de tekst, de media en de Emoji Story,
+// en wat de Update niet noemt blijft staan. De zichtbaarheid, de titel en de
+// tags blijven wat ze waren -- bewerken is de inhoud, niet het publiek.
+async function c2sUpdatePost(base, site, user, post, object) {
+  // Een post van het web met media IN de tekst (en niet in c2s_attachments)
+  // zou zijn plaatjes kwijtraken: de webeditor is daar de plek voor.
+  if (!post.c2s_attachments && /<(img|video|audio)\b/i.test(String(post.content || ''))) {
+    return { status: 409, error: 'edit_on_web' };
+  }
+  const html = HtmlSanitizerService.sanitize(object.content || (object.source && object.source.content) || '');
+  let oud = [];
+  try { oud = post.c2s_attachments ? JSON.parse(post.c2s_attachments) : []; } catch { /* geen media */ }
+  const media = Array.isArray(object.attachment) ? c2sMedia(localMedia(base, object.attachment)) : oud;
+  if (!html.trim() && !media.length) return { status: 400, error: 'empty_note' };
+  const bron = 'shaer:emojiStory' in object ? storyFrom(base, object) : parseEmojiStory(post.emoji_story_json);
+  const { story, mediaHtml } = c2sStoryAndMedia(bron, media);
+  const language = /^[a-z]{2,3}(-[A-Za-z0-9-]+)?$/.test(String(object.language || '')) ? object.language : post.language;
+  const content = html + mediaHtml;
+  const now = new Date().toISOString();
+  db.prepare('UPDATE posts SET content = ?, language = ?, c2s_attachments = ?, emoji_story_json = ?, updated_at = ? WHERE id = ?')
+    .run(content, language, media.length ? JSON.stringify(media) : null, story ? JSON.stringify(story) : null, now, post.id);
+  try { db.prepare('UPDATE posts SET content_rendered = ? WHERE id = ?').run(bakePostContent(content), post.id); } catch { /* render fallback covers it */ }
+  bakePostContentWithMentions(content).then((h) => { try { db.prepare('UPDATE posts SET content_rendered = ? WHERE id = ?').run(h, post.id); } catch { /* keep sync bake */ } }).catch(() => {});
+  try {
+    db.prepare('DELETE FROM posts_fts WHERE post_id = ?').run(post.id);
+    if (post.status === 'published') {
+      db.prepare('INSERT INTO posts_fts(content, title, author, post_id) VALUES (?,?,?,?)')
+        .run(HtmlSanitizerService.toPlainText(html), post.title || '', user.username || '', post.id);
+    }
+  } catch { /* FTS non-fatal */ }
+  // Wie de post al had, krijgt de bewerking: dezelfde Update als na de webeditor.
+  if (post.status === 'published' && post.ap_visibility !== 'direct') {
+    const fresh = db.prepare('SELECT * FROM posts WHERE id = ?').get(post.id);
+    deliverUpdate(site, fresh).catch(() => { /* best-effort */ });
+  }
+  return { status: 200, id: post.id, url: `${base}/ap/notes/${post.id}` };
 }

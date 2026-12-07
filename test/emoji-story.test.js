@@ -101,3 +101,105 @@ test('een gewone post heeft geen bron, en de Note ook niet', async () => {
   assert.equal(post.emoji_story_json, null);
   assert.equal(AP.buildNote('https://test.example', site, post)['shaer:emojiStory'], undefined);
 });
+
+// ── Bewerken en dupliceren (shaer-v3pc) ──────────────────────────────
+// Lang drukken op een story in Shaer: Edit wordt een C2S Update van de eigen
+// note, Duplicate & edit een antwoord met een eigen bron onder het origineel.
+
+const PNG2 = '/media/reply-media/verhaal-2.png';
+const NIEUW = { v: 1, cols: 25, rows: 25, render: 'https://test.example' + PNG2, cells: [{ r: 3, c: 3, e: '🦊', b: 'Hé!' }] };
+const TABEL2 = '<table class="emoji-story"><tbody><tr><td>🦊<sup class="emoji-story-bubble">💭 Hé!</sup></td></tr></tbody></table>';
+const bewerk = (id, extra = {}) => AP.ingestOutboxActivity(site, user, {
+  type: 'Update',
+  object: {
+    id: `https://test.example/ap/notes/${id}`, type: 'Note', content: TABEL2,
+    source: { content: '🦊 💭 Hé!', mediaType: 'text/plain' },
+    attachment: [{ type: 'Image', url: 'https://test.example' + PNG2, mediaType: 'image/png', name: 'Emoji story: 🦊 💭 Hé!' }],
+    'shaer:emojiStory': NIEUW,
+    ...extra,
+  },
+});
+
+test('Edit: een eigen story-post krijgt een nieuwe bron, tabel en PNG', async () => {
+  const r = await maak(VERHAAL);
+  const u = await bewerk(r.id, { language: 'en' });
+  assert.equal(u.status, 200);
+  const post = db.prepare('SELECT * FROM posts WHERE id = ?').get(r.id);
+  assert.match(post.content, /🦊/);
+  assert.ok(!post.content.includes('🐶'), 'de oude tabel is weg');
+  assert.ok(!post.content.includes('verhaal-2.png'), 'de nieuwe PNG staat ook niet op het web');
+  const bron = JSON.parse(post.emoji_story_json);
+  assert.deepEqual(bron.cells.map((c) => c.e), ['🦊']);
+  assert.equal(bron.render, PNG2, 'de absolute render terug naar zijn pad');
+  assert.deepEqual(JSON.parse(post.c2s_attachments).map((a) => a.url), [PNG2], 'de oude PNG is geen bijlage meer');
+  assert.equal(post.language, 'en');
+  assert.equal(post.ap_visibility, 'quiet', 'het publiek blijft wat het was');
+});
+
+test('Edit: wat de Update niet noemt, blijft staan', async () => {
+  const r = await maak(VERHAAL);
+  const u = await AP.ingestOutboxActivity(site, user, {
+    type: 'Update', object: { id: `https://test.example/ap/notes/${r.id}`, type: 'Note', content: TABEL },
+  });
+  assert.equal(u.status, 200);
+  const post = db.prepare('SELECT * FROM posts WHERE id = ?').get(r.id);
+  assert.equal(JSON.parse(post.emoji_story_json).render, PNG, 'de bron blijft');
+  assert.deepEqual(JSON.parse(post.c2s_attachments).map((a) => a.url), [PNG], 'en de PNG ook');
+});
+
+test('Edit: andermans post of een onbekende note niet', async () => {
+  db.prepare('INSERT INTO sites (id, slug, title, owner_id) VALUES (?,?,?,?)').run('s2', 'ander', 'ander', 'u1');
+  const ander = db.prepare('SELECT * FROM sites WHERE slug = ?').get('ander');
+  const r = await maak(VERHAAL);
+  const u = await AP.ingestOutboxActivity(ander, user, {
+    type: 'Update', object: { id: `https://test.example/ap/notes/${r.id}`, type: 'Note', content: TABEL2 },
+  });
+  assert.equal(u.status, 403);
+  const v = await AP.ingestOutboxActivity(site, user, {
+    type: 'Update', object: { id: 'https://test.example/ap/notes/bestaat-niet', type: 'Note', content: TABEL2 },
+  });
+  assert.equal(v.status, 404);
+});
+
+test('Edit: een webpost met media in de tekst blijft voor de webeditor', async () => {
+  db.prepare("INSERT INTO posts (id, site_id, slug, author_id, title, content, status, type) VALUES ('w1','s1','w-1','u1','','<p>x</p><p><img src=\"/media/a.png\"></p>','published','post')").run();
+  const u = await AP.ingestOutboxActivity(site, user, {
+    type: 'Update', object: { id: 'https://test.example/ap/notes/w1', type: 'Note', content: '<p>y</p>' },
+  });
+  assert.equal(u.status, 409);
+  assert.match(db.prepare("SELECT content FROM posts WHERE id = 'w1'").get().content, /a\.png/);
+});
+
+test('Duplicate & edit: een story als antwoord houdt zijn bron, en is zelf te bewerken', async () => {
+  const r = await maak(VERHAAL);
+  const a = await AP.ingestOutboxActivity(site, user, {
+    type: 'Create',
+    object: {
+      type: 'Note', content: TABEL2, inReplyTo: `https://test.example/ap/notes/${r.id}`,
+      source: { content: '🦊 💭 Hé!', mediaType: 'text/plain' },
+      to: ['https://test.example/ap/users/kid/followers'],
+      cc: ['https://www.w3.org/ns/activitystreams#Public'],
+      attachment: [{ type: 'Image', url: PNG2, mediaType: 'image/png', name: 'Emoji story: 🦊' }],
+      'shaer:emojiStory': { ...NIEUW, render: PNG2 },
+    },
+  });
+  assert.equal(a.status, 201, JSON.stringify(a));
+  const row = db.prepare('SELECT * FROM ap_outbox WHERE id = ?').get(a.id);
+  assert.equal(JSON.parse(row.emoji_story_json).render, PNG2);
+  const note = AP.buildReplyNote('https://test.example', site, row);
+  assert.equal(note['shaer:emojiStory'].render, 'https://test.example' + PNG2, 'de bron reist mee op het antwoord');
+  const draad = AP.getInteractions(r.id, 'https://test.example', site);
+  const knoop = JSON.stringify(draad);
+  assert.ok(!knoop.includes('verhaal-2.png'), 'de PNG staat niet onder de tabel op de postpagina');
+
+  const PNG3 = '/media/reply-media/verhaal-3.png';
+  const u = await bewerk(a.id, {
+    attachment: [{ type: 'Image', url: 'https://test.example' + PNG3, mediaType: 'image/png', name: 'Emoji story: 🦊🦊' }],
+    'shaer:emojiStory': { ...NIEUW, render: 'https://test.example' + PNG3, cells: [{ r: 3, c: 3, e: '🦊' }, { r: 3, c: 4, e: '🦊' }] },
+  });
+  assert.equal(u.status, 200, JSON.stringify(u));
+  const na = db.prepare('SELECT * FROM ap_outbox WHERE id = ?').get(a.id);
+  assert.equal(JSON.parse(na.emoji_story_json).cells.length, 2);
+  assert.equal(JSON.parse(na.emoji_story_json).render, PNG3);
+  assert.deepEqual(JSON.parse(na.attachments).map((x) => x.url), [PNG3]);
+});

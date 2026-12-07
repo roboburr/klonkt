@@ -1113,6 +1113,7 @@ export function initializeDatabase() {
     }
   }
   ensureColumn('posts', 'emoji_story_json', 'TEXT'); // de bron van een Emoji Story (shaer-4tnc.3); zie services/emoji-story.js
+  ensureColumn('ap_outbox', 'emoji_story_json', 'TEXT'); // dezelfde bron op een antwoord (shaer-v3pc): een gedupliceerde story is er een
   ensureColumn('posts', 'c2s_attachments', 'TEXT'); // media a C2S Note carried (JSON [{url,mediaType,name}]); buildNote federates them
   // 30-7: C2S posts briefly got their content media copied onto the cover,
   // which showed the same video twice on the post page. Clear the covers that
