@@ -203,3 +203,18 @@ test('Duplicate & edit: een story als antwoord houdt zijn bron, en is zelf te be
   assert.equal(JSON.parse(na.emoji_story_json).render, PNG3);
   assert.deepEqual(JSON.parse(na.attachments).map((x) => x.url), [PNG3]);
 });
+
+// ── De lezer (shaer-jm60) ─────────────────────────────────────────────
+// Een draadje in Shaer komt via /thread en /object, en readerNote liet de bron
+// daar vallen: een story-antwoord stond er als platte regel emoji.
+
+test('de lezer krijgt de bron mee, met een absolute render', async () => {
+  const r = await maak(VERHAAL);
+  const { note } = await AP.getObject('kid', `https://test.example/ap/notes/${r.id}`);
+  assert.ok(note, 'de eigen note is te vinden');
+  const s = note['shaer:emojiStory'];
+  assert.ok(s, 'de bron reist mee');
+  assert.deepEqual(s.cells.map((c) => c.e), ['🐶', '🐱']);
+  assert.equal(s.render, 'https://test.example' + PNG);
+});
+

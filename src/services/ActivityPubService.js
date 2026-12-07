@@ -2903,6 +2903,16 @@ function collectionItems(coll) {
   return Array.isArray(arr) ? arr : [];
 }
 
+/** De Emoji Story-bron van een vreemde note, geschoond; de render alleen als http(s). */
+function storySource(o) {
+  const raw = o && o['shaer:emojiStory'];
+  if (!raw || typeof raw !== 'object') return {};
+  const story = normalizeEmojiStory({ ...raw, render: undefined });
+  if (!story) return {};
+  const render = safeUrl(typeof raw.render === 'string' ? raw.render : '');
+  return { 'shaer:emojiStory': render ? { ...story, render } : story };
+}
+
 /**
  * Eén vreemde note in de vorm die de C2S-lezer krijgt: geschoonde HTML, de
  * byline ingesloten in attributedTo, alleen emoji-tags. Gedeeld door de thread
@@ -2923,6 +2933,10 @@ function readerNote(o, actorUri, authorDoc, parentFallback = null) {
     content: HtmlSanitizerService.sanitize(String(o.content || '').slice(0, 50_000)),
     url: safeUrl(typeof o.url === 'string' ? o.url : (o.url && o.url.href)) || undefined,
     published: typeof o.published === 'string' ? o.published : undefined,
+    // De bron van een Emoji Story reist mee de lezer in (shaer-jm60): zonder
+    // tekende Shaer een story-antwoord in een draadje als platte regel emoji,
+    // zonder lang-drukmenu. De render alleen als http(s)-adres.
+    ...storySource(o),
     sensitive: !!o.sensitive,
     summary: (contentWarning(o) || '').slice(0, 500) || undefined,
     attachment: (() => {
