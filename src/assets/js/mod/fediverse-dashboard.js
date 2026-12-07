@@ -123,72 +123,51 @@ function wireColumns(layout) {
 
 function wireHubPlayer(layout, nav, openPlayer) {
   const panel = layout.querySelector('#fd-hub-player');
-  const screen = panel.querySelector('[data-hub-screen]');
-  const heading = panel.querySelector('[data-hub-playing]');
-  const hint = panel.querySelector('[data-hub-player-hint]');
-  const transport = panel.querySelector('[data-hub-transport]');
-  const previous = transport.querySelector('[data-hub-step="-1"]');
-  const next = transport.querySelector('[data-hub-step="1"]');
-  let actor;
-  let queue = [];
-  let index = 0;
-  let mixtape = false;
+  const slot = panel.querySelector('[data-hub-player-frame]');
+  const note = panel.querySelector('[data-hub-player-note]');
+  let frame;
+  let ready = false;
+  let pending;
+  let playerUrl;
 
-  function reset() {
-    screen.querySelector('audio,video')?.pause();
-    screen.replaceChildren();
-    heading.textContent = '';
-    hint.hidden = false;
-    transport.hidden = true;
-    queue = [];
+  function send() {
+    if (!ready || !pending) return;
+    frame.contentWindow.postMessage(pending, new URL(frame.src).origin);
+    pending = null;
   }
 
-  function play(position) {
-    const item = queue[position];
-    if (!item) return;
-    index = position;
-    const { kind, url, artist } = item.dataset;
-    const title = item.textContent;
-    heading.textContent = artist ? title + ' · ' + artist : title;
-    hint.hidden = true;
-    transport.hidden = mixtape || queue.length < 2;
-    previous.disabled = position === 0;
-    next.disabled = position + 1 === queue.length;
+  function mount(source) {
+    if (source === playerUrl) return;
+    slot.replaceChildren();
+    playerUrl = source;
+    frame = null;
+    ready = false;
+    pending = null;
+    if (!source) return;
 
-    const player = document.createElement(kind === 'embed' ? 'iframe' : kind);
-    if (kind === 'embed') {
-      player.title = title;
-      player.allow = 'autoplay; encrypted-media; fullscreen; picture-in-picture';
-      player.referrerPolicy = 'strict-origin-when-cross-origin';
-    } else {
-      player.controls = true;
-      player.playsInline = true;
-      player.addEventListener('ended', () => { if (player.isConnected) play(position + 1); }, { once: true });
-    }
-    player.src = url;
-    screen.querySelector('audio,video')?.pause();
-    screen.replaceChildren(player);
-    if (kind !== 'embed') player.play().catch(() => { /* De bediening blijft beschikbaar. */ });
+    const url = new URL(source);
+    url.searchParams.set('parent', location.origin);
+    frame = document.createElement('iframe');
+    frame.title = panel.querySelector('h2').textContent;
+    frame.allow = 'autoplay; encrypted-media; fullscreen; picture-in-picture';
+    frame.addEventListener('fd:hub-ready', () => { ready = true; send(); });
+    frame.src = url.href;
+    slot.append(frame);
   }
 
   layout.addEventListener('click', event => {
     const button = event.target.closest('[data-hub-play]');
-    if (button) {
-      const card = button.closest('[data-hub-card]');
-      queue = [...card.querySelector('template[data-hub-queue]').content.children];
-      mixtape = card.hasAttribute('data-hub-mixtape');
-      openPlayer();
-      play(Number(button.dataset.hubPlay));
-    }
-    const step = event.target.closest('[data-hub-step]');
-    if (step) play(index + Number(step.dataset.hubStep));
+    if (!button || !frame) return;
+    pending = { type: 'klonkt-hub:play', post: button.closest('[data-hub-post]').dataset.hubPost, index: Number(button.dataset.hubPlay) };
+    openPlayer();
+    send();
   });
 
   function sync() {
     const feed = layout.querySelector('[data-fd-hub-feed]');
-    const selected = feed?.dataset.fdSelectedActor;
-    if (selected !== actor) reset();
-    actor = selected;
+    const source = feed?.dataset.hubPlayerUrl || '';
+    mount(source);
+    note.hidden = !!source;
     layout.toggleAttribute('data-fd-hub', !!feed);
     nav.toggleAttribute('data-fd-hub', !!feed);
     layout.querySelector('#berichten').setAttribute('aria-labelledby', feed ? 'fd-hub-player-title' : 'fd-message-title');
@@ -259,9 +238,12 @@ function wireSections(layout) {
     }
     if (detail.elt?.id === 'reader-feed') syncHub();
     if (detail.elt?.id === 'fd-contacts' || detail.elt?.id === 'reader-feed') {
-      const actor = layout.querySelector('#reader-feed')?.dataset.fdSelectedActor || '';
-      for (const link of layout.querySelectorAll('a[data-fd-actor]')) {
-        if (link.dataset.fdActor === actor) link.setAttribute('aria-current', 'true');
+      const feed = layout.querySelector('#reader-feed');
+      const hub = feed?.hasAttribute('data-fd-hub-feed');
+      const actor = feed?.dataset.fdSelectedActor || '';
+      for (const link of layout.querySelectorAll('a[data-fd-actor], a[data-fd-hub-link]')) {
+        const active = hub ? link.hasAttribute('data-fd-hub-link') : link.dataset.fdActor === actor;
+        if (active) link.setAttribute('aria-current', 'true');
         else link.removeAttribute('aria-current');
       }
     }
@@ -293,9 +275,11 @@ export function init() {
   }
 }
 
-document.addEventListener('htmx:beforeSwap', ({ detail }) => {
-  if (detail.target?.id === 'pcms-main' && detail.shouldSwap) {
-    detail.target.querySelector('#fd-hub-player :is(audio,video)')?.pause();
+window.addEventListener('message', event => {
+  if (event.data?.type !== 'klonkt-hub:ready') return;
+  const frame = document.querySelector('[data-hub-player-frame] iframe');
+  if (frame && event.source === frame.contentWindow && event.origin === new URL(frame.src).origin) {
+    frame.dispatchEvent(new Event('fd:hub-ready'));
   }
 });
 document.addEventListener('htmx:afterSwap', ({ detail }) => {

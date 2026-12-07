@@ -153,22 +153,17 @@ test('wacht er al een verzoek van de hub, dan IS de klik het ja', async () => {
   assert.equal(wacht('wachtend', HUB), false);
 });
 
-test('de Connect-pagina toont de knop, of de bevestiging als hij er al op staat', async () => {
+test('de Connect-pagina opent het Hub-nieuws voor aangesloten en nieuwe kanalen', async () => {
   const ejs = (await import('ejs')).default;
   const basis = { t: (k) => k, avatar: (x) => x, canMutate: true, connectAction: path => path, connectFormAttrs: '', connections: [], myGuardians: [], followRequests: [],
     approveFollowers: true, movedTo: null, success: null, error: null, siteUrlBase: '', site: { slug: 'x' }, safeSite: {} };
   const render = (hub, extra = {}) => ejs.renderFile('src/views/pages/connect.ejs', { ...basis, ...extra, hub });
 
-  const nog = await render({ url: 'https://hub.test', onHub: false, ward: false });
-  assert.match(nog, /action="\/connect\/add-to-hub"/, 'de knop');
-  assert.match(nog, /target="_blank"/, 'in een nieuw tabblad, zodat /connect blijft staan');
-
-  const al = await render({ url: 'https://hub.test', onHub: true, ward: false });
-  assert.doesNotMatch(al, /add-to-hub/, 'geen knop voor iets dat al gebeurd is');
-  assert.match(al, /tl\.hub_on/);
-
-  const verhuisd = await render({ url: 'https://hub.test', onHub: false, ward: false }, { movedTo: 'https://elders.test/ap/users/x' });
-  assert.doesNotMatch(verhuisd, /add-to-hub/, 'na een verhuizing staat de uitgaande kant op slot');
+  for (const [onHub, movedTo] of [[false, null], [true, null], [false, 'https://elders.test/ap/users/x']]) {
+    const page = await render({ url: 'https://hub.test', onHub, ward: false }, { movedTo });
+    assert.match(page, /href="\/news\/preview\?hub=1" data-fd-hub-link/);
+    assert.doesNotMatch(page, /add-to-hub/);
+  }
 });
 
 test('een verstuurd volgverzoek op Connect kan worden ingetrokken', async () => {

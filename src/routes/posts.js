@@ -26,7 +26,7 @@ import { deletePost } from '../services/PostDeletion.js';
 import { normalizeAccountHandle, safeUrl } from '../services/ap-core.js';
 import * as Guardianship from '../services/guardianship/index.js';
 import * as HubInvite from '../services/hub-invite.js';
-import { hubChannel } from '../services/HubCatalog.js';
+import { hubNews } from '../services/HubCatalog.js';
 import { premiumUnlocked } from '../services/PatreonService.js';
 import { requiredCents as paidRequiredCents, patreonUrl as paidPatronUrl } from '../services/PaidPatreonService.js';
 import { verifyBlob } from '../services/CryptoBox.js';
@@ -1470,10 +1470,11 @@ router.get('/news/preview', requireSiteManager, async (req, res) => {
   const site = res.locals.site;
   const filter = dashboardFilters.includes(req.query.filter) ? req.query.filter : 'latest';
   const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 250) : '';
-  const actor = typeof req.query.actor === 'string' ? req.query.actor.slice(0, 2048) : '';
+  const hubMode = req.query.hub === '1';
+  const actor = !hubMode && typeof req.query.actor === 'string' ? req.query.actor.slice(0, 2048) : '';
   const rawOffset = Number(req.query.offset);
   const offset = Number.isSafeInteger(rawOffset) && rawOffset > 0 ? rawOffset : 0;
-  const hubBefore = typeof req.query.hubBefore === 'string' ? req.query.hubBefore.slice(0, 160) : '';
+  const hubBefore = typeof req.query.hubBefore === 'string' && /^[1-9]\d{0,17}$/.test(req.query.hubBefore) ? req.query.hubBefore : '';
   const moreBase = res.locals.siteUrlBase || '';
   const dashboardUrl = moreBase + '/news/preview';
   const feedUrl = (changes = {}) => {
@@ -1487,7 +1488,7 @@ router.get('/news/preview', requireSiteManager, async (req, res) => {
   const pane = req.get('HX-Request') === 'true' && Object.hasOwn(dashboardTargets, target) ? dashboardTargets[target] : '';
   const revisions = dashboardRevisions(db, site?.slug);
   const common = {
-    dashboard: true, privatePage: true, filter, q, actor, offset, pageSize: FEED_PAGE,
+    dashboard: true, privatePage: true, filter, q, actor, offset, hubMode, pageSize: FEED_PAGE,
     dashboardUrl, feedUrl, moreBase, revisions, success: null, error: null, movedTo: res.locals.movedTo || null,
   };
   res.set('X-Robots-Tag', 'noindex, nofollow');
@@ -1498,14 +1499,14 @@ router.get('/news/preview', requireSiteManager, async (req, res) => {
     common.connectError = connectPanel && typeof req.query.error === 'string' ? req.query.error : null;
   }
   if (!pane || pane === 'feed') {
-    const contact = site && actor && (common.connections || ActivityPubService.listConnections(site.slug, { includePending: true }))
-      .find(person => person.actor_uri === actor && person.status !== 'pending');
-    common.hubBefore = hubBefore;
-    common.hubChannel = contact && req.get('X-Klonkt-Live') !== '1' ? await hubChannel(actor, hubBefore) : null;
-    if (common.hubChannel) {
-      common.hubEmbeds = playbackAllowedFor(site);
-      common.hubPlayback = common.hubEmbeds || !isWardSite(site);
+    if (hubMode) {
+      common.hub ||= hubConnectData(site);
+      common.hubBefore = hubBefore;
+      common.hubNews = await hubNews(hubBefore);
+      common.hubPlayerUrl = playbackAllowedFor(site) ? safeUrl(HubInvite.hubUrl() + '/embed/player') : null;
     } else {
+      const contact = site && actor && (common.connections || ActivityPubService.listConnections(site.slug, { includePending: true }))
+        .find(person => person.actor_uri === actor);
       const rows = site ? dashboardTimeline(site.slug, {
         filter, q, actor, offset, limit: FEED_PAGE + 1, timezone: getSetting('timezone') || undefined,
       }) : [];
@@ -1534,7 +1535,7 @@ router.get('/news/preview', requireSiteManager, async (req, res) => {
   }
   if (pane) {
     res.set('X-Klonkt-Pane', pane);
-    const views = { contacts: 'partials/dashboard-contacts', feed: common.hubChannel ? 'partials/dashboard-hub' : 'pages/news', messages: 'partials/dashboard-messages' };
+    const views = { contacts: 'partials/dashboard-contacts', feed: hubMode ? 'partials/dashboard-hub' : 'pages/news', messages: 'partials/dashboard-messages' };
     return renderPage(req, res, views[pane], { ...common, fragmentOnly: true, messageBellOob: pane === 'messages' });
   }
   if (site) ActivityPubService.refreshStaleDisplaysSoon(site.slug);
@@ -1576,6 +1577,10 @@ function connectDisplay(person) {
   };
 }
 
+function hubConnectData(site, ward = isWardSite(site)) {
+  return site ? { url: HubInvite.hubUrl(), onHub: HubInvite.onHub(site.slug), ward } : null;
+}
+
 function connectPageData(site, moreBase, dashboard = false) {
   const connectAction = path => moreBase + path + (dashboard ? '?dashboard=1' : '');
   const connectFormAttrs = dashboard
@@ -1598,7 +1603,7 @@ function connectPageData(site, moreBase, dashboard = false) {
     followRequests: site && !guardians.length ? Guardianship.follows.listForWard(site.slug) : [],
     sentFollowRequests: site ? listSentFollowRequests(site.slug) : [],
     approveFollowers: !!site?.approve_followers,
-    hub: site ? { url: HubInvite.hubUrl(), onHub: HubInvite.onHub(site.slug), ward: guardians.length > 0 } : null,
+    hub: hubConnectData(site, guardians.length > 0),
     movedTo: ActivityPubService.movedLock(site).movedTo,
   };
 }

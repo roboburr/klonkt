@@ -47,12 +47,18 @@
       stond hij bovendien zonder enige opmaak: labels als losse tekst naast hun
       invoerveld. Op die pagina erft hij de kaartopmaak. %>
 
-  <% if (locals.dashboard && (canMutate || hub?.onHub)) { %>
+  <% if (locals.dashboard && (canMutate || hub)) { %>
     <details class="conn-settings" data-fd-connect-key="settings">
       <summary><%= t('tl.connect_settings') %></summary>
   <% } %>
-  <% if (hub && !_moved && (canMutate || hub.onHub)) { %>
-    <%- include('connect-hub') %>
+  <% if (hub) { const hubFeedUrl = (locals.siteUrlBase || '') + '/news/preview?hub=1'; %>
+    <a class="btn conn-hub-button" href="<%= hubFeedUrl %>" data-fd-hub-link
+       <% if (locals.dashboard) { %>hx-get="<%= hubFeedUrl %>" hx-target="#reader-feed" hx-sync="#reader-feed:replace"
+       hx-swap="outerHTML scroll:#krant:top show:#krant:top" hx-indicator="#pcms-loading"<% } %>
+       <% if (locals.hubMode) { %>aria-current="true"<% } %>>
+      <img src="/assets/img/klonkt-hub.svg" width="30" height="30" alt="">
+      <span><%= t('tl.hub_title') %></span>
+    </a>
   <% } %>
 
   <%# De eigenaarspoort (Robins wens, 18-8): volgverzoeken die wachten op
@@ -65,7 +71,7 @@
       <label><input type="checkbox" name="on" value="1" <%= (typeof approveFollowers !== 'undefined' && approveFollowers) ? 'checked' : '' %> data-autosubmit> &#128737; <%= t('tl.approve_toggle') %></label>
     </form>
   <% } %>
-  <% if (locals.dashboard && (canMutate || hub?.onHub)) { %></details><% } %>
+  <% if (locals.dashboard && (canMutate || hub)) { %></details><% } %>
   <% if (followRequests.length) { %>
     <% if (locals.dashboard) { %>
       <details class="conn-requests" data-fd-connect-key="incoming">

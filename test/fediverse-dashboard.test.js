@@ -80,53 +80,64 @@ test('alleen de sitebeheerder ziet de echte krant, connecties en privéberichten
   assert.equal(ap.notificationsSeenAt('owner'),0);
 });
 
-test('Hub-toestemming en een aangesloten Connect-kanaal gebruiken de juiste panelen', async (t) => {
-  const member = 'https://katwijk.test/ap/users/radio';
+test('de Hub-knop kiest de outbox met de gedeelde speler, vrienden houden hun eigen Krant', async (t) => {
+  const friend = 'https://katwijk.test/ap/users/radio';
   const hubActor = 'https://hub.test/ap/actor';
   const fetchLocal = globalThis.fetch;
   const calls = [];
   t.mock.method(globalThis, 'fetch', async (url, opts) => {
-    if (!String(url).startsWith('https://hub.test/api/channel')) return fetchLocal(url, opts);
-    const requested = new URL(url).searchParams.get('actor');
-    calls.push(requested);
-    if (requested !== member) return new Response(null, { status: 404 });
+    if (!String(url).startsWith('https://hub.test/api/')) return fetchLocal(url, opts);
+    calls.push(String(url));
     return Response.json({
-      actor: member, handle: 'radio@katwijk.test', name: 'Radio Katwijk', items: [{
-        id: member + '/plaat', title: 'Een Hub-plaat', image: 'https://katwijk.test/hoes.webp',
+      before: '42',
+      items: [{
+        id: friend + '/plaat', title: 'Een Hub-plaat', image: 'https://katwijk.test/hoes.webp',
         content: '<p>Een beschrijving</p><audio src="https://katwijk.test/verborgen.mp3" autoplay></audio>',
+        author: { name: 'Radio Katwijk', url: friend },
         tracks: [{ url: 'https://katwijk.test/plaat.mp3', title: 'De track', type: 'audio/mpeg' }],
+      }, {
+        id: 'https://anders.test/notes/video', title: 'Een post van een tweede kanaal',
+        author: { name: 'Filmstudio', url: 'https://anders.test/users/film' },
+        embed: { kind: 'vimeo', ref: '42' },
       }],
     });
   });
-  db.prepare("INSERT INTO ap_following (slug, actor_uri, name, status) VALUES ('owner', ?, 'Radio Katwijk', 'accepted')").run(member);
-  const contact = '/news/preview?actor=' + encodeURIComponent(member);
-  const response = await get(contact);
+  db.prepare("INSERT INTO ap_following (slug, actor_uri, name, status) VALUES ('owner', ?, 'Radio Katwijk', 'accepted')").run(friend);
+  const contact = '/news/preview?actor=' + encodeURIComponent(friend);
+  const paneHeaders = { 'HX-Request': 'true', 'HX-Target': 'reader-feed' };
+  const contactHTML = await (await get(contact, 'owner', paneHeaders)).text();
+  assert.match(contactHTML, /id="reader-feed" data-fd-live="feed"/);
+  assert.match(contactHTML, /Radio Katwijk/);
+  assert.doesNotMatch(contactHTML, /data-fd-hub-feed/);
+  assert.deepEqual(calls, []);
+
+  const hub = '/news/preview?hub=1';
+  const response = await get(hub);
   assert.equal(response.status, 200);
   const html = await response.text();
+  assert.match(html, /href="\/news\/preview\?hub=1" data-fd-hub-link[^>]+aria-current="true"/);
   assert.match(html, /data-hub-consent aria-haspopup="dialog"/);
   assert.match(html, /id="connect-hub-consent"[^>]+aria-labelledby="connect-hub-title"/);
   assert.match(html, /method="post" action="\/connect\/add-to-hub\?dashboard=1"[^>]+data-hub-approve/);
   assert.equal(db.prepare("SELECT hub_invite_until FROM sites WHERE slug='owner'").get().hub_invite_until, null);
-  assert.match(html, /id="reader-feed"[^>]+data-fd-hub-feed/);
-  assert.match(html, /Een Hub-plaat[\s\S]*data-url="https:\/\/katwijk\.test\/plaat\.mp3"/);
+  assert.match(html, /id="reader-feed"[^>]+data-fd-hub-feed data-hub-player-url="https:\/\/hub\.test\/embed\/player"/);
+  assert.match(html, /data-hub-post="https:\/\/katwijk\.test\/ap\/users\/radio\/plaat"/);
+  assert.match(html, /Een post van een tweede kanaal/);
   assert.match(html, /aria-labelledby="fd-hub-player-title"/);
   assert.doesNotMatch(html, /verborgen\.mp3/);
-  const paneHeaders = { 'HX-Request': 'true', 'HX-Target': 'reader-feed' };
-  const partial = await get(contact, 'owner', paneHeaders);
+  assert.match(html, /\?hub=1&amp;hubBefore=42/);
+  const partial = await get(hub, 'owner', paneHeaders);
   assert.equal(partial.headers.get('X-Klonkt-Pane'), 'feed');
   assert.match(await partial.text(), /data-fd-hub-feed/);
-  assert.deepEqual(calls, [member]);
+  assert.deepEqual(calls, ['https://hub.test/api/outbox']);
 
-  await get('/news/preview?actor=' + encodeURIComponent('https://anders.test/users/onbekend'));
-  assert.deepEqual(calls, [member], 'een actor buiten Connect wordt niet aan de Hub doorgegeven');
-  const normal = await get('/news/preview?actor=' + encodeURIComponent(actor), 'owner', paneHeaders);
-  const normalHtml = await normal.text();
-  assert.match(normalHtml, /id="reader-feed" data-fd-live="feed"/);
-  assert.doesNotMatch(normalHtml, /data-fd-hub-feed/);
+  await get(hub + '&hubBefore=42', 'owner', paneHeaders);
+  assert.deepEqual(calls, ['https://hub.test/api/outbox', 'https://hub.test/api/outbox?before=42']);
+  assert.doesNotMatch(await (await get('/news/preview', 'owner', paneHeaders)).text(), /data-fd-hub-feed/);
 
   db.prepare("INSERT INTO ap_followers (slug, actor_uri) VALUES ('owner', ?)").run(hubActor);
-  const connected = await (await get('/connect')).text();
-  assert.match(connected, /<a class="btn conn-hub-button" href="https:\/\/hub\.test/);
+  const connected = await (await get(hub)).text();
+  assert.match(connected, /data-fd-hub-link/);
   assert.doesNotMatch(connected, /id="connect-hub-consent"/);
   db.prepare("DELETE FROM ap_followers WHERE slug='owner' AND actor_uri=?").run(hubActor);
 });
@@ -215,7 +226,7 @@ test('Connect beheert vervolgacties in het paneel en bewaart de geselecteerde ac
   assert.match(page, /class="fd-contact-link"[^>]+aria-current="true"/);
   assert.match(page, /class="fd-actor-heading"[\s\S]*?Peer Studio[\s\S]*?@peer@dashboard\.example/);
   assert.match(page, /class="fd-search search-bar-form"/);
-  for (const action of ['/news/follow', '/connect/approve-followers', '/connect/add-to-hub', '/news/autoboost', '/news/unfollow']) {
+  for (const action of ['/news/follow', '/connect/approve-followers', '/news/autoboost', '/news/unfollow']) {
     assert.ok(page.includes('action="' + action + '?dashboard=1"'), action);
   }
 
