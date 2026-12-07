@@ -847,9 +847,23 @@ const _embedUrl = _postAudio
       if (!node) return;
       var u = node.getAttribute('hx-push-url');
       if (!u || u === 'false') return;
-      if (u !== (location.pathname + location.search)) history.pushState({ b: 1 }, '', u);
-      lastPath = u;
+      var dest = new URL(u, location.href);
+      if (node.matches('.bottom-tab-fediverse') && dest.pathname === location.pathname &&
+          document.querySelector('#pcms-main .fd-layout')) {
+        // De sectienavigatie laat de Krant zien via dezelfde hash als de tab bovenin.
+        evt.preventDefault();
+        if (location.hash !== dest.hash) location.hash = dest.hash;
+        return;
+      }
+      if (dest.href !== location.href) history.pushState({ b: 1 }, '', u);
+      lastPath = dest.pathname + dest.search;
     } catch (_) {}
+  });
+
+  document.body.addEventListener('htmx:afterRequest', function (evt) {
+    var detail = evt.detail;
+    var link = detail.requestConfig?.elt;
+    if (detail.failed && link?.matches('.bottom-tab-fediverse') && link.href === location.href) location.reload();
   });
 
   // Spring naar boven na ELKE navigatie-swap van #pcms-main. De boost hierboven
