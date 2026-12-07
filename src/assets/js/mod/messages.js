@@ -69,6 +69,13 @@ import { initForm as initReplyEditor } from './reply-editor.js';
     }
   }
 
+  function refreshMessages(source, change) {
+    const pane = source.closest('#fd-message-pane');
+    if (!pane || !Number.isSafeInteger(change?.revision)) return false;
+    pane.dispatchEvent(new CustomEvent('fd:messages-changed', { bubbles: true, detail: change }));
+    return true;
+  }
+
   function isExpanded(thread) {
     return !thread.classList.contains('is-collapsed') || thread.classList.contains('is-search-open');
   }
@@ -97,6 +104,17 @@ import { initForm as initReplyEditor } from './reply-editor.js';
     var nm = noMatch();
     if (nm) nm.hidden = shown !== 0;
   }
+
+  document.addEventListener('fd:reveal-message', event => {
+    const row = event.target.closest('.msg-item');
+    if (row?.style.display === 'none') {
+      kind = 'all';
+      const search = query();
+      if (search) search.value = '';
+      apply();
+    }
+    event.target.scrollIntoView({ block: 'nearest' });
+  });
 
   // In- en uitklappen door op de tegenpartij te tikken. De stand leeft alleen in
   // deze pagina: standaard INGEKLAPT, met alleen het ongelezene zichtbaar (Barts
@@ -277,6 +295,7 @@ import { initForm as initReplyEditor } from './reply-editor.js';
     error.textContent = editing ? error.dataset.editError : error.dataset.replyError;
     const send = form.querySelector('.re-send');
     error.hidden = true;
+    let saved;
     dialog.addEventListener('cancel', (e) => {
       if (form.dataset.sending) e.preventDefault();
     }, { signal });
@@ -284,6 +303,7 @@ import { initForm as initReplyEditor } from './reply-editor.js';
       controller.abort();
       slot.replaceChildren();
       if (opener.isConnected) opener.focus({ preventScroll: true });
+      if (saved) refreshMessages(dialog, saved);
     }, { once: true });
 
     form.addEventListener('submit', async (e) => {
@@ -300,6 +320,7 @@ import { initForm as initReplyEditor } from './reply-editor.js';
         });
         const result = await response.json();
         if (response.ok && result.ok) {
+          saved = result;
           dialog.close();
         } else if (recipient && result.error === 'reply_target') {
           recipient.setAttribute('aria-invalid', 'true');
@@ -388,12 +409,7 @@ import { initForm as initReplyEditor } from './reply-editor.js';
         if (!j || !j.ok) throw new Error('geweigerd');
         delete f.dataset.sending;
         if (!f.isConnected) return;
-        const pane = f.closest('#fd-message-pane');
-        if (pane && Number.isSafeInteger(j.revision)) {
-          pane.dispatchEvent(new CustomEvent('fd:messages-changed', { bubbles: true, detail: j }));
-        } else if (j.location) {
-          location.assign(j.location);
-        }
+        if (!refreshMessages(f, j) && j.location) location.assign(j.location);
       })
       .catch(function () {
         // Mislukt: alles terug zoals het was, zodat een tweede poging kan.

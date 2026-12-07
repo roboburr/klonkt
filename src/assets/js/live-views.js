@@ -3,7 +3,8 @@
   let marker, socket, retry, delay = 1000, pending = false;
   const edited = new Set();
   let extended = false;
-  let paneVersions, paneTimer, sentThread;
+  let paneVersions, paneTimer, sentMessage, revisionTimer, revisionRequest;
+  const paneNames = ['contacts', 'feed', 'messages'];
   const paneRequests = new Map();
 
   function dirty(scope) {
@@ -73,6 +74,8 @@
     if (request.automatic) {
       request.scroll = target.parentElement.scrollTop;
       request.query = target.querySelector('#msg-q')?.value;
+      const focused = document.activeElement;
+      if (target.contains(focused)) request.focusId = focused.id;
       request.threads = new Map([...target.querySelectorAll('[data-thread]')].map(thread => [thread.dataset.thread, {
         expanded: !thread.classList.contains('is-collapsed'),
         searchCollapsed: thread.hasAttribute('data-search-collapsed'),
@@ -90,20 +93,34 @@
     const search = pane.querySelector('#msg-q');
     if (search && request.query !== undefined) search.value = request.query;
     const revision = Number(pane.dataset.revision);
-    const revealThread = name === 'messages' && sentThread?.revision <= revision ? sentThread.thread : null;
-    let reveal;
+    const sent = name === 'messages' && sentMessage?.revision <= revision ? sentMessage : null;
+    let threadToShow;
     for (const thread of pane.querySelectorAll('[data-thread]')) {
       const state = request.threads.get(thread.dataset.thread);
-      const sent = thread.dataset.thread === revealThread;
-      if (!state && !sent) continue;
-      const expanded = sent || state.expanded;
+      const reveal = !!sent?.thread && thread.dataset.thread === sent.thread;
+      if (!state && !reveal) continue;
+      const expanded = reveal || state.expanded;
       thread.classList.toggle('is-collapsed', !expanded);
-      thread.toggleAttribute('data-search-collapsed', !sent && state.searchCollapsed);
+      thread.toggleAttribute('data-search-collapsed', !reveal && state.searchCollapsed);
       thread.querySelector('.msg-thread-who')?.setAttribute('aria-expanded', String(expanded));
-      if (sent) reveal = thread.querySelector('.msg-thread-msgs > .msg-sub');
+      if (reveal) threadToShow = thread;
     }
-    if (revealThread) sentThread = null;
-    if (reveal?.getClientRects().length) reveal.scrollIntoView({ block: 'nearest' });
+    if (sent) sentMessage = null;
+    if (sent || request.focusId) {
+      pane.addEventListener('htmx:afterSettle', () => {
+        // De Berichten-module past eerst de filters toe en maakt de knoppen zichtbaar.
+        queueMicrotask(() => {
+          if (!pane.isConnected) return;
+          const focused = request.focusId && document.getElementById(request.focusId);
+          if (focused && document.activeElement === document.body) focused.focus({ preventScroll: true });
+          if (sent) {
+            const bubble = sent.messageId && pane.querySelector(`[data-sent-id="${CSS.escape(sent.messageId)}"]`);
+            const item = bubble || threadToShow;
+            if (item) item.dispatchEvent(new CustomEvent('fd:reveal-message', { bubbles: true }));
+          }
+        });
+      }, { once: true });
+    }
     if (paneVersions && revision > (paneVersions[name] ?? 0)) paneVersions[name] = revision;
   });
   document.addEventListener('htmx:afterRequest', ({ detail }) => {
@@ -138,25 +155,59 @@
     if (!occupied() && !reading()) refresh();
     else marker.hidden = false;
   }
+  function receiveRevisions(versions) {
+    if (!paneNames.every(pane => Number.isSafeInteger(versions?.[pane]))) return;
+    paneVersions ||= {};
+    for (const pane of paneNames) paneVersions[pane] = Math.max(versions[pane], paneVersions[pane] || 0);
+    refreshPanes();
+  }
+
+  function scheduleRevisions(delay = 5000) {
+    clearTimeout(revisionTimer);
+    if (!marker?.dataset.liveRevisionsUrl || socket?.readyState === 1 || document.hidden || revisionRequest) return;
+    revisionTimer = setTimeout(async () => {
+      if (!marker?.isConnected || socket?.readyState === 1 || document.hidden) return;
+      const controller = new AbortController();
+      revisionRequest = controller;
+      try {
+        const response = await fetch(marker.dataset.liveRevisionsUrl, {
+          credentials: 'same-origin', cache: 'no-store', signal: controller.signal,
+          headers: { Accept: 'application/json' },
+        });
+        if (response.ok && response.headers.get('Content-Type')?.includes('application/json')) {
+          const versions = await response.json();
+          if (!controller.signal.aborted) receiveRevisions(versions);
+        }
+      } catch { /* Bij een hapering opnieuw proberen. */ }
+      finally {
+        if (revisionRequest === controller) {
+          revisionRequest = null;
+          scheduleRevisions();
+        }
+      }
+    }, delay);
+  }
+
   function connect() {
-    if (!marker?.isConnected || !window.WebSocket) return;
+    if (!marker?.isConnected) return;
+    scheduleRevisions(window.WebSocket ? 4000 : 0);
+    if (!window.WebSocket) return;
     const query = new URLSearchParams({ view: marker.dataset.liveView });
     if (marker.dataset.liveSite) query.set('site', marker.dataset.liveSite);
     const ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') +
       location.host + '/ws/views?' + query);
     socket = ws;
+    ws.onopen = () => {
+      if (socket !== ws) return;
+      clearTimeout(revisionTimer);
+      revisionRequest?.abort();
+    };
     ws.onmessage = event => {
       if (socket !== ws) return;
       delay = 1000;
       if (marker.dataset.liveView === 'fediverse-dashboard') {
-        try {
-          const versions = JSON.parse(event.data);
-          if (['contacts', 'feed', 'messages'].every(pane => Number.isSafeInteger(versions?.[pane]))) {
-            versions.messages = Math.max(versions.messages, paneVersions?.messages || 0);
-            paneVersions = versions;
-            refreshPanes();
-          }
-        } catch { /* Alleen revisies uit het dashboardprotocol tellen. */ }
+        try { receiveRevisions(JSON.parse(event.data)); }
+        catch { /* Alleen revisies uit het dashboardprotocol tellen. */ }
         return;
       }
       if (event.data !== marker.dataset.version) changed();
@@ -164,6 +215,7 @@
     ws.onclose = event => {
       if (socket !== ws) return;
       if (event.code === 1008) { location.replace(location.href); return; }
+      scheduleRevisions(0);
       retry = setTimeout(connect, delay);
       delay = Math.min(delay * 2, 30000);
     };
@@ -171,8 +223,11 @@
   function stop() {
     clearTimeout(retry);
     clearTimeout(paneTimer);
+    clearTimeout(revisionTimer);
+    revisionRequest?.abort();
+    revisionRequest = null;
     paneVersions = null;
-    sentThread = null;
+    sentMessage = null;
     paneRequests.clear();
     const old = socket;
     socket = null;
@@ -191,13 +246,14 @@
   }
   document.addEventListener('fd:messages-changed', event => {
     if (event.target.dataset.fdLive !== 'messages' || !marker?.contains(event.target)) return;
-    const { revision, thread } = event.detail;
+    const { revision, thread, messageId } = event.detail;
     if (!Number.isSafeInteger(revision)) return;
     paneVersions ||= {};
     paneVersions.messages = Math.max(paneVersions.messages || 0, revision);
-    sentThread = thread ? { thread, revision } : null;
+    if (thread || messageId) sentMessage = { thread, messageId, revision };
     schedulePanes(0);
   });
+  document.addEventListener('visibilitychange', () => scheduleRevisions(0));
   document.addEventListener('input', event => { if (marker) edited.add(event.target); });
   document.addEventListener('change', event => { if (marker) edited.add(event.target); });
   document.addEventListener('click', event => { if (marker && event.target.closest('.live-refresh') === marker) refresh(true); });

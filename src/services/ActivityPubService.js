@@ -15,6 +15,7 @@
  *   inbox   = <actor>/inbox      outbox = <actor>/outbox
  *   note    = <base>/ap/notes/<postId>
  */
+import { deliverStored, initialDelivery } from './OutboxDelivery.js';
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
@@ -2671,7 +2672,7 @@ export function proposeGate(site, wardUri, feature, allow) {
   return { status: 200, ok: true, allow, state: 'open', offerId, ...(progress || { federated: true }) };
 }
 
-export async function deliverReply(site, { postId, postSlug, parent, text, html, language, attachments, mentions, visibility }) {
+export async function deliverReply(site, { postId, postSlug, parent, text, html, language, attachments, mentions, visibility, onStored }) {
   const _mv = movedRefusal(site, 'reply'); if (_mv) return _mv;
   const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
   // Rich replies: `html` is the reply editor's HTML (sanitized here); `text` is
@@ -2776,27 +2777,29 @@ export async function deliverReply(site, { postId, postSlug, parent, text, html,
   };
   const keys = getOrCreateKeys(site.slug);
   const keyId = `${me}#main-key`;
-  const inboxes = new Set();
-  // Everyone the mentions bar kept gets pinged; legacy path = the parent only.
-  const mentionTargets = kept ? kept.map((k) => k.uri) : (parent.actor_uri ? [parent.actor_uri] : []);
-  for (const uri of mentionTargets) {
-    const a = await fetchActor(uri).catch(() => null);
-    if (a) inboxes.add((a.endpoints && a.endpoints.sharedInbox) || a.inbox);
-  }
-  if (parent.threadInbox) inboxes.add(parent.threadInbox); // back-compat (single)
-  (parent.threadInboxes || []).forEach((i) => inboxes.add(i)); // whole ancestor chain
-  for (const f of fStmts().list.all(site.slug)) inboxes.add(f.shared_inbox || f.inbox);
-  mres.inboxes.forEach((i) => inboxes.add(i)); // people @mentioned inline in the reply
-  inboxes.delete(`${me}/inbox`);       // never deliver to ourselves (already in ap_outbox)
-  inboxes.delete(`${base}/ap/inbox`);  // (our own shared inbox) → avoids a self-duplicate
-  let delivered = 0;
-  for (const inbox of [...inboxes].filter(Boolean)) {
-    // Langs de volgorde per inbox (shaer-xzab.3); wat niet meteen kan, gaat
-    // in de rij en wordt later opnieuw geprobeerd.
-    if ((await deliverNowOrQueue(site.slug, inbox, create, keyId, keys.private_pem)) === 'sent') delivered++;
-  }
-  console.log('[AP] outreply', site.slug, '→', parent.actor_uri, 'delivered', delivered);
-  return { id, content, delivered };
+  return deliverStored(id, onStored, async () => {
+    const inboxes = new Set();
+    // Everyone the mentions bar kept gets pinged; legacy path = the parent only.
+    const mentionTargets = kept ? kept.map((k) => k.uri) : (parent.actor_uri ? [parent.actor_uri] : []);
+    for (const uri of mentionTargets) {
+      const a = await fetchActor(uri).catch(() => null);
+      if (a) inboxes.add((a.endpoints && a.endpoints.sharedInbox) || a.inbox);
+    }
+    if (parent.threadInbox) inboxes.add(parent.threadInbox); // back-compat (single)
+    (parent.threadInboxes || []).forEach((i) => inboxes.add(i)); // whole ancestor chain
+    for (const f of fStmts().list.all(site.slug)) inboxes.add(f.shared_inbox || f.inbox);
+    mres.inboxes.forEach((i) => inboxes.add(i)); // people @mentioned inline in the reply
+    inboxes.delete(`${me}/inbox`);       // never deliver to ourselves (already in ap_outbox)
+    inboxes.delete(`${base}/ap/inbox`);  // (our own shared inbox) → avoids a self-duplicate
+    let delivered = 0;
+    for (const inbox of [...inboxes].filter(Boolean)) {
+      // Langs de volgorde per inbox (shaer-xzab.3); wat niet meteen kan, gaat
+      // in de rij en wordt later opnieuw geprobeerd.
+      if ((await deliverNowOrQueue(site.slug, inbox, create, keyId, keys.private_pem)) === 'sent') delivered++;
+    }
+    console.log('[AP] outreply', site.slug, '→', parent.actor_uri, 'delivered', delivered);
+    return { id, content, delivered };
+  });
 }
 
 // attributedTo may be a string, an object {id}, or an ARRAY — e.g. a PeerTube Video is
@@ -3164,6 +3167,8 @@ export function listOutbox(siteSlug) {
 
 // Delete one of our outbound replies: send Delete(Tombstone) to recipients + remove it.
 export async function deliverOutboxDelete(site, outboxId) {
+  const pending = initialDelivery(outboxId);
+  if (pending) await pending;
   const row = iStmts().getO.get(outboxId);
   if (!row || row.site_slug !== site.slug) return false;
   const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
@@ -3187,6 +3192,8 @@ export async function deliverOutboxDelete(site, outboxId) {
 // Edit one of our outbound replies: rewrite the stored content (mention re-added + #tags
 // re-linked) and send an Update(Note) so recipients refresh their cached copy.
 export async function deliverOutboxUpdate(site, outboxId, newText, opts = {}) {
+  const pending = initialDelivery(outboxId);
+  if (pending) await pending;
   const row = iStmts().getO.get(outboxId);
   if (!row || row.site_slug !== site.slug) return false;
   const text = String(newText || '').trim();

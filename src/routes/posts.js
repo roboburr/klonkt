@@ -8,7 +8,7 @@ import db from '../config/database.js';
 import { POST_TYPES, KEUZE_TYPES } from '../config/post-types.js';
 import { requireAuth, requireSiteManager, isViewer } from '../middleware/auth.js';
 import { dashboardTimeline } from '../services/ap-timeline.js';
-import { dashboardPanes, dashboardRevision } from '../services/LiveState.js';
+import { dashboardRevision, dashboardRevisions } from '../services/LiveState.js';
 import { getSetting } from '../services/SettingsService.js';
 import { renderPage } from '../middleware/render.js';
 import { recordPageview, recordPostView } from '../services/StatsService.js';
@@ -1073,6 +1073,15 @@ function messageReturn(req, res) {
   return (res.locals.siteUrlBase || '') + (req.query.dashboard === '1' ? '/news/preview' : '/messages');
 }
 
+function messageUpdate(site, id) {
+  const row = id && ActivityPubService.getSentRow(id);
+  const sent = row?.site_slug === site.slug ? row : null;
+  return {
+    ok: true, revision: dashboardRevision(db, site.slug, 'messages'),
+    thread: sent && threadKey({ ...sent, type: 'sent' }), messageId: sent?.id || null,
+  };
+}
+
 function contactHandle(person) {
   const handle = person.handle || ActivityPubService.deriveHandle(person.actor_uri);
   return '@' + handle.replace(/^@/, '');
@@ -1131,9 +1140,7 @@ router.post('/messages/quick-reply', requireSiteManager, express.urlencoded({ ex
       const dashboard = req.query.dashboard === '1';
       const sent = ActivityPubService.getSentRow(r.id);
       const thread = sent && threadKey({ ...sent, type: 'sent' });
-      if (viaFetch && dashboard) {
-        return res.json({ ok: true, revision: dashboardRevision(db, site.slug, 'messages'), thread });
-      }
+      if (viaFetch && dashboard) return res.json(messageUpdate(site, r.id));
       const location = back + (thread ? '?openThread=' + encodeURIComponent(thread) : '') + (dashboard ? '#berichten' : '');
       return viaFetch ? res.json({ ok: true, location }) : res.redirect(location);
     }
@@ -1197,7 +1204,26 @@ router.post('/messages/reply', requireSiteManager, async (req, res) => {
   const addressed = type || id;
   const compose = req.body.recipient !== undefined;
   const json = (addressed || compose) && req.get('X-Requested-With') === 'fetch';
-  const fail = (error) => json ? res.status(400).json({ ok: false, error }) : res.redirect(back + '?error=' + error);
+  const dashboard = req.query.dashboard === '1';
+  const fail = (error) => {
+    if (res.headersSent) return;
+    return json ? res.status(400).json({ ok: false, error }) : res.redirect(back + '?error=' + error);
+  };
+  let savedId;
+  let readThrough;
+  const finish = (id) => {
+    if (res.headersSent) return;
+    if (readThrough) ActivityPubService.markMessageThreadRead(site.slug, readThrough);
+    if (json) return res.json(dashboard ? messageUpdate(site, id) : { ok: true });
+    const params = new URLSearchParams({ success: 'reply_sent' });
+    if (dashboard) {
+      const { thread } = messageUpdate(site, id);
+      if (thread) params.set('openThread', thread);
+    }
+    return res.redirect(back + '?' + params + (dashboard ? '#berichten' : ''));
+  };
+  // De afzender kan het opgeslagen antwoord lezen terwijl federatie doorloopt.
+  const onStored = json && dashboard ? finish : undefined;
   const text = String(req.body.text || '');
   const html = String(req.body.content || '');
   let attachments = [];
@@ -1216,20 +1242,22 @@ router.post('/messages/reply', requireSiteManager, async (req, res) => {
     if (addressed) {
       const selected = messageReplyTarget(site, type, id);
       if (!selected) return fail('reply_target');
-      const { readThrough, ...target } = selected;
-      const content = { text, html, attachments, language };
+      const { readThrough: parentMessage, ...target } = selected;
+      readThrough = parentMessage;
+      const content = { text, html, attachments, language, onStored };
       const reply = target.parent
         ? await ActivityPubService.deliverReply(site, { ...target, ...content })
         : await Guardianship.deliverDirectNote(site, { ...target, ...content });
       if (!reply || reply.error) return fail('reply_failed');
-      ActivityPubService.markMessageThreadRead(site.slug, readThrough);
+      savedId = reply.id;
     } else if (compose) {
       const recipient = await messageRecipient(site, String(req.body.recipient || '').trim(), toActor);
       if (!recipient || ActivityPubService.isBlockedAny(recipient.uri)) return fail('reply_target');
       const reply = await Guardianship.deliverDirectNote(site, {
-        recipients: [recipient.uri], toHandle: recipient.handle, text, html, language, attachments,
+        recipients: [recipient.uri], toHandle: recipient.handle, text, html, language, attachments, onStored,
       });
       if (!reply) return fail('reply_failed');
+      savedId = reply.id;
     } else if (interactionId && postSlug) {
       const post = db.prepare('SELECT id, slug FROM posts WHERE site_id = ? AND slug = ?').get(site.id, postSlug);
       const parent = ActivityPubService.getInteractionById(interactionId);
@@ -1240,12 +1268,12 @@ router.post('/messages/reply', requireSiteManager, async (req, res) => {
         postId: post.id, postSlug: post.slug, parent, text, html, attachments, mentions, language,
       });
       if (!reply || reply.error) return fail('reply_failed');
-      ActivityPubService.markMessageThreadRead(site.slug, {
-        type: parent.kind, interactionId: parent.id, post_slug: post.slug, created_at: parent.created_at,
-      });
+      readThrough = { type: parent.kind, interactionId: parent.id, post_slug: post.slug, created_at: parent.created_at };
+      savedId = reply.id;
     } else if (/^https?:\/\//i.test(toActor)) {
       const r = await Guardianship.deliverDirectNote(site, { recipients: [toActor], text, html, language, attachments });
       if (!r) return fail('reply_failed');
+      savedId = r.id;
     } else {
       return fail('reply_target');
     }
@@ -1253,7 +1281,7 @@ router.post('/messages/reply', requireSiteManager, async (req, res) => {
     console.warn('[AP] reply from Berichten failed:', e.message);
     return fail('reply_failed');
   }
-  return json ? res.json({ ok: true }) : res.redirect(back + '?success=reply_sent');
+  return finish(savedId);
 });
 
 router.get('/fediverse', requireSiteManager, (req, res) => res.redirect(`${res.locals.siteUrlBase || ''}/messages`));
@@ -1310,7 +1338,10 @@ router.post('/fediverse/:id/edit', requireSiteManager, async (req, res) => {
       saved = !!update?.ok;
     } catch (e) { console.warn('[AP] outbox edit failed:', e.message); }
   }
-  if (req.get('X-Requested-With') === 'fetch') return res.status(saved ? 200 : 400).json({ ok: saved });
+  if (req.get('X-Requested-With') === 'fetch') {
+    return res.status(saved ? 200 : 400).json(saved && req.query.dashboard === '1'
+      ? messageUpdate(site) : { ok: saved });
+  }
   res.redirect(req.query.dashboard === '1' ? messageReturn(req, res) + '#berichten' : (req.get('Referer') || `${res.locals.siteUrlBase || ''}/fediverse`));
 });
 
@@ -1427,6 +1458,13 @@ function pageTimeline(site, res, rawRows) {
 
 const dashboardFilters = ['latest', 'today', 'yesterday', 'likes', 'video', 'audio', 'post'];
 const dashboardTargets = { 'fd-contacts': 'contacts', 'reader-feed': 'feed', 'fd-message-pane': 'messages' };
+router.get('/news/preview/revisions', requireSiteManager, (req, res) => {
+  const site = res.locals.site;
+  if (!site) return res.sendStatus(404);
+  res.set('Cache-Control', 'private, no-store');
+  res.json(dashboardRevisions(db, site.slug));
+});
+
 router.get('/news/preview', requireSiteManager, (req, res) => {
   const site = res.locals.site;
   const filter = dashboardFilters.includes(req.query.filter) ? req.query.filter : 'latest';
@@ -1445,7 +1483,7 @@ router.get('/news/preview', requireSiteManager, (req, res) => {
   };
   const target = req.get('HX-Target');
   const pane = req.get('HX-Request') === 'true' && Object.hasOwn(dashboardTargets, target) ? dashboardTargets[target] : '';
-  const revisions = Object.fromEntries(dashboardPanes.map(name => [name, site ? dashboardRevision(db, site.slug, name) : 0]));
+  const revisions = dashboardRevisions(db, site?.slug);
   const common = {
     dashboard: true, privatePage: true, filter, q, actor, offset, pageSize: FEED_PAGE,
     dashboardUrl, feedUrl, moreBase, revisions, success: null, error: null, movedTo: res.locals.movedTo || null,

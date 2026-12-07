@@ -72,7 +72,7 @@
                 zegt hij wat het IS. %>
             <div class="msg-thread-actions">
               <% if (_dashboardReply) { %>
-                <button type="button" class="btn msg-thread-reply" data-msg-thread-reply aria-haspopup="dialog" hidden>
+                <button type="button" class="btn msg-thread-reply" data-msg-thread-reply aria-haspopup="dialog" hidden id="<%= _tid %>-reply">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <path d="m9 10-5 5 5 5M4 15h12a4 4 0 0 0 4-4V5"/>
                   </svg>
@@ -164,7 +164,7 @@
            var _init = String(_initial || '?').replace(/^@/, '').charAt(0).toUpperCase();
            var _priv = (n.visibility === 'followers' || n.visibility === 'direct');
       %>
-        <li class="<%= _sub ? 'msg-sub' : 'msg-item' %> msg-<%= _t %><%= _new ? ' is-new' : '' %>"<% if (!_sub) { %> data-kind="<%= _kind %>"<% } %> data-who="<%= String(_who).toLowerCase() %>">
+        <li class="<%= _sub ? 'msg-sub' : 'msg-item' %> msg-<%= _t %><%= _new ? ' is-new' : '' %>"<% if (!_sub) { %> data-kind="<%= _kind %>"<% } %> data-who="<%= String(_who).toLowerCase() %>"<% if (_t === 'sent') { %> data-sent-id="<%= n.outboxId %>"<% } %>>
           <%# Toon de publicatiedatum. De ontvangsttijd bepaalt nog steeds de volgorde en het ongelezen bolletje. %>
           <% if (n.published || n.created_at) { %><span class="msg-time"><%= formatDateTime(n.published || n.created_at) %></span><% } %>
           <span class="msg-av<%= _t === 'sent' ? ' msg-av-sent' : '' %>" aria-hidden="true">
@@ -256,7 +256,7 @@
                 </a>
               <% } %>
               <% if (_mayAddress) { %>
-                <button type="button" class="msg-icon-action fd-reply-target" data-msg-reply="<%= _t %>" data-message-id="<%= _replyId %>"
+                <button type="button" class="msg-icon-action fd-reply-target" data-msg-reply="<%= _t %>" data-message-id="<%= _replyId %>" id="msg-reply-<%= encodeURIComponent(_t + ':' + _replyId) %>"
                         aria-haspopup="dialog" aria-label="<%= t('fedi.reply') %>" title="<%= t('fedi.reply') %>" hidden>
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <path d="m9 10-5 5 5 5M4 15h12a4 4 0 0 0 4-4V5"/>
@@ -272,7 +272,7 @@
                    </svg>`;
               %>
                 <% if (locals.dashboard && !locals.movedTo) { %>
-                  <button type="button" class="msg-icon-action" data-msg-edit="<%= base + '/edit' + dashboardQuery %>"
+                  <button type="button" class="msg-icon-action" data-msg-edit="<%= base + '/edit' + dashboardQuery %>" id="msg-edit-<%= encodeURIComponent(n.outboxId) %>"
                           data-edit-html="<%= n.content %>" data-edit-language="<%= n.language || '' %>"
                           aria-haspopup="dialog" aria-label="<%= t('fedi.edit') %>" title="<%= t('fedi.edit') %>" hidden><%- pencil %></button>
                 <% } else { %>
