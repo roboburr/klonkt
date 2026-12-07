@@ -335,6 +335,12 @@ KLONKT_DATA_ROOT="$KLONKT_DATA_ROOT" KLONKT_BRANCH="$KLONKT_BRANCH" \
   bash "$KLONKT_DIR/scripts/klonkt-refresh-updater.sh"
 ok "klonkt-update"
 
+log "Login status (MOTD)…"
+# A root-owned copy, not a link: it runs as root at every SSH login.
+KLONKT_DIR="$KLONKT_DIR" KLONKT_DATA_ROOT="$KLONKT_DATA_ROOT" \
+  bash "$KLONKT_DIR/scripts/klonkt-motd.sh" --install >/dev/null
+ok "/etc/update-motd.d/60-klonkt"
+
 echo
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 echo "  Klonkt is running! 🎉"
@@ -355,6 +361,7 @@ fi
 echo "  • First run:       go to /auth/register and create your admin account."
 echo
 echo "  Manage:  systemctl status ${SERVICE} · journalctl -u ${SERVICE} -f · klonkt-update"
+echo "  Status:  shown at every SSH login (sites, versions, upgrades, Docker leftovers)"
 echo "  Lost password: cd ${KLONKT_DIR} && runuser -u ${KLONKT_USER} -- env HOME=${KLONKT_DIR} npm run reset-admin"
 if [ "$LAYOUT" = split ]; then
   echo

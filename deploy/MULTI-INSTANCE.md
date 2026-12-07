@@ -209,6 +209,8 @@ you owe them, and how they leave. See [HOSTING.md](HOSTING.md).
 | `journalctl -u klonkt@<slug> -f` | follow the log |
 | `systemctl restart klonkt@<slug>` | restart one instance |
 | `klonkt-update` | update the code, restart all instances |
+| `/etc/update-motd.d/60-klonkt` | the status shown at login: code, sites' memory and disk, upgrades, Docker leftovers |
+| `bash /opt/klonkt/scripts/klonkt-motd.sh --install` | refresh that status script after it changed in the code |
 | `ls /var/lib/klonkt` | which instances exist |
 | `cd /opt/klonkt && npm run reset-admin -- --instance <slug>` | reset a forgotten admin password |
 | `cd /opt/klonkt && npm run reset-user -- --instance <slug> <username-or-email>` | reset a named instance user's password |
