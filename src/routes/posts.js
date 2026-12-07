@@ -1522,7 +1522,10 @@ router.get('/news/preview', requireSiteManager, async (req, res) => {
     if (hubMode) {
       common.hub ||= hubConnectData(site);
       common.hubBefore = hubBefore;
-      common.hubNews = await hubNews(hubBefore);
+      // Wat heb ik al geliket of geboost? Op een kopie: de Hub-cache is van iedereen.
+      const news = await hubNews(hubBefore);
+      const mine = news && site ? ActivityPubService.getReactionsFor(site.slug, news.items.map(item => item.id)) : new Map();
+      common.hubNews = news && { ...news, items: news.items.map(item => ({ ...item, ...mine.get(item.id) })) };
       common.hubPlayerUrl = playbackAllowedFor(site) ? safeUrl(HubInvite.hubUrl() + '/embed/player') : null;
     } else {
       const contact = site && actor && (common.connections || ActivityPubService.listConnections(site.slug, { includePending: true }))

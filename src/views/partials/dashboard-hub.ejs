@@ -7,17 +7,29 @@
     <% if (hub && !hub.onHub && canMutate && !movedTo) { %><%- include('hub-consent') %><% } %>
   </div>
   <% if (!hubNews) { %><p role="status"><%= t('tl.hub_unavailable') %></p><% } else if (!hubNews.items.length) { %><p><%= t('tl.hub_empty') %></p><% } %>
+  <%# Dezelfde kaart als de Krant (tl-item, shaer-zemu): kop, tijd, note-body met
+      het beeld naast de tekst en dezelfde actiebalk. Wat alleen de Hub heeft --
+      een titel en de afspeelknoppen -- komt erbij. %>
+  <ol class="tl-feed">
   <% for (const item of hubNews?.items || []) { %>
-    <article class="fd-hub-item" data-hub-post="<%= item.id || '' %>">
-      <header class="fd-hub-byline">
-        <% if (item.author.icon) { %><img src="<%= avatar(item.author.icon, 96) %>" alt="" width="32" height="32" loading="lazy"><% } %>
-        <% if (item.author.url && item.author.name) { %><a href="<%= item.author.url %>" target="_blank" rel="noopener noreferrer"><%= item.author.name %></a><% } else if (item.author.name) { %><span><%= item.author.name %></span><% } %>
-        <% if (item.date) { %><time datetime="<%= item.date %>"><%= formatDateTime(item.date) %></time><% } %>
-      </header>
-      <% if (item.sensitive || item.warning) { %><details><summary><%= item.warning || t('fedi.sensitive') %></summary><% } %>
-      <% if (item.image) { %><img class="fd-hub-cover" src="<%= item.image %>" alt="" loading="lazy" referrerpolicy="no-referrer"><% } %>
-      <% if (item.title) { %><h2><%= item.title %></h2><% } %>
-      <% if (item.content) { %><div class="tl-content"><%- item.content %></div><% } %>
+    <li class="tl-item fd-hub-item" data-hub-post="<%= item.id || '' %>">
+      <% if (item.date) { %><div class="tl-post-meta"><time class="tl-time" datetime="<%= item.date %>"><%= formatDateTime(item.date) %></time></div><% } %>
+      <% if (item.author.name) { %>
+        <div class="tl-head">
+          <span class="tl-avatar"><% if (item.author.icon) { %><img src="<%= avatar(item.author.icon, 96) %>" alt="" loading="lazy"><% } else { %><%= item.author.name.charAt(0).toUpperCase() %><% } %></span>
+          <span class="tl-id">
+            <% if (item.author.url) { %><a class="tl-author" href="<%= item.author.url %>" target="_blank" rel="noopener noreferrer"><%= item.author.name %></a>
+              <span class="tl-handle"><%= new URL(item.author.url).host %></span>
+            <% } else { %><span class="tl-author"><%= item.author.name %></span><% } %>
+          </span>
+        </div>
+      <% } %>
+      <% if (item.title) { %><h2 class="fd-hub-title"><%= item.title %></h2><% } %>
+      <%- include('note-body', { nb: {
+            content: item.content || '',
+            media_json: JSON.stringify(item.image ? [{ url: item.image }] : []),
+            nsfw: item.sensitive || !!item.warning, cw: item.warning,
+          }, wrapTimelineImages: true }) %>
       <% if (hubPlayerUrl && item.id && item.tracks.length) { %>
         <ol class="fd-hub-tracklist">
           <% for (const track of item.tracks) { %>
@@ -33,13 +45,10 @@
       <% } else if (hubPlayerUrl && item.id && item.embed) { %>
         <button class="btn fd-hub-play" type="button" aria-controls="fd-hub-player" data-hub-play="0"><span aria-hidden="true">▶</span> <%= t('tl.hub_play') %></button>
       <% } %>
-      <% if (item.id && canMutate) { %>
-        <%- include('post-reply-button', { replyUri: item.id, replyDisabled: !!movedTo, replyClass: 'btn fd-hub-play', showReplyLabel: true }) %>
-      <% } %>
-      <% if (item.url) { %><a class="fd-hub-original" href="<%= item.url %>" target="_blank" rel="noopener noreferrer"><%= t('tl.view_original') %></a><% } %>
-      <% if (item.sensitive || item.warning) { %></details><% } %>
-    </article>
+      <%- include('tl-actions', { note: item.id, author: item.author.url, liked: item.liked, boosted: item.boosted, url: item.url, mutate: !!(item.id && canMutate) }) %>
+    </li>
   <% } %>
+  </ol>
   <% if (hubBefore || hubNews?.before) { %><nav class="fd-hub-pagination" aria-label="<%= t('tl.hub_title') %>">
     <% for (const [cursor, label] of [[hubBefore ? '' : null, t('tl.hub_latest')], [hubNews?.before || null, t('feed.load_more')]]) {
       if (cursor === null) continue;
@@ -47,4 +56,6 @@
       <a class="btn" href="<%= link %>" hx-get="<%= link %>" hx-target="#reader-feed" hx-sync="#reader-feed:replace" hx-swap="outerHTML scroll:#krant:top"><%= label %></a>
     <% } %>
   </nav><% } %>
+  <%- include('tl-styles') %>
+  <%- include('page-data', { pageData: { readMore: t('tl.read_more'), showLess: t('tl.show_less') } }) %>
 </div>

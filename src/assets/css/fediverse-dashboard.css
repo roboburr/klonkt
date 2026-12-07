@@ -321,20 +321,15 @@ html:has(.fd-message-reply[open]) { overflow: hidden; }
 body:has(.nav-dm-indicator.is-unread) .fd-jumps[data-fd-hub] a[href="#berichten"]::after { display: none; }
 .fd-hub-heading { display: flex; align-items: center; gap: .65rem; padding-block: .5rem; }
 .fd-hub-heading .tl-title { overflow-wrap: anywhere; }
-.fd-hub-item { padding-block: .9rem; border-block-start: 1px solid var(--rule); }
-.fd-hub-item time, .fd-hub-original { display: block; font: .8rem/1.4 var(--font-ui); color: var(--ink-soft); }
-.fd-hub-item h2 { margin-block: .35rem; }
-.fd-hub-item summary { cursor: pointer; color: var(--ink-soft); }
-.fd-hub-cover { display: block; max-width: 100%; max-height: 18rem; margin-block: .5rem; object-fit: contain; border-radius: .35rem; }
-.fd-hub-tracklist { padding-inline-start: 1.45rem; }
+/* Een Hub-bericht is een Krant-kaart (tl-item, shaer-zemu); alleen de titel en
+   de afspeellijst zijn van de Hub zelf. */
+.fd-hub-title { margin: 0 0 .4rem; font-size: 1.15rem; line-height: 1.25; }
+.fd-hub-tracklist { margin-block: .6rem 0; padding-inline-start: 1.45rem; }
 .fd-hub-tracklist li { margin-block: .25rem; }
 .fd-hub-play { text-align: start; white-space: normal; gap: .45rem; }
 .fd-hub-pagination { display: flex; flex-wrap: wrap; gap: .45rem; margin-block: .65rem; }
 .fd-hub-heading { flex-wrap: wrap; }
 .fd-hub-heading .conn-hub-button { margin-inline-start: auto; }
-.fd-hub-byline { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }
-.fd-hub-byline img { border-radius: 50%; object-fit: cover; }
-.fd-hub-byline time { margin-inline-start: auto; }
 .conn-hub-button[aria-current="true"] { border-color: var(--accent); }
 .fd-layout[data-fd-hub] > #berichten { padding: 0; scrollbar-gutter: auto; }
 [data-hub-player-frame] iframe { display: block; inline-size: 100%; block-size: 100%; border: 0; }

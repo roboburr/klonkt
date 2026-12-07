@@ -125,6 +125,14 @@ test('de Hub-knop kiest de outbox met de gedeelde speler, vrienden houden hun ei
   assert.equal(db.prepare("SELECT hub_invite_until FROM sites WHERE slug='owner'").get().hub_invite_until, null);
   assert.match(html, /id="reader-feed"[^>]+data-fd-hub-feed data-hub-player-url="https:\/\/hub\.test\/embed\/player"/);
   assert.match(html, /data-hub-post="https:\/\/katwijk\.test\/ap\/users\/radio\/plaat"/);
+  // Een Hub-bericht is een Krant-kaart, met dezelfde actiebalk (shaer-zemu).
+  const plaat = html.slice(html.indexOf('data-hub-post="https://katwijk.test/ap/users/radio/plaat"'), html.indexOf('data-hub-post="https://anders.test/notes/video"'));
+  assert.match(plaat, /class="tl-item fd-hub-item"/);
+  assert.match(plaat, /action="\/news\/like"[\s\S]*name="note" value="https:\/\/katwijk\.test\/ap\/users\/radio\/plaat"/);
+  assert.match(plaat, /action="\/news\/boost"/);
+  assert.match(plaat, /action="\/blocking\/add"[\s\S]*name="target" value="https:\/\/katwijk\.test\/ap\/users\/radio"/);
+  assert.match(plaat, /class="tl-act tl-act-open" href="https:\/\/katwijk\.test\/ap\/users\/radio\/plaat"/);
+  assert.doesNotMatch(html, /class="tl-orig"/);
   assert.match(html, /Een post van een tweede kanaal/);
   assert.match(html, /aria-labelledby="fd-hub-player-title"/);
   assert.doesNotMatch(html, /verborgen\.mp3/);
