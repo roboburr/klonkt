@@ -218,3 +218,19 @@ test('de lezer krijgt de bron mee, met een absolute render', async () => {
   assert.equal(s.render, 'https://test.example' + PNG);
 });
 
+test('een groepsbericht noemt elk profiel met één adres, niet met [object Object]', async () => {
+  db.prepare('INSERT OR IGNORE INTO sites (id, slug, title, owner_id) VALUES (?,?,?,?)').run('s3', 'derde', 'derde', 'u1');
+  db.prepare('INSERT OR IGNORE INTO sites (id, slug, title, owner_id) VALUES (?,?,?,?)').run('s4', 'vierde', 'vierde', 'u1');
+  const r = await AP.ingestOutboxActivity(site, user, {
+    type: 'Create',
+    object: {
+      type: 'Note', content: '<p>hoi samen</p>', source: { content: 'hoi samen', mediaType: 'text/plain' },
+      to: ['https://test.example/ap/users/derde', 'https://test.example/ap/users/vierde'],
+    },
+  });
+  assert.ok(r.status < 300, JSON.stringify(r));
+  const row = db.prepare("SELECT content FROM ap_outbox WHERE site_slug = 'kid' AND visibility = 'direct' ORDER BY rowid DESC LIMIT 1").get();
+  assert.ok(row, 'het bericht staat er');
+  assert.ok(!row.content.includes('[object Object]'), row.content);
+  assert.match(row.content, /href="https:\/\/test\.example\/[^"]*derde/);
+});

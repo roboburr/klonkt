@@ -21,6 +21,18 @@ let deps = null;
 /** Called once by ActivityPubService with the shared AP helpers. */
 export function wireDelivery(d) { deps = d; }
 
+// AS2 `url` mag een string zijn, een Link, of een lijst daarvan -- Klonkt
+// stuurt zelf een lijst. In een href hoort één adres: zonder dit stond er
+// "[object Object],[object Object]" in de mentions van een groepsbericht
+// (boiert.eu, 7-12).
+function profileUrl(u, fallback) {
+  for (const x of [].concat(u || [])) {
+    const h = typeof x === 'string' ? x : (x && x.href);
+    if (typeof h === 'string' && /^https?:\/\//i.test(h)) return h;
+  }
+  return fallback;
+}
+
 // Addressing → visibility. Arrays or bare strings; unknown shapes read as the
 // safest bucket they match.
 export function c2sVisibility(object) {
@@ -129,7 +141,7 @@ export async function deliverDirectNote(site, { recipients, text, html, language
     // Only for a call for help. An ordinary direct note is not an escalation,
     // and a ward is perfectly entitled to message another ward.
     if (helpRequest && carriesGuardians(a)) { teapots.push(uri); continue; }
-    resolved.push({ uri, inbox: (a.endpoints && a.endpoints.sharedInbox) || a.inbox, local: !!a.local, handle: deriveHandle(uri), url: a.url || uri });
+    resolved.push({ uri, inbox: (a.endpoints && a.endpoints.sharedInbox) || a.inbox, local: !!a.local, handle: deriveHandle(uri), url: profileUrl(a.url, uri) });
   }
   if (teapots.length) console.warn('[AP] not a teapot: escalation dropped for malformed guardian(s)', teapots.join(', '));
   if (!resolved.length) {
