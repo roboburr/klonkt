@@ -351,8 +351,30 @@ test('de losse Hub-pagina toont Klonkts-kanalen, Hub-nieuws, recente plays en é
 
   await get(hub + '?hubBefore=42', 'owner', paneHeaders);
   assert.ok(calls.includes('https://hub.test/api/outbox?before=42'));
+
+  // Zoekbalk in de Hub-feed filtert berichten op titel/album/track/auteur/tekst en binnen een kanaal.
+  assert.match(html, /<form class="fd-search search-bar-form" role="search" method="get" action="\/hub"[\s\S]*?<input type="search" id="fd-hub-q" name="fq"[^>]*placeholder="Zoek in de Hub-feed"[\s\S]*?<ol class="tl-feed">/);
+  const hubSearchRes = await get(hub + '?fq=Dubbelplaat', 'owner', paneHeaders);
+  assert.equal(hubSearchRes.status, 200);
+  const hubSearchHtml = await hubSearchRes.text();
+  assert.match(hubSearchHtml, /Dubbelplaat/);
+  assert.match(hubSearchHtml, /class="fd-reset"/);
+  assert.doesNotMatch(hubSearchHtml, /WinPoint|Filmstudio/);
+  const hubChanSearchHtml = await (await get(hub + '?actor=' + encodeURIComponent(friend) + '&fq=Spotify', 'owner', paneHeaders)).text();
+  assert.match(hubChanSearchHtml, /Spotify-tip/);
+  assert.match(hubChanSearchHtml, /<input type="hidden" name="actor"/);
+  assert.doesNotMatch(hubChanSearchHtml, /Kanaal-plaat/);
+  const hubEmptySearchHtml = await (await get(hub + '?fq=bestaatnietxyz', 'owner', paneHeaders)).text();
+  assert.match(hubEmptySearchHtml, /Geen berichten gevonden voor deze zoekopdracht\./);
+  assert.match(hubEmptySearchHtml, /class="fd-reset"/);
+
+  // Op Hub- en Fediverse-dashboards wordt de zoekknop in de topnav niet getoond.
+  const hubTopNav = html.match(/<nav class="top-nav top-nav-desktop"[\s\S]*?<\/nav>/)?.[0] || '';
+  assert.doesNotMatch(hubTopNav, /id="search-toggle"/);
   const fediHtml = await (await get('/news/preview')).text();
   assert.doesNotMatch(fediHtml, /data-fd-hub-feed|data-fd-hub-link|id="fd-hub-player"/);
+  const fediTopNav = fediHtml.match(/<nav class="top-nav top-nav-desktop"[\s\S]*?<\/nav>/)?.[0] || '';
+  assert.doesNotMatch(fediTopNav, /id="search-toggle"/);
 
   // Hub-status en aanmeldlightbox: idle -> join (checking) -> live.
   const initStatus = await (await get('/hub/status')).json();
@@ -816,6 +838,7 @@ test('Fediverse en Connect staan in de navigatie en alleen nieuwe privéberichte
   assert.match(nav, /<a class="nav-btn" href="\/news\/preview"\s+aria-label="Fediverse"[^>]*>\s*<img src="\/assets\/img\/fediverse\.svg"[^>]*>\s*<\/a>/);
   assert.match(nav, /<a class="nav-btn" href="\/hub"\s+aria-label="Klonkt Hub"[^>]*>\s*<img src="\/assets\/img\/klonkt-hub\.svg(?:\?v=\d+)?"[^>]*>\s*<\/a>/);
   assert.match(nav, /class="user-dropdown"[\s\S]*?<a href="\/news\/preview\?panel=connect" role="menuitem" class="udi"/);
+  assert.match(nav, /id="search-toggle"/);
   assert.doesNotMatch(nav, /id="(?:theme-toggle|pwa-install-btn)"/);
   const bottom = connect.match(/<nav class="bottom-tab"[\s\S]*?<\/nav>/)?.[0];
   assert.match(bottom, /href="\/posts\/new"[\s\S]*?class="bottom-tab-item bottom-tab-connect is-active"[\s\S]*?href="\/news\/preview"[\s\S]*?data-profile-sheet-toggle/);

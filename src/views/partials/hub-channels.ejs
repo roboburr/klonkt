@@ -1,5 +1,5 @@
 <section id="fd-hub-channels">
-  <% const allChannelsUrl = hubFeedUrl({ actor: '', hubBefore: '' }); %>
+  <% const allChannelsUrl = hubFeedUrl({ actor: '', fq: '', hubBefore: '' }); %>
   <div class="fd-connect-head">
     <h2><%= t('tl.hub_channels') %></h2>
     <% if (hubChannelsData) { %>
@@ -44,7 +44,7 @@
   <% } else { %>
     <ul class="fd-contacts">
       <% for (const ch of list) {
-           const chUrl = hubFeedUrl({ actor: ch.actor, hubBefore: '' }); %>
+           const chUrl = hubFeedUrl({ actor: ch.actor, fq: '', hubBefore: '' }); %>
         <li class="fd-contact-card<%= ch.detached ? ' is-stale' : '' %>">
           <div class="fd-contact-identity">
             <a class="fd-contact-link" href="<%= chUrl %>"

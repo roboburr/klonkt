@@ -15,8 +15,10 @@ const _hubUrl      = _siteUrlBase + '/hub';
 const _connectUrl  = _fediUrl + '?panel=connect';
 const _isHubPage   = typeof bodyClass !== 'undefined' && bodyClass.indexOf('on-klonkt-hub') >= 0;
 const _isFediPage  = typeof bodyClass !== 'undefined' && bodyClass.indexOf('on-fedi-desktop') >= 0 && !_isHubPage;
+const _isDashboard = _dashboard || _isHubPage || _isFediPage;
 // In de wardmodus is zoeken dicht voor een bezoeker: geen knop naar een deur op slot.
-const _hasSearch   = !_papManagement && (!site || site.show_search === undefined || site.show_search)
+// Op Hub- en Fediverse-dashboards staat een eigen zoekbalk boven de feed.
+const _hasSearch   = !_papManagement && !_isDashboard && (!site || site.show_search === undefined || site.show_search)
                      && !(typeof wardProfile !== 'undefined' && wardProfile);
 const _canPost     = !_papManagement && user && (typeof canMutate === 'undefined' || canMutate)
                      && permissions && permissions.canCreatePost && permissions.canCreatePost(user, site);
@@ -242,6 +244,9 @@ body.on-fedi-desktop .masthead .container {
   max-width: none;
   width: calc(100% - clamp(10px, 1.2vw, 20px));
   padding-inline: 0;
+}
+body.on-fedi-desktop #search-toggle {
+  display: none;
 }
 .top-nav-desktop {
   display: inline-flex;

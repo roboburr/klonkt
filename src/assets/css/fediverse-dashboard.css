@@ -144,7 +144,8 @@
 .fd-filters a { padding: .28rem 0; color: var(--ink); text-decoration: none; font-size: .86rem; }
 .fd-filters a[aria-current] { border-bottom: 2px solid currentColor; font-weight: 750; }
 .fd-search.search-bar-form { max-width: none; margin: .5rem 0; padding: 2px; }
-#krant .fd-search.search-bar-form {
+#krant .fd-search.search-bar-form,
+#hub-feed .fd-search.search-bar-form {
   position: sticky;
   top: 0;
   z-index: 6;
@@ -287,7 +288,8 @@ html:has(.fd-message-reply[open]) { overflow: hidden; }
     backdrop-filter: blur(18px) saturate(160%);
     -webkit-backdrop-filter: blur(18px) saturate(160%);
   }
-  #krant .fd-search.search-bar-form {
+  #krant .fd-search.search-bar-form,
+  #hub-feed .fd-search.search-bar-form {
     top: calc(48px + var(--ios-safe-top, 0px));
   }
   .fd-hub-back-wrap { width: 100%; }

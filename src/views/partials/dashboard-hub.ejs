@@ -28,9 +28,11 @@
   <% } %>
   <% const _isFocusedPost = !!(locals.focusedPost || locals.hubPost);
      const _focusedUserActor = selectedChannel?.actor || locals.focusedPost?.author?.url || actor || '';
+     const _fq = typeof locals.fq === 'string' ? locals.fq : '';
+     const _chQ = typeof locals.q === 'string' ? locals.q : '';
      if (selectedChannel || _isFocusedPost) {
-       const allKlonktsHref = hubFeedUrl({ actor: '', post: '', hubBefore: '' });
-       const userKlonktsHref = _focusedUserActor ? hubFeedUrl({ actor: _focusedUserActor, post: '', hubBefore: '' }) : ''; %>
+       const allKlonktsHref = hubFeedUrl({ actor: '', post: '', fq: '', hubBefore: '' });
+       const userKlonktsHref = _focusedUserActor ? hubFeedUrl({ actor: _focusedUserActor, post: '', fq: '', hubBefore: '' }) : ''; %>
     <div class="fd-hub-back-wrap">
       <a class="fd-hub-back-btn" href="<%= allKlonktsHref %>"
          hx-get="<%= allKlonktsHref %>" hx-target="#reader-feed" hx-sync="#reader-feed:replace"
@@ -44,7 +46,19 @@
       <% } %>
     </div>
   <% } %>
-  <% if (!hubNews) { %><p role="status"><%= t('tl.hub_unavailable') %></p><% } else if (!hubNews.items.length) { %><p><%= t('tl.hub_empty') %></p><% } %>
+  <form class="fd-search search-bar-form" role="search" method="get" action="<%= hubUrl %>"
+        hx-get="<%= hubUrl %>" hx-target="#reader-feed" hx-swap="outerHTML scroll:#hub-feed:top" hx-sync="#reader-feed:replace">
+    <% if (actor) { %><input type="hidden" name="actor" value="<%= actor %>"><% } %>
+    <% if (_chQ) { %><input type="hidden" name="q" value="<%= _chQ %>"><% } %>
+    <input type="search" id="fd-hub-q" name="fq" value="<%= _fq %>" aria-label="<%= t('tl.hub_feed_search') %>" placeholder="<%= t('tl.hub_feed_search') %>" maxlength="250">
+    <button type="submit" class="search-bar-btn" aria-label="<%= t('search.button') %>" title="<%= t('search.button') %>">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m16 16 5 5"/></svg>
+    </button>
+  </form>
+  <% if (_fq) { const _resetHref = hubFeedUrl({ fq: '', post: '', hubBefore: '' }); %>
+    <p class="fd-reset"><a href="<%= _resetHref %>" hx-get="<%= _resetHref %>" hx-target="#reader-feed" hx-swap="outerHTML scroll:#hub-feed:top" hx-sync="#reader-feed:replace"><%= t('tl.dashboard_reset') %></a></p>
+  <% } %>
+  <% if (!hubNews) { %><p role="status"><%= t('tl.hub_unavailable') %></p><% } else if (!hubNews.items.length) { %><p><%= _fq ? t('tl.hub_search_empty') : t('tl.hub_empty') %></p><% } %>
   <%# Dezelfde kaart als de Krant (tl-item, shaer-zemu): kop, tijd, note-body met
       het beeld naast de tekst en dezelfde actiebalk. Alles speelt via de ene
       Klonkt-speler (pcmsAudioPlayer). %>

@@ -1802,7 +1802,46 @@ function hubQueueJson(item, { allowed, moreBase, hubBefore, actor, postUrl }) {
   return '';
 }
 
-async function loadHubFeed(site, { actor, hubBefore, hubPost = '' }) {
+const MAX_HUB_SEARCH_PAGES = 6;
+const MAX_HUB_SEARCH_ITEMS = 20;
+
+function stripHubHtml(html) {
+  return String(html || '')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&nbsp;/gi, ' ');
+}
+
+function hubItemMatchesQuery(item, terms) {
+  if (!terms.length) return true;
+  const parts = [
+    item?.title,
+    item?.album,
+    item?.warning,
+    item?.author?.name,
+    item?.author?.url,
+    stripHubHtml(item?.content),
+    item?.embed?.provider,
+    item?.embed?.title,
+    item?.embed?.url,
+    item?.mixtape ? 'mixtape cassette' : '',
+  ];
+  if (Array.isArray(item?.tracks)) {
+    for (const track of item.tracks) {
+      parts.push(track?.title, track?.artist);
+      if (track?.isVideo) parts.push('video');
+      else if (track?.url) parts.push('audio');
+    }
+  }
+  const haystack = parts.filter(Boolean).join(' ').toLowerCase();
+  return terms.every((term) => haystack.includes(term));
+}
+
+async function loadHubFeed(site, { actor, hubBefore, hubPost = '', fq = '' }) {
   if (hubPost) {
     const found = await hubPostItem(hubPost, actor, hubBefore);
     const item = found?.item || null;
@@ -1815,6 +1854,63 @@ async function loadHubFeed(site, { actor, hubBefore, hubPost = '' }) {
       focusedPost: hydrated,
       selectedChannel: found?.channel || null,
       hubNews: { before: null, items: hydrated ? [hydrated] : [] },
+      hubPlaybackAllowed: playbackAllowedFor(site),
+    };
+  }
+  const terms = fq ? fq.toLowerCase().split(/\s+/).filter(Boolean) : [];
+  if (terms.length) {
+    const matched = [];
+    const seenIds = new Set();
+    const seenCursors = new Set([hubBefore || '']);
+    let cursor = hubBefore || '';
+    let selectedChannel = null;
+    let nextBefore = null;
+    let firstOk = false;
+    for (let pageIdx = 0; pageIdx < MAX_HUB_SEARCH_PAGES; pageIdx++) {
+      const page = actor ? await hubChannel(actor, cursor) : await hubNews(cursor);
+      if (!page) {
+        if (!firstOk) {
+          return {
+            hub: hubConnectData(site),
+            hubBefore,
+            hubPost: '',
+            focusedPost: null,
+            selectedChannel: null,
+            hubNews: null,
+            hubPlaybackAllowed: playbackAllowedFor(site),
+          };
+        }
+        nextBefore = null;
+        break;
+      }
+      firstOk = true;
+      if (!selectedChannel && page.channel) selectedChannel = page.channel;
+      for (const item of page.items) {
+        const key = item.id || `${pageIdx}:${matched.length}`;
+        if (seenIds.has(key)) continue;
+        seenIds.add(key);
+        if (hubItemMatchesQuery(item, terms)) {
+          matched.push({ ...item, _hubBefore: cursor });
+        }
+      }
+      const pageNext = page.before || null;
+      if (!pageNext || seenCursors.has(pageNext)) {
+        nextBefore = null;
+        break;
+      }
+      seenCursors.add(pageNext);
+      nextBefore = pageNext;
+      if (matched.length >= MAX_HUB_SEARCH_ITEMS) break;
+      cursor = pageNext;
+    }
+    const mine = site ? ActivityPubService.getReactionsFor(site.slug, matched.map(item => item.id)) : new Map();
+    return {
+      hub: hubConnectData(site),
+      hubBefore,
+      hubPost: '',
+      focusedPost: null,
+      selectedChannel,
+      hubNews: { before: nextBefore, items: matched.map(item => ({ ...item, ...mine.get(item.id) })) },
       hubPlaybackAllowed: playbackAllowedFor(site),
     };
   }
@@ -1838,6 +1934,7 @@ router.get('/hub', requireSiteManager, async (req, res) => {
   const hubPost = typeof req.query.post === 'string' ? req.query.post.trim().slice(0, 2048) : '';
   const hubBefore = typeof req.query.hubBefore === 'string' && /^[\w-]{1,160}$/.test(req.query.hubBefore) ? req.query.hubBefore : '';
   const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 120) : '';
+  const fq = typeof req.query.fq === 'string' ? req.query.fq.trim().slice(0, 250) : '';
   const rawOffset = Number(req.query.hubOffset);
   const hubOffset = Number.isSafeInteger(rawOffset) && rawOffset > 0 ? rawOffset : 0;
   const hubSeed = typeof req.query.hubSeed === 'string' && /^[a-zA-Z0-9]{1,16}$/.test(req.query.hubSeed) ? req.query.hubSeed : '';
@@ -1845,7 +1942,7 @@ router.get('/hub', requireSiteManager, async (req, res) => {
   const hubUrl = moreBase + '/hub';
   const hubFeedUrl = (changes = {}) => {
     const params = new URLSearchParams();
-    for (const [k, v] of Object.entries({ actor, q, hubOffset, hubSeed, hubBefore, ...changes })) {
+    for (const [k, v] of Object.entries({ actor, q, fq, hubOffset, hubSeed, hubBefore, ...changes })) {
       if (v && !(k === 'hubOffset' && Number(v) === 0)) params.set(k, String(v));
     }
     return hubUrl + (params.size ? '?' + params : '');
@@ -1856,10 +1953,10 @@ router.get('/hub', requireSiteManager, async (req, res) => {
   const common = {
     dashboard: true, hubPage: true, privatePage: true,
     hub: hubConnectData(site),
-    actor, hubPost, q, hubOffset, hubSeed, hubUrl, hubFeedUrl, moreBase, hubPlaybackAllowed: allowed,
+    actor, hubPost, q, fq, hubOffset, hubSeed, hubUrl, hubFeedUrl, moreBase, hubPlaybackAllowed: allowed,
     hubMediaBadge: (item, trFn) => hubMediaBadge(item, trFn || res.locals.t),
     hubQueueJson: (item) => hubQueueJson(item, {
-      allowed, moreBase, hubBefore, actor,
+      allowed, moreBase, hubBefore: typeof item?._hubBefore === 'string' ? item._hubBefore : hubBefore, actor,
       postUrl: item?.id
         ? hubFeedUrl({ post: item.id, actor: item.author?.url || actor || '', hubBefore: '' })
         : hubFeedUrl(),
@@ -1872,7 +1969,7 @@ router.get('/hub', requireSiteManager, async (req, res) => {
     if (common.hubChannelsData?.seed && !common.hubSeed) common.hubSeed = common.hubChannelsData.seed;
   }
   if (!pane || pane === 'feed') {
-    Object.assign(common, await loadHubFeed(site, { actor, hubBefore, hubPost }));
+    Object.assign(common, await loadHubFeed(site, { actor, hubBefore, hubPost, fq }));
   }
   if (!pane) {
     common.hubRecent = await hubRecentPlays();
