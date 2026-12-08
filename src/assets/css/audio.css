@@ -172,7 +172,8 @@ body.on-auth .audio-player {
 /* Browser-autoplay-policy heeft de auto-advance gestopt — typisch
    na 3-4 tracks op iOS Safari. Visuele hint dat user op play moet
    tappen om door te gaan (PCMS v10.1, audio-player.js). */
-.audio-player.audio-needs-tap .audio-btn-play {
+.audio-player.audio-needs-tap .audio-btn-play,
+.audio-sheet.audio-needs-tap .audio-sheet-play {
   animation: audio-pulse-tap 1.2s ease-in-out infinite;
   background: rgba(255, 165, 0, 0.18);
   border-color: orange;
@@ -470,9 +471,9 @@ body.audio-sheet-locked { overflow: hidden; }
   flex-direction: column;
   align-items: stretch;
   gap: 1rem;
-  /* MUST be 'none' so pointer events reach JS (drag-down-to-close handler).
-     'pan-y' would let the browser claim the vertical gesture for scroll. */
-  touch-action: none;
+  /* pan-y laat omhoog-swipen over de cassette vrij naar de Queue scrollen;
+     touchmove in JS vangt alleen omlaag-swipen vanaf scrollTop=0 af. */
+  touch-action: pan-y;
   user-select: none;
   -webkit-user-select: none;
   cursor: grab;
@@ -487,7 +488,8 @@ body.audio-sheet-locked { overflow: hidden; }
     cursor: default;
     pointer-events: none;
   }
-  .audio-sheet-drag-zone .audio-sheet-handle {
+  .audio-sheet-drag-zone .audio-sheet-handle,
+  .audio-sheet-drag-zone .audio-sheet-tape {
     pointer-events: auto;
     cursor: pointer;
   }
@@ -503,6 +505,7 @@ body.audio-sheet-locked { overflow: hidden; }
   cursor: pointer;
   flex-shrink: 0;
   position: relative;
+  touch-action: none;
 }
 .audio-sheet-handle::before {
   content: ""; position: absolute;
@@ -547,6 +550,7 @@ body.audio-sheet-locked { overflow: hidden; }
   background: transparent;
   box-shadow: none;
   border-radius: 0;
+  cursor: pointer;
 }
 .audio-sheet-tape[hidden] { display: none; }
 .audio-sheet-tape .tape-shell { padding: .2rem 0; }
@@ -668,6 +672,7 @@ body.audio-is-playing .audio-sheet-play .icon-pause { display: block; }
   border-top: 1px solid var(--rule);
   padding-top: 1rem;
 }
+.audio-sheet-queue[hidden] { display: none; }
 .audio-sheet-queue-label {
   font-size: 0.85rem;
   color: var(--ink-muted, rgba(0,0,0,.55));
@@ -680,15 +685,31 @@ body.audio-is-playing .audio-sheet-play .icon-pause { display: block; }
   margin: 0; padding: 0;
 }
 .audio-sheet-queue-item {
-  display: flex;
-  align-items: baseline;
-  gap: 0.4rem;
-  padding: 0.5rem 0.6rem;
-  border-radius: 4px;
-  cursor: pointer;
-  font-size: 0.95rem;
+  display: block;
+  padding: 0;
+  border-radius: 6px;
 }
-.audio-sheet-queue-item:hover { background: color-mix(in srgb, var(--ink, #000) 5%, transparent); }
+.audio-sheet-queue-btn {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  width: 100%;
+  min-height: 44px;
+  padding: 0.5rem 0.6rem;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 0.95rem;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+.audio-sheet-queue-btn:hover,
+.audio-sheet-queue-btn:active { background: color-mix(in srgb, var(--ink, #000) 6%, transparent); }
+.audio-sheet-queue-btn:focus-visible { outline: 2px solid var(--accent, #c2410c); outline-offset: -2px; }
 .audio-sheet-queue-item.is-current { color: var(--accent); font-weight: 600; }
 .audio-sheet-queue-item .aqi-num { color: var(--ink-muted, rgba(0,0,0,.45)); min-width: 1.6em; }
 .audio-sheet-queue-item .aqi-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -839,7 +860,8 @@ body.audio-is-playing .audio-sheet-play .icon-pause { display: block; }
      align-items:center tot z'n inhoud = smal), + grotere rijen voor touch. */
   .audio-sheet-queue { width: 100%; max-width: 660px; }
   .audio-sheet-queue-label { font-size: 0.95rem; }
-  .audio-sheet-queue-item { padding: 0.7rem 0.7rem; gap: 0.6rem; font-size: 1.05rem; }
+  .audio-sheet-queue-item { padding: 0; }
+  .audio-sheet-queue-btn { padding: 0.7rem 0.7rem; gap: 0.6rem; font-size: 1.05rem; }
   .audio-sheet-queue-item .aqi-artist { font-size: 0.95rem; }
 }
 

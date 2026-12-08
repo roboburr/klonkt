@@ -125,8 +125,12 @@ function tekenBand(tape) {
   if (fillEl) fillEl.style.width = `${(ratio * 100).toFixed(1)}%`;
   if (packL && packR) {
     // Links loopt leeg (33 -> 19), rechts loopt vol (19 -> 33).
-    packL.setAttribute('r', (33 - ratio * 14).toFixed(1));
-    packR.setAttribute('r', (19 + ratio * 14).toFixed(1));
+    const rL = (33 - ratio * 14).toFixed(1);
+    const rR = (19 + ratio * 14).toFixed(1);
+    packL.setAttribute('r', rL);
+    packL.style.r = rL + 'px';
+    packR.setAttribute('r', rR);
+    packR.style.r = rR + 'px';
   }
 }
 

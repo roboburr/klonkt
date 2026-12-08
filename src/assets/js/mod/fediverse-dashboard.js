@@ -230,12 +230,19 @@ function wireHubSyncPlayer(layout) {
     const isAudio = !!curTrack && !st.isVideo;
     if (card) card.classList.toggle('is-audio-large', !!curTrack && !showSlot);
 
+    const setPackR = (el, r) => {
+      if (!el) return;
+      const val = typeof r === 'number' ? r.toFixed(1) : String(r);
+      el.setAttribute('r', val);
+      el.style.r = val + 'px';
+    };
+
     if (!curTrack) {
       if (tapeEl) {
         tapeEl.hidden = true;
         tapeEl.classList.remove('is-playing', 'is-winding', 'is-winding-back');
-        if (tapePackL) tapePackL.setAttribute('r', '33');
-        if (tapePackR) tapePackR.setAttribute('r', '19');
+        setPackR(tapePackL, '33');
+        setPackR(tapePackR, '19');
       }
       if (coverEl) { coverEl.style.backgroundImage = ''; coverEl.hidden = true; }
       if (titleEl) titleEl.textContent = emptyTitle;
@@ -264,11 +271,11 @@ function wireHubSyncPlayer(layout) {
         const ratio = typeof st.tapeRatio === 'number'
           ? Math.max(0, Math.min(1, st.tapeRatio))
           : (st.dur > 0 ? Math.max(0, Math.min(1, st.cur / st.dur)) : 0);
-        if (tapePackL) tapePackL.setAttribute('r', (33 - ratio * 14).toFixed(1));
-        if (tapePackR) tapePackR.setAttribute('r', (19 + ratio * 14).toFixed(1));
+        setPackR(tapePackL, 33 - ratio * 14);
+        setPackR(tapePackR, 19 + ratio * 14);
       } else {
-        if (tapePackL) tapePackL.setAttribute('r', '33');
-        if (tapePackR) tapePackR.setAttribute('r', '19');
+        setPackR(tapePackL, '33');
+        setPackR(tapePackR, '19');
       }
     }
 

@@ -368,9 +368,8 @@
       try { URL.revokeObjectURL(currentObjectUrl); } catch (e) {}
     }
     currentObjectUrl = objUrl;
-    // Clean transition: pause + load forces a reset of internal state after
+    // Clean transition: load forces a reset of internal state after
     // multiple src changes (prevents state corruption of the audio element).
-    try { audio.pause(); } catch (e) {}
     audio.src = objUrl;
     try { audio.load(); } catch (e) {}
     if (autoplay) play();
@@ -1069,6 +1068,13 @@
     return 'Note: embedded media (like YouTube or Spotify) does not keep playing in the background on mobile.';
   }
 
+  function setPackRadius(el, r) {
+    if (!el) return;
+    const val = typeof r === 'number' ? r.toFixed(1) : String(r);
+    el.setAttribute('r', val);
+    el.style.r = val + 'px';
+  }
+
   function syncSheetVisuals(dt, em) {
     const isVisual = !!(em && (em.isVideo || (activeEmbed && activeEmbed.isFallback)));
     const isThirdPartyEmbed = !!(em && em.isEmbed && (!activeEmbed || activeEmbed.provider !== 'video'));
@@ -1100,11 +1106,11 @@
         if (sheetTapeArtist) sheetTapeArtist.textContent = clipText(curT.title || curT.artist || '', 60);
         if (sheetTapeSide) sheetTapeSide.textContent = dt.dur > 0 ? `SIDE A · ${formatTime(dt.dur)}` : 'SIDE A';
         const ratio = tapeRatio(dt);
-        if (sheetTapePackL) sheetTapePackL.setAttribute('r', (33 - ratio * 14).toFixed(1));
-        if (sheetTapePackR) sheetTapePackR.setAttribute('r', (19 + ratio * 14).toFixed(1));
+        setPackRadius(sheetTapePackL, 33 - ratio * 14);
+        setPackRadius(sheetTapePackR, 19 + ratio * 14);
       } else {
-        if (sheetTapePackL) sheetTapePackL.setAttribute('r', '33');
-        if (sheetTapePackR) sheetTapePackR.setAttribute('r', '19');
+        setPackRadius(sheetTapePackL, '33');
+        setPackRadius(sheetTapePackR, '19');
       }
     }
   }
@@ -1278,7 +1284,11 @@
       teardownChain();
       isPlaying = false;
       root.classList.remove('is-playing');
-      try { audio.pause(); audio.removeAttribute('src'); audio.load(); } catch (e) {}
+      try {
+        if (useMse()) audio.pause();
+        audio.removeAttribute('src');
+        audio.load();
+      } catch (e) {}
       if (currentObjectUrl) {
         try { URL.revokeObjectURL(currentObjectUrl); } catch (e) {}
         currentObjectUrl = null;
@@ -1396,6 +1406,7 @@
         // Show a visual hint for the user to tap play.
         if (err && err.name === 'NotAllowedError') {
           root.classList.add('audio-needs-tap');
+          if (sheet) sheet.classList.add('audio-needs-tap');
         }
         isPlaying = false;
         root.classList.remove('is-playing');
@@ -1459,6 +1470,17 @@
     emitUpdate();
   }
 
+  if (sheetQueueList) {
+    sheetQueueList.addEventListener('click', (e) => {
+      const target = e.target.closest('[data-idx]');
+      if (!target) return;
+      const idx = parseInt(target.dataset.idx, 10);
+      if (isNaN(idx) || idx < 0 || idx >= queue.length) return;
+      if (idx !== currentIndex) jumpTo(idx);
+      else if (!livePlaying()) play();
+    });
+  }
+
   function renderQueue() {
     if (!queue.length) { sheetQueue.hidden = true; return; }
     sheetQueueList.innerHTML = '';
@@ -1466,21 +1488,18 @@
       const li = document.createElement('li');
       li.className = 'audio-sheet-queue-item' + (i === currentIndex ? ' is-current' : '');
       li.dataset.idx = String(i);
-      li.innerHTML = `<span class="aqi-num">${i + 1}.</span> <span class="aqi-title">${escapeHtml(clipText(t.title || 'Untitled', 72))}</span>`
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'audio-sheet-queue-btn';
+      btn.dataset.idx = String(i);
+      btn.setAttribute('aria-current', i === currentIndex ? 'true' : 'false');
+      btn.innerHTML = `<span class="aqi-num">${i + 1}.</span> <span class="aqi-title">${escapeHtml(clipText(t.title || 'Untitled', 72))}</span>`
                   + (t.artist ? `<span class="aqi-artist">${escapeHtml(clipText(t.artist, 48))}</span>` : '');
+      li.appendChild(btn);
       sheetQueueList.appendChild(li);
     });
     sheetQueue.hidden = queue.length < 2;
     sheetQueueList.classList.toggle('is-tape', tapeMode);
-    sheetQueueList.querySelectorAll('.audio-sheet-queue-item').forEach((li) => {
-      li.addEventListener('click', () => {
-        const idx = parseInt(li.dataset.idx, 10);
-        if (!isNaN(idx)) {
-          if (idx !== currentIndex) jumpTo(idx);
-          else if (!livePlaying()) play();
-        }
-      });
-    });
   }
 
   function escapeHtml(s) {
@@ -1525,6 +1544,7 @@
     isPlaying = true;
     root.classList.add('is-playing');
     root.classList.remove('audio-needs-tap');  // hide tap hint
+    if (sheet) sheet.classList.remove('audio-needs-tap');
     mediaRegistry().setActive(registrySelf);   // pause any currently playing embeds
     if ('mediaSession' in navigator) { try { navigator.mediaSession.playbackState = 'playing'; } catch (e) {} }
     emitUpdate();
@@ -1719,6 +1739,52 @@
       loadTrack(plek.index, !audio.paused);
       return;
     }
+    if (tapeMode && queue.length > 1) {
+      const tt = trackTijd();
+      const curTrackDur = (Number(queue[currentIndex]?.duration) > 0)
+        ? Number(queue[currentIndex].duration)
+        : (isFinite(tt.dur) && tt.dur > 0 ? tt.dur : 0);
+      let knownSum = 0;
+      let knownCount = 0;
+      for (let i = 0; i < queue.length; i++) {
+        const d = (i === currentIndex && curTrackDur > 0) ? curTrackDur : (Number(queue[i]?.duration) || 0);
+        if (d > 0) { knownSum += d; knownCount++; }
+      }
+      const fallbackW = knownCount > 0 ? (knownSum / knownCount) : 1;
+      const weights = queue.map((q, i) => (i === currentIndex && curTrackDur > 0)
+        ? curTrackDur
+        : ((Number(q?.duration) > 0) ? Number(q.duration) : fallbackW));
+      const totalW = weights.reduce((a, b) => a + b, 0);
+      if (totalW > 0) {
+        const doel = ratio * totalW;
+        let acc = 0;
+        for (let i = 0; i < queue.length; i++) {
+          const w = weights[i];
+          if (doel < acc + w || i === queue.length - 1) {
+            const frac = w > 0 ? Math.max(0, Math.min(1, (doel - acc) / w)) : 0;
+            const inChain = useMse() && chain.length ? chain.find((s) => s.qIndex === i) : null;
+            if (inChain) {
+              try { audio.currentTime = inChain.start + frac * Math.max(0, (inChain.end - inChain.start) - 0.15); } catch (er) {}
+              maybeCrossBoundary();
+              updatePositionState();
+              emitUpdate();
+              return;
+            }
+            if (i === currentIndex && curTrackDur > 0) {
+              try { audio.currentTime = Math.min(frac * curTrackDur, Math.max(0, curTrackDur - 0.25)); } catch (er) {}
+              updatePositionState();
+              emitUpdate();
+              return;
+            }
+            const knownD = Number(queue[i]?.duration) || 0;
+            pendingSeek = knownD > 0 ? Math.min(frac * knownD, Math.max(0, knownD - 0.25)) : 0;
+            loadTrack(i, !audio.paused);
+            return;
+          }
+          acc += w;
+        }
+      }
+    }
     if (useMse() && chain.length) {
       const seg = currentSegment();
       if (seg) {
@@ -1730,6 +1796,8 @@
     }
     if (!audio.duration) return;
     audio.currentTime = ratio * audio.duration;
+    updatePositionState();
+    emitUpdate();
   }
 
   function attachSeek(seekEl) {
@@ -1808,8 +1876,8 @@
     if (!b) continue;
     b.addEventListener('pointerdown', () => { if (tapeMode) startWind(id.endsWith('next') ? 1 : -1); });
   }
-  document.addEventListener('pointerup', stopWind);
-  document.addEventListener('pointercancel', stopWind);
+  document.addEventListener('pointerup', () => stopWind());
+  document.addEventListener('pointercancel', () => stopWind());
 
   // ============================================================
   // 7. Sheet expand/close + drag-down-to-close
@@ -1825,6 +1893,7 @@
     sheet.classList.add('is-open');
     sheet.setAttribute('aria-hidden', 'false');
     document.body.classList.add('audio-sheet-locked');
+    syncSheetVisuals(displayTimes(), currentEmbedMeta());
     // Phone + tablet: push a history entry so the back button closes the sheet first.
     try { history.pushState({ pcmsSheet: true }, ''); sheetHistoryPushed = true; } catch (e) {}
     syncStagePosition();
@@ -1964,24 +2033,35 @@
   // final transform per breakpoint:
   //   mobile:   transform: translateY(var(--pcms-drag-y, 0))
   //   desktop:  transform: translate(-50%, var(--pcms-drag-y, 0))
-  let dragStartY = 0, dragLastY = 0, isDragging = false;
-  function onPointerDown(e) {
-    if (e.pointerType !== 'touch') return;
+  let dragStartY = 0, dragLastY = 0, isDragging = false, dragMoved = false;
+  function onTouchStart(e) {
+    if (!e.touches || e.touches.length !== 1) return;
     if (sheetPanel.scrollTop > 0) return;  // queue is scrolled, don't drag
-    dragStartY = dragLastY = e.clientY;
-    isDragging = true;
-    sheetPanel.classList.add('is-dragging');
-    sheetBackdrop.classList.add('is-dragging');
+    dragStartY = dragLastY = e.touches[0].clientY;
+    isDragging = false;
+    dragMoved = false;
   }
-  function onPointerMove(e) {
-    if (!isDragging) return;
-    dragLastY = e.clientY;
-    const dy = Math.max(0, dragLastY - dragStartY);
-    sheetPanel.style.setProperty('--pcms-drag-y', dy + 'px');
-    const progress = Math.max(0, 1 - dy / sheetPanel.offsetHeight);
+  function onTouchMove(e) {
+    if (!e.touches || e.touches.length !== 1) return;
+    const y = e.touches[0].clientY;
+    const dy = y - dragStartY;
+    if (!isDragging) {
+      // Alleen omlaag-swipe vanaf de top sluit de sheet; omhoog-swipe laat
+      // het paneel vrij naar de Queue scrollen.
+      if (sheetPanel.scrollTop > 0 || dy <= 8) return;
+      isDragging = true;
+      dragMoved = true;
+      sheetPanel.classList.add('is-dragging');
+      sheetBackdrop.classList.add('is-dragging');
+    }
+    if (e.cancelable) e.preventDefault();
+    dragLastY = y;
+    const clamped = Math.max(0, dy);
+    sheetPanel.style.setProperty('--pcms-drag-y', clamped + 'px');
+    const progress = Math.max(0, 1 - clamped / Math.max(1, sheetPanel.offsetHeight));
     sheetBackdrop.style.setProperty('--pcms-sheet-progress', String(progress));
   }
-  function onPointerUp() {
+  function onTouchEnd() {
     if (!isDragging) return;
     isDragging = false;
     sheetPanel.classList.remove('is-dragging');
@@ -1994,11 +2074,15 @@
       sheetBackdrop.style.removeProperty('--pcms-sheet-progress');
     }
   }
-  if (window.PointerEvent) {
-    dragZone.addEventListener('pointerdown', onPointerDown);
-    document.addEventListener('pointermove', onPointerMove);
-    document.addEventListener('pointerup',   onPointerUp);
-    document.addEventListener('pointercancel', onPointerUp);
+  dragZone.addEventListener('touchstart', onTouchStart, { passive: true });
+  dragZone.addEventListener('touchmove', onTouchMove, { passive: false });
+  dragZone.addEventListener('touchend', onTouchEnd, { passive: true });
+  dragZone.addEventListener('touchcancel', onTouchEnd, { passive: true });
+  if (sheetTape) {
+    sheetTape.addEventListener('click', () => {
+      if (dragMoved) { dragMoved = false; return; }
+      togglePlay();
+    });
   }
 
   // ============================================================
@@ -2182,6 +2266,8 @@
       return;
     }
     try { audio.currentTime = Math.max(0, nu + d); } catch (e) {}
+    updatePositionState();
+    emitUpdate();
   }
 
   /**
@@ -2199,7 +2285,7 @@
   let winder = null;
 
   function stopWind(silent) {
-    if (winder) { clearInterval(winder.timer); winder = null; if (!silent) emitUpdate(); }
+    if (winder) { clearInterval(winder.timer); winder = null; if (silent !== true) emitUpdate(); }
   }
 
   function startWind(richting) {
@@ -2321,12 +2407,27 @@
   audio.addEventListener('pause', savePlayerState);
   audio.addEventListener('ended', savePlayerState);
   setInterval(() => { if (audio.src && !audio.paused) savePlayerState(); }, 5000);
-  // Apply the restored position once track metadata is available.
+  // Apply the restored position once track metadata is available, and record
+  // discovered track duration for Blob playback (iOS Safari has no MSE).
   audio.addEventListener('loadedmetadata', () => {
+    if (queue[currentIndex] && !(Number(queue[currentIndex].duration) > 0) && isFinite(audio.duration) && audio.duration > 0) {
+      queue[currentIndex].duration = audio.duration;
+    }
     if (pendingSeek > 0 && isFinite(audio.duration) && audio.duration > 0) {
       try { audio.currentTime = Math.min(pendingSeek, audio.duration - 0.25); } catch (e) {}
       pendingSeek = 0;
     }
+    const dt = displayTimes();
+    const pct = (tapeMode ? tapeRatio(dt) : (dt.dur > 0 ? dt.cur / dt.dur : 0)) * 100;
+    seekFill.style.width = pct + '%';
+    sheetSeekFill.style.width = pct + '%';
+    currentEl.textContent = formatTime(dt.cur);
+    sheetCurrent.textContent = formatTime(dt.cur);
+    if (dt.dur > 0 && isFinite(dt.dur)) {
+      totalEl.textContent = formatTime(dt.dur);
+      sheetTotal.textContent = formatTime(dt.dur);
+    }
+    emitUpdate();
   });
   function restorePlayerState() {
     let s = null;

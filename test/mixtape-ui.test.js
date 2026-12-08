@@ -396,3 +396,24 @@ test('mixtape-nummers zijn ook in Hub-, Fediverse-feed en zijbalk-wachtrij kiesb
   const fdJs = fs.readFileSync('src/assets/js/mod/fediverse-dashboard.js', 'utf8');
   assert.doesNotMatch(fdJs, /if \(li && p && !p\.isTape\(\)\)/, 'zijbalk-wachtrij mag ook in bandmodus springen');
 });
+
+test('mobiele full-screen speler: knoppen in queue, geen blijvende wind-stand, en iOS blob-seek over de hele band', () => {
+  const spelerSrc = fs.readFileSync('src/assets/js/audio-player.js', 'utf8');
+  assert.match(spelerSrc, /btn\.className = 'audio-sheet-queue-btn'/,
+    'mobiele queue-items horen echte knoppen te zijn voor betrouwbare touch-invoer');
+  assert.match(spelerSrc, /sheetQueueList\.addEventListener\('click'/,
+    'gedelegeerde klikhandler op sheetQueueList blijft altijd werken');
+  assert.match(spelerSrc, /document\.addEventListener\('pointerup', \(\) => stopWind\(\)\)/,
+    'pointerup mag geen PointerEvent als silent-vlag aan stopWind doorgeven');
+  assert.match(spelerSrc, /if \(silent !== true\) emitUpdate\(\)/,
+    'alleen expliciet silent === true onderdrukt emitUpdate');
+  assert.match(spelerSrc, /el\.style\.r = val \+ 'px'/,
+    'WebKit/iOS Safari krijgt zowel r-attribuut als style.r voor betrouwbare repaint');
+
+  // iOS Safari (geen MSE) zonder bekende trackduren: op 75% van de balk klikken springt naar nummer 4 van 4.
+  const onbekend = [{}, {}, {}, {}];
+  const pIos = speler({ mse: false, queue: onbekend, currentIndex: 0, currentTime: 10, duration: 200, paused: false });
+  pIos.seekToRatio(0.75);
+  assert.deepEqual(pIos.geladen, { index: 3, spelen: true, pendingSeek: 0 },
+    'op iOS zonder MSE en zonder duren springt 75% op de balk naar track 4 van 4');
+});
