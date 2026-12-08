@@ -27,7 +27,7 @@ import { deletePost } from '../services/PostDeletion.js';
 import { normalizeAccountHandle, safeUrl } from '../services/ap-core.js';
 import * as Guardianship from '../services/guardianship/index.js';
 import * as HubInvite from '../services/hub-invite.js';
-import { hubNews, hubChannels, hubChannel, hubRecentPlays, invalidateHubRecentPlays, lookupHubChannel, lookupHubItem, resolveHubTrack, resolveHubPlayRef } from '../services/HubCatalog.js';
+import { hubNews, hubChannels, hubChannel, hubRecentPlays, invalidateHubRecentPlays, lookupHubChannel, lookupHubItem, resolveHubTrack, resolveHubPlayRef, enrichTimelineImages } from '../services/HubCatalog.js';
 import { escapeHtml } from '../services/NoteRender.js';
 import { safeFetch } from '../services/ap-transport.js';
 import { premiumUnlocked } from '../services/PatreonService.js';
@@ -1759,6 +1759,7 @@ router.get('/news/preview', requireSiteManager, async (req, res) => {
     const rows = site ? dashboardTimeline(site.slug, {
       filter, q, actor, offset, limit: FEED_PAGE + 1, timezone: getSetting('timezone') || undefined,
     }) : [];
+    if (rows.length) await enrichTimelineImages(rows);
     Object.assign(common, pageTimeline(site, res, rows));
     if (actor) {
       const post = rows.find(row => row.author_uri === actor);

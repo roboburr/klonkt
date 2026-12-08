@@ -221,7 +221,7 @@ function extractApImages(obj, baseUrl) {
   return out;
 }
 
-async function fetchPostImages(targetUrl) {
+export async function fetchPostImages(targetUrl) {
   const existing = imageCache.get(targetUrl);
   if (existing && existing.until > Date.now()) return existing.promise;
   if (imageCache.size >= 500) imageCache.delete(imageCache.keys().next().value);
@@ -229,7 +229,7 @@ async function fetchPostImages(targetUrl) {
   entry.promise = (async () => {
     try {
       const response = await safeFetch(targetUrl, {
-        headers: { Accept: 'text/html,application/xhtml+xml,application/activity+json;q=0.9' },
+        headers: { Accept: 'text/html,application/xhtml+xml' },
         signal: AbortSignal.timeout(ENRICH_TIMEOUT_MS),
       }, 1);
       if (!response?.ok) return [];
@@ -249,6 +249,42 @@ async function fetchPostImages(targetUrl) {
   })();
   imageCache.set(targetUrl, entry);
   return entry.promise;
+}
+
+export async function enrichTimelineImages(rows) {
+  if (!Array.isArray(rows) || !rows.length) return rows;
+  const targets = [];
+  for (const row of rows) {
+    if (!row || !row.url) continue;
+    const url = webUrl(row.url);
+    if (!url || /<img\b/i.test(row.content || '')) continue;
+    let media = [];
+    try { media = JSON.parse(row.media_json || '[]'); } catch { media = []; }
+    if (!Array.isArray(media)) media = [];
+    const imgCount = media.filter((m) => m && m.url && (!m.type || /^image\//i.test(m.type))).length;
+    if (imgCount <= 1) targets.push({ row, url, media });
+  }
+  if (!targets.length) return rows;
+  let cursor = 0;
+  const worker = async () => {
+    while (cursor < targets.length) {
+      const { row, url, media } = targets[cursor++];
+      const extra = await fetchPostImages(url);
+      if (!extra.length) continue;
+      const seen = new Set(media.filter((m) => m && m.url).map((m) => imageCompareKey(m.url)));
+      let added = false;
+      for (const img of extra) {
+        const key = imageCompareKey(img.url);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        media.push({ url: img.url, ...(img.name ? { name: img.name } : {}) });
+        added = true;
+      }
+      if (added) row.media_json = JSON.stringify(media);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(ENRICH_CONCURRENCY, targets.length) }, worker));
+  return rows;
 }
 
 async function enrichPostImages(items) {

@@ -350,6 +350,8 @@ html:has(.fd-message-reply[open]) { overflow: hidden; }
   .fd-story-body { display: flex; flex-direction: column; align-items: flex-start; }
   .fd-story-body > .tl-content { width: 100%; max-width: 100%; }
   .fd-story-body > .tl-media { order: 1; width: 100%; }
+  #krant .tl-media:has(> :nth-child(2)),
+  #hub-feed .tl-media:has(> :nth-child(2)) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: .45rem; }
 }
 
 .fd-filters, .fd-search, .fd-unread, .fd-pager, .fd-jumps { font-family: var(--font-ui); }
