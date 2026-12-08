@@ -10,7 +10,7 @@
            const badge = typeof hubMediaBadge === 'function' ? hubMediaBadge(item, t) : ''; %>
         <li class="hub-recent-item" data-hub-post="<%= item.id || '' %>"<% if (queueAttr) { %> data-hub-queue="<%= queueAttr %>"<% } %>>
           <% if (queueAttr) { %>
-            <button type="button" class="btn hub-recent-play" data-hub-play="0" aria-label="<%= t('tl.hub_play') %>"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4l12 8-12 8z" fill="currentColor"/></svg></button>
+            <button type="button" class="btn hub-recent-play" data-hub-play="0" aria-label="<%= t('tl.hub_play') %>"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4l12 8-12 8z" fill="currentColor"/></svg></button>
           <% } %>
           <div class="hub-recent-meta">
             <span class="hub-recent-title"><%= item.title || item.author.name || 'Audio' %></span>

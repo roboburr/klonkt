@@ -5,6 +5,80 @@ Versionen folgen [SemVer](https://semver.org/lang/de/) (`1.0.0-beta.N` während 
 
 ## [Unreleased]
 
+## [1.8.0] · 2026-12-08
+
+### Hinzugefügt
+- **Mixtape als eigener Beitragstyp mit echtem 4-Tasten-Kassettendeck.** Ein
+  Mixtape ist jetzt ein vollwertiger Beitragstyp im Editor und über ActivityPub
+  — eine durchgehende Kassette statt einzelner Titelknöpfe. Die Kassette bietet
+  drehende Spulen, mitwachsende Bandwickel, ein sauber skaliertes Etikett und
+  ein 3D-Kassettendeck mit 4 Tasten (**Zurückspulen**, einrastendes **Play**,
+  **Stop** mit Positions-Erhalt und automatischem Lösen von Play sowie
+  **Vorspulen** per Gedrückthalten). In MSE-Browsern werden alle Titel in eine
+  einzige durchgehende Zeitleiste verkettet.
+- **Eigenes Klonkt Hub (`/hub`) und 4-Spalten-Fediverse-Dashboard.** Hub und
+  Fediverse erhalten getrennte, größenverstellbare Desktop-Dashboards: 4
+  Spalten im Fediverse (Connect, Zeitung, Mediaplayer, Nachrichten) und ein
+  3-Spalten-Hub (Klonkts-Kanalverzeichnis, Hub-Feed mit kompakter Überschrift
+  und goldenem Verifiziert-Siegel sowie gemeinsamer Mediaplayer mit *Zuletzt im
+  Hub* und *Von dir gespielt* inkl. Wiedergabezählern). Mobil gibt es 4 Tabs
+  (*Connect | Zeitung | Hub | Nachrichten*) und einen Vollbild-Player mit
+  Kassette, 16:9-Video und Verlaufstabs.
+- **Ein dauerhafter Mediaplayer mit PiP und Einzelbeitragssprung.** Lokales
+  Audio, Hub-Audio, Mixtapes, Videos und Embeds (YouTube, SoundCloud, Spotify,
+  Vimeo, PeerTube, Apple Music, Tidal, Deezer) laufen über einen gemeinsamen
+  `pcmsAudioPlayer`, docken im Hub-/Fediverse-Player an und wechseln beim
+  Navigieren in Picture-in-Picture. Ein Klick auf den Titel in der unteren
+  Desktop-Leiste öffnet direkt den einzelnen Hub-Beitrag (`/hub?post=...`) samt
+  **Zurück zu allen Klonkts** und **Zurück zu diesem Nutzer**.
+- **Klonkt-Hub-Onboarding, Live-Statusdialog und Abmeldung.** Über das
+  Statusfenster lässt sich ein Klonkt beim Hub anmelden, der Sync-Status live
+  verfolgen und die Verbindung bei Bedarf sauber trennen.
+- **Überarbeitete Kopfnavigation mit standardmäßiger „Über das Fediverse
+  folgen“-Schaltfläche.** Einheitliche Milchglas-Kopfzeile mit
+  Benachrichtigungsglocke, Sprachauswahl, Hub-/Fediverse-Schnellzugriff und
+  standardmäßiger **Über das Fediverse folgen**-Schaltfläche im Header zum
+  direkten Eingeben des eigenen Servers.
+- **Emoji Stories, vereinte Suche und Fediverse-Moderation.** Emoji Stories
+  lassen sich bearbeiten, duplizieren und tragen Quellenangaben; die vereinte
+  Suche löst auch `@name@server`-Profile und Fediverse-Beiträge auf; Blockieren
+  und Entfernen von Followern senden nun `Block`/`Undo(Block)` und
+  `Reject(Follow)`.
+- **PAP-Verwaltung und `reset-user`-CLI.** PAP-Meldungen und Audit-Regeln
+  erscheinen als Karten; `npm run reset-user` setzt das Passwort eines
+  bestimmten Kontos pro Instanz zurück.
+
+### Behoben
+- **Beitragsbilder und Lightbox in Hub und Fediverse.** Zusätzliche Bilder im
+  Beitrags-HTML werden in Hub- und Fediverse-Feeds vollständig angezeigt und
+  öffnen im Hub per Klick in der Foto-Lightbox.
+- **Selbstheilung v23 repariert ältere Mixtapes.** Ältere Timeline-Einträge ohne
+  Mixtape-Wrapper werden automatisch wiederhergestellt, auch außerhalb der
+  neuesten 200 Zeilen.
+- **Feinschliff bei Player und Dashboard.** Topnav-Menüs bleiben nun immer über
+  angedockten und PiP-Videos im Mediaplayer; doppelte YouTube-Steuerelemente am
+  Desktop sind ausgeblendet; mobil erscheint ein Hinweis zur fehlenden
+  Hintergrundwiedergabe bei Embeds; die Hub-Trennungsbestätigung beachtet
+  `[hidden]`; Ansichts- und Scrollzustand bleiben beim Wechseln erhalten.
+- **Leseansicht ohne Lenis und automatische JS-Syntaxprüfung.** Die Leseansicht
+  nutzt natives Scrollen ohne Lenis; Client-JS-Syntax und Cache-Busting werden
+  automatisch getestet.
+
+## [1.7.2] · 2026-08-21
+
+### Behoben
+- **Das SEO-&-Social-Panel konnte nichts speichern.** Zwei Zeilen der
+  MusicBrainz-Verknüpfung standen innerhalb der SQL-Zeichenkette; vier
+  Route-Tests sichern das Speichern jetzt ab.
+
+## [1.7.1] · 2026-08-21
+
+### Behoben
+- **Admin-Passwort zurücksetzen funktioniert auch bei Multi-Instanz-Setups.**
+  Mit `npm run reset-admin -- --instance <slug>` wird
+  `/var/lib/klonkt/<slug>/.env` geladen; fehlende Datenbanken werden nie still
+  neu angelegt.
+
 ## [1.7.0] · 2026-08-21
 
 ### Hinzugefügt

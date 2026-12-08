@@ -23,9 +23,9 @@ const _showProfile = site && (_wardPage || (
 // backward compat with any legacy data, but the form no longer writes them.
 const _displayName = (site && (site.profile_name || site.title)) || '';
 const _bioText     = (site && (site.profile_bio || site.description || site.tagline)) || '';
-// Volgen via de fediverse. Hier boven en niet in de kop: op de wardpagina valt
-// de kop weg, maar de volgdialoog onderaan hoort er dan nog te staan.
-const _showFollow = (typeof canManageFedi === 'undefined' || !canManageFedi) && site && site.slug && (typeof apEnabled === 'undefined' || apEnabled);
+// Volgen via de fediverse: staat standaard aan voor elke ActivityPub-site,
+// zodat bezoekers en eigenaren de knop + serverdialoog altijd direct kunnen gebruiken.
+const _showFollow = !!(site && site.slug && (typeof apEnabled === 'undefined' || apEnabled));
 
 // Parse profile_links JSON column once.
 let _profileLinks = [];
@@ -151,6 +151,7 @@ let _sinceStr = ''; try { if (site && site.created_at) _sinceStr = new Date(site
   </div>
 </div>
 <% } /* !_wardPage */ %>
+<% } /* _showProfile */ %>
 <% if (_showFollow) { %>
 <%# Follow-via-fediverse modal — replaces the native prompt() (which looked ugly). %>
 <div class="pf-follow">
@@ -170,7 +171,6 @@ let _sinceStr = ''; try { if (site && site.created_at) _sinceStr = new Date(site
 <%# Het script van de profielkop staat in assets/js/mod/chrome.js: deze partial
     zit in de OOB-chrome en wordt bij elke htmx-navigatie opnieuw ingevoegd
     (shaer-bqr). %>
-<% } %>
 
 <style>
 /* Profile header (v9 collapse pattern) */

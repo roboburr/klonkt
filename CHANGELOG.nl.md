@@ -5,6 +5,78 @@ Versies volgen [SemVer](https://semver.org/lang/nl/) (`1.0.0-beta.N` tijdens de 
 
 ## [Unreleased]
 
+## [1.8.0] · 2026-12-08
+
+### Toegevoegd
+- **Mixtape als eigen posttype, bediend als een echt cassettedeck.** Een mixtape
+  is nu een volwaardig posttype in de composer en op de draad — één doorlopend
+  bandje in plaats van een losse tracklijst. De cassette heeft draaiende
+  spoelen, meeschalende bandpakketten, een strak geschaalde sticker en een
+  3D-cassettedeck met 4 knoppen (**Terugspoelen**, vastklikkende **Play**,
+  **Stop** die pauzeert met behoud van positie en Play weer omhoog laat komen,
+  en **Vooruitspoelen** met vasthouden-om-door-te-spoelen). In MSE-browsers
+  worden alle nummers achter elkaar gezet in één doorlopende seek-balk.
+- **Eigen Klonkt Hub (`/hub`) en 4-koloms Fediverse-dashboard.** Hub en
+  Fediverse hebben elk een eigen schaalbaar bureaublad-dashboard: 4 kolommen op
+  Fediverse (Connect, Krant, Mediaspeler, Berichten) en een 3-koloms Hub
+  (Klonkts-kanalenlijst, Hub-feed met compacte kop en gouden verified-badge, en
+  de gedeelde Mediaspeler met *Recent op de Hub* en *Door jou gespeeld* incl.
+  afspeeltellers). Op mobiel zijn er 4 tabs (*Connect | Krant | Hub | Berichten*)
+  en een fullscreen speler met cassette, 16:9-video en recente-plays-tabs.
+- **Eén doorlopende Mediaspeler met PiP en directe sprong naar enkele post.**
+  Eigen audio, Hub-audio, Mixtapes, video en embeds (YouTube, SoundCloud,
+  Spotify, Vimeo, PeerTube, Apple Music, Tidal, Deezer) lopen allemaal via één
+  `pcmsAudioPlayer`, docken in de Mediaspeler op Hub/Fedi en gaan door in
+  Picture-in-Picture bij wegnavigeren. Klikken op de titel in de bottom player
+  op desktop opent direct die ene Hub-post (`/hub?post=...`) met zowel **Terug
+  naar alle Klonkts** als **Terug naar deze gebruiker**.
+- **Klonkt Hub-onboarding, live statusvenster en uitschakelen.** Via het
+  statusvenster meld je je Klonkt aan bij de Hub, volg je de verificatie en
+  synchronisatie live, en kun je indien gewenst netjes loskoppelen.
+- **Vernieuwde kopnavigatie met standaard knop "Volg via de fediverse".**
+  Uniforme kopbalk met matglas-dropdowns (meldingenbel, taalkeuze,
+  gebruikersmenu), Hub/Fedi-snelkoppelingen en een standaard knop **Volg via de
+  fediverse** in de header waarmee bezoekers direct hun eigen server kunnen
+  invullen om te volgen.
+- **Emoji Stories, één zoekvlak en fediverse-moderatie.** Emoji Stories zijn te
+  bewerken en te dupliceren met bronvermelding; zoeken is één vlak dat ook
+  `@naam@server`-profielen en fediverse-posts ophaalt; blokkades en verwijderde
+  volgers sturen nu echt `Block`/`Undo(Block)` en `Reject(Follow)` over de draad.
+- **PAP-beheer en `reset-user`-commando.** PAP-meldingen en auditregels worden
+  als kaarten getoond en met `npm run reset-user` reset je gericht het
+  wachtwoord van een gebruiker binnen een instantie.
+
+### Opgelost
+- **Alle afbeeldingen uit postinhoud én lightbox in Hub en Fediverse.** Extra
+  afbeeldingen in de HTML van een post worden opgehaald en getoond in zowel Hub
+  als Fediverse, en afbeeldingen op de Hub openen bij klikken in de lightbox.
+- **Zelfherstel v23 herstelt oudere mixtapes.** Oudere tijdlijnrijen zonder
+  mixtape-wrapper worden automatisch hersteld, ook buiten de nieuwste 200 rijen.
+- **Afwerking van speler en dashboard.** Dropdownmenu's van de topnav blijven
+  nu altijd boven de video in de Mediaspeler (en PiP); dubbele controls bij
+  YouTube op desktop zijn verborgen; mobiel toont een waarschuwing dat
+  ingesloten media niet op de achtergrond doorspeelt; de loskoppel-bevestiging
+  op de Hub respecteert `[hidden]`; en scroll-/weergavestatus blijft bewaard bij
+  wisselen tussen site, Fediverse en Hub.
+- **Leesweergave zonder Lenis en automatische JS-syntaxiscontrole.** De
+  leesweergave gebruikt vloeiend native scrollen zonder Lenis en alle
+  client-JS wordt automatisch op geldige syntaxis en cache-busting getest.
+
+## [1.7.2] · 2026-08-21
+
+### Opgelost
+- **Het SEO & social-paneel kon niets opslaan.** Twee regels van de
+  MusicBrainz-koppeling stonden binnen de SQL-string waardoor elke opslag
+  faalde; vier routetests dekken de opslag nu volledig af.
+
+## [1.7.1] · 2026-08-21
+
+### Opgelost
+- **Adminwachtwoord resetten werkt ook bij gedeelde multi-instance opstellingen.**
+  Gebruik `npm run reset-admin -- --instance <slug>` om
+  `/var/lib/klonkt/<slug>/.env` te laden; het script maakt nooit een lege
+  database aan wanneer het pad ontbreekt.
+
 ## [1.7.0] · 2026-08-21
 
 ### Toegevoegd

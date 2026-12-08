@@ -449,7 +449,7 @@ function wireFediRecentPlays(layout) {
       btn.type = 'button';
       btn.className = 'btn hub-recent-play';
       btn.setAttribute('aria-label', playLabel);
-      btn.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4l12 8-12 8z" fill="currentColor"/></svg>';
+      btn.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4l12 8-12 8z" fill="currentColor"/></svg>';
       btn.addEventListener('click', () => {
         if (!window.pcmsAudioPlayer?.setQueue) return;
         const tracks = Array.isArray(item.tracks) && item.tracks.length ? item.tracks : [item];

@@ -264,7 +264,7 @@ test('de losse Hub-pagina toont Klonkts-kanalen, Hub-nieuws, recente plays en é
   assert.match(html, /class="post-album fd-hub-album fd-hub-mixtape"[\s\S]*class="pat-play fd-hub-tape-play"/);
   assert.doesNotMatch(html, /href="#speler">Mediaspeler<\/a>/);
   assert.match(html, /id="hub-player-slot"[^>]*hidden/);
-  assert.match(html, /id="fd-hub-player-sync"[\s\S]*id="hub-recent-plays"[\s\S]*Recent gespeeld op de Hub[\s\S]*class="btn hub-recent-play"[^>]*><svg width="16" height="16"[\s\S]*Laatst gedraaid[\s\S]*class="hub-media-badge">Audio<\/span>[\s\S]*7&times;/);
+  assert.match(html, /id="fd-hub-player-sync"[\s\S]*id="hub-recent-plays"[\s\S]*Recent gespeeld op de Hub[\s\S]*class="btn hub-recent-play"[^>]*><svg width="20" height="20"[\s\S]*Laatst gedraaid[\s\S]*class="hub-media-badge">Audio<\/span>[\s\S]*7&times;/);
   assert.doesNotMatch(html, /data-hub-player-frame|verborgen\.mp3/);
   assert.match(plaat, /<img[^>]+src="https:\/\/katwijk\.test\/extra-in-content\.png"[^>]*alt="Extra"/);
   const wpSlice = html.slice(html.indexOf('data-hub-post="https://katwijk.test/ap/users/radio/winpoint"'));
@@ -486,7 +486,7 @@ test('Connect opent de volledige krant en de lijst met blokkeringen vanuit de ko
   const search = new URLSearchParams({ actor, filter: 'audio', q: 'Opname', offset: '72' });
   const html = await (await get('/news/preview?' + search)).text();
   const actions = html.match(/<h2>Connect<\/h2>\s*<div class="fd-connect-actions">([\s\S]*?)<\/div>/)?.[1];
-  const url = actions?.match(/<a[^>]* href="([^"]+)"[^>]*>Alle posts<\/a>/)?.[1];
+  const url = actions?.match(/<a[^>]* href="([^"]+)"[^>]*>Alle Fediverse<\/a>/)?.[1];
   assert.equal(url, '/news/preview');
   const feed = await (await get(url, 'owner', { 'HX-Request': 'true', 'HX-Target': 'reader-feed' })).text();
   for (const post of ['Opname', 'Film', 'Drukproef']) assert.ok(feed.includes(post), post);

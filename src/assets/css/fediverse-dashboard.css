@@ -341,6 +341,7 @@ html:has(.fd-message-reply[open]) { overflow: hidden; }
   }
   .fd-layout h2 { font-size: 1.6rem; letter-spacing: -.025em; }
   .fd-layout .tl-title { font-size: clamp(1.7rem, 6vw, 2.4rem); letter-spacing: -.03em; }
+  .fd-layout .fd-hub-heading .tl-title { font-size: clamp(1.15rem, 4.2vw, 1.45rem); line-height: 1.15; letter-spacing: -.02em; }
   .fd-filters { flex-direction: column; align-items: center; gap: 0; margin-block: .6rem; }
   .fd-filter-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .05rem .85rem; }
   .fd-filters a { display: inline-flex; align-items: center; min-height: 36px; }
@@ -367,7 +368,7 @@ html:has(.fd-message-reply[open]) { overflow: hidden; }
   }
   body:has(> #pcms-main > .fd-layout) { height: 100dvh; min-height: 0; overflow: hidden; }
   body #pcms-main:has(> .fd-layout) { min-height: 0; flex: 1 1 0; display: flex; padding: 0; }
-  body:has(> #pcms-main > .fd-layout) > #pcms-chrome { flex: 0 0 auto; position: relative; z-index: 20; }
+  body:has(> #pcms-main > .fd-layout) > #pcms-chrome { flex: 0 0 auto; position: relative; z-index: 1050; }
   body:has(> #pcms-main > .fd-layout) > .site-footer { margin: 0; padding-block: .3rem; }
   body.has-audio-player:has(> #pcms-main > .fd-layout) > .site-footer { display: none; }
   body.has-audio-player:has(> #pcms-main > .fd-layout) > #pcms-main { padding-bottom: 4.2rem; }
@@ -722,7 +723,7 @@ html:has(.fd-message-reply[open]) { overflow: hidden; }
   display: flex; flex-direction: column; align-items: center; text-align: center;
   gap: .65rem; padding-block: .5rem;
 }
-.fd-hub-heading .tl-title { overflow-wrap: anywhere; margin: 0 0 .25rem; }
+.fd-hub-heading .tl-title { overflow-wrap: anywhere; margin: 0 0 .25rem; font-size: clamp(1.35rem, 2vw, 2.2rem); line-height: 1.1; letter-spacing: -.03em; }
 .fd-hub-heading .conn-hub-button { margin-inline: auto; }
 .conn-hub-button[aria-current="true"] { border-color: var(--accent); }
 /* Een Hub-bericht is een Krant-kaart (tl-item, shaer-zemu); alleen de titel en
@@ -884,7 +885,7 @@ html:has(.fd-message-reply[open]) { overflow: hidden; }
   width: 2.4rem; height: 2.4rem; min-width: 0; min-height: 0; padding: 0; border-radius: 50%;
   display: inline-flex; align-items: center; justify-content: center;
 }
-.hub-sync-controls .btn svg, .hub-recent-play svg { width: 1rem; height: 1rem; display: block; }
+.hub-sync-controls .btn svg, .hub-recent-play svg { width: 1.25rem; height: 1.25rem; flex: none; display: block; }
 .hub-sync-time { margin-left: auto; font-size: .75rem; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
 .hub-sync-seek { cursor: pointer; padding: .35rem 0; }
 .hub-sync-seek-bar { height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--ink) 14%, transparent); overflow: hidden; }
@@ -915,8 +916,8 @@ html:has(.fd-message-reply[open]) { overflow: hidden; }
   gap: .25rem;
 }
 .hub-recent-play {
-  flex: 0 0 auto; width: 2.25rem; height: 2.25rem; min-width: 0; min-height: 0;
-  padding: 0; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+  flex: 0 0 auto; width: 2.35rem; height: 2.35rem; min-width: 2.35rem; min-height: 2.35rem;
+  box-sizing: border-box; padding: 0; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
   background: var(--accent); color: #fff; border: 0; cursor: pointer;
 }
 .hub-recent-play:hover { filter: brightness(1.08); }

@@ -1051,7 +1051,7 @@ body.audio-is-playing .audio-sheet-play .icon-pause { display: block; }
 .audio-embed-stage[data-mode="sheet"] {
   border-radius: 10px;
 }
-.audio-embed-stage[data-mode="dock"] { z-index: 950; }
+.audio-embed-stage[data-mode="dock"] { z-index: 50; }
 .audio-embed-stage[data-mode="sheet"] { z-index: 1120; border-radius: 12px; }
 .audio-embed-stage[data-mode="dock"] .audio-embed-stage-head,
 .audio-embed-stage[data-mode="sheet"] .audio-embed-stage-head { display: none; }

@@ -5,6 +5,87 @@ Versions follow [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.8.0] · 2026-12-08
+
+### Added
+- **Mixtape as its own post type, played like a real cassette deck.** A mixtape
+  is now a first-class post type in the composer and on the wire — one
+  continuous cassette instead of a tracklist with jump buttons. The cassette
+  features live spinning reels, scaling tape packs, a `cqi`-scaled label
+  sticker, and a 4-button 3D mechanical deck (**Rewind**, latched **Play**,
+  **Stop** that pauses while preserving position and pops Play back up, and
+  **Fast Forward** with hold-to-wind acceleration). In MSE browsers all tracks
+  chain into one continuous seekable timeline so you can seek or wind smoothly
+  across the entire mixtape.
+- **Dedicated Klonkt Hub (`/hub`) and 4-column Fediverse desktop dashboards.**
+  Hub and Fediverse now live cleanly on their own full-height resizable
+  dashboards: 4 resizable columns on Fediverse (Connect, News, Media Player,
+  Messages) and a 3-column Hub workspace (Klonkts channel directory, Hub feed
+  with compact title and golden verified artist seals, and unified Media Player
+  with *Recently played at the Hub* and *Played by You* play-count lists).
+  Mobile uses a 4-tab bar (*Connect | News | Hub | Messages*) and a full-screen
+  now-playing sheet with cassette support, 16:9 video, and *Played by You* /
+  *Recently at Hub* tabs.
+- **One persistent Media Player for everything, with PiP and single-post jump.**
+  Local audio, Hub audio, Mixtapes, native video, and embeds (YouTube,
+  SoundCloud, Spotify, Vimeo, PeerTube, Apple Music, Tidal, Deezer) all run
+  through the single `pcmsAudioPlayer`, docking into the Hub/Fediverse Media
+  Player and popping into Picture-in-Picture when navigating away. Clicking the
+  track title in the desktop bottom player jumps straight to that single Hub
+  post (`/hub?post=...`) with both **Back to all Klonkts** and **Back to this
+  user** buttons.
+- **Klonkt Hub onboarding, live status tracker, and opt-out settings.** A live
+  status modal lets site owners join Klonkt Hub, track verification and syncing
+  steps in real time, and disconnect cleanly when desired.
+- **Redesigned top navigation with default "Follow via the fediverse" button.**
+  Uniform frosted-glass topbar with notifications bell dropdown, language
+  switcher, Hub/Fediverse shortcuts, and a default **Follow via the fediverse**
+  button in the header that opens the server-entry dialog so anyone can follow
+  from their own Fediverse instance.
+- **Emoji Stories, unified search, and fediverse moderation polish.** Emoji
+  Stories can be edited, duplicated, and include source attribution; search is a
+  single unified surface that also resolves `@user@server` handles and remote
+  Fediverse posts; blocks and follower removals now send `Block` /
+  `Undo(Block)` and `Reject(Follow)` over the wire.
+- **PAP management and `reset-user` CLI.** PAP reports and audit rules render
+  as cards, and `npm run reset-user` resets a specific member's password for an
+  instance.
+
+### Fixed
+- **Post-content images and lightbox across Hub and Fediverse dashboards.**
+  Additional images embedded in post HTML are fetched and displayed in both Hub
+  and Fediverse feeds, and clicking any image in the Hub feed opens the photo
+  lightbox.
+- **Self-heal v23 restores older mixtapes.** Timeline entries ingested before
+  mixtape wrappers existed are automatically repaired even outside the latest
+  200 rows.
+- **Clean media & dashboard ergonomics.** Topnav dropdown menus now always stay
+  above docked and PiP video in the Media Player; duplicate player controls are
+  hidden for desktop YouTube embeds; mobile shows a localized notice when
+  third-party embeds cannot play in the background; Hub opt-out confirmation
+  respects `[hidden]`; and view/scroll state persists when switching between
+  Frontpage, Fediverse, and Hub.
+- **Reader scrolling without Lenis.** Reading view now uses smooth native
+  scrolling without Lenis; client-side JS syntax and importmap cache-busting
+  are verified automatically in tests.
+
+## [1.7.2] · 2026-08-21
+
+### Fixed
+- **The SEO & social panel could not save anything.** Two lines of the
+  MusicBrainz link ended up *inside* the template literal holding the `UPDATE`,
+  so they were text in the SQL instead of code, and every save failed with
+  `near "/": syntax error`. Four route-level tests now cover the save,
+  including that the link reaches the actor document.
+
+## [1.7.1] · 2026-08-21
+
+### Fixed
+- **Resetting a forgotten admin password works across multi-instance setups.**
+  Pass `npm run reset-admin -- --instance <slug>` to load
+  `/var/lib/klonkt/<slug>/.env`; the script never creates an empty database when
+  the configured file is missing.
+
 ## [1.7.0] · 2026-08-21
 
 ### Added
