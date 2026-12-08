@@ -232,6 +232,7 @@ function wireHubSyncPlayer(layout) {
     }
 
     const isTape = !!st.tapeMode && !showSlot;
+    if (card) card.classList.toggle('is-tape-mode', isTape);
     if (tapeEl) {
       tapeEl.hidden = !isTape;
       tapeEl.classList.toggle('is-playing', isTape && !!st.isPlaying);

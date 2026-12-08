@@ -799,8 +799,55 @@ html:has(.fd-message-reply[open]) { overflow: hidden; }
   background: color-mix(in srgb, var(--paper-2) 65%, var(--paper));
   display: grid; gap: .65rem;
 }
-.hub-sync-tape { margin: 0; max-width: 100%; border: 0; background: transparent; box-shadow: none; border-radius: 0; }
+.hub-sync-tape { margin: 0; max-width: 100%; border: 0; background: transparent; box-shadow: none; border-radius: 0; cursor: pointer; }
 .hub-sync-tape .tape-shell { padding: .15rem 0 .2rem; }
+.hub-sync-card.is-tape-mode .hub-sync-controls {
+  justify-content: center;
+  gap: 5px;
+  padding: 6px 7px 10px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--ink) 14%, var(--paper-2, #e5e5e5));
+  box-shadow: inset 0 2px 5px color-mix(in srgb, var(--ink) 22%, transparent);
+}
+.hub-sync-card.is-tape-mode .hub-sync-controls .btn {
+  width: 54px;
+  height: 36px;
+  border-radius: 7px;
+  border: 1px solid color-mix(in srgb, var(--ink) 22%, transparent);
+  background: linear-gradient(180deg,
+    color-mix(in srgb, #fff 42%, var(--paper, #fff)) 0%,
+    color-mix(in srgb, var(--ink) 7%, var(--paper-2, #e8e8e8)) 100%);
+  color: var(--ink);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, .65),
+    0 4px 0 color-mix(in srgb, var(--ink) 32%, var(--paper, #fff)),
+    0 6px 10px color-mix(in srgb, var(--ink) 18%, transparent);
+  transition: transform .07s ease, box-shadow .07s ease;
+}
+.hub-sync-card.is-tape-mode .hub-sync-controls .btn:active {
+  transform: translateY(3px);
+  box-shadow:
+    inset 0 2px 4px color-mix(in srgb, var(--ink) 24%, transparent),
+    0 1px 0 color-mix(in srgb, var(--ink) 32%, var(--paper, #fff));
+}
+.hub-sync-card.is-tape-mode .hub-sync-controls .btn-primary {
+  width: 68px;
+  border-color: color-mix(in srgb, var(--accent) 70%, #000);
+  background: linear-gradient(180deg,
+    color-mix(in srgb, #fff 18%, var(--accent)) 0%,
+    color-mix(in srgb, #000 12%, var(--accent)) 100%);
+  color: #fff;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, .42),
+    0 4px 0 color-mix(in srgb, #000 38%, var(--accent)),
+    0 6px 12px color-mix(in srgb, var(--accent) 30%, transparent);
+}
+.hub-sync-card.is-tape-mode .hub-sync-time {
+  flex: 1 0 100%;
+  text-align: center;
+  margin-left: 0;
+  margin-top: 4px;
+}
 .hub-sync-seek.is-readonly { pointer-events: none; cursor: default; }
 .hub-sync-now { display: flex; align-items: center; gap: .65rem; min-width: 0; }
 .hub-sync-cover {
