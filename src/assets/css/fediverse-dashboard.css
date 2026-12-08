@@ -809,9 +809,11 @@ html:has(.fd-message-reply[open]) { overflow: hidden; }
   background: color-mix(in srgb, var(--ink) 14%, var(--paper-2, #e5e5e5));
   box-shadow: inset 0 2px 5px color-mix(in srgb, var(--ink) 22%, transparent);
 }
-.hub-sync-card.is-tape-mode .hub-sync-controls .btn {
-  width: 54px;
-  height: 36px;
+.hub-sync-card.is-tape-mode .hub-sync-controls .btn,
+.hub-sync-card.is-tape-mode .hub-sync-controls .btn.btn-primary {
+  position: relative;
+  width: 60px;
+  height: 38px;
   border-radius: 7px;
   border: 1px solid color-mix(in srgb, var(--ink) 22%, transparent);
   background: linear-gradient(180deg,
@@ -820,27 +822,47 @@ html:has(.fd-message-reply[open]) { overflow: hidden; }
   color: var(--ink);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, .65),
-    0 4px 0 color-mix(in srgb, var(--ink) 32%, var(--paper, #fff)),
-    0 6px 10px color-mix(in srgb, var(--ink) 18%, transparent);
-  transition: transform .07s ease, box-shadow .07s ease;
+    inset 0 -1px 0 color-mix(in srgb, var(--ink) 12%, transparent),
+    0 5px 0 color-mix(in srgb, var(--ink) 32%, var(--paper, #fff)),
+    0 7px 12px color-mix(in srgb, var(--ink) 18%, transparent);
+  transition: transform .07s ease, box-shadow .07s ease, color .12s ease, border-color .12s ease;
 }
-.hub-sync-card.is-tape-mode .hub-sync-controls .btn:active {
+.hub-sync-card.is-tape-mode .hub-sync-controls .btn::after {
+  content: '';
+  position: absolute;
+  left: 22%;
+  right: 22%;
+  bottom: 5px;
+  height: 2px;
+  border-radius: 99px;
+  background: color-mix(in srgb, currentColor 22%, transparent);
+  pointer-events: none;
+}
+.hub-sync-card.is-tape-mode .hub-sync-controls .btn svg {
+  transform: translateY(-2px);
+}
+.hub-sync-card.is-tape-mode .hub-sync-controls .btn:hover {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--ink));
+  color: var(--accent);
+}
+.hub-sync-card.is-tape-mode .hub-sync-controls .btn.is-pauze {
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--ink));
+  color: var(--accent);
   transform: translateY(3px);
   box-shadow:
-    inset 0 2px 4px color-mix(in srgb, var(--ink) 24%, transparent),
-    0 1px 0 color-mix(in srgb, var(--ink) 32%, var(--paper, #fff));
+    inset 0 2px 4px color-mix(in srgb, var(--accent) 20%, transparent),
+    0 2px 0 color-mix(in srgb, var(--ink) 32%, var(--paper, #fff)),
+    0 3px 6px color-mix(in srgb, var(--ink) 16%, transparent);
 }
-.hub-sync-card.is-tape-mode .hub-sync-controls .btn-primary {
-  width: 68px;
-  border-color: color-mix(in srgb, var(--accent) 70%, #000);
-  background: linear-gradient(180deg,
-    color-mix(in srgb, #fff 18%, var(--accent)) 0%,
-    color-mix(in srgb, #000 12%, var(--accent)) 100%);
-  color: #fff;
+.hub-sync-card.is-tape-mode .hub-sync-controls .btn:active,
+.hub-sync-card.is-tape-mode .hub-sync-controls .btn.is-winding {
+  border-color: var(--accent);
+  color: var(--accent);
+  transform: translateY(4px);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, .42),
-    0 4px 0 color-mix(in srgb, #000 38%, var(--accent)),
-    0 6px 12px color-mix(in srgb, var(--accent) 30%, transparent);
+    inset 0 2px 4px color-mix(in srgb, var(--ink) 24%, transparent),
+    0 1px 0 color-mix(in srgb, var(--ink) 32%, var(--paper, #fff)),
+    0 2px 4px color-mix(in srgb, var(--ink) 14%, transparent);
 }
 .hub-sync-card.is-tape-mode .hub-sync-time {
   flex: 1 0 100%;

@@ -5294,7 +5294,7 @@ body:not(.has-audio-player) #pcms-audio-player.is-hidden {
     position: relative;
     display: grid;
     place-items: center;
-    width: 62px;
+    width: 64px;
     height: 40px;
     border-radius: 7px;
     border: 1px solid color-mix(in srgb, var(--ink) 22%, transparent);
@@ -5337,32 +5337,15 @@ body:not(.has-audio-player) #pcms-audio-player.is-hidden {
       0 2px 4px color-mix(in srgb, var(--ink) 14%, transparent);
 }
 .tape-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.tape-btn--play {
-    width: 78px;
-    height: 40px;
-    border-radius: 7px;
-    border-color: color-mix(in srgb, var(--accent) 70%, #000);
-    background: linear-gradient(180deg,
-      color-mix(in srgb, #fff 18%, var(--accent)) 0%,
-      color-mix(in srgb, #000 12%, var(--accent)) 100%);
-    color: #fff;
-    box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, .42),
-      inset 0 -1px 0 rgba(0, 0, 0, .2),
-      0 5px 0 color-mix(in srgb, #000 38%, var(--accent)),
-      0 7px 14px color-mix(in srgb, var(--accent) 32%, transparent);
-}
-.tape-btn--play::after { background: rgba(255, 255, 255, .38); }
-.tape-btn--play:hover { color: #fff; filter: brightness(1.06); }
-.tape-btn--play:active,
 .tape-btn--play.is-pauze {
+    border-color: color-mix(in srgb, var(--accent) 60%, var(--ink));
+    color: var(--accent);
     transform: translateY(3px);
     box-shadow:
-      inset 0 2px 5px rgba(0, 0, 0, .3),
-      0 2px 0 color-mix(in srgb, #000 38%, var(--accent)),
-      0 3px 6px color-mix(in srgb, var(--accent) 26%, transparent);
+      inset 0 2px 4px color-mix(in srgb, var(--accent) 20%, transparent),
+      0 2px 0 color-mix(in srgb, var(--ink) 32%, var(--paper, #fff)),
+      0 3px 6px color-mix(in srgb, var(--ink) 16%, transparent);
 }
-.tape-btn--play svg { width: 20px; height: 20px; }
 .tape-btn--play .icon-pause { display: none; }
 .tape-btn--play.is-pauze .icon-play { display: none; }
 .tape-btn--play.is-pauze .icon-pause { display: block; }

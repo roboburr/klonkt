@@ -977,6 +977,12 @@
       sheetCover.hidden = showTape;
       sheetCover.classList.toggle('is-video', isVisual);
     }
+    if (sheet) {
+      sheet.classList.toggle('is-tape-mode', showTape);
+      sheet.classList.toggle('is-playing', showTape && !!isPlaying);
+      sheet.classList.toggle('is-winding', showTape && !!winder);
+      sheet.classList.toggle('is-winding-back', showTape && !!(winder && winder.richting < 0));
+    }
     if (sheetTape) {
       sheetTape.hidden = !showTape;
       sheetTape.classList.toggle('is-playing', showTape && !!isPlaying);

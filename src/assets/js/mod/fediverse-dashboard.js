@@ -263,7 +263,11 @@ function wireHubSyncPlayer(layout) {
       seekEl.classList.toggle('is-readonly', isTape);
     }
     if (showControls) {
-      if (playBtn) playBtn.innerHTML = st.isPlaying ? ICONS.pause : ICONS.play;
+      if (playBtn) {
+        playBtn.innerHTML = st.isPlaying ? ICONS.pause : ICONS.play;
+        playBtn.classList.toggle('is-pauze', !!(st.tapeMode && st.isPlaying));
+        playBtn.setAttribute('aria-label', st.isPlaying ? 'Pauzeren' : 'Afspelen');
+      }
       if (prevBtn) prevBtn.innerHTML = st.tapeMode ? ICONS.rew : ICONS.prev;
       if (nextBtn) nextBtn.innerHTML = st.tapeMode ? ICONS.ff : ICONS.next;
       if (timeEl) timeEl.textContent = `${fmtTime(st.cur)} / ${fmtTime(st.dur)}`;
@@ -316,6 +320,8 @@ function wireHubSyncPlayer(layout) {
     windActive = false;
     window.pcmsAudioPlayer?.stopWind?.();
     if (tapeEl) tapeEl.classList.remove('is-winding', 'is-winding-back');
+    if (prevBtn) prevBtn.classList.remove('is-winding');
+    if (nextBtn) nextBtn.classList.remove('is-winding');
   };
   syncRoot.addEventListener('pointerdown', event => {
     const ctrl = event.target.closest('[data-hub-ctrl="prev"], [data-hub-ctrl="next"]');
@@ -324,6 +330,7 @@ function wireHubSyncPlayer(layout) {
     const dir = ctrl.dataset.hubCtrl === 'next' ? 1 : -1;
     windActive = true;
     p.startWind?.(dir);
+    ctrl.classList.add('is-winding');
     if (tapeEl) {
       tapeEl.classList.add('is-winding');
       tapeEl.classList.toggle('is-winding-back', dir < 0);
