@@ -659,7 +659,7 @@ html:has(.fd-message-reply[open]) { overflow: hidden; }
 .hub-verified-badge .hvb-check { stroke: #fff; }
 .hub-status-verified .hub-verified-badge { margin-inline-start: 0; vertical-align: middle; min-width: 16px; min-height: 16px; width: 16px; height: 16px; }
 .hub-status-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; justify-content: flex-end; }
-.hub-status-actions [hidden] { display: none; }
+.hub-status-dialog [hidden] { display: none !important; }
 .hub-status-actions [data-hub-refresh-btn] svg { display: inline-block; vertical-align: -2px; }
 .hub-status-actions [data-hub-refresh-btn].is-spinning svg { animation: hubSpin .8s linear infinite; }
 .hub-status-done { margin-inline-start: auto; }
