@@ -566,13 +566,27 @@ export async function hubPostItem(postId, actor = '', before = '') {
     item = findEntry(id)[0] || null;
   }
   if (!item) return null;
-  await enrichPostImages([item]);
+  let channelActor = webUrl(actor) || webUrl(item.author?.url);
+  if (!channelActor) {
+    try {
+      const host = new URL(id).hostname.toLowerCase();
+      const chList = await hubChannels({ q: host });
+      const match = chList?.channels?.find((c) => (c.domain || '').toLowerCase() === host)
+        || chList?.channels?.find((c) => { try { return new URL(c.actor).hostname.toLowerCase() === host; } catch { return false; } });
+      if (match?.actor) channelActor = match.actor;
+    } catch { /* ignore */ }
+  }
   let channel = null;
-  const channelActor = webUrl(actor) || webUrl(item.author?.url);
   if (channelActor) {
     const chData = await hubChannel(channelActor, '');
     channel = chData?.channel || null;
+    const full = chData?.items?.find((i) => i.id === id);
+    if (full) item = full;
+    else if (channel && !item.author?.url) {
+      item = { ...item, author: { name: item.author?.name || channel.name, url: channel.actor, icon: item.author?.icon || channel.icon } };
+    }
   }
+  await enrichPostImages([item]);
   return { item, channel };
 }
 
