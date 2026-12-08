@@ -767,6 +767,68 @@ router.get('/ap/users/:slug/conversations', (req, res) => {
   }, 'private, no-store');
 });
 
+// ── Liked (AP §5.5, shaer-4wvb) ───────────────────────────────────
+//
+// Een plek om terug te zien wat je leuk vond, en het opnieuw te wegen of erop
+// te antwoorden. Alleen voor de eigenaar. De items in dezelfde vorm als de
+// inbox- en gesprekslezingen, zodat de app er geen tweede parser voor nodig
+// heeft; een bericht zegt bij welk gesprek het hoort, want daar opent het.
+// Wat deze server niet (meer) kent, staat er als kale link: AS2 staat dat toe,
+// en de client haalt hem dan zelf -- geen netwerkronde per like in deze lezing.
+router.get('/ap/users/:slug/liked', (req, res) => {
+  const auth = OAuth.verifyBearer(req.headers.authorization, OAuth.needFor(req));
+  if (!auth || auth.site.slug !== req.params.slug) return res.status(403).end();
+  const base = baseUrl(req);
+  const slug = auth.site.slug;
+  const P = gatesFor(auth.site);
+  const me = AP.actorId(base, slug);
+  const ctx = { base, me, myHandle: ownHandle(base, slug), p: P };
+  const mine = AP.selfAuthor(base, auth.site);
+  const guardianUris = (() => { try { return new Set(Guardianship.listGuardians(slug).map((g) => g.other_uri)); } catch { return new Set(); } })();
+  const page = AP.likedPage(slug, { before: req.query.before, limit: req.query.limit });
+  const uris = page.rows.map((r) => r.target_uri);
+  const tl = new Map(AP.timelineRowsByIds(slug, uris).map((r) => [r.id, r]));
+  const mn = new Map(AP.messageRowsByUri(slug, uris).map((r) => [r.object_uri, r]));
+  const rp = new Map(AP.replyRowsByUri(slug, uris).map((r) => [r.object_uri, r]));
+  const reacties = AP.getReactionsFor(slug, uris);
+  const items = uris.map((uri) => {
+    let item = null;
+    if (tl.has(uri)) {
+      item = timelineItem(tl.get(uri), { p: P, reactions: reacties });
+    } else if (mn.has(uri)) {
+      // Dezelfde poort als de gesprekslezingen: een dichte berichtenpoort
+      // houdt vreemden buiten, ook hier.
+      const m = mn.get(uri);
+      if (P.messagesAllowed || m.help_request || guardianUris.has(m.actor_uri)) {
+        item = messageItem(m, ctx);
+        const gesprek = m.conv || m.actor_uri;
+        item.object['shaer:conversation'] = gesprek;
+        item.object['shaer:participants'] = ConversationKey.participantsOfKey(gesprek);
+      }
+    } else if (rp.has(uri)) {
+      item = replyItem(rp.get(uri), ctx);
+    } else {
+      const n = AP.likedLocalNote(base, slug, uri);
+      const door = n && (typeof n.attributedTo === 'string' ? n.attributedTo : me);
+      if (n && door === me) item = sentItem(n, { me, mine });
+      else if (n) item = { id: `${n.id}#create`, type: 'Create', actor: door, published: n.published, object: { ...n, content: AP.stripLeadingMentions(n.content) } };
+    }
+    if (!item) return uri;
+    item.object['shaer:liked'] = true;
+    return item;
+  });
+  const self = `${base}/ap/users/${encodeURIComponent(slug)}/liked`;
+  const size = req.query.limit ? `&limit=${encodeURIComponent(String(req.query.limit))}` : '';
+  AP.sendAP(res, {
+    '@context': AP.AP_CONTEXT,
+    id: req.query.before ? `${self}?before=${encodeURIComponent(String(req.query.before))}${size}` : self,
+    type: req.query.before ? 'OrderedCollectionPage' : 'OrderedCollection',
+    partOf: req.query.before ? self : undefined,
+    orderedItems: items,
+    next: page.more ? `${self}?before=${page.oldest}${size}` : undefined,
+  }, 'private, no-store');
+});
+
 router.get('/ap/users/:slug/messages', (req, res) => {
   const auth = OAuth.verifyBearer(req.headers.authorization, OAuth.needFor(req));
   if (!auth || auth.site.slug !== req.params.slug) return res.status(403).end();

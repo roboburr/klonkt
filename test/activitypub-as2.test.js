@@ -39,6 +39,9 @@ const AS2 = new Set([
   'preferredUsername', 'inbox', 'outbox', 'followers', 'following', 'endpoints', 'sharedInbox',
   // ActivityPub §5.6: the private blocked collection (owner-only GET).
   'blocked',
+  // ActivityPub §4.1/§5.5: what this actor liked (owner-only GET, shaer-4wvb).
+  // Staat in de AS2-context zelf, dus geen extensie.
+  'liked',
   // ActivityPub §4.1: supplementary collections on the actor — Klonkt wijst
   // ermee naar de playlist-lijst (shaer-ayc).
   'streams',

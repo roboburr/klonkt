@@ -558,7 +558,7 @@ export function inboxRandomPage(slug, { limit = 60, rnd = Math.random } = {}) {
 const MESSAGE_COLUMNS = `
       m.object_uri, m.note_url, m.actor_uri, m.actor_name, m.actor_handle, m.actor_icon, m.actor_url,
       m.content, m.published, m.created_at, m.wave, m.help_request, m.in_reply_to,
-      m.emoji_json, m.actor_emoji_json, m.media_json, m.quote_json, m.embed_json`;
+      m.emoji_json, m.actor_emoji_json, m.media_json, m.quote_json, m.embed_json, m.conv`;
 
 /** Dezelfde berichtrijen, maar op object-uri -- voor een gesprek. */
 export function messageRowsByUri(slug, uris) {

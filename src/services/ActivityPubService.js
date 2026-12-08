@@ -413,6 +413,9 @@ export function buildActor(base, site) {
     // list is the source of truth for Shaer's "in Orbit"; clients keep no
     // separate state.
     blocked: `${id}/blocked`,
+    // AP §5.5: wat dit account leuk vond (shaer-4wvb). Ook alleen voor de
+    // eigenaar: wat iemand leuk vindt zegt iets over hem.
+    liked: `${id}/liked`,
     // FEP-1580: de vertaaltabel van een verhuizing plus de Moves die hem
     // rechtvaardigen. Deze twee staan er ALTIJD, ook leeg, en dat is met opzet:
     // de FEP wijst er apart op dat "een verhuizing zonder objecten" en "een
@@ -3135,6 +3138,40 @@ export async function getObject(slug, objectUri) {
  * grootouder zonder de ouder ertussen leest als een ander gesprek -- en dat
  * wordt geteld, niet verzwegen.
  */
+// ── Liked (AP §5.5, shaer-4wvb) ────────────────────────────────────
+//
+// Wat dit account leuk vond, nieuwste eerst, uit de tussentabel: de bron van
+// waarheid voor elke like, of het nu een post, een antwoord of een bericht was.
+// De cursor is de rowid. created_at is op de seconde, en twee likes in
+// dezelfde seconde zouden dan tussen twee pagina's door kunnen vallen; een
+// opnieuw gegeven like is een nieuwe rij en staat dus weer bovenaan.
+export function likedPage(slug, { before = null, limit = 30 } = {}) {
+  const n = Math.min(Math.max(parseInt(limit, 10) || 30, 1), 100);
+  const cursor = parseInt(before, 10);
+  const metCursor = Number.isFinite(cursor);
+  try {
+    const rows = db.prepare(`SELECT rowid AS rid, target_uri, created_at FROM ap_my_reactions
+      WHERE site_slug = ? AND kind = 'like' ${metCursor ? 'AND rowid < ?' : ''}
+      ORDER BY rowid DESC LIMIT ?`).all(...(metCursor ? [slug, cursor, n + 1] : [slug, n + 1]));
+    const more = rows.length > n;
+    return { rows: rows.slice(0, n), more, oldest: more ? rows[n - 1].rid : null };
+  } catch { return { rows: [], more: false, oldest: null }; }
+}
+
+/**
+ * Een note van deze server voor de liked-lijst -- maar alleen als deze lezer
+ * hem mocht zien. Een like zegt niets over toegang: een uri liken kan iedereen,
+ * en de lijst mag geen achterdeur zijn naar wat iemand nooit ontving.
+ */
+export function likedLocalNote(base, slug, uri) {
+  if (!isOwnUrl(uri)) return null;
+  const pid = postIdFromNoteUrl(uri, base);
+  if (!pid) return null;
+  const row = getSentRow(pid);
+  if (row) return (row.site_slug === slug || mayReadSentNote(row, actorId(base, slug))) ? getOutboxNote(base, pid) : null;
+  return localNoteObject(uri, slug);
+}
+
 export async function getChain(slug, objectUri, { limit = 20, keep = null } = {}) {
   const notes = [];
   const seen = new Set();
@@ -5126,7 +5163,7 @@ export default {
   autoBoostCount, boostedCount, setReaction, getReaction, getReactionsFor, canonicalReactionUri, migrateReactions, upsertBoostedNote, getCirkelPosts, getCirkelMembers, recheckCirkelOnce, selfHealTimeline,
   getNotifications, getBellNotifications, listBlocks, isBlockedAny, blockTarget, unblock,
   deliverWithRetry, enqueueDelivery, processDeliveryQueue, startDeliveryWorker,
-  sendMaybe304, etagFor, onGuardian, wakeGuardian, onGuardianshipEvent, proposeGate, getReplyUris, getThread, getObject, getChain, filterThreadToCircle, gateAttachments, stripEmojiTags, actorObject, previewObject, quoteObject, markNotificationsSeen, countUnseenNotifications, hasPlayableAudio,
+  sendMaybe304, etagFor, onGuardian, wakeGuardian, onGuardianshipEvent, proposeGate, getReplyUris, getThread, getObject, getChain, likedPage, likedLocalNote, filterThreadToCircle, gateAttachments, stripEmojiTags, actorObject, previewObject, quoteObject, markNotificationsSeen, countUnseenNotifications, hasPlayableAudio,
   linkifyBody, bakePostContent, bakePostContentWithMentions, listFollowers, removeFollower, listConnections,
   noteVisibility, belongsInTimeline, playerUrlFor, isRejectedObject, rejectInteraction, interactionReportTarget,
   getMessages, notificationsSeenAt, markMessageThreadRead, ingestOutboxActivity, c2sVisibility, actorDisplay, buildActorRef, prefersEnriched, selfAuthor, getReplyMessages, onNews, wakeNews,
