@@ -392,6 +392,7 @@ html {
        document-scroller. De body mag GEEN overflow-x krijgen, want dan zou die een
        tweede scroll-container worden en zou de fixed bottom-tab meeschuiven. */
     overflow-x: hidden;
+    overflow-x: clip;
 }
 body {
     margin: 0;
@@ -2456,21 +2457,15 @@ body.on-home[data-feed-view="reader"]:has(.feed-reader) .article-footer {
     .view-switch-btn.vs-alleen-desktop { display: none; }
 }
 
-/* Snappen doet de SCROLLCONTAINER, en dat is het document -- niet .read-stream,
-   die heeft overflow: visible en scrollt zelf niet. Proximity en geen mandatory:
-   in een bericht dat langer is dan het scherm moet je rustig door kunnen lezen. */
-html:has(body.on-home[data-feed-view="reader"]) {
-    scroll-snap-type: y proximity;
-    /* GEEN scroll-behavior:smooth hier. Dat maakte elke beweging op deze
-       scroller traag, ook het snappen zelf -- en een snap moet vlot zijn
-       (Robin, 20-8: "vlot maar geanimeerd, mag niet te lang duren"). De browser
-       animeert een snap uit zichzelf al, en korter dan zijn smooth-scroll.
-       De terug-naar-boven-knop vraagt zijn animatie expliciet aan in
-       mod/read.js, dus die blijft vloeiend. */
-}
-/* En de browser niet óók laten compenseren als Load more er berichten bij zet:
-   Chrome en Firefox schuiven bij invoegen zelf mee (scroll anchoring), en dat
-   vecht met het snappen. */
+/* GEWOON SCROLLEN (Robin, 30-9: "Reader view normaal scrollen, Lenis mag
+   helemaal uit klonkt"). Hier stond scroll-snap-type op het document, en Lenis
+   deed het snappen erbovenop. Er snapt niets meer: de reader scrolt zoals elke
+   andere pagina. De .read-anker-punten hieronder staan er nog, maar zonder
+   snap-container doen ze niets. Terug willen? Zie de vault, "Klonkt Reader
+   Scroll": native snappen had bekende nadelen, en die staan daar. */
+/* Scroll anchoring uit: als Load more er berichten bij zet, schuiven Chrome en
+   Firefox anders zelf mee. Stond er voor het snappen, maar ook zonder snappen
+   hoort wat je leest niet te verspringen. */
 html:has(body.on-home[data-feed-view="reader"]),
 .feed-reader .read-stream { overflow-anchor: none; }
 
@@ -2560,8 +2555,9 @@ html:has(body.on-home[data-feed-view="reader"]),
    100lvh en niet 100svh: op een telefoon met een verdwijnende adresbalk is het
    zichtbare scherm soms de GROTE viewport, en dan komt svh net tekort.
    Zichtbaar kost dit niets: berichten hebben geen kader, alleen een scheidings-
-   lijn erboven, dus het laatste bericht krijgt hooguit witruimte eronder. */
-.feed-reader .read-post:last-child { min-height: 100lvh; }
+   lijn erboven, dus het laatste bericht krijgt hooguit witruimte eronder.
+   SINDS 30-9 WEG: zonder snappen hoeft die bovenkant nergens meer heen, en dan is
+   de volle schermhoogte alleen nog een leeg scherm aan het eind van de stroom. */
 
 /* ELK BERICHT EEN EIGEN SCHERM, als de site dat wil (Instellingen -> Weergave).
    Aan: een kort bericht vult het scherm en je ziet het volgende pas na een snap.
@@ -2574,26 +2570,21 @@ body[data-reader-pages="1"] .feed-reader .read-post { min-height: 100svh; }
    een bericht per scherm de vorm die werkt -- je veegt van bericht naar bericht.
    Op desktop blijft het een keuze, want daar lees je in een kolom naast veel
    witruimte en is een doorlopende stroom vaak prettiger. */
-@media (hover: none) and (pointer: coarse) {
-    /* Op mobiel draait Lezen in paginamodus (body.is-paged), en die zet hieronder
-       een vaste hoogte. Deze regel is de terugval voor het moment vóór de module
-       geladen is, zodat de berichten niet eerst als losse stroom in beeld
-       springen. */
-    .feed-reader .read-post { min-height: 100svh; }
-/* Geen native snap op mobiel: dat doet lenis/snap, met een instelbare vangzone
-       en duur. Twee snapsystemen op dezelfde scroller vechten. */
-    html:has(body.on-home[data-feed-view="reader"]) { scroll-snap-type: none; }
-}
+/* SINDS 30-9 NIET MEER OP MOBIEL AFGEDWONGEN. Een scherm per bericht hoorde bij
+   vegen van bericht naar bericht, en dat vegen was het snappen. Zonder snappen
+   gaf het onder een kort bericht een leeg scherm -- dezelfde leegte waar Robin
+   op 20-8 op desktop over viel. De instelling hierboven geldt nu overal: wie een
+   scherm per bericht wil, zet hem aan. */
 
 /* -------- PAGINAMODUS --------
    Elk bericht is een paneel van precies een scherm dat ZELF scrollt; tussen
    berichten ga je met knoppen. Daarmee doet het scrollgevoel er niet meer toe:
    geen momentum om na te bouwen en geen snap die vangt.
-   De stroom zelf vangt geen vingers meer -- dat regelt lenis.stop() in
-   mod/read.js -- en data-lenis-prevent op het paneel houdt de scroll BINNEN een
-   bericht ongemoeid (die controle staat in Lenis vóór de gestopt-controle).
+   De stroom zelf scrolt niet: dat deed lenis.stop(), en sinds Lenis weg is
+   (30-9) de regel hieronder op het document. Het paneel scrolt zelf.
    Geldt waar een bericht een eigen scherm heeft: op mobiel altijd, op desktop
    als de site dat zo instelt. */
+html:has(body.is-paged) { overflow: hidden; }
 body.is-paged .feed-reader .read-post {
     height: 100svh;
     min-height: 0;
@@ -2800,7 +2791,6 @@ body.has-audio-player .read-top { bottom: calc(env(safe-area-inset-bottom, 0) + 
 
 @media (prefers-reduced-motion: reduce) {
     html:has(body.on-home[data-feed-view="reader"]) {
-        scroll-snap-type: none;
         scroll-behavior: auto;
     }
 }
@@ -3417,11 +3407,6 @@ a.pagination-item:hover .pagination-cta { opacity: 1; }
     .nav-install-btn:hover { transform: none; }
     .nav-install-btn:hover .icon { transform: none; }
 }
-/* Als PWA al draait (standalone mode) — verberg install-prompt knop volledig */
-@media all and (display-mode: standalone) {
-    #pwa-install-btn { display: none !important; }
-}
-
 /* ========== v8.9.9 — Privé-post indicators ========== */
 .post-private-banner {
     display: flex;
@@ -3669,18 +3654,21 @@ body:not(.has-audio-player) #pcms-audio-player.is-hidden {
     width: 100%;
     height: 100%;
 }
-/* Empty state: gradient met muziek-noot */
+/* Empty state: gelaagde vinyl-cover met accentglans */
 .post-album-cover-empty {
     display: flex;
     align-items: center;
     justify-content: center;
-    background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 25%, var(--paper-2)), color-mix(in srgb, var(--accent) 10%, var(--paper)));
-    color: var(--accent, #c2410c);
+    background:
+      radial-gradient(circle at 28% 24%, color-mix(in srgb, #fff 24%, var(--accent, #c2410c)), transparent 62%),
+      linear-gradient(145deg, var(--accent, #c2410c), color-mix(in srgb, var(--accent, #c2410c) 46%, #12100e));
+    color: rgba(255, 255, 255, .92);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .16);
 }
 .post-album-cover-empty svg {
-    width: 42%;
-    height: 42%;
-    opacity: .55;
+    width: 78%;
+    height: 78%;
+    opacity: .95;
 }
 .post-album-info {
     flex: 1;
@@ -5075,3 +5063,466 @@ body:not(.has-audio-player) #pcms-audio-player.is-hidden {
   padding: .4rem 1rem; border-radius: 999px; border: 0;
   background: var(--accent, #e8b04b); color: #1a1205;
 }
+
+/* ── Het bandje (mixtape) ──────────────────────────────────────────────
+   Een cassette, getekend als SVG op de echte maat: 100,4 x 63,8 mm, dus een
+   viewBox van 314x200. De vorige versie tekende twee schijfjes met CSS; dit is
+   een replica -- behuizing, labelvlak, venster, twee spoelen met tandjes, de
+   schroefjes in de hoeken en de openingen voor de kop en de capstans onderin.
+
+   Alle kleuren komen uit de bestaande variabelen, dus licht, donker en het
+   accent van de site volgen vanzelf. */
+.post-tape {
+    position: relative;
+    max-width: 520px;
+    border: 1px solid color-mix(in srgb, var(--ink) 12%, var(--rule, rgba(0,0,0,.1)));
+    border-radius: 18px;
+    overflow: hidden;
+    margin: 1.5rem auto;
+    background: linear-gradient(180deg,
+      color-mix(in srgb, var(--paper-2, #f5f5f5) 90%, var(--paper, #fff)) 0%,
+      var(--paper, #fff) 100%);
+    box-shadow:
+      0 1px 2px color-mix(in srgb, var(--ink) 6%, transparent),
+      0 10px 28px color-mix(in srgb, var(--ink) 8%, transparent);
+}
+
+.tape-shell {
+    position: relative;
+    padding: 1rem 1rem .45rem;
+}
+.tape-stage {
+    position: relative;
+    container-type: inline-size;
+}
+.tape-svg {
+    display: block;
+    width: 100%;
+    height: auto;
+    filter: drop-shadow(0 8px 18px color-mix(in srgb, var(--ink) 18%, transparent));
+}
+
+/* De behuizing: realistisch afgeschuinde cassette-shell met koppenbrug. */
+.tape-body {
+    fill: color-mix(in srgb, var(--ink) 86%, var(--paper, #fff));
+    stroke: color-mix(in srgb, var(--ink) 96%, transparent);
+    stroke-width: 1.5;
+}
+.tape-body-inner {
+    fill: color-mix(in srgb, var(--ink) 76%, var(--paper, #fff));
+    stroke: color-mix(in srgb, var(--paper, #fff) 10%, transparent);
+    stroke-width: 1;
+}
+.tape-labelplate {
+    fill: color-mix(in srgb, var(--paper, #fff) 96%, var(--accent));
+    stroke: color-mix(in srgb, var(--ink) 18%, transparent);
+    stroke-width: .75;
+}
+.tape-label-stripe { fill: var(--accent, #c2410c); }
+.tape-label-rule {
+    stroke: color-mix(in srgb, var(--ink) 10%, transparent);
+    stroke-width: .8;
+}
+.tape-window-bezel {
+    fill: color-mix(in srgb, var(--ink) 90%, var(--paper, #fff));
+    stroke: color-mix(in srgb, var(--paper, #fff) 12%, transparent);
+    stroke-width: 1;
+}
+.tape-glass {
+    fill: color-mix(in srgb, #141210 92%, var(--ink));
+    stroke: color-mix(in srgb, var(--paper, #fff) 16%, transparent);
+    stroke-width: 1;
+}
+.tape-pack {
+    fill: #2f231b;
+    stroke: color-mix(in srgb, #8c6a4a 32%, transparent);
+    stroke-width: 1.2;
+    transition: r .35s ease;
+}
+.tape-ribbon { fill: #261b14; }
+.tape-scale line {
+    stroke: color-mix(in srgb, #fff 28%, transparent);
+    stroke-width: 1;
+    stroke-linecap: round;
+}
+.tape-hub-ring {
+    fill: none;
+    stroke: color-mix(in srgb, var(--paper, #fff) 35%, transparent);
+    stroke-width: 1.4;
+}
+.tape-hub { fill: color-mix(in srgb, var(--paper, #fff) 94%, #e5e5e5); }
+.tape-tooth { fill: color-mix(in srgb, var(--ink) 68%, var(--paper, #fff)); }
+.tape-hub-core { fill: color-mix(in srgb, var(--ink) 88%, #000); }
+.tape-bridge {
+    fill: color-mix(in srgb, var(--ink) 82%, var(--paper, #fff));
+    stroke: color-mix(in srgb, var(--paper, #fff) 12%, transparent);
+    stroke-width: 1;
+}
+.tape-screw {
+    fill: color-mix(in srgb, var(--ink) 50%, var(--paper, #fff));
+    stroke: color-mix(in srgb, var(--ink) 85%, transparent);
+    stroke-width: .7;
+}
+.tape-screw-slot {
+    stroke: color-mix(in srgb, var(--ink) 88%, transparent);
+    stroke-width: 1;
+    stroke-linecap: round;
+}
+.tape-slot { fill: color-mix(in srgb, var(--ink) 94%, #000); }
+.tape-slot--capstan { fill: color-mix(in srgb, var(--ink) 98%, #000); }
+
+/* Draaien van de spoelen + snelle spoelstand. */
+.post-tape.is-playing .tape-reel { animation: tape-spin 3s linear infinite; }
+.post-tape.is-playing .tape-reel--right { animation-duration: 2.3s; }
+.post-tape.is-winding .tape-reel { animation: tape-spin .42s linear infinite; }
+.post-tape.is-winding-back .tape-reel { animation-direction: reverse; }
+@keyframes tape-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+    .post-tape.is-playing .tape-reel,
+    .post-tape.is-winding .tape-reel { animation: none; }
+}
+
+/* Labelvlak op de cassette: exact uitgelijnd op de sticker (340x216 viewBox) met cqi-schaal. */
+.tape-label {
+    position: absolute;
+    left: 9.2%; right: 9.2%;
+    top: 15.2%;
+    height: 25.6%;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: .8cqi 1.4cqi;
+    box-sizing: border-box;
+    color: color-mix(in srgb, var(--ink) 92%, #111);
+    font-family: var(--font-ui, system-ui), sans-serif;
+    overflow: hidden;
+    pointer-events: none;
+}
+.tape-label-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1.5cqi;
+    padding-bottom: .6cqi;
+    border-bottom: 1px solid color-mix(in srgb, var(--ink) 12%, transparent);
+    line-height: 1;
+}
+.tape-kind {
+    margin: 0;
+    font-size: 2.8cqi;
+    font-weight: 750;
+    letter-spacing: .12em;
+    text-transform: uppercase;
+    color: var(--accent, #c2410c);
+}
+.tape-side {
+    font-size: 2.5cqi;
+    font-weight: 700;
+    letter-spacing: .06em;
+    opacity: .62;
+    font-variant-numeric: tabular-nums;
+}
+.tape-label-main {
+    display: flex;
+    align-items: center;
+    gap: 2cqi;
+    min-width: 0;
+    flex: 1 1 auto;
+}
+.tape-label-thumb {
+    width: 10cqi;
+    height: 10cqi;
+    border-radius: 1.4cqi;
+    object-fit: cover;
+    flex: none;
+    border: 1px solid color-mix(in srgb, var(--ink) 15%, transparent);
+}
+.tape-label-text {
+    min-width: 0;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: .5cqi;
+}
+.tape-title {
+    margin: 0;
+    padding-bottom: .45cqi;
+    border-bottom: 1px solid color-mix(in srgb, var(--ink) 10%, transparent);
+    font-family: var(--font-display, var(--font-ui, sans-serif));
+    font-size: 4.9cqi;
+    font-weight: 700;
+    line-height: 1.08;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.tape-meta-line {
+    margin: 0;
+    font-size: 3cqi;
+    line-height: 1.1;
+    opacity: .72;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.tape-artist { font-weight: 600; }
+
+/* Tactiel 3D cassette-deck met mechanische druktoetsen. */
+.tape-deck {
+    display: flex;
+    flex-direction: column;
+    gap: .7rem;
+    padding: .65rem 1rem .85rem;
+    border-top: 1px solid color-mix(in srgb, var(--rule, rgba(0,0,0,.1)) 75%, transparent);
+    background: color-mix(in srgb, var(--paper-2, #f5f5f5) 55%, var(--paper, #fff));
+}
+.tape-controls {
+    display: inline-flex;
+    align-items: stretch;
+    justify-content: center;
+    gap: 5px;
+    margin-inline: auto;
+    padding: 6px 7px 10px;
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--ink) 14%, var(--paper-2, #e5e5e5));
+    box-shadow:
+      inset 0 2px 5px color-mix(in srgb, var(--ink) 22%, transparent),
+      0 1px 0 color-mix(in srgb, #fff 50%, transparent);
+}
+.tape-btn {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 56px;
+    height: 40px;
+    border-radius: 7px;
+    border: 1px solid color-mix(in srgb, var(--accent) 70%, #000);
+    background: linear-gradient(180deg,
+      color-mix(in srgb, #fff 18%, var(--accent)) 0%,
+      color-mix(in srgb, #000 12%, var(--accent)) 100%);
+    color: #fff;
+    cursor: pointer;
+    padding: 0;
+    touch-action: manipulation;
+    user-select: none;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, .42),
+      inset 0 -1px 0 rgba(0, 0, 0, .2),
+      0 5px 0 color-mix(in srgb, #000 38%, var(--accent)),
+      0 7px 14px color-mix(in srgb, var(--accent) 32%, transparent);
+    transition: transform .07s ease, box-shadow .07s ease, filter .12s ease;
+}
+.tape-btn::after {
+    content: '';
+    position: absolute;
+    left: 22%;
+    right: 22%;
+    bottom: 5px;
+    height: 2px;
+    border-radius: 99px;
+    background: rgba(255, 255, 255, .38);
+    pointer-events: none;
+}
+.tape-btn svg { width: 19px; height: 19px; transform: translateY(-2px); }
+.tape-btn:hover {
+    color: #fff;
+    filter: brightness(1.06);
+}
+.tape-btn:active,
+.tape-btn--play.is-pauze {
+    transform: translateY(4px);
+    box-shadow:
+      inset 0 2px 5px rgba(0, 0, 0, .34),
+      0 1px 0 color-mix(in srgb, #000 38%, var(--accent)),
+      0 2px 5px color-mix(in srgb, var(--accent) 24%, transparent);
+}
+.tape-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.tape-btn--play .icon-pause { display: none; }
+.post-tape.is-winding:not(.is-winding-back) .tape-btn--fwd,
+.post-tape.is-winding.is-winding-back .tape-btn--back {
+    transform: translateY(4px);
+    box-shadow:
+      inset 0 2px 5px rgba(0, 0, 0, .32),
+      0 1px 0 color-mix(in srgb, #000 38%, var(--accent)),
+      0 2px 5px color-mix(in srgb, var(--accent) 24%, transparent);
+}
+
+/* LCD-stijl bandteller + niet-klikbare positie-indicator. */
+.tape-readout {
+    display: flex;
+    flex-direction: column;
+    gap: .35rem;
+    padding: .5rem .7rem;
+    border-radius: 10px;
+    border: 1px solid color-mix(in srgb, var(--ink) 10%, transparent);
+    background: color-mix(in srgb, var(--ink) 5%, var(--paper, #fff));
+    font-family: var(--font-ui, system-ui), sans-serif;
+}
+.tape-readout-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: .6rem;
+    min-height: 1.2em;
+}
+.tape-now {
+    margin: 0;
+    font-size: .8rem;
+    font-weight: 600;
+    color: var(--ink);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.tape-now:empty::before {
+    content: 'Klaar om af te spelen';
+    font-weight: 500;
+    opacity: .55;
+}
+.tape-counter {
+    flex: none;
+    font-size: .74rem;
+    color: var(--ink-soft, #666);
+    font-variant-numeric: tabular-nums;
+}
+.tape-meter {
+    height: 4px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--ink) 12%, transparent);
+    overflow: hidden;
+}
+.tape-meter-fill {
+    height: 100%;
+    width: 0%;
+    border-radius: inherit;
+    background: var(--accent, #c2410c);
+    transition: width .2s linear;
+}
+
+/* J-card tracklist: strak, leesbaar, maar geen knoppenrij. */
+.tape-tracks {
+    margin: 0;
+    padding: .65rem .85rem .9rem;
+    list-style: none;
+    counter-reset: tape;
+    display: grid;
+    gap: .15rem;
+    border-top: 1px dashed color-mix(in srgb, var(--rule, rgba(0,0,0,.12)) 90%, transparent);
+    font-family: var(--font-ui, system-ui), sans-serif;
+}
+.tape-track {
+    counter-increment: tape;
+    display: flex;
+    gap: .55rem;
+    align-items: center;
+    font-size: .85rem;
+    padding: .34rem .5rem;
+    border-radius: 8px;
+    color: color-mix(in srgb, var(--ink) 80%, transparent);
+    transition: background .15s ease, color .15s ease;
+}
+.tape-track::before {
+    content: counter(tape, decimal-leading-zero);
+    font-size: .72rem;
+    font-weight: 700;
+    opacity: .5;
+    min-width: 1.5em;
+    font-variant-numeric: tabular-nums;
+}
+.tape-track-eq {
+    display: none;
+    align-items: flex-end;
+    gap: 2px;
+    height: 11px;
+    flex: none;
+}
+.tape-track-eq i {
+    display: block;
+    width: 2.5px;
+    height: 4px;
+    border-radius: 2px;
+    background: var(--accent, #c2410c);
+}
+.post-tape.is-playing .tape-track.is-current .tape-track-eq { display: inline-flex; }
+.post-tape.is-playing .tape-track.is-current .tape-track-eq i:nth-child(1) { animation: tape-eq .7s ease-in-out infinite alternate; }
+.post-tape.is-playing .tape-track.is-current .tape-track-eq i:nth-child(2) { animation: tape-eq .55s ease-in-out .15s infinite alternate; }
+.post-tape.is-playing .tape-track.is-current .tape-track-eq i:nth-child(3) { animation: tape-eq .8s ease-in-out .3s infinite alternate; }
+@keyframes tape-eq { from { height: 3px; } to { height: 11px; } }
+.tape-track-title {
+    flex: 1;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.tape-track-dur {
+    font-size: .76rem;
+    opacity: .6;
+    font-variant-numeric: tabular-nums;
+}
+.tape-track.is-current {
+    color: var(--ink);
+    font-weight: 650;
+    background: color-mix(in srgb, var(--accent) 13%, transparent);
+}
+.tape-track.is-current::before { color: var(--accent); opacity: 1; }
+
+
+/* ── De speler in bandmodus ────────────────────────────────────────────
+   Zelfde speler, ander gedrag: op een cassette kies je geen nummer. De lijst
+   blijft staan zodat je ziet wat erop staat, maar zonder de opmaak die belooft
+   dat je erin kunt prikken. */
+.audio-sheet-queue-list.is-tape .audio-sheet-queue-item {
+    cursor: default;
+    pointer-events: none;
+}
+.audio-sheet-queue-list.is-tape .audio-sheet-queue-item:hover {
+    background: none;
+}
+/* Het lopende nummer blijft wel gemarkeerd -- dat is de enige plek waar je op
+   een bandje leest waar je bent. */
+.audio-sheet-queue-list.is-tape .audio-sheet-queue-item.is-current {
+    opacity: 1;
+}
+/* Spoelknoppen mogen niet als "volgende" voelen: vasthouden hoort geen tekst te
+   selecteren of de pagina te laten zoomen. */
+.audio-btn.is-wind {
+    touch-action: manipulation;
+    user-select: none;
+}
+
+/* ── Emoji Story (shaer-4tnc.3) ─────────────────────────────────────
+   Een raster van emoji, met een gedachtenballon rechtsboven wie iets denkt:
+   de 💭-vorm, maar met een stippelrand -- een gedachte, geen uitspraak.
+   Dezelfde tekening als in Shaer (ThoughtBubble). De tabel komt uit de app al
+   bijgesneden tot wat er staat; lege vakjes houden hun maat, anders schuift
+   het verhaal in elkaar. */
+.emoji-story { border-collapse: collapse; margin: 1.6em 0 .8em; table-layout: fixed; }
+.emoji-story td { position: relative; width: 1.9em; height: 1.9em; padding: 0;
+  text-align: center; vertical-align: middle; font-size: 1.6em; line-height: 1; border: 0; }
+.emoji-story-bubble { position: absolute; left: 62%; bottom: 70%; z-index: 1;
+  font-size: .42em; line-height: 1.25; font-weight: 500; white-space: nowrap; max-width: 14em;
+  overflow: hidden; text-overflow: ellipsis; vertical-align: baseline;
+  padding: .2em .6em; border-radius: 1em; color: #1a1a1a; background: rgba(255,255,255,.92);
+  border: 1.5px dashed color-mix(in srgb, var(--ink, #000) 55%, transparent); }
+.emoji-story-bubble::before, .emoji-story-bubble::after { content: ''; position: absolute;
+  border-radius: 50%; background: rgba(255,255,255,.92);
+  border: 1.2px dashed color-mix(in srgb, var(--ink, #000) 55%, transparent); }
+.emoji-story-bubble::before { width: .6em; height: .6em; left: .15em; bottom: -.75em; }
+.emoji-story-bubble::after { width: .38em; height: .38em; left: -.25em; bottom: -1.25em; }
+
+.post-reply-lightbox {
+  box-sizing: border-box;
+  width: min(44rem, calc(100% - 1.5rem));
+  max-width: none;
+  max-height: calc(100dvh - 1.5rem);
+  padding: .8rem;
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  border-radius: .75rem;
+}
+.post-reply-lightbox::backdrop { background: rgb(0 0 0 / 65%); }
+.post-reply-close { display: flex; justify-content: flex-end; margin-bottom: .5rem; }
+.post-reply-lightbox .rp-reply { margin-bottom: .5rem; }

@@ -1,0 +1,22 @@
+<form method="get" action="/admin/audit" class="pap-actions">
+  <% if (selected) { %><input type="hidden" name="account" value="<%= selected.id %>"><% } %>
+  <label for="audit-category">Actions</label>
+  <select name="category" id="audit-category">
+    <option value=""<% if (!auditCategory) { %> selected<% } %>>All actions</option>
+    <option value="account"<% if (auditCategory === 'account') { %> selected<% } %>>Account actions</option>
+    <option value="moderation"<% if (auditCategory === 'moderation') { %> selected<% } %>>Moderation actions</option>
+  </select>
+  <button type="submit" class="btn">Filter</button>
+</form>
+<% if (!auditEntries.length) { %><p class="pap-meta">No audit entries to show.</p><% } %>
+<ol class="pap-cards">
+  <% for (const entry of auditEntries) { %>
+    <%- include('pap-audit-entry', { entry }) %>
+  <% } %>
+</ol>
+<% if (auditPaginated || auditBefore) { %>
+  <nav class="pap-actions" aria-label="Audit log pages">
+    <% if (auditPaginated) { %><a href="<%= viewUrl('audit') %>">Latest entries</a><% } %>
+    <% if (auditBefore) { %><a href="<%= viewUrl('audit', selected?.id, { before: auditBefore }) %>">Older entries</a><% } %>
+  </nav>
+<% } %>

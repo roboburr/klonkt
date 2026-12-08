@@ -20,7 +20,7 @@
 
   var MOBILE = '(max-width: 700px)';
 
-function initForm(form) {
+export function initForm(form, signal) {
     if (form.__re) return;
     form.__re = true;
 
@@ -28,6 +28,7 @@ function initForm(form) {
     var ed = form.querySelector('.re-editor');
     var bar = form.querySelector('.re-toolbar');
     var head = form.querySelector('.re-head');
+    var dialog = form.closest('dialog');
     var foot = form.querySelector('.re-foot');
     var lang = form.querySelector('.re-lang');
     var hidden = form.querySelector('input[name="content"]');
@@ -82,7 +83,7 @@ function initForm(form) {
         attWrap.appendChild(chip);
         var fd = new FormData();
         fd.append('media', file);
-        fetch(form.getAttribute('data-upload'), { method: 'POST', body: fd })
+        fetch(form.getAttribute('data-upload'), { method: 'POST', body: fd, signal })
           .then(function (r) { return r.json().then(function (j) { return r.ok ? j : Promise.reject(j); }); })
           .then(function (j) {
             chip.remove();
@@ -90,6 +91,7 @@ function initForm(form) {
             attachments.push(a); addChip(a); syncAtt();
           })
           .catch(function (err) {
+            if (signal?.aborted) return;
             chip.className = 're-att re-att-err';
             chip.textContent = (form.getAttribute('data-upload-err') || 'Upload failed') + (err && err.error ? ': ' + err.error : '');
             setTimeout(function () { chip.remove(); syncAtt(); }, 5000);
@@ -128,7 +130,7 @@ function initForm(form) {
         b.classList.toggle('is-active', on);
       });
     }
-    document.addEventListener('selectionchange', syncToolbar);
+    document.addEventListener('selectionchange', syncToolbar, { signal });
     ed.addEventListener('keyup', syncToolbar);
     ed.addEventListener('mouseup', syncToolbar);
 
@@ -188,6 +190,7 @@ function initForm(form) {
     }
 
     // Full-screen compose on mobile: enter on focus, leave via ×.
+    if (dialog) head.hidden = false;
     function setFull(on) {
       form.classList.toggle('re-full', on);
       head.hidden = !on;
@@ -195,10 +198,13 @@ function initForm(form) {
       if (on) ed.focus();
     }
     ed.addEventListener('focus', function () {
-      if (window.matchMedia(MOBILE).matches && !form.classList.contains('re-full')) setFull(true);
+      if (window.matchMedia(MOBILE).matches && !dialog && !form.classList.contains('re-full')) setFull(true);
     });
     var cancel = form.querySelector('.re-cancel');
-    if (cancel) cancel.addEventListener('click', function () { setFull(false); });
+    if (cancel) cancel.addEventListener('click', function () {
+      if (dialog) dialog.close();
+      else setFull(false);
+    });
 
     // Serialize on submit; block truly empty replies (media-only is fine).
     form.addEventListener('submit', function (e) {
@@ -221,5 +227,5 @@ function initForm(form) {
  * dus opnieuw opgewaardeerd. Precies wat je wilt.
  */
 export function init() {
-  document.querySelectorAll('form[data-re]').forEach(initForm);
+  document.querySelectorAll('form[data-re]').forEach(form => initForm(form));
 }

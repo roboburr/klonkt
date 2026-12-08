@@ -11,6 +11,7 @@
     <input type="hidden" name="code_challenge" value="<%= params.code_challenge %>">
     <input type="hidden" name="scope" value="<%= params.scope %>">
     <input type="hidden" name="state" value="<%= params.state %>">
+    <% if (params.expectedActor) { %><input type="hidden" name="expected_actor" value="<%= params.expectedActor %>"><% } %>
 
     <label class="oa-label"><%= t('oauth.post_as') %></label>
     <% if (sites.length === 1) { %>
@@ -25,8 +26,9 @@
     <% } %>
 
     <ul class="oa-scopes">
-      <li><%= t('oauth.scope_read') %></li>
-      <li><%= t('oauth.scope_write') %></li>
+      <% (typeof scopeLines !== 'undefined' ? scopeLines : ['oauth.scope_read', 'oauth.scope_write']).forEach(function(k){ %>
+        <li><%= t(k) %></li>
+      <% }); %>
     </ul>
 
     <div class="oa-actions">
@@ -34,6 +36,12 @@
       <button type="submit" name="decision" value="allow" class="btn btn-primary oa-allow"><%= t('oauth.allow') %></button>
     </div>
   </form>
+  <% if (typeof returnTo !== 'undefined' && returnTo) { %>
+    <p class="oa-account-links">
+      <a href="/auth/login?switch=1&amp;next=<%= encodeURIComponent(returnTo) %>"><%= t('pap.use_another_account') %></a>
+      <% if (mayEnroll) { %><a href="/auth/enroll?next=<%= encodeURIComponent(returnTo) %>"><%= t('pap.create_account') %></a><% } %>
+    </p>
+  <% } %>
   <p class="oa-foot"><%= t('oauth.foot') %></p>
 </div>
 
@@ -56,5 +64,6 @@
   .oa-actions { display: flex; gap: .7rem; margin-top: 1.5rem; }
   .oa-deny { flex: 0 0 auto; }
   .oa-allow { flex: 1; }
+  .oa-account-links { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; margin: 1rem 0 0; }
   .oa-foot { color: var(--ink-soft, #888); font-size: .78rem; line-height: 1.5; margin: 1.1rem 0 0; }
 </style>

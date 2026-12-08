@@ -11,10 +11,12 @@ function _e(s) {
     .replace(/"/g, '&quot;');
 }
 
+// De PAP-kop (shaer-b8xs): op elke PAP-pagina, niet alleen in het beheer.
+const inPapManagement = !!(locals.papChrome || locals.papManagement);
 const safeSite     = site || {};
 const safeUrlBase  = (typeof siteUrlBase !== 'undefined' && siteUrlBase) ? siteUrlBase : '';
 const safeAccent   = safeSite.accent && /^#[0-9a-fA-F]{6}$/.test(safeSite.accent) ? safeSite.accent : '#e8b04b';
-const lang         = safeSite.language || 'nl';
+const lang         = (inPapManagement && locals.lang) || safeSite.language || 'nl';
 const ogLocale     = safeSite.og_locale || (lang === 'nl' ? 'nl_NL' : (lang.length === 2 ? lang + '_' + lang.toUpperCase() : 'en_US'));
 const homePath     = safeUrlBase + '/';
 const isPostPage   = bodyClass && bodyClass.indexOf('on-post')    >= 0;
@@ -25,7 +27,7 @@ const isAdminPage  = bodyClass && bodyClass.indexOf('on-admin')   >= 0;
 // ── <title> via site.title_template ──────────────────────────────
 // Template: '{title} — {site}'. If pageTitle equals site.title (homepage) we
 // just use the site title alone, otherwise apply the template.
-const _siteTitle  = safeSite.title || 'Klonkt';
+const _siteTitle  = inPapManagement ? 'Klonkt-PAP' : (safeSite.title || 'Klonkt');
 const _rawTitle   = pageTitle || _siteTitle;
 const _tpl        = safeSite.title_template || '{title} — {site}';
 const _finalTitle = (_rawTitle === _siteTitle)
@@ -33,7 +35,7 @@ const _finalTitle = (_rawTitle === _siteTitle)
   : _tpl.replace('{title}', _rawTitle).replace('{site}', _siteTitle);
 
 // ── Robots: noindex on listing pages and on per-post override ─────
-let _shouldIndex = safeSite.robots_index !== 0;
+let _shouldIndex = !inPapManagement && safeSite.robots_index !== 0;
 if (typeof post !== 'undefined' && post && post.noindex) _shouldIndex = false;
 // Listing pages (search/tag/type/archive) shouldn't be indexed (dupe content)
 if (currentPath) {
@@ -119,9 +121,24 @@ if (typeof post !== 'undefined' && post && post.slug) {
     publisher:  _publisher,
   };
 }
+%>
+<%
+// De cache-buster voor alles onder assets/js/mod (en de gedeelde bestanden die
+// die modules importeren). Stond alleen in de bootstrap onderaan; hij staat nu
+// hier omdat de importmap in de <head> hem OOK nodig heeft, en twee losse
+// nummers lopen gegarandeerd een keer uit elkaar.
+//
+// Ophogen bij ELKE wijziging in assets/js/mod -- /assets wordt buiten
+// ontwikkeling een jaar gecachet, dus zonder bump bereikt een reparatie
+// iedereen behalve wie de fout al heeft.
+const MOD_V = 109;
+const assetSuffix = locals.assetVersion ? '-' + locals.assetVersion : '';
+const fediAssets = !inPapManagement && (locals.canManageFedi || locals.isViewer || locals.dashboard);
 %><!DOCTYPE html>
 <html lang="<%- _e(lang) %>" data-palette="<%- _e((typeof palette !== 'undefined' && palette) ? palette : (safeSite.palette || 'klonkt')) %>">
 <head>
+<script defer src="/assets/js/live-views.js?v=<%= locals.assetVersion || '6' %>"></script>
+<%- include('partials/live-styles') %>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="color-scheme" content="dark light">
@@ -146,12 +163,14 @@ if (typeof post !== 'undefined' && post && post.slug) {
 <% } %>
 
 <!-- PWA -->
+<% if (!inPapManagement) { %>
 <link rel="manifest" href="<%- _e(safeUrlBase + '/manifest.webmanifest') %>">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="<%- _e(_siteTitle.slice(0, 16)) %>">
 <link rel="apple-touch-icon" href="<%- _e(safeSite.profile_photo || '/favicon.ico') %>">
+<% } %>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=sf">
 <link rel="alternate icon" href="/favicon.ico?v=sf">
 
@@ -221,7 +240,11 @@ const _embedUrl = _postAudio
 <link rel="preload" href="/assets/fonts/fraunces-latin-full-normal.woff2" as="font" type="font/woff2" crossorigin>
 
 <!-- v9 stylesheet (full palette system) -->
-<link rel="stylesheet" href="/assets/css/style.css?v=105">
+<link rel="stylesheet" href="/assets/css/style.css?v=120">
+<% if (fediAssets) { %>
+<link rel="stylesheet" href="/assets/css/fediverse-dashboard.css?v=<%= locals.fediverseCssVersion %>">
+<link rel="modulepreload" href="/assets/js/mod/fediverse-dashboard.js?v=<%= MOD_V %><%= assetSuffix %>">
+<% } %>
 <script>
 /* iOS safe-area, built by hand. env(safe-area-inset-top) resolves to 0 on this iOS in
    BOTH Safari and the installed PWA (standalone), even with viewport-fit=cover, so the
@@ -273,11 +296,16 @@ const _embedUrl = _postAudio
 <!-- Audio player styles: loaded on every page so the mini-player works
      anywhere (admin previews, post embeds, etc). The player itself is
      a singleton — see the script tag near </body>. -->
-<link rel="stylesheet" href="/assets/css/audio.css?v=11">
+<link rel="stylesheet" href="/assets/css/audio.css?v=23">
 <!-- Eigen custom media-embeds (YouTube/SoundCloud/Spotify) in huisstijl. -->
 <link rel="stylesheet" href="/assets/css/embed.css?v=9">
 
 <%- include('partials/shared-styles') %>
+<%- include('partials/form-styles') %>
+<% if (inPapManagement) { %>
+  <link rel="stylesheet" href="/assets/css/pap.css?v=8">
+  <% if (locals.isAdmin) { %><script defer src="/assets/js/pap-dashboard.js?v=1"></script><% } %>
+<% } %>
 
 <!-- v1 P55 — Inline the saved site accent. The base stylesheet only sets a
      fallback (#c2410c orange) and palette blocks don't define --accent at
@@ -298,45 +326,69 @@ const _embedUrl = _postAudio
 <style id="pcms-custom-css"><%- safeSite.custom_css %></style>
 <% } %>
 
-<!-- Apply theme ASAP, before paint. Precedence (first match wins):
-     1. localStorage override (visitor toggled earlier on this browser)
-     2. Site default (theme_override + palette) — what new visitors see
-     3. Device prefers-color-scheme (only if site default is empty/auto)
-     4. 'dark' as last-ditch fallback
-     Note: PALETTE never has a localStorage layer anymore. There's no UI for
-     visitors to pick a palette, so any cached pcms-palette is stale data
-     from old code paths and gets cleaned up here. Site default always wins
-     for palette. -->
+<!-- Pas de site-instelling toe vóór de eerste paint. Een browserkeuze kan
+     alleen de site-instelling overschrijven waaronder hij is gemaakt. -->
 <script>
   (function() {
-    try {
-      var siteDefault   = '<%= safeSite.theme_override || "" %>';
-      var sitePalette   = '<%= (typeof palette !== 'undefined' && palette) ? palette : (safeSite.palette || 'klonkt') %>';
+    var root = document.documentElement;
 
-      // One-time cleanup: drop the orphan pcms-palette key set by P43-P57
-      // bootstrap. After this it never re-appears because nothing writes it.
-      try { localStorage.removeItem('pcms-palette'); } catch(_) {}
+    window.pcmsApplyTheme = function(siteDefault) {
+      var mode = siteDefault === 'dark' || siteDefault === 'light' ? siteDefault : '';
+      var storedTheme;
+      try {
+        var raw = localStorage.getItem('pcms-theme');
+        if (raw === 'dark' || raw === 'light') {
+          // Oude keuzes hebben geen site-instelling. Behoud ze alleen in Auto.
+          if (!mode) storedTheme = raw;
+        } else if (raw) {
+          var preference = JSON.parse(raw);
+          if (preference && preference.siteDefault === mode) storedTheme = preference.theme;
+        }
+      } catch(_) {}
+      var deviceDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+      root.dataset.siteTheme = mode;
+      root.dataset.theme = storedTheme === 'dark' || storedTheme === 'light'
+        ? storedTheme : mode || (deviceDark ? 'dark' : 'light');
+    };
 
-      // Theme: localStorage > site override > device pref > dark
-      var storedTheme = null;
-      try { storedTheme = localStorage.getItem('pcms-theme'); } catch(_) {}
-      var deviceDark = window.matchMedia &&
-                       window.matchMedia('(prefers-color-scheme: dark)').matches;
-      var t = storedTheme
-           || siteDefault
-           || (deviceDark ? 'dark' : 'light');
-
-      // Palette: site default only.
-      document.documentElement.setAttribute('data-theme', t);
-      document.documentElement.setAttribute('data-palette', sitePalette);
-    } catch(e) {
-      document.documentElement.setAttribute('data-theme', 'dark');
-    }
+    // De site bepaalt het palet. Oude browserversies bewaarden ook een eigen palet.
+    try { localStorage.removeItem('pcms-palette'); } catch(_) {}
+    window.pcmsApplyTheme('<%= safeSite.theme_override || "" %>');
+    root.dataset.palette = '<%= (typeof palette !== 'undefined' && palette) ? palette : (safeSite.palette || 'klonkt') %>';
   })();
 </script>
 
 <!-- HTMX — bundled locally from node_modules at boot, zero third-party requests -->
-<script src="/assets/js/htmx.min.js"></script>
+<% if (!inPapManagement) { %><script src="/assets/js/htmx.min.js"></script><% } %>
+
+<%# De cache-buster reikt ook tot wat de modules ONDERLING importeren (shaer-724).
+    De bootstrap hangt ?v= aan elke module die hij zelf laadt, maar een import
+    BINNEN een module is relatief, en een relatieve specifier erft de query
+    niet: `./lib.js` naast `post.js?v=63` wordt gewoon `/assets/js/mod/lib.js`.
+    Dat bestand wordt met max-age van een jaar geserveerd, dus het bleef bij
+    terugkerende bezoekers staan terwijl de modules eromheen ververst werden --
+    en juist lib.js is gedeeld, dus een fout daarin overleeft elke MOD_V-bump.
+
+    Een importmap lost dat op zonder die elf imports aan te raken: hij vertaalt
+    de OPGELOSTE URL naar zijn geversioneerde vorm. Hij moet in de head staan,
+    voor de eerste module-import. De toets bij dit bestand bewaakt dat elke
+    relatieve import onder assets/js hier een ingang heeft. %>
+<script type="importmap">
+{"imports":{
+  "/assets/js/mod/lib.js": "/assets/js/mod/lib.js?v=<%= MOD_V %><%= assetSuffix %>",
+  "/assets/js/mod/reply-editor.js": "/assets/js/mod/reply-editor.js?v=<%= MOD_V %><%= assetSuffix %>",
+  "/assets/js/shared/post-music-type.js": "/assets/js/shared/post-music-type.js?v=<%= MOD_V %><%= assetSuffix %>"
+}}
+</script>
+
+<%# Alleen in het volledige document. HTMX kan een style in een noscript uit
+    een fragment alsnog activeren, waardoor gesprekken open blijven staan. %>
+<noscript><style>
+  .msg-thread.is-collapsed .msg-thread-msgs,
+  .msg-thread.is-collapsed .msg-thread-actions { display: flex !important; }
+  .msg-thread.is-collapsed .msg-thread-msgs > .msg-sub { display: grid !important; }
+  .msg-thread.is-collapsed .msg-thread-chevron { display: none; }
+</style></noscript>
 
 <!-- Per-site custom <head> HTML (analytics, verification, etc.) -->
 <% if (safeSite.custom_head_html) { %>
@@ -344,7 +396,7 @@ const _embedUrl = _postAudio
 <% } %>
 </head>
 
-<body class="<%= bodyClass || 'on-home' %> has-bottom-tab" data-js="chrome<%= (typeof pageJs !== 'undefined' && pageJs) ? ' ' + pageJs : '' %>" data-feed-view="<%- _e(safeSite.feed_view_default === 'grid' ? 'grid' : (["timeline","auto"].indexOf(safeSite.feed_alt_view) >= 0 ? safeSite.feed_alt_view : "reader")) %>" data-feed-alt="<%- _e(["timeline","auto"].indexOf(safeSite.feed_alt_view) >= 0 ? safeSite.feed_alt_view : "reader") %>" data-reader-pages="<%- safeSite.reader_full_page ? 1 : 0 %>" data-grid-cols="3" data-site-base="<%- _e((typeof siteUrlBase !== 'undefined' && siteUrlBase) ? siteUrlBase : '') %>">
+<body class="<%= bodyClass || 'on-home' %><%= inPapManagement ? ' on-pap' : ' has-bottom-tab' %>" data-js="chrome<%= (typeof pageJs !== 'undefined' && pageJs) ? ' ' + pageJs : '' %>" data-feed-view="<%- _e(safeSite.feed_view_default === 'grid' ? 'grid' : (["timeline","auto"].indexOf(safeSite.feed_alt_view) >= 0 ? safeSite.feed_alt_view : "reader")) %>" data-feed-alt="<%- _e(["timeline","auto"].indexOf(safeSite.feed_alt_view) >= 0 ? safeSite.feed_alt_view : "reader") %>" data-reader-pages="<%- safeSite.reader_full_page ? 1 : 0 %>" data-grid-cols="3" data-site-base="<%- _e((typeof siteUrlBase !== 'undefined' && siteUrlBase) ? siteUrlBase : '') %>"<% if (fediAssets) { %> hx-headers='{"X-Klonkt-Fediverse-CSS":"<%= locals.fediverseCssVersion %>"}'<% } %>>
 
 <% if (typeof isViewer !== 'undefined' && isViewer) { %>
   <div class="viewer-banner" role="status">
@@ -379,13 +431,14 @@ const _embedUrl = _postAudio
     Back/forward wordt door onze popstate-listener gedaan, die de partial
     her-fetcht (incl. correcte OOB-chrome). Met hx-history-elt + htmx-history
     aan dumpte htmx de partial ongefilterd hier → dubbele kop. %>
-<main id="pcms-main" class="pcms-main">
+<main id="pcms-main" class="pcms-main<%= inPapManagement ? ' pap-main' : '' %>">
   <div id="pcms-loading" class="pcms-loading" aria-hidden="true"></div>
   <%- pageContent %>
 </main>
 
 <%- include('partials/footer') %>
 
+<% if (!inPapManagement) { %>
 <!-- Mobile bottom-tab navigation (auto-hidden ≥768px). Toont overal — óók op de
      hub-landing (zodat mobiel altijd Home/Zoek/Inloggen heeft) — behalve op de
      auth-focusschermen. -->
@@ -393,9 +446,12 @@ const _embedUrl = _postAudio
 <%- include('partials/bottom-tab') %>
 <% } %>
 
-<!-- Mobile profile sheet (auto-hidden ≥768px; only rendered when logged in) -->
+<!-- Mobile profile & connect sheets (auto-hidden ≥768px; only rendered when logged in) -->
 <% if (user) { %>
 <%- include('partials/profile-sheet') %>
+<% if (locals.canManageFedi && apEnabled) { %>
+<%- include('partials/connect-sheet') %>
+<% } %>
 <% } %>
 
 <!-- Audio player: load on every page (admin + public) so window.pcmsAudioPlayer
@@ -405,10 +461,10 @@ const _embedUrl = _postAudio
 
      ?v=N — cache-buster: bump bij elke audio-player.js wijziging zodat
      Cloudflare (max-age=1y) niet de oude versie blijft serveren. -->
-<script src="/assets/js/audio-player.js?v=32"></script>
+<script src="/assets/js/audio-player.js?v=60"></script>
 <!-- Eigen custom media-embeds (YouTube/SoundCloud/Spotify) via de echte
      player-API's + gedeelde mutual-exclusion registry met de site-speler. -->
-<script src="/assets/js/embed-player.js?v=17" defer></script>
+<script src="/assets/js/embed-player.js?v=19" defer></script>
 <% if (site && site.enable_audio_player && audioTracks && audioTracks.length > 0) { %>
   <script>window.PCMS_SITE_TRACKS = <%- JSON.stringify(audioTracks) %>;</script>
 <% } %>
@@ -422,6 +478,7 @@ const _embedUrl = _postAudio
     navigator.serviceWorker.register('/sw.js').catch(() => {});
   }
 </script>
+<% } %>
 
 <!-- HTMX navigation: keep body class in sync with the swapped page.
      The server emits HX-Trigger-After-Settle: { pcmsNav: { bodyClass } } via
@@ -435,9 +492,9 @@ const _embedUrl = _postAudio
   // focusscherm óók via htmx z'n styling krijgt (geen chrome, geen tab, audio op 0).
   // ALLES wat de server als page-class kan sturen moet hier staan: wat er niet in
   // staat wordt bij een htmx-navigatie stilletjes weggefilterd.
-  var PAGE_CLASSES = ['on-home','on-post','on-special','on-archive','on-search','on-admin','on-auth',
+  var PAGE_CLASSES = ['on-home','on-post','on-special','on-fedi-desktop','on-archive','on-search','on-admin','on-auth',
     'on-shows','on-downloads','on-download','on-epk','on-linkbio','on-newsletter',
-    'on-tag','on-type','on-user','on-cirkel','on-hub','on-chat'];
+    'on-tag','on-type','on-user','on-cirkel','on-hub','on-klonkt-hub','on-chat'];
 
   document.body.addEventListener('pcmsNav', function(ev) {
     var d = ev.detail || {};
@@ -454,6 +511,9 @@ const _embedUrl = _postAudio
     }
     if (d.palette && /^[a-z0-9-]+$/i.test(d.palette)) {
       document.documentElement.setAttribute('data-palette', d.palette);
+    }
+    if (typeof d.theme === 'string' && d.theme !== document.documentElement.dataset.siteTheme) {
+      window.pcmsApplyTheme(d.theme);
     }
 
     // Welke modules deze pagina wil (shaer-bqr). De bootstrap hieronder leest
@@ -504,7 +564,8 @@ const _embedUrl = _postAudio
   // reparatie bereikt precies de bezoekers die hem al hebben.
   // Eén nummer voor de hele map. Te vaak bumpen kost één download; te weinig
   // bumpen kost een bugfix die nooit aankomt.
-  var MOD_V = 49;
+  var MOD_V = <%= MOD_V %>;   // zie de importmap in de head
+  var moduleVersion = MOD_V + <%- JSON.stringify(assetSuffix) %>;
 
   // name -> 1 (aan het laden) of de module-namespace (geladen). Een module
   // die `init` exporteert draait die bij ELKE paginawissel waarop hij actief
@@ -515,23 +576,22 @@ const _embedUrl = _postAudio
     if (!m || typeof m.init !== 'function') return;
     try { m.init(); } catch (e) { console.warn('[mod] ' + name + ' init:', e && e.message); }
   }
-  function load() {
-    var names = (document.body.getAttribute('data-js') || '').trim().split(/\s+/);
-    names.forEach(function (name) {
-      // Streng: deze waarde komt uit een template en wordt een PAD. Alleen
-      // kleine letters, cijfers en streepjes; nooit een punt of een schuine
-      // streep.
-      if (!name || !/^[a-z0-9-]+$/.test(name)) return;
-      if (loaded[name]) { start(name, loaded[name]); return; }
-      loaded[name] = 1;
-      import('/assets/js/mod/' + name + '.js?v=' + MOD_V).then(function (m) {
-        loaded[name] = m;
-        start(name, m);
-      }).catch(function (e) {
-        console.warn('[mod] ' + name + ' laadde niet:', e && e.message);
-      });
+  function loadModule(name) {
+    // Alleen kleine letters, cijfers en streepjes in het pad.
+    if (!name || !/^[a-z0-9-]+$/.test(name)) return;
+    if (loaded[name]) { start(name, loaded[name]); return; }
+    loaded[name] = 1;
+    import('/assets/js/mod/' + name + '.js?v=' + moduleVersion).then(function (m) {
+      loaded[name] = m;
+      start(name, m);
+    }).catch(function (e) {
+      console.warn('[mod] ' + name + ' laadde niet:', e && e.message);
     });
   }
+  function load() {
+    (document.body.getAttribute('data-js') || '').trim().split(/\s+/).forEach(loadModule);
+  }
+  <% if (fediAssets) { %>loadModule('fediverse-dashboard');<% } %>
   load();
   // Bij een htmx-navigatie wisselt de INHOUD, niet de body. De nav-trigger
   // hieronder zet data-js opnieuw; daarna halen we op wat er nieuw bij staat.
@@ -790,9 +850,23 @@ const _embedUrl = _postAudio
       if (!node) return;
       var u = node.getAttribute('hx-push-url');
       if (!u || u === 'false') return;
-      if (u !== (location.pathname + location.search)) history.pushState({ b: 1 }, '', u);
-      lastPath = u;
+      var dest = new URL(u, location.href);
+      if (node.matches('[data-connect-fedi]') && dest.pathname === location.pathname &&
+          document.querySelector('#pcms-main .fd-layout:not([data-fd-hub-page])')) {
+        // De sectienavigatie laat de Krant zien via dezelfde hash als de tab bovenin.
+        evt.preventDefault();
+        if (location.hash !== dest.hash) location.hash = dest.hash;
+        return;
+      }
+      if (dest.href !== location.href) history.pushState({ b: 1 }, '', u);
+      lastPath = dest.pathname + dest.search;
     } catch (_) {}
+  });
+
+  document.body.addEventListener('htmx:afterRequest', function (evt) {
+    var detail = evt.detail;
+    var link = detail.requestConfig?.elt;
+    if (detail.failed && link?.matches('[data-connect-fedi], [data-connect-hub]') && link.href === location.href) location.reload();
   });
 
   // Spring naar boven na ELKE navigatie-swap van #pcms-main. De boost hierboven
@@ -870,31 +944,6 @@ const _embedUrl = _postAudio
   sizeAll();
   document.body.addEventListener('htmx:afterSettle', function () { sizeAll(); });
   window.addEventListener('load', function () { sizeAll(); });
-})();
-</script>
-
-<!-- PWA install prompt — show button when browser fires beforeinstallprompt -->
-<script>
-(function() {
-  var btn = document.getElementById('pwa-install-btn');
-  if (!btn) return;
-  var deferred = null;
-  window.addEventListener('beforeinstallprompt', function(e) {
-    e.preventDefault();
-    deferred = e;
-    btn.hidden = false;
-  });
-  btn.addEventListener('click', async function() {
-    if (!deferred) return;
-    btn.hidden = true;
-    deferred.prompt();
-    try { await deferred.userChoice; } catch(e) {}
-    deferred = null;
-  });
-  window.addEventListener('appinstalled', function() {
-    btn.hidden = true;
-    deferred = null;
-  });
 })();
 </script>
 
@@ -989,7 +1038,10 @@ const _embedUrl = _postAudio
   document.addEventListener('change', function (e) {
     var el = e.target;
     if (!el || !el.dataset) return;
-    if (el.dataset.autosubmit !== undefined && el.form) el.form.submit();
+    if (el.dataset.autosubmit !== undefined && el.form) {
+      if (el.form.hasAttribute('data-connect-post')) el.form.requestSubmit();
+      else el.form.submit();
+    }
     else if (el.dataset.langSwitch !== undefined) {
       location.href = '/lang/' + encodeURIComponent(el.value) + '?r=' + encodeURIComponent(location.pathname + location.search);
     }

@@ -26,7 +26,10 @@
     next:  '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14M4 5l11 7-11 7V5z" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>',
     vol:   '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6h4l5 5V4L7 9H3zM16 8a5 5 0 010 8M19 5a9 9 0 010 14" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>',
     mute:  '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6h4l5 5V4L7 9H3zM17 9l5 5M22 9l-5 5" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>',
-    musicNote: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 17V5l12-2v12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="6" cy="17" r="3" fill="currentColor"/><circle cx="18" cy="15" r="3" fill="currentColor"/></svg>',
+    // Dubbele driehoeken: het teken voor spoelen, niet voor overslaan.
+    rew:   '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 12l9-7v14zM2 12l9-7v14z" fill="currentColor"/></svg>',
+    ff:    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 12L4 5v14zM22 12l-9-7v14z" fill="currentColor"/></svg>',
+    musicNote: '<svg class="audio-default-art" viewBox="0 0 120 120" fill="none" aria-hidden="true"><circle cx="60" cy="60" r="46" fill="currentColor" fill-opacity="0.14" stroke="currentColor" stroke-opacity="0.34" stroke-width="1.6"/><circle cx="60" cy="60" r="37" stroke="currentColor" stroke-opacity="0.22" stroke-width="1.2"/><circle cx="60" cy="60" r="29" stroke="currentColor" stroke-opacity="0.18" stroke-width="1"/><path d="M27 42 A38 38 0 0 1 78 27" stroke="currentColor" stroke-opacity="0.48" stroke-width="2.2" stroke-linecap="round"/><path d="M93 78 A38 38 0 0 1 42 93" stroke="currentColor" stroke-opacity="0.26" stroke-width="1.6" stroke-linecap="round"/><circle cx="60" cy="60" r="18" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-opacity="0.58" stroke-width="1.5"/><path d="M58 66 V51 L68 49 V62" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="55" cy="66" r="3.3" fill="currentColor"/><circle cx="65" cy="63.5" r="3.3" fill="currentColor"/></svg>',
   };
 
   // ============================================================
@@ -76,12 +79,67 @@
         <div class="audio-sheet-drag-zone" id="audio-sheet-drag-zone">
           <button type="button" class="audio-sheet-handle" id="audio-sheet-close" aria-label="Speler verkleinen"></button>
           <div class="audio-sheet-cover" id="audio-sheet-cover" aria-hidden="true">${SVG.musicNote}</div>
+          <div class="audio-sheet-tape post-tape" id="audio-sheet-tape" hidden>
+            <div class="tape-shell">
+              <div class="tape-stage">
+              <svg class="tape-svg" viewBox="0 0 340 216" role="img" aria-label="Cassette" preserveAspectRatio="xMidYMid meet">
+                <defs>
+                  <clipPath id="tapewin-sheet"><rect x="74" y="102" width="192" height="60" rx="8"/></clipPath>
+                  <linearGradient id="tapebody-sheet" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="currentColor" stop-opacity="0.16"/><stop offset="100%" stop-color="currentColor" stop-opacity="0.02"/></linearGradient>
+                  <linearGradient id="tapeglass-sheet" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#ffffff" stop-opacity="0.14"/><stop offset="45%" stop-color="#ffffff" stop-opacity="0.02"/><stop offset="100%" stop-color="#000000" stop-opacity="0.18"/></linearGradient>
+                </defs>
+                <rect class="tape-body" x="3" y="3" width="334" height="210" rx="13"/>
+                <rect x="3" y="3" width="334" height="210" rx="13" fill="url(#tapebody-sheet)"/>
+                <rect class="tape-body-inner" x="11" y="11" width="318" height="194" rx="9"/>
+                <rect class="tape-labelplate" x="24" y="21" width="292" height="70" rx="6"/>
+                <path class="tape-label-stripe" d="M30 21 H310 A6 6 0 0 1 316 27 V31 H24 V27 A6 6 0 0 1 30 21 Z"/>
+                <rect class="tape-window-bezel" x="68" y="96" width="204" height="72" rx="11"/>
+                <rect class="tape-glass" x="74" y="102" width="192" height="60" rx="8"/>
+                <g clip-path="url(#tapewin-sheet)">
+                  <circle class="tape-pack tape-pack--left" cx="118" cy="132" r="33"/>
+                  <circle class="tape-pack tape-pack--right" cx="222" cy="132" r="19"/>
+                  <rect class="tape-ribbon" x="118" y="156" width="104" height="3.2" rx="1"/>
+                  <g class="tape-scale"><line x1="154" y1="126" x2="154" y2="138"/><line x1="162" y1="129" x2="162" y2="135"/><line x1="170" y1="124" x2="170" y2="140"/><line x1="178" y1="129" x2="178" y2="135"/><line x1="186" y1="126" x2="186" y2="138"/></g>
+                </g>
+                <g class="tape-reel tape-reel--left" style="transform-origin:118px 132px">
+                  <circle class="tape-hub-ring" cx="118" cy="132" r="16.5"/><circle class="tape-hub" cx="118" cy="132" r="13.5"/>
+                  <rect class="tape-tooth" x="115.6" y="118.5" width="4.8" height="8" rx="1" transform="rotate(0 118 132)"/><rect class="tape-tooth" x="115.6" y="118.5" width="4.8" height="8" rx="1" transform="rotate(60 118 132)"/><rect class="tape-tooth" x="115.6" y="118.5" width="4.8" height="8" rx="1" transform="rotate(120 118 132)"/><rect class="tape-tooth" x="115.6" y="118.5" width="4.8" height="8" rx="1" transform="rotate(180 118 132)"/><rect class="tape-tooth" x="115.6" y="118.5" width="4.8" height="8" rx="1" transform="rotate(240 118 132)"/><rect class="tape-tooth" x="115.6" y="118.5" width="4.8" height="8" rx="1" transform="rotate(300 118 132)"/>
+                  <circle class="tape-hub-core" cx="118" cy="132" r="5"/>
+                </g>
+                <g class="tape-reel tape-reel--right" style="transform-origin:222px 132px">
+                  <circle class="tape-hub-ring" cx="222" cy="132" r="16.5"/><circle class="tape-hub" cx="222" cy="132" r="13.5"/>
+                  <rect class="tape-tooth" x="219.6" y="118.5" width="4.8" height="8" rx="1" transform="rotate(0 222 132)"/><rect class="tape-tooth" x="219.6" y="118.5" width="4.8" height="8" rx="1" transform="rotate(60 222 132)"/><rect class="tape-tooth" x="219.6" y="118.5" width="4.8" height="8" rx="1" transform="rotate(120 222 132)"/><rect class="tape-tooth" x="219.6" y="118.5" width="4.8" height="8" rx="1" transform="rotate(180 222 132)"/><rect class="tape-tooth" x="219.6" y="118.5" width="4.8" height="8" rx="1" transform="rotate(240 222 132)"/><rect class="tape-tooth" x="219.6" y="118.5" width="4.8" height="8" rx="1" transform="rotate(300 222 132)"/>
+                  <circle class="tape-hub-core" cx="222" cy="132" r="5"/>
+                </g>
+                <rect x="74" y="102" width="192" height="60" rx="8" fill="url(#tapeglass-sheet)" pointer-events="none"/>
+                <polygon class="tape-bridge" points="80,213 94,176 246,176 260,213"/>
+                <circle class="tape-slot tape-slot--capstan" cx="114" cy="196" r="5.5"/><circle class="tape-slot tape-slot--capstan" cx="226" cy="196" r="5.5"/>
+                <circle class="tape-slot" cx="142" cy="198" r="4"/><circle class="tape-slot" cx="198" cy="198" r="4"/>
+                <rect class="tape-slot" x="157" y="189" width="26" height="14" rx="3"/>
+                <circle class="tape-screw" cx="20" cy="20" r="4"/><circle class="tape-screw" cx="320" cy="20" r="4"/><circle class="tape-screw" cx="20" cy="196" r="4"/><circle class="tape-screw" cx="320" cy="196" r="4"/>
+              </svg>
+              <div class="tape-label">
+                <div class="tape-label-top">
+                  <span class="tape-kind">Mixtape</span>
+                  <span class="tape-side" id="audio-sheet-tape-side">SIDE A</span>
+                </div>
+                <div class="tape-label-main">
+                  <div class="tape-label-text">
+                    <h3 class="tape-title" id="audio-sheet-tape-title">Mixtape</h3>
+                    <p class="tape-meta-line" id="audio-sheet-tape-artist"></p>
+                  </div>
+                </div>
+              </div>
+              </div>
+            </div>
+          </div>
         </div>
         <div class="audio-sheet-info">
           <div class="audio-sheet-title" id="audio-sheet-title">—</div>
           <div class="audio-sheet-artist" id="audio-sheet-artist"></div>
           <div class="audio-sheet-album" id="audio-sheet-album"></div>
         </div>
+        <p class="audio-sheet-embed-note" id="audio-sheet-embed-note" role="status" hidden></p>
         <div class="audio-sheet-progress">
           <span class="audio-time mono" id="audio-sheet-current">0:00</span>
           <div class="audio-seek" id="audio-sheet-seek" role="slider" aria-label="Voortgang" tabindex="0">
@@ -94,11 +152,21 @@
           <button type="button" class="audio-btn audio-sheet-play" id="audio-sheet-play" aria-label="Afspelen">
             <span class="icon-play">${SVG.play}</span><span class="icon-pause">${SVG.pause}</span>
           </button>
+          <button type="button" class="audio-btn audio-sheet-btn audio-sheet-stop" id="audio-sheet-stop" aria-label="Stop" hidden>
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1.5"/></svg>
+          </button>
           <button type="button" class="audio-btn audio-sheet-btn" id="audio-sheet-next" aria-label="Volgende">${SVG.next}</button>
         </div>
         <div class="audio-sheet-queue" id="audio-sheet-queue" hidden>
           <div class="audio-sheet-queue-label">Queue</div>
           <ol class="audio-sheet-queue-list" id="audio-sheet-queue-list"></ol>
+        </div>
+        <div class="audio-sheet-recent" id="audio-sheet-recent" hidden>
+          <div class="audio-sheet-recent-tabs" role="tablist">
+            <button type="button" class="audio-sheet-tab" id="audio-sheet-tab-you" role="tab" aria-selected="true" data-recent-tab="you">Played by You</button>
+            <button type="button" class="audio-sheet-tab" id="audio-sheet-tab-hub" role="tab" aria-selected="false" data-recent-tab="hub">Recently at Hub</button>
+          </div>
+          <ul class="audio-sheet-recent-list" id="audio-sheet-recent-list"></ul>
         </div>
       </div>
     </div>
@@ -111,6 +179,22 @@
   // block for fixed descendants — that broke the sheet's left/right/top/bottom.
   const _detachedSheet = root.querySelector('.audio-sheet');
   if (_detachedSheet) document.body.appendChild(_detachedSheet);
+
+  // Eén persistente embed-stage op document.body zodat video/Spotify/SoundCloud
+  // zonder herladen meereist tussen /hub (rechterkolom), zwevende PiP en mobiel blad.
+  const stage = document.createElement('div');
+  stage.id = 'pcms-embed-stage';
+  stage.className = 'audio-embed-stage';
+  stage.hidden = true;
+  stage.innerHTML = `
+    <div class="audio-embed-stage-head">
+      <span class="audio-embed-stage-title" id="audio-embed-stage-title"></span>
+      <button type="button" class="audio-embed-stage-btn" id="audio-embed-stage-expand" aria-label="Open speler">↗</button>
+      <button type="button" class="audio-embed-stage-btn" id="audio-embed-stage-close" aria-label="Sluiten">&times;</button>
+    </div>
+    <div class="audio-embed-stage-body" id="audio-embed-mount"></div>
+  `;
+  document.body.appendChild(stage);
 
   // ============================================================
   // 2. Element references
@@ -127,6 +211,10 @@
   const playBtn = $('audio-play');
   const prevBtn = $('audio-prev');
   const nextBtn = $('audio-next');
+  // De vier knoppen die in bandmodus van betekenis veranderen: vorige/volgende
+  // worden terugspoelen/vooruitspoelen. Ze staan hier bij elkaar zodat het
+  // omzetten op EEN plek gebeurt.
+  const SPOELKNOPPEN = ['audio-prev', 'audio-next', 'audio-sheet-prev', 'audio-sheet-next'];
   const muteBtn = $('audio-mute');
   const volumeSlider = $('audio-volume');
   const expandTrigger = $('audio-expand-trigger');
@@ -136,19 +224,35 @@
   const sheetPanel = sheet.querySelector('.audio-sheet-panel');
   const sheetClose = $('audio-sheet-close');
   const sheetCover = $('audio-sheet-cover');
+  const sheetTape = $('audio-sheet-tape');
+  const sheetTapeTitle = $('audio-sheet-tape-title');
+  const sheetTapeArtist = $('audio-sheet-tape-artist');
+  const sheetTapeSide = $('audio-sheet-tape-side');
+  const sheetTapePackL = sheetTape?.querySelector('.tape-pack--left');
+  const sheetTapePackR = sheetTape?.querySelector('.tape-pack--right');
   const sheetTitle = $('audio-sheet-title');
   const sheetArtist = $('audio-sheet-artist');
   const sheetAlbum = $('audio-sheet-album');
+  const sheetEmbedNote = $('audio-sheet-embed-note');
   const sheetSeek = $('audio-sheet-seek');
   const sheetSeekFill = $('audio-sheet-seek-fill');
   const sheetCurrent = $('audio-sheet-current');
   const sheetTotal = $('audio-sheet-total');
   const sheetPlay = $('audio-sheet-play');
+  const sheetStop = $('audio-sheet-stop');
   const sheetPrev = $('audio-sheet-prev');
   const sheetNext = $('audio-sheet-next');
   const sheetQueue = $('audio-sheet-queue');
   const sheetQueueList = $('audio-sheet-queue-list');
+  const sheetRecent = $('audio-sheet-recent');
+  const sheetTabYou = $('audio-sheet-tab-you');
+  const sheetTabHub = $('audio-sheet-tab-hub');
+  const sheetRecentList = $('audio-sheet-recent-list');
   const dragZone = $('audio-sheet-drag-zone');
+  const stageTitle = $('audio-embed-stage-title');
+  const stageExpand = $('audio-embed-stage-expand');
+  const stageClose = $('audio-embed-stage-close');
+  const embedMount = $('audio-embed-mount');
 
   // ============================================================
   // 3. State
@@ -157,6 +261,19 @@
   let currentIndex = 0;
   let isPlaying = false;
   let albumName = '';
+  let activeEmbed = null;
+  let embedCur = 0;
+  let embedDur = 0;
+  let stageDismissed = false;
+  let slotObserver = null;
+  let observedSlot = null;
+  // BANDMODUS (Robins eis, 21-8): een mixtape is EEN object, geen wachtrij met
+  // nummers. De MSE-keten hieronder maakt van een wachtrij toch al een
+  // doorlopende tijdlijn -- "een trackwissel is een positie, geen omschakeling"
+  // -- dus een bandje is precies die tijdlijn, alleen anders getoond en anders
+  // bediend: je ziet de titel van het bandje, de teller loopt over het geheel,
+  // en spoelen gaat in seconden in plaats van per nummer.
+  let tapeMode = false;
   // Playback pipeline. We fetch each track's bytes ourselves (X-Audio-Player
   // gate; no plain media URL is ever exposed to the page) and feed them to the
   // <audio> element through one of two engines:
@@ -271,6 +388,7 @@
   // the MSE engine "preloads" by appending ahead (ensureNextAppended).
   function preloadNext() {
     if (queue.length < 2) return;
+    if (tapeMode && currentIndex >= queue.length - 1) return;   // einde band
     const ni = (currentIndex + 1) % queue.length;
     const t = queue[ni];
     if (!t || !t.url) return;
@@ -351,22 +469,43 @@
     if (mySeq !== loadSeq || !sb) return;
     const buffered = sb.buffered;
     const chainEnd = buffered.length ? buffered.end(buffered.length - 1) : 0;
-    const start = chain.length ? chain[chain.length - 1].end : (buffered.length ? buffered.start(0) : 0);
+    const start = chain.length
+      ? Math.max(chain[chain.length - 1].end, buffered.length > 1 ? buffered.start(buffered.length - 1) : 0)
+      : (buffered.length ? buffered.start(0) : 0);
     chain.push({ qIndex, start, end: chainEnd });
-    if (queue.length === 1 && ms && ms.readyState === 'open') {
+    if (queue[qIndex] && !(Number(queue[qIndex].duration) > 0) && chainEnd > start) {
+      queue[qIndex].duration = chainEnd - start;
+    }
+    // DE STREAM MOET DICHT ALS ER NIETS MEER KOMT, anders vuurt `ended` nooit.
+    // Bij een wachtrij van een was dat al zo. Een BANDJE heeft nu hetzelfde
+    // nodig: sinds hij niet meer rondloopt haakt de keten na het laatste nummer
+    // niets meer aan, en dan bleef de band aan het eind hangen -- de teller
+    // stilstaand op de laatste seconde, isPlaying() waar, en de spoelen
+    // draaiend. Gemeten op dev (22-8): 125,6 van 125,7 en daar bleef hij.
+    const laatsteVanDeBand = tapeMode && qIndex >= queue.length - 1;
+    if ((queue.length === 1 || laatsteVanDeBand) && ms && ms.readyState === 'open') {
       // Single-track queue: close the stream so `ended` fires (which replays
-      // it, matching the old engine's behaviour).
+      // it, matching the old engine's behaviour). Bij een bandje stopt `ended`
+      // hem juist, want next() pauzeert daar aan het eind.
       try { ms.endOfStream(); } catch (e) {}
     }
+    emitUpdate();
   }
 
-  // Keep exactly one full track appended ahead of the one playing.
+  // Keep one full track appended ahead for normal queues; in tapeMode append
+  // ALL tracks sequentially so the entire mixtape forms ONE continuous seekbar.
   function ensureNextAppended() {
     if (!useMse() || !sb || !ms || ms.readyState !== 'open' || chainFetching) return;
     if (queue.length < 2 || !chain.length) return;
     const seg = currentSegment();
-    if (!seg || chain.length - 1 - chain.indexOf(seg) >= 1) return;  // already one ahead
-    const nextIdx = (chain[chain.length - 1].qIndex + 1) % queue.length;
+    if (!tapeMode && (!seg || chain.length - 1 - chain.indexOf(seg) >= 1)) return;  // already one ahead
+    // EEN BANDJE LOOPT NIET ROND (Robins eis, 22-8). Deze modulo is precies wat
+    // een cassette eindeloos maakte: na het laatste nummer hing hij nummer een
+    // er weer achter, en omdat het een doorlopende keten is merk je dat niet
+    // eens als een trackwissel -- de band gaat gewoon door.
+    const volgendeInRij = chain[chain.length - 1].qIndex + 1;
+    if (tapeMode && volgendeInRij > queue.length - 1) return;   // einde band
+    const nextIdx = volgendeInRij % queue.length;
     const t = queue[nextIdx];
     if (!t || !t.url) return;
     chainFetching = true;
@@ -380,12 +519,23 @@
       return appendSegment(nextIdx, bytes, mySeq);
     }).catch((e) => {
       console.warn('[pcms-audio] next-track append failed', e);
-    }).finally(() => { chainFetching = false; });
+      // Sluit de huidige MSE-stream zodat `ended` wél vuurt aan het eind van
+      // dit nummer en `next()` het volgende nummer vers kan laden.
+      if (mySeq === loadSeq && ms && ms.readyState === 'open') {
+        try { ms.endOfStream(); } catch (err) {}
+      }
+    }).finally(() => {
+      chainFetching = false;
+      if (tapeMode && mySeq === loadSeq && ms && ms.readyState === 'open' && chain.length && chain[chain.length - 1].qIndex < queue.length - 1) {
+        ensureNextAppended();
+      }
+    });
   }
 
-  // Drop played-out data so the buffer holds ~2 tracks at most.
+  // Drop played-out data so the buffer holds ~2 tracks at most (skip in tapeMode
+  // so the whole mixtape remains one continuous seekable timeline).
   function pruneBuffer(curSeg) {
-    if (!useMse() || !sb || !ms || ms.readyState !== 'open') return;
+    if (tapeMode || !useMse() || !sb || !ms || ms.readyState !== 'open') return;
     const cut = curSeg.start - 0.5;
     if (cut <= 1) return;
     sbRun(() => sb.remove(0, cut)).catch(() => {});
@@ -408,6 +558,7 @@
     if (t) {
       console.log('[pcms-audio] gapless auto-advance →', t.title);
       updateTrackChrome(t);
+      reportHubPlay(t);
     }
     ensureNextAppended();
     pruneBuffer(seg);
@@ -456,12 +607,57 @@
 
   // Current position/duration in TRACK coordinates (the MSE timeline is the
   // whole chain; the UI always shows the single playing track).
-  function displayTimes() {
+  // De positie BINNEN het huidige nummer. Apart van displayTimes(), want die
+  // geeft in bandmodus de teller over de hele band -- en het opslaan van de
+  // sessie heeft juist de trackpositie nodig: bij het herstellen begint de
+  // keten opnieuw en start dit nummer weer op nul.
+  function trackTijd() {
     if (useMse() && chain.length) {
       const seg = currentSegment();
       if (seg) return { cur: Math.max(0, (audio.currentTime || 0) - seg.start), dur: seg.end - seg.start };
     }
     return { cur: audio.currentTime || 0, dur: audio.duration };
+  }
+
+  // De lengte van de hele band, uit de bekende trackduren. Null zodra er van
+  // een nummer geen duur bekend is: een som met gaten is een verzonnen getal,
+  // en dan valt de teller liever terug op wat hij wel zeker weet.
+  function bandDuur() {
+    if (!queue.length) return null;
+    let som = 0;
+    for (const t of queue) {
+      const d = Number(t && t.duration) || 0;
+      if (d <= 0) return null;
+      som += d;
+    }
+    return som;
+  }
+
+  /** Hoeveel band ligt er voor nummer `i`. */
+  function bandOffset(i) {
+    let som = 0;
+    for (let n = 0; n < i && n < queue.length; n++) som += Number(queue[n].duration) || 0;
+    return som;
+  }
+
+  function displayTimes() {
+    // EEN BANDJE HEEFT EEN TELLER, geen nummerpositie. Hij telt door over de
+    // kant heen.
+    //
+    // Uit de trackduren en niet uit de keten, en dat verschil is zichtbaar: de
+    // keten bevat alleen wat gebufferd is, dus het totaal groeide mee tijdens
+    // het luisteren (2:05 met een nummer geladen, 4:07 met drie). En sprong je
+    // naar nummer drie, dan begon de keten daar opnieuw op nul en stond de
+    // teller weer aan het begin van de band.
+    if (tapeMode) {
+      if (useMse() && chain.length && chain[0].qIndex === 0 && chain[chain.length - 1].qIndex === queue.length - 1) {
+        return { cur: audio.currentTime || 0, dur: chain[chain.length - 1].end };
+      }
+      const totaal = bandDuur();
+      if (totaal) return { cur: bandOffset(currentIndex) + (trackTijd().cur || 0), dur: totaal };
+      if (useMse() && chain.length) return { cur: audio.currentTime || 0, dur: chain[chain.length - 1].end };
+    }
+    return trackTijd();
   }
 
   // metaOnly: show the track in the UI but DON'T download its bytes yet.
@@ -503,19 +699,487 @@
 
   // All the visible per-track chrome: titles, covers, queue highlight, media
   // session metadata. Called from loadTrack AND from the gapless boundary-cross.
+  function isVideoTrack(t) {
+    return !!(t && (t.isVideo || /^video\//i.test(t.type || '')));
+  }
+
+  function trackEmbed(t) {
+    if (!t) return null;
+    if (t.embed && t.embed.provider) return t.embed;
+    if (isVideoTrack(t) && t.url) return { provider: 'video', url: t.url, cover: t.cover || '' };
+    return null;
+  }
+
+  function recentTabLabels() {
+    const lang = (document.documentElement.lang || 'en').toLowerCase().slice(0, 2);
+    if (lang === 'nl') return { you: 'Door jou gespeeld', hub: 'Recent op de Hub', empty: 'Nog niets afgespeeld.' };
+    if (lang === 'de') return { you: 'Von dir gespielt', hub: 'Zuletzt im Hub', empty: 'Noch nichts gespielt.' };
+    return { you: 'Played by You', hub: 'Recently at Hub', empty: 'Nothing played yet.' };
+  }
+
+  function recordLocalRecentPlay(t) {
+    if (!t || (!t.url && !t.embed)) return;
+    try {
+      const key = 'klonkt.recent.plays';
+      const prev = JSON.parse(localStorage.getItem(key) || '[]');
+      const list = Array.isArray(prev) ? prev : [];
+      const badge = t.isVideo ? 'Video'
+        : (t.embed?.provider ? (t.embed.provider.charAt(0).toUpperCase() + t.embed.provider.slice(1)) : (tapeMode ? 'Mixtape' : 'Audio'));
+      const entry = {
+        id: t.id || '',
+        title: t.title || 'Untitled',
+        artist: t.artist || '',
+        album: albumName || t.album || '',
+        cover: t.cover || '',
+        url: t.url || '',
+        type: t.type || '',
+        isVideo: !!t.isVideo,
+        embed: t.embed || null,
+        postUrl: t.postUrl || '',
+        hubPlay: t.hubPlay || null,
+        tape: !!tapeMode,
+        tracks: tapeMode ? queue.slice() : null,
+        badge,
+        playedAt: Date.now(),
+      };
+      const entrySig = entry.url || (entry.embed && (entry.embed.url || entry.embed.ref)) || entry.title;
+      const existing = list.find((x) => {
+        const sig = x && (x.url || (x.embed && (x.embed.url || x.embed.ref)) || x.title);
+        return sig && sig === entrySig;
+      });
+      entry.playCount = (Number(existing?.playCount) || 0) + 1;
+      const filtered = list.filter((x) => {
+        const sig = x && (x.url || (x.embed && (x.embed.url || x.embed.ref)) || x.title);
+        return sig && sig !== entrySig;
+      });
+      filtered.unshift(entry);
+      localStorage.setItem(key, JSON.stringify(filtered.slice(0, 15)));
+      window.dispatchEvent(new CustomEvent('pcms:recent-plays'));
+    } catch {}
+  }
+
+  let sheetRecentMode = 'you';
+  let sheetHubCache = null;
+  function renderSheetRecentTab(mode) {
+    if (!sheetRecent || !sheetRecentList) return;
+    const labels = recentTabLabels();
+    sheetRecentMode = mode === 'hub' ? 'hub' : 'you';
+    if (sheetTabYou) {
+      sheetTabYou.textContent = labels.you;
+      sheetTabYou.setAttribute('aria-selected', String(sheetRecentMode === 'you'));
+    }
+    if (sheetTabHub) {
+      sheetTabHub.textContent = labels.hub;
+      sheetTabHub.setAttribute('aria-selected', String(sheetRecentMode === 'hub'));
+    }
+    sheetRecent.hidden = false;
+    if (sheetRecentMode === 'hub') {
+      const renderHubHtml = (html) => {
+        const doc = new DOMParser().parseFromString(html, 'text/html');
+        const items = [...doc.querySelectorAll('.hub-recent-item')].slice(0, 8);
+        sheetRecentList.replaceChildren();
+        if (!items.length) {
+          const empty = document.createElement('li');
+          empty.className = 'audio-sheet-recent-empty';
+          empty.textContent = labels.empty;
+          sheetRecentList.appendChild(empty);
+          return;
+        }
+        items.forEach((srcItem) => {
+          const li = document.createElement('li');
+          li.className = 'audio-sheet-recent-item';
+          const title = srcItem.querySelector('.hub-recent-title')?.textContent?.trim() || 'Audio';
+          const sub = srcItem.querySelector('.fd-handle')?.textContent?.trim() || '';
+          const badge = srcItem.querySelector('.hub-media-badge')?.textContent?.trim() || '';
+          const count = srcItem.querySelector('.hub-recent-count')?.textContent?.trim() || '';
+          li.innerHTML = `<span class="asr-meta"><span class="asr-title">${escapeHtml(title)}</span>`
+            + (sub ? `<span class="asr-sub">${escapeHtml(sub)}</span>` : '')
+            + `</span>`
+            + ((badge || count) ? `<span class="asr-aside">`
+              + (badge ? `<span class="asr-badge">${escapeHtml(badge)}</span>` : '')
+              + (count ? `<span class="asr-count">${escapeHtml(count)}</span>` : '')
+              + `</span>` : '');
+          const qAttr = srcItem.getAttribute('data-hub-queue');
+          if (qAttr) {
+            li.addEventListener('click', () => {
+              try {
+                const payload = JSON.parse(qAttr);
+                if (Array.isArray(payload.tracks) && payload.tracks.length) {
+                  setQueue(payload.tracks, 0, { albumName: payload.albumName || payload.album || '', asTape: !!(payload.asTape || payload.tape) });
+                }
+              } catch {}
+            });
+          }
+          sheetRecentList.appendChild(li);
+        });
+      };
+      if (sheetHubCache) {
+        renderHubHtml(sheetHubCache);
+      } else {
+        fetch('/hub/recent', { credentials: 'same-origin' })
+          .then((r) => (r.ok ? r.text() : ''))
+          .then((html) => { if (html) { sheetHubCache = html; if (sheetRecentMode === 'hub') renderHubHtml(html); } })
+          .catch(() => {});
+      }
+      return;
+    }
+    let items = [];
+    try { items = JSON.parse(localStorage.getItem('klonkt.recent.plays') || '[]'); } catch {}
+    sheetRecentList.replaceChildren();
+    if (!Array.isArray(items) || !items.length) {
+      const empty = document.createElement('li');
+      empty.className = 'audio-sheet-recent-empty';
+      empty.textContent = labels.empty;
+      sheetRecentList.appendChild(empty);
+      return;
+    }
+    items.slice(0, 8).forEach((item) => {
+      const li = document.createElement('li');
+      li.className = 'audio-sheet-recent-item';
+      const count = `${Number(item.playCount) || 1}\u00d7`;
+      li.innerHTML = `<span class="asr-meta"><span class="asr-title">${escapeHtml(item.title || 'Audio')}</span>`
+        + (item.artist ? `<span class="asr-sub">${escapeHtml(item.artist)}</span>` : '')
+        + `</span>`
+        + `<span class="asr-aside">`
+        + (item.badge ? `<span class="asr-badge">${escapeHtml(item.badge)}</span>` : '')
+        + `<span class="asr-count">${escapeHtml(count)}</span>`
+        + `</span>`;
+      li.addEventListener('click', () => {
+        const list = Array.isArray(item.tracks) && item.tracks.length ? item.tracks : [item];
+        setQueue(list, 0, { albumName: item.album || '', asTape: !!item.tape });
+      });
+      sheetRecentList.appendChild(li);
+    });
+  }
+
+  function renderSheetRecent(t) {
+    renderSheetRecentTab(t && t.hubPlay ? 'hub' : 'you');
+  }
+
+  if (sheetTabYou) sheetTabYou.addEventListener('click', () => renderSheetRecentTab('you'));
+  if (sheetTabHub) sheetTabHub.addEventListener('click', () => renderSheetRecentTab('hub'));
+
   function updateTrackChrome(t) {
-    titleEl.textContent  = t.title  || 'Untitled';
-    artistEl.textContent = t.artist || '';
-    sheetTitle.textContent  = t.title  || 'Untitled';
-    sheetArtist.textContent = t.artist || '';
+    // In bandmodus staat het BANDJE op de speler. Wat er op dit moment klinkt
+    // staat eronder, zoals een cassette een titel op het label heeft en de
+    // nummers op het doosje.
+    const hoofd = tapeMode ? (albumName || 'Mixtape') : (t.title || 'Untitled');
+    const onder = tapeMode ? (t.title || '') : (t.artist || '');
+    titleEl.textContent  = hoofd;
+    artistEl.textContent = onder;
+    sheetTitle.textContent  = hoofd;
+    sheetArtist.textContent = onder;
     sheetAlbum.textContent  = albumName || '';
     setCoverImage(cover,      t.cover);
     setCoverImage(sheetCover, t.cover);
+    root.classList.toggle('has-jump', !!(t && (t.postUrl || t.id)));
     root.classList.remove('audio-player-hidden');
     document.body.classList.add('has-audio-player');
+    recordLocalRecentPlay(t);
     renderQueue();
+    renderSheetRecent(t);
     markPlaying(t.id);
     updateMediaMetadata(t);
+  }
+
+  function destroyActiveEmbed() {
+    if (activeEmbed) {
+      try { if (activeEmbed.destroy) activeEmbed.destroy(); } catch (e) {}
+      activeEmbed = null;
+    }
+    embedCur = 0;
+    embedDur = 0;
+    stageDismissed = false;
+    embedMount.replaceChildren();
+    stage.hidden = true;
+    stage.classList.remove('is-audio-only');
+    stage.removeAttribute('data-mode');
+    stage.style.cssText = '';
+    root.classList.remove('has-embed');
+  }
+
+  function syncStagePosition() {
+    if (!activeEmbed || stageDismissed) {
+      stage.hidden = true;
+      stage.style.clipPath = '';
+      return;
+    }
+    const provider = activeEmbed.provider;
+    const isVisual = !!(window.pcmsEmbedPlayer?.isVideoProvider?.(provider) || activeEmbed?.isFallback);
+    if (!isVisual) {
+      stage.hidden = false;
+      stage.classList.add('is-audio-only');
+      stage.removeAttribute('data-mode');
+      stage.style.cssText = '';
+      return;
+    }
+    stage.hidden = false;
+
+    const applyRect = (mode, rect) => {
+      stage.classList.remove('is-audio-only');
+      stage.dataset.mode = mode;
+      stage.style.left = Math.round(rect.left) + 'px';
+      stage.style.top = Math.round(rect.top) + 'px';
+      stage.style.width = Math.round(rect.width) + 'px';
+      stage.style.height = Math.round(rect.height) + 'px';
+    };
+
+    if (sheet.classList.contains('is-open')) {
+      const r = sheetCover.getBoundingClientRect();
+      if (r.width > 40 && r.height > 40) {
+        applyRect('sheet', r);
+        stage.style.clipPath = '';
+        return;
+      }
+    }
+    const slot = document.getElementById('hub-player-slot');
+    if (slot) {
+      if (observedSlot !== slot) {
+        if (slotObserver) slotObserver.disconnect();
+        observedSlot = slot;
+        if (typeof ResizeObserver !== 'undefined') {
+          slotObserver = new ResizeObserver(() => syncStagePosition());
+          slotObserver.observe(slot);
+        }
+      }
+      const r = slot.getBoundingClientRect();
+      if (slot.offsetParent !== null && r.width > 40 && r.height > 40) {
+        const host = slot.closest('#speler');
+        const hr = host ? host.getBoundingClientRect() : { top: 0, bottom: window.innerHeight, left: 0, right: window.innerWidth };
+        const visTop = Math.max(0, hr.top);
+        const visBottom = Math.min(window.innerHeight, hr.bottom);
+        const visLeft = Math.max(0, hr.left);
+        const visRight = Math.min(window.innerWidth, hr.right);
+        if (r.bottom <= visTop + 4 || r.top >= visBottom - 4 || r.right <= visLeft + 4 || r.left >= visRight - 4) {
+          stage.classList.add('is-audio-only');
+          stage.removeAttribute('data-mode');
+          stage.style.cssText = '';
+          return;
+        }
+        applyRect('dock', r);
+        const ct = Math.max(0, Math.round(visTop - r.top));
+        const cb = Math.max(0, Math.round(r.bottom - visBottom));
+        const cl = Math.max(0, Math.round(visLeft - r.left));
+        const cr = Math.max(0, Math.round(r.right - visRight));
+        stage.style.clipPath = (ct || cb || cl || cr) ? `inset(${ct}px ${cr}px ${cb}px ${cl}px)` : '';
+        return;
+      }
+    }
+    // Buiten de Hub (of bij ingeklapte mobiele sheet): speel audio-only op de
+    // achtergrond zonder zwevende PiP-box; tikken op de titelbalk brengt de
+    // video weer in beeld.
+    stage.classList.add('is-audio-only');
+    stage.removeAttribute('data-mode');
+    stage.style.cssText = '';
+  }
+
+  function currentEmbedMeta() {
+    const cur = queue[currentIndex] || null;
+    const em = trackEmbed(cur);
+    const provider = String((activeEmbed && activeEmbed.provider) || (em && em.provider) || '').toLowerCase();
+    return {
+      isEmbed: !!(activeEmbed || provider),
+      isVideo: !!(provider && window.pcmsEmbedPlayer?.isVideoProvider?.(provider)),
+    };
+  }
+
+  function embedBgWarningText() {
+    const lang = (document.documentElement.lang || 'en').toLowerCase().slice(0, 2);
+    if (lang === 'nl') return 'Let op: ingesloten media (zoals YouTube of Spotify) speelt op mobiel niet door op de achtergrond.';
+    if (lang === 'de') return 'Hinweis: Eingebettete Medien (wie YouTube oder Spotify) spielen auf Mobilgeräten nicht im Hintergrund weiter.';
+    return 'Note: embedded media (like YouTube or Spotify) does not keep playing in the background on mobile.';
+  }
+
+  function syncSheetVisuals(dt, em) {
+    const isVisual = !!(em && (em.isVideo || (activeEmbed && activeEmbed.isFallback)));
+    const isThirdPartyEmbed = !!(em && em.isEmbed && (!activeEmbed || activeEmbed.provider !== 'video'));
+    const showTape = !!tapeMode && !isVisual && currentIndex >= 0;
+    if (sheetEmbedNote) {
+      sheetEmbedNote.hidden = !isThirdPartyEmbed;
+      if (isThirdPartyEmbed) sheetEmbedNote.textContent = embedBgWarningText();
+    }
+    if (sheetCover) {
+      sheetCover.hidden = showTape;
+      sheetCover.classList.toggle('is-video', isVisual);
+    }
+    const playingNow = livePlaying();
+    if (sheetStop) sheetStop.hidden = !showTape;
+    if (sheet) {
+      sheet.classList.toggle('is-tape-mode', showTape);
+      sheet.classList.toggle('is-playing', showTape && playingNow);
+      sheet.classList.toggle('is-winding', showTape && !!winder);
+      sheet.classList.toggle('is-winding-back', showTape && !!(winder && winder.richting < 0));
+    }
+    if (sheetTape) {
+      sheetTape.hidden = !showTape;
+      sheetTape.classList.toggle('is-playing', showTape && playingNow);
+      sheetTape.classList.toggle('is-winding', showTape && !!winder);
+      sheetTape.classList.toggle('is-winding-back', showTape && !!(winder && winder.richting < 0));
+      if (showTape) {
+        const curT = queue[currentIndex] || {};
+        if (sheetTapeTitle) sheetTapeTitle.textContent = albumName || curT.title || 'Mixtape';
+        if (sheetTapeArtist) sheetTapeArtist.textContent = curT.title || curT.artist || '';
+        if (sheetTapeSide) sheetTapeSide.textContent = dt.dur > 0 ? `SIDE A · ${formatTime(dt.dur)}` : 'SIDE A';
+        const ratio = dt.dur > 0 ? Math.max(0, Math.min(1, dt.cur / dt.dur)) : 0;
+        if (sheetTapePackL) sheetTapePackL.setAttribute('r', (33 - ratio * 14).toFixed(1));
+        if (sheetTapePackR) sheetTapePackR.setAttribute('r', (19 + ratio * 14).toFixed(1));
+      }
+    }
+  }
+
+  function livePlaying() {
+    return activeEmbed ? !!isPlaying : (!!isPlaying && !audio.paused && !audio.ended);
+  }
+
+  function emitUpdate() {
+    const dt = displayTimes();
+    const em = currentEmbedMeta();
+    const playingNow = livePlaying();
+    if (!playingNow && root.classList.contains('is-playing')) {
+      isPlaying = false;
+      root.classList.remove('is-playing');
+    }
+    syncSheetVisuals(dt, em);
+    window.dispatchEvent(new CustomEvent('pcms:player-update', {
+      detail: {
+        queue: queue.slice(),
+        currentIndex,
+        isPlaying: playingNow,
+        albumName,
+        tapeMode,
+        isEmbed: em.isEmbed,
+        isVideo: em.isVideo,
+        cur: dt.cur,
+        dur: dt.dur,
+      },
+    }));
+  }
+
+  // Rapporteer daadwerkelijk afgespeelde Hub-tracks/bandjes/embeds aan de eigen
+  // Klonkt-proxy, met dezelfde ontdubbeling als op hub.klonkt.com.
+  let lastHubPlayKey = '';
+  let lastHubPlayAt = 0;
+  let lastHubTapePost = '';
+  function reportHubPlay(t) {
+    const hp = t && t.hubPlay;
+    if (!hp || !hp.url || !hp.post) { lastHubTapePost = ''; return; }
+    const now = Date.now();
+    if (hp.tape) {
+      if (lastHubTapePost === hp.post) return;
+      if (now - lastHubPlayAt < 5000) return;
+      lastHubTapePost = hp.post;
+      lastHubPlayAt = now;
+    } else {
+      lastHubTapePost = '';
+      const key = hp.post + '#' + (hp.track ?? 0);
+      if (key === lastHubPlayKey && now - lastHubPlayAt < 60000) return;
+      if (now - lastHubPlayAt < 5000) return;
+      lastHubPlayKey = key;
+      lastHubPlayAt = now;
+    }
+    fetch(hp.url, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        post: hp.post,
+        track: hp.track ?? 0,
+        before: hp.before || '',
+        actor: hp.actor || '',
+        tape: !!hp.tape,
+      }),
+    }).then((res) => {
+      if (res && res.ok) window.dispatchEvent(new CustomEvent('pcms:hub-played'));
+    }).catch(() => {});
+  }
+
+  async function startEmbedTrack(t, mySeq) {
+    if (!window.pcmsEmbedPlayer?.mount) {
+      console.error('[pcms-audio] pcmsEmbedPlayer niet beschikbaar');
+      return;
+    }
+    const em = trackEmbed(t);
+    if (!em || !em.provider) return;
+    const trackUrl = t.url || '';
+    stageTitle.textContent = t.title || t.artist || em.provider || 'Media';
+    const provider = String(em.provider || '').toLowerCase();
+    if (window.pcmsEmbedPlayer?.isVideoProvider?.(provider)) stage.classList.remove('is-audio-only');
+    stageDismissed = false;
+    root.classList.add('has-embed', 'audio-loading');
+    emitUpdate();
+    try {
+      const adapter = await window.pcmsEmbedPlayer.mount(embedMount, { ...em, cover: em.cover || t.cover || '' }, {
+        onReady(meta) {
+          if (mySeq !== loadSeq) return;
+          root.classList.remove('audio-loading');
+          if (meta && meta.duration) {
+            embedDur = meta.duration;
+            totalEl.textContent = formatTime(embedDur);
+            sheetTotal.textContent = formatTime(embedDur);
+          }
+          if (meta && meta.title && !t.title) {
+            t.title = meta.title;
+            updateTrackChrome(t);
+          }
+          if (meta && meta.artwork && !t.cover) {
+            t.cover = meta.artwork;
+            updateTrackChrome(t);
+          }
+          emitUpdate();
+        },
+        onPlay() {
+          if (mySeq !== loadSeq) return;
+          isPlaying = true;
+          root.classList.add('is-playing');
+          root.classList.remove('audio-loading', 'audio-needs-tap');
+          mediaRegistry().setActive(registrySelf);
+          if ('mediaSession' in navigator) { try { navigator.mediaSession.playbackState = 'playing'; } catch (e) {} }
+          reportHubPlay(t);
+          emitUpdate();
+        },
+        onPause() {
+          if (mySeq !== loadSeq) return;
+          isPlaying = false;
+          root.classList.remove('is-playing');
+          if ('mediaSession' in navigator) { try { navigator.mediaSession.playbackState = 'paused'; } catch (e) {} }
+          emitUpdate();
+        },
+        onEnded() {
+          if (mySeq !== loadSeq) return;
+          next();
+        },
+        onProgress(cur, total) {
+          if (mySeq !== loadSeq) return;
+          embedCur = cur || 0;
+          if (total > 0) embedDur = total;
+          const pct = embedDur > 0 ? Math.max(0, Math.min(100, (embedCur / embedDur) * 100)) : 0;
+          seekFill.style.width = pct + '%';
+          sheetSeekFill.style.width = pct + '%';
+          currentEl.textContent = formatTime(embedCur);
+          totalEl.textContent = formatTime(embedDur);
+          sheetCurrent.textContent = formatTime(embedCur);
+          sheetTotal.textContent = formatTime(embedDur);
+          emitUpdate();
+        },
+      });
+      if (mySeq !== loadSeq) {
+        try { adapter.destroy?.(); } catch (e) {}
+        return;
+      }
+      activeEmbed = adapter;
+      if (adapter.setVolume) {
+        try { adapter.setVolume(audio.muted ? 0 : Math.round(audio.volume * 100)); } catch (e) {}
+      }
+      const visualActive = !!(window.pcmsEmbedPlayer?.isVideoProvider?.(activeEmbed.provider) || activeEmbed.isFallback);
+      stage.classList.toggle('is-audio-only', !visualActive);
+      emitUpdate();
+      syncStagePosition();
+      adapter.play();
+    } catch (err) {
+      if (mySeq !== loadSeq) return;
+      root.classList.remove('audio-loading');
+      console.error('[pcms-audio] embed load failed', trackUrl, err);
+    }
   }
 
   function loadTrack(index, autoplay, metaOnly) {
@@ -525,18 +1189,30 @@
     }
     currentIndex = index;
     const t = queue[index];
-    if (!t.url) {
-      console.error('[pcms-audio] track has no url', t);
+    destroyActiveEmbed();
+    const em = trackEmbed(t);
+    if (!t.url && !(em && em.provider)) {
+      console.error('[pcms-audio] track has no url or embed', t);
       return;
     }
-    console.log('[pcms-audio] loading', t.title, t.url, metaOnly ? '(meta only)' : '');
+    console.log('[pcms-audio] loading', t.title, t.url || em?.provider, metaOnly ? '(meta only)' : '');
     // Metadata + chrome update synchronously so the UI reacts instantly while
     // the bytes download.
     updateTrackChrome(t);
+    emitUpdate();
 
     if (metaOnly) return;
 
     const mySeq = ++loadSeq;
+
+    if (em && em.provider) {
+      dropPreload();
+      teardownChain();
+      try { audio.pause(); audio.removeAttribute('src'); audio.load(); } catch (e) {}
+      mediaRegistry().setActive(registrySelf);
+      if (autoplay) startEmbedTrack(t, mySeq);
+      return;
+    }
 
     // Fast path: the bytes for this exact track were already prefetched while
     // the previous track played → no gap, no fetch window.
@@ -578,6 +1254,8 @@
   function setQueue(tracks, startIdx, opts) {
     queue = Array.isArray(tracks) ? tracks.slice() : [];
     albumName = (opts && opts.albumName) || '';
+    tapeMode = !!(opts && opts.asTape);
+    zetKnopStanden();
     if (!queue.length) return;
     loadTrack(typeof startIdx === 'number' ? Math.max(0, Math.min(startIdx, queue.length - 1)) : 0, true);
     // Mobile: a track press from an album/playlist auto-opens the full
@@ -589,10 +1267,22 @@
   }
 
   function play() {
+    const t = queue[currentIndex];
+    const em = trackEmbed(t);
+    if (em && em.provider) {
+      stageDismissed = false;
+      if (!activeEmbed) {
+        loadTrack(currentIndex, true);
+      } else {
+        activeEmbed.play();
+        syncStagePosition();
+      }
+      return;
+    }
     if (!audio.src) {
       // Nothing fetched yet (pre-seed showed metadata only, or a load is still
       // in flight). Kick off the blob load for the current track and autoplay.
-      if (queue[currentIndex]) loadTrack(currentIndex, true);
+      if (t) loadTrack(currentIndex, true);
       return;
     }
     const p = audio.play();
@@ -604,36 +1294,67 @@
         // Show a visual hint for the user to tap play.
         if (err && err.name === 'NotAllowedError') {
           root.classList.add('audio-needs-tap');
-          isPlaying = false;
-          root.classList.remove('is-playing');
         }
+        isPlaying = false;
+        root.classList.remove('is-playing');
+        emitUpdate();
       });
     }
   }
-  function pause()      { audio.pause(); }
-  function togglePlay() { audio.paused ? play() : pause(); }
+  function pause()      {
+    stopWind();
+    if (activeEmbed) { activeEmbed.pause(); return; }
+    audio.pause();
+    isPlaying = false;
+    root.classList.remove('is-playing');
+    if ('mediaSession' in navigator) { try { navigator.mediaSession.playbackState = 'paused'; } catch (e) {} }
+    emitUpdate();
+  }
+  function togglePlay() {
+    const t = queue[currentIndex];
+    if (activeEmbed || trackEmbed(t)) {
+      isPlaying ? pause() : play();
+      return;
+    }
+    audio.paused ? play() : pause();
+  }
   function next() {
     if (!queue.length) return;
+    // Aan het eind van een bandje: stoppen. `ended` roept deze functie aan, dus
+    // zonder deze tak begint de band na het laatste nummer weer vooraan.
+    if (tapeMode && currentIndex >= queue.length - 1) { pause(); return; }
     loadTrack((currentIndex + 1) % queue.length, true);
   }
   function prev() {
     if (!queue.length) return;
+    // En aan het begin ook niet omlopen. Terugspoelen voorbij het begin levert
+    // de kop van de band op, niet het laatste nummer.
+    if (tapeMode && currentIndex === 0) {
+      try { audio.currentTime = 0; } catch (e) { /* nog niets geladen */ }
+      return;
+    }
     loadTrack(currentIndex === 0 ? queue.length - 1 : currentIndex - 1, true);
   }
   function close() {
     pause();
+    destroyActiveEmbed();
     mediaRegistry().release(registrySelf);
     root.classList.add('audio-player-hidden');
     document.body.classList.remove('has-audio-player');
     closeSheet();
     queue = [];
     albumName = '';
+    tapeMode = false;
+    isPlaying = false;
+    root.classList.remove('is-playing');
+    zetKnopStanden();
     loadSeq++;  // cancel any in-flight load
     dropPreload();
     teardownChain();
     if (currentObjectUrl) { try { URL.revokeObjectURL(currentObjectUrl); } catch (e) {} }
     currentObjectUrl = null;
     try { audio.removeAttribute('src'); audio.load(); } catch (e) {}
+    emitUpdate();
   }
 
   function renderQueue() {
@@ -647,6 +1368,11 @@
                   + (t.artist ? `<span class="aqi-artist">${escapeHtml(t.artist)}</span>` : '');
       sheetQueueList.appendChild(li);
     });
+    // OP EEN BANDJE KIES JE NIET. De lijst blijft staan -- je mag zien wat
+    // erop staat -- maar zonder klik en zonder de opmaak die belooft dat het
+    // kan. Dat is hetzelfde onderscheid als bij de cassette in de post.
+    sheetQueueList.classList.toggle('is-tape', tapeMode);
+    if (tapeMode) return;
     sheetQueueList.querySelectorAll('.audio-sheet-queue-item').forEach((li) => {
       li.addEventListener('click', () => {
         const idx = parseInt(li.dataset.idx, 10);
@@ -685,7 +1411,10 @@
     window.pcmsMediaRegistry = r;
     return r;
   }
-  const registrySelf = { pause() { try { audio.pause(); } catch (e) {} } };
+  const registrySelf = { pause() {
+    if (activeEmbed) { try { activeEmbed.pause(); } catch (e) {} }
+    try { audio.pause(); } catch (e) {}
+  } };
 
   // ============================================================
   // 5. Audio element events → UI sync
@@ -699,6 +1428,7 @@
     root.classList.remove('audio-needs-tap');  // hide tap hint
     mediaRegistry().setActive(registrySelf);   // pause any currently playing embeds
     if ('mediaSession' in navigator) { try { navigator.mediaSession.playbackState = 'playing'; } catch (e) {} }
+    emitUpdate();
   });
 
   // Media Session action handlers (wired once): lock-screen / headset / car
@@ -744,8 +1474,9 @@
     consecutiveErrors = 0;
     if (useMse()) ensureNextAppended(); else preloadNext();
     updatePositionState();
+    reportHubPlay(queue[currentIndex]);
   });
-  audio.addEventListener('pause', () => { isPlaying = false; root.classList.remove('is-playing'); if ('mediaSession' in navigator) { try { navigator.mediaSession.playbackState = 'paused'; } catch (e) {} } });
+  audio.addEventListener('pause', () => { isPlaying = false; root.classList.remove('is-playing'); if ('mediaSession' in navigator) { try { navigator.mediaSession.playbackState = 'paused'; } catch (e) {} } emitUpdate(); });
   audio.addEventListener('ended', next);
   audio.addEventListener('error', (e) => {
     const code = audio.error ? audio.error.code : '?';
@@ -767,12 +1498,39 @@
       setTimeout(next, 400);
     }
   });
-  audio.addEventListener('stalled', () => console.warn('[pcms-audio] stalled at', audio.currentTime));
+  function bridgeMseGapOrAdvance() {
+    if (!useMse() || !chain.length) return;
+    const cur = audio.currentTime || 0;
+    if (sb && sb.buffered.length > 1) {
+      for (let r = 0; r < sb.buffered.length - 1; r++) {
+        const rangeEnd = sb.buffered.end(r);
+        const nextStart = sb.buffered.start(r + 1);
+        if (cur >= rangeEnd - 0.2 && cur < nextStart) {
+          try { audio.currentTime = nextStart + 0.01; } catch (e) {}
+          maybeCrossBoundary();
+          return;
+        }
+      }
+    }
+    const lastSeg = chain[chain.length - 1];
+    if (!chainFetching && lastSeg && cur >= lastSeg.end - 0.15 && lastSeg.qIndex <= currentIndex) {
+      const hasMore = tapeMode ? currentIndex < queue.length - 1 : queue.length > 1;
+      if (hasMore) next();
+    }
+  }
+  audio.addEventListener('waiting', () => bridgeMseGapOrAdvance());
+  audio.addEventListener('stalled', () => {
+    console.warn('[pcms-audio] stalled at', audio.currentTime);
+    bridgeMseGapOrAdvance();
+  });
   audio.addEventListener('volumechange', () => { root.classList.toggle('is-muted', audio.muted || audio.volume === 0); });
   audio.addEventListener('timeupdate', () => {
     // Gapless boundary: in MSE mode a track change is just the timeline
     // flowing past a segment edge — detect it here and update the chrome.
-    if (useMse() && chain.length) maybeCrossBoundary();
+    if (useMse() && chain.length) {
+      maybeCrossBoundary();
+      bridgeMseGapOrAdvance();
+    }
     const dt = displayTimes();
     if (!dt.dur || isNaN(dt.dur) || !isFinite(dt.dur)) return;
     const pct = (dt.cur / dt.dur) * 100;
@@ -782,6 +1540,7 @@
     totalEl.textContent    = formatTime(dt.dur);
     sheetCurrent.textContent = formatTime(dt.cur);
     sheetTotal.textContent   = formatTime(dt.dur);
+    emitUpdate();
   });
 
   function formatTime(s) {
@@ -790,21 +1549,86 @@
     return m + ':' + (sec < 10 ? '0' : '') + sec;
   }
 
+  /**
+   * Waar op de BAND ligt deze verhouding? Geeft het nummer en de positie erin.
+   *
+   * Dit is de hele truc van hele-band-seek. De balk toont al de hele band (de
+   * teller rekent met de trackduren), maar aanklikken werkte binnen het lopende
+   * nummer -- en de keten houdt maar een nummer vooruit, dus een balk die de
+   * hele band belooft reikte in werkelijkheid tot nummer twee. Dat is erger dan
+   * geen balk, want het ziet eruit alsof het werkt.
+   *
+   * Omrekenen kan alleen met de echte duren, en die hebben we sinds de teller
+   * uit bandDuur()/bandOffset() komt. Dezelfde omrekening werkt op BEIDE
+   * motoren: de blob-motor heeft helemaal geen doorlopende tijdlijn, dus daar
+   * is dit niet alleen de beste maar de enige manier.
+   */
+  function bandPositie(ratio) {
+    const totaal = bandDuur();
+    if (!totaal) return null;
+    const doel = Math.max(0, Math.min(ratio, 1)) * totaal;
+    for (let i = 0; i < queue.length; i++) {
+      const start = bandOffset(i);
+      const eind = start + (Number(queue[i].duration) || 0);
+      if (doel < eind || i === queue.length - 1) {
+        return { index: i, binnen: Math.max(0, Math.min(doel - start, (Number(queue[i].duration) || 0) - 0.25)) };
+      }
+    }
+    return null;
+  }
+
+  function seekToRatio(rawRatio) {
+    const ratio = Math.max(0, Math.min(1, Number(rawRatio) || 0));
+    if (activeEmbed) {
+      if (activeEmbed.seek && embedDur > 0) activeEmbed.seek(ratio * embedDur);
+      return;
+    }
+    if (tapeMode && useMse() && chain.length && chain[0].qIndex === 0 && chain[chain.length - 1].qIndex === queue.length - 1) {
+      const totalEnd = chain[chain.length - 1].end;
+      try { audio.currentTime = Math.max(0, Math.min(ratio * totalEnd, Math.max(0, totalEnd - 0.15))); } catch (er) {}
+      maybeCrossBoundary();
+      updatePositionState();
+      emitUpdate();
+      return;
+    }
+    const plek = tapeMode ? bandPositie(ratio) : null;
+    if (plek) {
+      const inChain = useMse() && chain.length ? chain.find((s) => s.qIndex === plek.index) : null;
+      if (inChain) {
+        try { audio.currentTime = inChain.start + plek.binnen; } catch (er) {}
+        maybeCrossBoundary();
+        updatePositionState();
+        emitUpdate();
+        return;
+      }
+      if (plek.index === currentIndex) {
+        try { audio.currentTime = plek.binnen; } catch (er) {}
+        updatePositionState();
+        emitUpdate();
+        return;
+      }
+      pendingSeek = plek.binnen;
+      loadTrack(plek.index, !audio.paused);
+      return;
+    }
+    if (useMse() && chain.length) {
+      const seg = currentSegment();
+      if (seg) {
+        try { audio.currentTime = seg.start + ratio * (seg.end - seg.start); } catch (er) {}
+        updatePositionState();
+        emitUpdate();
+      }
+      return;
+    }
+    if (!audio.duration) return;
+    audio.currentTime = ratio * audio.duration;
+  }
+
   function attachSeek(seekEl) {
     seekEl.addEventListener('click', (e) => {
       const rect = seekEl.getBoundingClientRect();
-      const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-      if (useMse() && chain.length) {
-        // Seek within the CURRENT track's segment of the chain timeline.
-        const seg = currentSegment();
-        if (seg) {
-          try { audio.currentTime = seg.start + ratio * (seg.end - seg.start); } catch (er) {}
-          updatePositionState();
-        }
-        return;
-      }
-      if (!audio.duration) return;
-      audio.currentTime = ratio * audio.duration;
+      if (!rect.width) return;
+      seekToRatio((e.clientX - rect.left) / rect.width);
     });
   }
   attachSeek(seek);
@@ -822,19 +1646,57 @@
   volumeSlider.addEventListener('input', () => {
     audio.volume = volumeSlider.value / 100;
     if (volumeSlider.value > 0) audio.muted = false;
+    if (activeEmbed?.setVolume) { try { activeEmbed.setVolume(audio.muted ? 0 : Math.round(audio.volume * 100)); } catch (e) {} }
     saveVol();
   });
-  muteBtn.addEventListener('click', () => { audio.muted = !audio.muted; saveVol(); });
+  muteBtn.addEventListener('click', () => {
+    audio.muted = !audio.muted;
+    if (activeEmbed?.setVolume) { try { activeEmbed.setVolume(audio.muted ? 0 : Math.round(audio.volume * 100)); } catch (e) {} }
+    saveVol();
+  });
 
   // ============================================================
   // 6. Control wiring
   // ============================================================
   playBtn.addEventListener('click', togglePlay);
-  prevBtn.addEventListener('click', prev);
-  nextBtn.addEventListener('click', next);
-  sheetPlay.addEventListener('click', togglePlay);
-  sheetPrev.addEventListener('click', prev);
-  sheetNext.addEventListener('click', next);
+  /**
+   * De vier knoppen in de juiste stand zetten. In bandmodus zijn het
+   * spoelknoppen: ander teken, ander woord, en vasthouden spoelt door.
+   */
+  function zetKnopStanden() {
+    for (const id of SPOELKNOPPEN) {
+      const b = $(id);
+      if (!b) continue;
+      const vooruit = id.endsWith('next');
+      b.innerHTML = tapeMode ? (vooruit ? SVG.ff : SVG.rew) : (vooruit ? SVG.next : SVG.prev);
+      const label = tapeMode ? (vooruit ? 'Vooruitspoelen' : 'Terugspoelen') : (vooruit ? 'Volgende' : 'Vorige');
+      b.setAttribute('aria-label', label);
+      b.setAttribute('title', label);
+      b.classList.toggle('is-wind', tapeMode);
+    }
+  }
+
+  // Een KLIK: een nummer verder, of in bandmodus een stukje spoelen. Dat laatste
+  // is er voor toetsenbord en schermlezer, want vasthouden is met een
+  // spatiebalk geen gebaar.
+  const TIK_SPOEL_S = 5;
+  prevBtn.addEventListener('click', () => (tapeMode ? seekBy(-TIK_SPOEL_S) : prev()));
+  nextBtn.addEventListener('click', () => (tapeMode ? seekBy(TIK_SPOEL_S) : next()));
+  sheetPlay.addEventListener('click', () => (tapeMode ? (!livePlaying() && play()) : togglePlay()));
+  if (sheetStop) sheetStop.addEventListener('click', () => pause());
+  sheetPrev.addEventListener('click', () => (tapeMode ? seekBy(-TIK_SPOEL_S) : prev()));
+  sheetNext.addEventListener('click', () => (tapeMode ? seekBy(TIK_SPOEL_S) : next()));
+
+  // VASTHOUDEN spoelt door. Op de knop zelf indrukken, maar loslaten op
+  // document: glijdt je vinger van de knop af, dan hoort de band te stoppen en
+  // niet door te blijven spoelen.
+  for (const id of SPOELKNOPPEN) {
+    const b = $(id);
+    if (!b) continue;
+    b.addEventListener('pointerdown', () => { if (tapeMode) startWind(id.endsWith('next') ? 1 : -1); });
+  }
+  document.addEventListener('pointerup', stopWind);
+  document.addEventListener('pointercancel', stopWind);
 
   // ============================================================
   // 7. Sheet expand/close + drag-down-to-close
@@ -852,6 +1714,7 @@
     document.body.classList.add('audio-sheet-locked');
     // Phone + tablet: push a history entry so the back button closes the sheet first.
     try { history.pushState({ pcmsSheet: true }, ''); sheetHistoryPushed = true; } catch (e) {}
+    syncStagePosition();
   }
   function closeSheet(fromPopstate) {
     if (!sheet.classList.contains('is-open')) return;
@@ -860,6 +1723,7 @@
     document.body.classList.remove('audio-sheet-locked');
     sheetPanel.style.removeProperty('--pcms-drag-y');
     sheetBackdrop.style.removeProperty('--pcms-sheet-progress');
+    syncStagePosition();
     // UI close (X / swipe / backdrop / Esc): pop our own history entry so the
     // next back button navigates normally. On a popstate close (back button itself)
     // the entry is already popped.
@@ -882,15 +1746,31 @@
     el.classList.add('pat-flash');
     setTimeout(() => el.classList.remove('pat-flash'), 1600);
   }
-  function goToPost(url, trackId) {
-    const hash = trackId ? ('#track-' + trackId) : '';
+  function resolveTrackPostUrl(t) {
+    if (!t) return '';
+    if (t.hubPlay?.post && (!t.postUrl || !/[?&]post=/.test(t.postUrl))) {
+      const p = new URLSearchParams();
+      if (t.hubPlay.actor) p.set('actor', t.hubPlay.actor);
+      p.set('post', t.hubPlay.post);
+      return '/hub?' + p.toString();
+    }
+    return t.postUrl || '';
+  }
+  function goToPost(url, trackId, isHub) {
+    const hash = (!isHub && trackId) ? ('#track-' + trackId) : '';
     if (window.htmx && url.charAt(0) === '/') {
       try {
-        const p = window.htmx.ajax('GET', url, { target: '#pcms-main', swap: 'innerHTML' });
+        const readerFeed = isHub ? document.getElementById('reader-feed') : null;
+        const hubSection = isHub ? document.getElementById('hub-feed') : null;
+        const swapReaderOnly = !!(readerFeed && (!hubSection || !hubSection.hasAttribute('data-fd-inactive')));
+        const p = swapReaderOnly
+          ? window.htmx.ajax('GET', url, { target: '#reader-feed', swap: 'outerHTML scroll:#hub-feed:top show:#hub-feed:top' })
+          : window.htmx.ajax('GET', url, { target: '#pcms-main', swap: 'innerHTML' });
         history.pushState({}, '', url + hash);
-        // Scroll to the track after the swap (small delay so the global
-        // afterSwap scroll-to-top runs first); fall back to top if not found.
-        const go = () => setTimeout(() => scrollToTrack(trackId), 60);
+        const go = () => {
+          syncStagePosition();
+          if (!isHub) setTimeout(() => scrollToTrack(trackId), 60);
+        };
         if (p && typeof p.then === 'function') p.then(go); else setTimeout(go, 150);
         return;
       } catch (e) { /* fall back to full navigation */ }
@@ -899,12 +1779,17 @@
   }
   expandTrigger.addEventListener('click', () => {
     const t = queue[currentIndex];
-    // Only on true desktop (≥1200, no full-player) do we jump to the post.
+    // Only on true desktop (≥1200, no full-player) do we jump to the post/hub.
     // Tablet + phone have a full-player → open it (same as mobile behaviour).
     const jumpToPost = !hasFullPlayer();
     if (jumpToPost && t) {
-      // 1) Track played from a post → we already know that URL.
-      if (t.postUrl) { goToPost(t.postUrl, t.id); return; }
+      // 1) Track played from a post or the Hub → return right to that single post.
+      const targetUrl = resolveTrackPostUrl(t);
+      if (targetUrl) {
+        const isHub = /^\/hub(?:$|[/?#])/.test(targetUrl) || !!t.hubPlay;
+        goToPost(targetUrl, t.id, isHub);
+        return;
+      }
       // 2) Site-wide track (no postUrl) → look up the post via the track id.
       if (t.id) {
         fetch('/audio/track/' + encodeURIComponent(t.id) + '/post')
@@ -925,6 +1810,17 @@
   // the full player doesn't exist on desktop.
   window.addEventListener('resize', () => {
     if (!hasFullPlayer() && sheet.classList.contains('is-open')) closeSheet();
+    syncStagePosition();
+  });
+  document.addEventListener('htmx:afterSettle', () => syncStagePosition());
+  document.body.addEventListener('pcmsNav', () => syncStagePosition());
+  document.addEventListener('scroll', () => { if (activeEmbed) syncStagePosition(); }, { passive: true, capture: true });
+  stageClose.addEventListener('click', () => close());
+  stageExpand.addEventListener('click', () => {
+    const t = queue[currentIndex];
+    const targetUrl = resolveTrackPostUrl(t);
+    if (hasFullPlayer()) openSheet();
+    else if (targetUrl) goToPost(targetUrl, t.id, /^\/hub(?:$|[/?#])/.test(targetUrl) || !!t.hubPlay);
   });
 
   // Fallback for mutual exclusion. For YouTube/SoundCloud/Spotify embeds the
@@ -1009,11 +1905,16 @@
   // restore #pcms-main from its snapshot; a per-element `data-pcms-attached` flag
   // would leave dead buttons (flag baked into the snapshot, listener gone). One
   // delegated listener works regardless of how many times the DOM is (re)swapped.
+  // WELKE KNOPPEN DEZE SPELER BEDIENT. Let op: dit is een LIJST MET NAMEN, geen
+  // regel over data-attributen. Een nieuwe knop die keurig data-pcms-track-url
+  // en data-pcms-album-id draagt doet dus niets zolang hij hier niet bij staat.
+  // Precies daar liep de cassetteknop op vast (21-8): de opmaak klopte, de
+  // gegevens klopten, en er gebeurde niets.
   const PLAY_SELECTOR =
-    '.post-audio-track .pat-play, .post-album-tracks .pat-row, .post-album-cover-btn, .post-album-playall';
+    '.post-audio-track .pat-play, .post-album-tracks .pat-row, .post-album-cover-btn, .post-album-playall, .tape-btn--play';
   document.body.addEventListener('click', (e) => {
     const btn = e.target.closest(PLAY_SELECTOR);
-    if (!btn) return;
+    if (!btn || btn.closest('[data-hub-queue]') || btn.hasAttribute('data-hub-play')) return;
     e.preventDefault();
     e.stopPropagation();
     // The post you're playing FROM = the current page (embeds live in post content).
@@ -1037,7 +1938,14 @@
         // Start at the clicked track if we know its URL, else start at 0
         // (cover-btn and playall both want to start from the beginning).
         const startIdx = trackUrl ? tracks.findIndex(t => t.url === trackUrl) : 0;
-        setQueue(tracks, startIdx >= 0 ? startIdx : 0, { albumName: album.dataset.pcmsAlbumTitle || '' });
+        // Een mixtape gaat als EEN object de speler in: de titel van het bandje
+        // op de speler, de teller over de hele band, en spoelen in seconden.
+        // De soort staat al op het blok (data-pcms-album-kind), dus hier is het
+        // een doorgeefje en geen tweede plek die iets afleidt.
+        setQueue(tracks, startIdx >= 0 ? startIdx : 0, {
+          albumName: album.dataset.pcmsAlbumTitle || '',
+          asTape: album.dataset.pcmsAlbumKind === 'mixtape',
+        });
       } catch(err) { console.error('[pcms-audio] bad album JSON', err, album.dataset.pcmsAlbum); }
     } else if (trackData) {
       try {
@@ -1091,9 +1999,129 @@
   // ============================================================
   // 9. Public API
   // ============================================================
+  /**
+   * SPOELEN, in seconden over de hele band.
+   *
+   * Op de MSE-motor is dit precies wat een cassette doet: `audio.currentTime`
+   * IS de tijdlijn van de hele keten, dus over een nummergrens heen spoelen is
+   * gewoon doortellen. Geen trackwissel, geen nieuwe afspeelsessie.
+   *
+   * Op de blob-motor (iOS Safari, geen MSE) bestaat die doorlopende tijdlijn
+   * niet: daar is elk nummer een eigen bron. Spoelen loopt daar dus tot de rand
+   * van het huidige nummer en stapt dan naar de buur. Grover, maar het is
+   * eerlijker dan doen alsof de band doorloopt terwijl hij dat niet doet.
+   */
+  function seekBy(seconden) {
+    const d = Number(seconden) || 0;
+    if (!d || !audio) return;
+    if (useMse() && chain.length) {
+      const lastSeg = chain[chain.length - 1];
+      const eind = lastSeg.end;
+      const nu = audio.currentTime || 0;
+      if (d > 0 && nu + d >= eind - 0.2 && lastSeg.qIndex < queue.length - 1) {
+        if (!chainFetching) ensureNextAppended();
+        if (nu >= eind - 0.35 && !chainFetching) {
+          next();
+          return;
+        }
+      }
+      const doel = Math.max(0, Math.min(nu + d, Math.max(0, eind - 0.25)));
+      try { audio.currentTime = doel; } catch (e) { /* buffer nog niet zover */ }
+      maybeCrossBoundary();
+      updatePositionState();
+      return;
+    }
+    // Blob-motor: binnen het nummer blijven, en anders naar de buur.
+    const duur = audio.duration || 0;
+    const nu = audio.currentTime || 0;
+    if (duur && nu + d >= duur) {
+      // Vooruit voorbij het eind. In bandmodus stopt next() aan het eind van de
+      // band; daarbuiten loopt hij door naar het volgende nummer.
+      next();
+      return;
+    }
+    if (nu + d < 0) {
+      // TERUGSPOELEN VOORBIJ HET BEGIN moet in het vorige nummer landen aan het
+      // EIND, niet aan het begin -- dat is wat terugspoelen doet. Zonder dit
+      // sprong je bij elke druk naar de kop van het vorige nummer en kwam je
+      // nooit ergens in het midden uit.
+      if (!(tapeMode && currentIndex === 0)) pendingSeek = Number.MAX_SAFE_INTEGER;
+      prev();
+      return;
+    }
+    try { audio.currentTime = Math.max(0, nu + d); } catch (e) {}
+  }
+
+  /**
+   * SPOELEN, met de knop ingedrukt.
+   *
+   * Stond eerst in assets/js/mod/tape.js, want daar zat de cassette. Nu de
+   * speler zelf ook spoelknoppen krijgt zou dezelfde lus op twee plekken staan,
+   * en dan lopen ze uit elkaar zodra iemand aan de versnelling draait. Hier is
+   * de enige plek; de cassette op de pagina roept deze aan.
+   */
+  const WIND_START = 4;        // maal de normale snelheid bij het indrukken
+  const WIND_MAX = 16;
+  const WIND_VERSNELLING = 1.35;
+  const WIND_STAP_MS = 120;
+  let winder = null;
+
+  function stopWind() {
+    if (winder) { clearInterval(winder.timer); winder = null; emitUpdate(); }
+  }
+
+  function startWind(richting) {
+    stopWind();
+    const r = richting < 0 ? -1 : 1;
+    let snelheid = WIND_START;
+    let vorige = null;
+    let stil = 0;
+    const timer = setInterval(() => {
+      snelheid = Math.min(WIND_MAX, snelheid * WIND_VERSNELLING);
+      seekBy(r * snelheid * (WIND_STAP_MS / 1000));
+      emitUpdate();
+      // AAN DE KOP EN DE STAART STOPPEN. De positie wordt afgeklemd, dus daar
+      // gebeurt niets meer -- maar zonder deze controle blijft de knop malen en
+      // draaien de spoelen door alsof er nog band is.
+      const nu = displayTimes().cur;
+      if (vorige !== null && Math.abs(nu - vorige) < 0.05) {
+        if (++stil >= 2) { stopWind(); return; }
+      } else stil = 0;
+      vorige = nu;
+    }, WIND_STAP_MS);
+    winder = { timer, richting: r };
+    emitUpdate();
+  }
+
+  /** Waar staat de teller, over het hele bandje. */
+  function tapeTijden() { return displayTimes(); }
+
+  function getState() {
+    const dt = activeEmbed ? { cur: embedCur, dur: embedDur } : displayTimes();
+    const em = currentEmbedMeta();
+    return {
+      queue: queue.slice(),
+      currentIndex,
+      isPlaying: livePlaying(),
+      albumName,
+      tapeMode,
+      isEmbed: em.isEmbed,
+      isVideo: em.isVideo,
+      cur: dt.cur,
+      dur: dt.dur,
+    };
+  }
+
   window.pcmsAudioPlayer = {
-    setQueue, play, pause, next, prev, close, openSheet, closeSheet,
-    isPlaying: () => isPlaying,
+    setQueue, play, pause, next, prev, close, openSheet, closeSheet, seekBy, seekToRatio, tapeTijden,
+    startWind, stopWind, getState, syncStage: syncStagePosition,
+    jumpTo: (idx) => {
+      const i = Number(idx);
+      if (Number.isInteger(i) && i >= 0 && i < queue.length) loadTrack(i, true);
+    },
+    isTape: () => tapeMode,
+    isWinding: () => !!winder,
+    isPlaying: () => livePlaying(),
     currentTrack: () => queue[currentIndex] || null,
   };
 
@@ -1112,10 +2140,10 @@
     try {
       if (!queue.length) { sessionStorage.removeItem(PLAYER_STATE_KEY); return; }
       sessionStorage.setItem(PLAYER_STATE_KEY, JSON.stringify({
-        queue, currentIndex, albumName,
+        queue, currentIndex, albumName, tapeMode,
         // In-TRACK position (the MSE timeline spans the whole chain; a restore
         // starts a fresh chain where this track begins at 0).
-        time: displayTimes().cur || 0,
+        time: trackTijd().cur || 0,
         playing: !!audio.src && !audio.paused,
       }));
     } catch (e) {}
@@ -1139,10 +2167,13 @@
     if (!s || !Array.isArray(s.queue) || !s.queue.length) return false;
     queue = s.queue;
     albumName = s.albumName || '';
+    tapeMode = !!s.tapeMode;
+    zetKnopStanden();
     pendingSeek = s.time || 0;
     const idx = Math.max(0, Math.min(s.currentIndex || 0, queue.length - 1));
-    // playing → fetch + (attempt to) resume; paused → meta-only.
-    loadTrack(idx, !!s.playing, !s.playing);
+    // Embeds hervatten bij een harde paginalaad in meta-only stand (bij HTMX-navigatie blijft de stage zelf leven).
+    const resume = !!s.playing && !(queue[idx] && queue[idx].embed);
+    loadTrack(idx, resume, !resume);
     return true;
   }
 

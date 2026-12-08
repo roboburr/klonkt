@@ -1,0 +1,162 @@
+<div id="reader-feed" class="tl-wrap fd-hub-feed" data-fd-hub-feed data-fd-selected-actor="<%= actor || '' %>">
+  <div class="fd-hub-brand">
+    <img src="/assets/img/klonkt-hub.svg?v=2" width="56" height="56" alt="">
+  </div>
+  <div class="fd-hub-heading">
+    <div>
+      <h1 class="tl-title"><%= selectedChannel ? (selectedChannel.name || selectedChannel.handle) : t('tl.hub_news') %></h1>
+      <% if (selectedChannel?.url) { %>
+        <a href="<%= selectedChannel.url %>" target="_blank" rel="noopener noreferrer"><%= t('tl.hub_open') %></a>
+      <% } else if (hub?.url) { %>
+        <a href="<%= hub.url %>" target="_blank" rel="noopener noreferrer"><%= t('tl.hub_open') %></a>
+      <% } %>
+    </div>
+    <% if (hub && !hub.onHub && canMutate && !movedTo) { %><%- include('hub-consent') %><% } %>
+  </div>
+  <% const _verifiedActors = new Set((locals.hubChannelsData?.channels || []).filter(c => c.verified).map(c => c.actor));
+     if (selectedChannel) {
+       const _selVerified = selectedChannel.verified || _verifiedActors.has(selectedChannel.actor); %>
+    <div class="fd-actor-heading">
+      <span class="fd-avatar" aria-hidden="true">
+        <% if (selectedChannel.icon) { %><img src="<%= avatar(selectedChannel.icon, 96) %>" alt=""><% } else { %><%= (selectedChannel.name || '?').replace(/^@/, '').charAt(0).toUpperCase() %><% } %>
+      </span>
+      <div>
+        <h2><% if (selectedChannel.url) { %><a href="<%= selectedChannel.url %>" target="_blank" rel="noopener noreferrer"><%= selectedChannel.name %></a><% } else { %><%= selectedChannel.name %><% } %><% if (_selVerified) { %><%- include('hub-verified-badge') %><% } %></h2>
+        <% if (selectedChannel.handle) { %><small class="fd-handle">@<%= selectedChannel.handle.replace(/^@/, '') %></small><% } %>
+      </div>
+    </div>
+  <% } %>
+  <% const _isFocusedPost = !!(locals.focusedPost || locals.hubPost);
+     const _focusedUserActor = selectedChannel?.actor || locals.focusedPost?.author?.url || actor || '';
+     if (selectedChannel || _isFocusedPost) {
+       const allKlonktsHref = hubFeedUrl({ actor: '', post: '', hubBefore: '' });
+       const userKlonktsHref = _focusedUserActor ? hubFeedUrl({ actor: _focusedUserActor, post: '', hubBefore: '' }) : ''; %>
+    <div class="fd-hub-back-wrap">
+      <a class="fd-hub-back-btn" href="<%= allKlonktsHref %>"
+         hx-get="<%= allKlonktsHref %>" hx-target="#reader-feed" hx-sync="#reader-feed:replace"
+         hx-swap="outerHTML scroll:#hub-feed:top show:#hub-feed:top"
+         data-fd-hub-actor="">&larr; <%= t('tl.hub_back_all_channels') %></a>
+      <% if (_isFocusedPost && userKlonktsHref) { %>
+        <a class="fd-hub-back-btn fd-hub-back-btn--user" href="<%= userKlonktsHref %>"
+           hx-get="<%= userKlonktsHref %>" hx-target="#reader-feed" hx-sync="#reader-feed:replace"
+           hx-swap="outerHTML scroll:#hub-feed:top show:#hub-feed:top"
+           data-fd-hub-actor="<%= _focusedUserActor %>">&larr; <%= t('tl.hub_back_user') %></a>
+      <% } %>
+    </div>
+  <% } %>
+  <% if (!hubNews) { %><p role="status"><%= t('tl.hub_unavailable') %></p><% } else if (!hubNews.items.length) { %><p><%= t('tl.hub_empty') %></p><% } %>
+  <%# Dezelfde kaart als de Krant (tl-item, shaer-zemu): kop, tijd, note-body met
+      het beeld naast de tekst en dezelfde actiebalk. Alles speelt via de ene
+      Klonkt-speler (pcmsAudioPlayer). %>
+  <ol class="tl-feed">
+  <% for (const item of hubNews?.items || []) {
+       const queueAttr = hubQueueJson(item);
+       const badge = typeof hubMediaBadge === 'function' ? hubMediaBadge(item, t) : ''; %>
+    <li class="tl-item fd-hub-item" data-hub-post="<%= item.id || '' %>"<% if (queueAttr) { %> data-hub-queue="<%= queueAttr %>"<% } %>>
+      <% if (item.date || badge) { %><div class="tl-post-meta"><% if (badge) { %><span class="hub-media-badge"><%= badge %></span><% } %><% if (item.date) { %><time class="tl-time" datetime="<%= item.date %>"><%= formatDateTime(item.date) %></time><% } %></div><% } %>
+      <% if (item.author.name) { %>
+        <div class="tl-head">
+          <span class="tl-avatar"><% if (item.author.icon) { %><img src="<%= avatar(item.author.icon, 96) %>" alt="" loading="lazy"><% } else { %><%= item.author.name.charAt(0).toUpperCase() %><% } %></span>
+          <span class="tl-id">
+            <% const _authorVerified = !!(item.author.url && _verifiedActors.has(item.author.url)); %>
+            <% if (item.author.url) { %><a class="tl-author" href="<%= item.author.url %>" target="_blank" rel="noopener noreferrer"><%= item.author.name %><% if (_authorVerified) { %><%- include('hub-verified-badge') %><% } %></a>
+              <span class="tl-handle"><%= new URL(item.author.url).host %></span>
+            <% } else { %><span class="tl-author"><%= item.author.name %></span><% } %>
+          </span>
+        </div>
+      <% } %>
+      <% if (item.title) { %><h2 class="fd-hub-title"><%= item.title %></h2><% } %>
+      <%- include('note-body', { nb: {
+            content: item.content || '',
+            media_json: JSON.stringify(item.images?.length ? item.images : (item.image ? [{ url: item.image }] : [])),
+            nsfw: item.sensitive || !!item.warning, cw: item.warning,
+          }, wrapTimelineImages: true }) %>
+      <% if (queueAttr && !item.mixtape && item.tracks.length > 1) { %>
+        <div class="post-album fd-hub-album">
+          <div class="post-album-header">
+            <button type="button" class="post-album-cover-btn" data-hub-play="<%= item.tracks[0].index %>" aria-label="<%= t('tl.hub_play') %> <%= item.album || item.title || '' %>">
+              <% if (item.image) { %>
+                <span class="post-album-cover" style="background-image:url('<%= thumb(item.image, 256) %>')"></span>
+              <% } else { %>
+                <span class="post-album-cover post-album-cover-empty">
+                  <svg class="audio-default-art" viewBox="0 0 120 120" fill="none" aria-hidden="true"><circle cx="60" cy="60" r="46" fill="currentColor" fill-opacity="0.14" stroke="currentColor" stroke-opacity="0.34" stroke-width="1.6"/><circle cx="60" cy="60" r="37" stroke="currentColor" stroke-opacity="0.22" stroke-width="1.2"/><circle cx="60" cy="60" r="29" stroke="currentColor" stroke-opacity="0.18" stroke-width="1"/><path d="M27 42 A38 38 0 0 1 78 27" stroke="currentColor" stroke-opacity="0.48" stroke-width="2.2" stroke-linecap="round"/><path d="M93 78 A38 38 0 0 1 42 93" stroke="currentColor" stroke-opacity="0.26" stroke-width="1.6" stroke-linecap="round"/><circle cx="60" cy="60" r="18" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-opacity="0.58" stroke-width="1.5"/><path d="M58 66 V51 L68 49 V62" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="55" cy="66" r="3.3" fill="currentColor"/><circle cx="65" cy="63.5" r="3.3" fill="currentColor"/></svg>
+                </span>
+              <% } %>
+              <span class="post-album-cover-play" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 4l12 8-12 8z" fill="currentColor"/></svg></span>
+            </button>
+            <div class="post-album-info">
+              <p class="post-album-label"><%= badge || 'Album' %></p>
+              <h3 class="post-album-title"><%= item.album || item.title || item.author.name || 'Album' %></h3>
+              <% if (item.author.name) { %><p class="post-album-artist"><%= item.author.name %></p><% } %>
+              <p class="post-album-meta"><%= t('tl.hub_tracks_many', { n: item.tracks.length }) %></p>
+            </div>
+          </div>
+          <ol class="post-album-tracks post-album-tracks-compact" data-album-kind="album">
+            <% item.tracks.forEach((track, i) => { %>
+              <li class="post-album-track-compact">
+                <button type="button" class="pat-row" data-hub-play="<%= track.index %>" aria-label="<%= t('tl.hub_play') %> <%= track.title || '' %>">
+                  <span class="pat-num"><%= i + 1 %></span>
+                  <span class="pat-meta">
+                    <span class="pat-title"><%= track.title || ('Track ' + (i + 1)) %></span>
+                    <% if (track.artist && track.artist !== item.author.name) { %><span class="pat-artist"><%= track.artist %></span><% } %>
+                  </span>
+                </button>
+              </li>
+            <% }); %>
+          </ol>
+        </div>
+      <% } else if (queueAttr && item.mixtape && item.tracks.length) { %>
+        <div class="post-album fd-hub-album fd-hub-mixtape">
+          <div class="post-album-header">
+            <button type="button" class="pat-play fd-hub-tape-play" data-hub-play="<%= item.tracks[0].index %>" aria-label="<%= t('tl.hub_play_tape') %>">
+              <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 4l12 8-12 8z"/></svg>
+            </button>
+            <div class="post-album-info">
+              <p class="post-album-label"><%= badge || t('tl.hub_type_mixtape') %></p>
+              <h3 class="post-album-title"><%= item.album || item.title || t('tl.hub_play_tape') %></h3>
+              <% if (item.author.name || item.tracks.length) { %>
+                <p class="post-album-meta"><%= item.author.name %><% if (item.author.name && item.tracks.length) { %> &middot; <% } %><% if (item.tracks.length) { %><%= t('tl.hub_tracks_many', { n: item.tracks.length }) %><% } %></p>
+              <% } %>
+            </div>
+          </div>
+          <ol class="post-album-tracks post-album-tracks-compact" data-album-kind="mixtape">
+            <% item.tracks.forEach((track, i) => { %>
+              <li class="post-album-track-compact post-album-track-compact--static">
+                <div class="pat-row pat-static">
+                  <span class="pat-num"><%= i + 1 %></span>
+                  <span class="pat-meta"><span class="pat-title"><%= track.title || ('Track ' + (i + 1)) %></span></span>
+                </div>
+              </li>
+            <% }); %>
+          </ol>
+        </div>
+      <% } else if (queueAttr && (item.tracks.length || item.embed)) {
+        const single = item.tracks[0] || {};
+        const singleIdx = Number.isInteger(single.index) ? single.index : 0;
+        const singleTitle = single.title || item.title || badge || t('tl.hub_play');
+        const singleArtist = single.artist || item.author.name || ''; %>
+        <div class="post-audio-track fd-hub-track">
+          <button type="button" class="pat-play" data-hub-play="<%= singleIdx %>" aria-label="<%= t('tl.hub_play') %> <%= singleTitle %>">
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 4l12 8-12 8z"/></svg>
+          </button>
+          <div class="pat-info">
+            <div class="pat-title"><%= singleTitle %></div>
+            <% if (singleArtist) { %><div class="pat-artist"><%= singleArtist %></div><% } %>
+          </div>
+          <% if (badge) { %><span class="hub-media-badge"><%= badge %></span><% } %>
+        </div>
+      <% } %>
+      <%- include('tl-actions', { note: item.id, author: item.author.url, liked: item.liked, boosted: item.boosted, url: item.url, mutate: !!(item.id && canMutate) }) %>
+    </li>
+  <% } %>
+  </ol>
+  <% if (hubBefore || hubNews?.before) { %><nav class="fd-hub-pagination" aria-label="<%= t('tl.hub_title') %>">
+    <% for (const [cursor, label] of [[hubBefore ? '' : null, t('tl.hub_latest')], [hubNews?.before || null, t('feed.load_more')]]) {
+      if (cursor === null) continue;
+      const link = hubFeedUrl({ hubBefore: cursor || undefined }); %>
+      <a class="btn fd-load-more-btn" href="<%= link %>" hx-get="<%= link %>" hx-target="#reader-feed" hx-sync="#reader-feed:replace" hx-swap="outerHTML scroll:#hub-feed:top"><%= label %></a>
+    <% } %>
+  </nav><% } %>
+  <%- include('tl-styles') %>
+  <%- include('page-data', { pageData: { readMore: t('tl.read_more'), showLess: t('tl.show_less') } }) %>
+</div>

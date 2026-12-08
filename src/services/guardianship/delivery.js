@@ -10,15 +10,29 @@
  * needs (actor fetch, key material, delivery, note building) are provided
  * once via wireDelivery(deps) at ActivityPubService load time.
  */
+import { deliverStored } from '../OutboxDelivery.js';
 import crypto from 'crypto';
-import db from '../../config/database.js';
+import db, { NU_ISO } from '../../config/database.js';
 import { carriesGuardians } from './context.js';
+import * as ConversationKey from '../conversation-key.js';
 
 const PUBLIC = 'https://www.w3.org/ns/activitystreams#Public';
 
 let deps = null;
 /** Called once by ActivityPubService with the shared AP helpers. */
 export function wireDelivery(d) { deps = d; }
+
+// AS2 `url` mag een string zijn, een Link, of een lijst daarvan -- Klonkt
+// stuurt zelf een lijst. In een href hoort één adres: zonder dit stond er
+// "[object Object],[object Object]" in de mentions van een groepsbericht
+// (boiert.eu, 7-12).
+function profileUrl(u, fallback) {
+  for (const x of [].concat(u || [])) {
+    const h = typeof x === 'string' ? x : (x && x.href);
+    if (typeof h === 'string' && /^https?:\/\//i.test(h)) return h;
+  }
+  return fallback;
+}
 
 // Addressing → visibility. Arrays or bare strings; unknown shapes read as the
 // safest bucket they match.
@@ -34,18 +48,68 @@ export function c2sVisibility(object) {
   return 'direct';
 }
 
+/**
+ * De context (FEP-7888) van het bericht waarop geantwoord wordt, als we die
+ * kennen: uit wat binnenkwam of uit wat we zelf stuurden. Een antwoord hoort in
+ * het gesprek van zijn ouder, en niet in een vers gesprek ernaast.
+ */
+function contextFor(slug, inReplyTo) {
+  if (!inReplyTo) return null;
+  try {
+    const binnen = db.prepare('SELECT context FROM ap_mentions WHERE slug = ? AND object_uri = ? AND context IS NOT NULL')
+      .get(slug, inReplyTo);
+    if (binnen && binnen.context) return binnen.context;
+    // Een eigen note heeft als uri .../ap/notes/<id>; de id is de outbox-sleutel.
+    const eigen = /\/ap\/notes\/([^/?#]+)$/.exec(String(inReplyTo));
+    if (eigen) {
+      const rij = db.prepare('SELECT context FROM ap_outbox WHERE site_slug = ? AND id = ? AND context IS NOT NULL')
+        .get(slug, eigen[1]);
+      if (rij && rij.context) return rij.context;
+    }
+  } catch { /* geen context is ook een antwoord */ }
+  return null;
+}
+
+/**
+ * Heeft dit directe bericht iets te zeggen? Puur, zodat de regel te toetsen is
+ * zonder database, netwerk of scherm.
+ *
+ * EEN FOTO KAN HET HELE BERICHT ZIJN. Hier stond alleen `!text.trim()`, en dat
+ * betekende: een direct bericht zonder woorden gaf null terug, waar de inname
+ * "502 direct_failed" van maakte. Precies wat je kreeg als je een foto op een
+ * gesprek liet vallen en niets typte -- de inname liet een bijlage-only note
+ * door, en deze laag eronder weigerde hem alsnog. Twee lagen die het niet eens
+ * waren over wat een bericht is.
+ *
+ * Een leeg bericht blijft geweigerd: geen tekst, geen opmaak en geen bijlage is
+ * niets, en dat hoort niet de deur uit te gaan.
+ */
+export function directNoteHasContent({ text, html, attachments } = {}) {
+  if (String(text || '').trim()) return true;
+  if (String(html || '').trim()) return true;
+  return Array.isArray(attachments) && attachments.length > 0;
+}
+
 // A direct note: a NEW conversation (or a direct reply) addressed to specific
 // actors only. Stored in ap_outbox with visibility 'direct' + the recipient
 // list, delivered to exactly those inboxes: no followers fan-out, no Public,
 // so no boosts and no timelines. The same S2S leg a Mastodon DM takes, so a
 // guardian on any instance receives it as a private mention (the ward
 // call-for-help path).
-export async function deliverDirectNote(site, { recipients, text, html, language, inReplyTo, attachments, helpRequest, wave, awayUntil, helpMark, gateRequest }) {
+export async function deliverDirectNote(site, { recipients, text, html, language, inReplyTo, attachments, helpRequest, wave, awayUntil, helpMark, gateRequest, post, toHandle, onStored }) {
+  // EEN MARKERING IS EEN ANTWOORD op de hulpvraag waar hij over gaat (Barts
+  // vraag, 26-8: "welke context heeft 'Ik kijk hiernaar' als ik erop klik?" --
+  // geen). De verwijzing reisde al mee als shaer:-veld, maar dat veld haalt de
+  // berichtenlezing niet, en de tik-route van de clients volgt inReplyTo.
+  // Dus zeggen we het ook in gewoon AS2: dan opent een tik de draad met de
+  // schermafdruk erbij, en threaden andere fediverse-servers hem net zo goed.
+  if (!inReplyTo && helpMark && helpMark.noteUri) inReplyTo = helpMark.noteUri;
   const { actorId, fetchActor, localActor, deliverTo, deriveHandle, escHtml, linkUrls, linkHashtags,
-          getOutboxRow, buildReplyNote, AP_CONTEXT, getOrCreateKeys, deliver, enqueueDelivery } = deps;
+          getOutboxRow, buildReplyNote, AP_CONTEXT, getOrCreateKeys, deliverNowOrQueue } = deps;
   const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
   const list = [...new Set((recipients || []).filter((u) => /^https?:\/\//i.test(String(u || ''))))].slice(0, 8);
-  if (!base || !site || !site.slug || !list.length || !String(text || '').trim()) return null;
+  if (!base || !site || !site.slug || !list.length) return null;
+  if (!directNoteHasContent({ text, html, attachments })) return null;
   const me = actorId(base, site.slug);
   // Resolve every recipient for a mention anchor + a delivery inbox.
   const resolved = [];
@@ -78,7 +142,7 @@ export async function deliverDirectNote(site, { recipients, text, html, language
     // Only for a call for help. An ordinary direct note is not an escalation,
     // and a ward is perfectly entitled to message another ward.
     if (helpRequest && carriesGuardians(a)) { teapots.push(uri); continue; }
-    resolved.push({ uri, inbox: (a.endpoints && a.endpoints.sharedInbox) || a.inbox, local: !!a.local, handle: deriveHandle(uri), url: a.url || uri });
+    resolved.push({ uri, inbox: (a.endpoints && a.endpoints.sharedInbox) || a.inbox, local: !!a.local, handle: deriveHandle(uri), url: profileUrl(a.url, uri) });
   }
   if (teapots.length) console.warn('[AP] not a teapot: escalation dropped for malformed guardian(s)', teapots.join(', '));
   if (!resolved.length) {
@@ -100,7 +164,7 @@ export async function deliverDirectNote(site, { recipients, text, html, language
   // een leeggepoetste editor mag geen leeg bericht versturen.
   const richClean = html ? deps.sanitizeHtml(String(html)) : '';
   const rich = richClean && deps.htmlToPlainText(richClean).trim() ? richClean : '';
-  const body = escHtml(String(text).trim()).replace(/\r?\n/g, '<br>');
+  const body = escHtml(String(text || '').trim()).replace(/\r?\n/g, '<br>');
   // De mention-anker blijft een eigen alinea vooraan: de ontvanger moet in het
   // bericht genoemd staan, ook als de rijke inhoud met een kop of lijst begint.
   const content = rich
@@ -115,9 +179,19 @@ export async function deliverDirectNote(site, { recipients, text, html, language
     .slice(0, 4)
     .map((a) => ({ url: a.url, mediaType: String(a.mediaType), name: String(a.name || '').slice(0, 120) }));
   const id = crypto.randomUUID();
-  db.prepare(`INSERT INTO ap_outbox (id, site_slug, post_id, post_slug, in_reply_to, to_actor, to_handle, content, language, attachments, visibility, to_actors, help_request, wave, away_until, created_at)
-              VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP)`)
-    .run(id, site.slug, '', null, inReplyTo || null, resolved[0].uri, resolved[0].handle, content, lang, media.length ? JSON.stringify(media) : null, 'direct', JSON.stringify(resolved.map((r) => r.uri)), helpRequest ? 1 : 0, wave ? 1 : 0, awayUntil || null);
+  // Het gesprek waar dit bij hoort (shaer-mbji): de set ontvangers. Aan Anna en
+  // Ben samen is één gesprek, en niet twee die elk de helft dragen.
+  const conv = ConversationKey.conversationKey(resolved.map((r) => r.uri));
+  // FEP-7888: het gesprek een naam geven die andere servers ook lezen. Is dit
+  // een antwoord op iets met een context, dan hoort het in diezelfde; anders
+  // begint hier een nieuwe.
+  const context = contextFor(site.slug, inReplyTo) || `${base}/ap/contexts/${crypto.randomUUID()}`;
+  // Een privéantwoord bij een lokale post blijft onder die post in Berichten.
+  // Gebruik de handle van de ouder als het pad van de actor een andere naam draagt.
+  const handle = (resolved[0].uri === list[0] && toHandle) || resolved[0].handle;
+  db.prepare(`INSERT INTO ap_outbox (id, site_slug, post_id, post_slug, in_reply_to, to_actor, to_handle, content, language, attachments, visibility, to_actors, help_request, wave, away_until, conv, context, created_at)
+              VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,${NU_ISO})`)
+    .run(id, site.slug, post?.id || '', post?.slug || null, inReplyTo || null, resolved[0].uri, handle, content, lang, media.length ? JSON.stringify(media) : null, 'direct', JSON.stringify(resolved.map((r) => r.uri)), helpRequest ? 1 : 0, wave ? 1 : 0, awayUntil || null, conv, context);
   const row = getOutboxRow(id);
   const note = buildReplyNote(base, site, row);
   // Markering op een hulpvraag (shaer-lgo): een gewone directe note die er een
@@ -137,25 +211,25 @@ export async function deliverDirectNote(site, { recipients, text, html, language
   };
   const keys = getOrCreateKeys(site.slug);
   const keyId = `${me}#main-key`;
-  let delivered = 0;
-  // A recipient on this machine takes the loopback (deliverToActor), which
-  // hands the Create to the same inbox handler an HTTP POST would reach: the
-  // note is stored, the mention is stored, and a shaer:away on it is applied,
-  // all by the code that does it for everyone else. A hairpin POST to our own
-  // hostname is not that code path, it is a second one that only appears to be.
-  for (const r of resolved.filter((x) => x.local)) {
-    const res = await deliverTo(site, r.uri, create).catch(() => null);
-    if (res && res.delivered) delivered++;
-  }
-  // Remote: one POST per inbox, so two guardians on the same server share it.
-  for (const inbox of [...new Set(resolved.filter((x) => !x.local).map((r) => r.inbox))]) {
-    let ok = false;
-    try { const st = await deliver(inbox, create, keyId, keys.private_pem); ok = st >= 200 && st < 300; } catch { ok = false; }
-    if (ok) delivered++;
-    else enqueueDelivery(site.slug, inbox, create);
-  }
-  console.log('[AP] direct note', site.slug, '→', resolved.length, 'recipient(s), delivered', delivered);
-  return { id, content, delivered, teapots };
+  return deliverStored(id, onStored, async () => {
+    let delivered = 0;
+    // A recipient on this machine takes the loopback (deliverToActor), which
+    // hands the Create to the same inbox handler an HTTP POST would reach: the
+    // note is stored, the mention is stored, and a shaer:away on it is applied,
+    // all by the code that does it for everyone else. A hairpin POST to our own
+    // hostname is not that code path, it is a second one that only appears to be.
+    for (const r of resolved.filter((x) => x.local)) {
+      const res = await deliverTo(site, r.uri, create).catch(() => null);
+      if (res && res.delivered) delivered++;
+    }
+    // Remote: one POST per inbox, so two guardians on the same server share it.
+    // Langs de volgorde per inbox (shaer-xzab.3), zoals elke bezorging.
+    for (const inbox of [...new Set(resolved.filter((x) => !x.local).map((r) => r.inbox))]) {
+      if ((await deliverNowOrQueue(site.slug, inbox, create, keyId, keys.private_pem)) === 'sent') delivered++;
+    }
+    console.log('[AP] direct note', site.slug, '→', resolved.length, 'recipient(s), delivered', delivered);
+    return { id, content, delivered, teapots };
+  });
 }
 
 export default { wireDelivery, c2sVisibility, deliverDirectNote };

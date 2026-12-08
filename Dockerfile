@@ -1,12 +1,11 @@
 # syntax=docker/dockerfile:1
 # ──────────────────────────────────────────────────────────────────────────
-# Klonkt — self-host image. Multi-stage: compile native deps in a full
-# image, then a slim runtime. ffmpeg is bundled via ffmpeg-static
-# (npm), cwebp comes from the Debian 'webp' package.
+# Klonkt en Klonkt-PAP delen deze image. De compiler blijft in de bouwfase.
+# ffmpeg komt uit ffmpeg-static, cwebp uit het Debian-pakket webp.
 # ──────────────────────────────────────────────────────────────────────────
 
-# ---- builder: fetch native modules (better-sqlite3) + ffmpeg-static ----
-FROM node:20-bookworm AS builder
+ARG NODE_IMAGE=node:24-bookworm-slim
+FROM ${NODE_IMAGE} AS builder
 WORKDIR /app
 # Build tools in case better-sqlite3 must build from source (otherwise prebuilt).
 RUN apt-get update && apt-get install -y --no-install-recommends python3 make g++ \
@@ -16,7 +15,7 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
 
 # ---- runtime: slank image + cwebp ----
-FROM node:20-bookworm-slim AS runtime
+FROM ${NODE_IMAGE} AS runtime
 ENV NODE_ENV=production \
     PORT=3000
 WORKDIR /app
@@ -25,14 +24,14 @@ WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends webp ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 # node_modules (incl. compiled better-sqlite3 + bundled ffmpeg) from builder.
-COPY --from=builder /app/node_modules ./node_modules
+COPY --from=builder --chown=node:node /app/node_modules ./node_modules
 # App source code.
-COPY . .
+COPY --chown=node:node . .
 # Persistent data lives here (DB, media, audio) — mount point for a volume.
-RUN mkdir -p storage/media storage/audio && chown -R node:node /app
+RUN install -d -o node -g node storage storage/media storage/audio
 USER node
 EXPOSE 3000
-# Simple healthcheck via Node's built-in fetch (Node 20).
+# Controleer via HTTP of de server verzoeken kan afhandelen.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
   CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||3000)+'/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 CMD ["node", "src/server.js"]

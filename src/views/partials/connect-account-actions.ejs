@@ -1,0 +1,29 @@
+<% if (canMutate) {
+     const canUnfollow = person.following && person.status !== 'pending' && (locals.dashboard || !person.unreachable);
+     const canRemove = person.follower_id && (locals.dashboard || person.unreachable);
+%>
+  <% if (canUnfollow) { %>
+    <form method="post" action="<%= connectAction('/news/autoboost') %>" class="tl-foll-ab"
+          title="<%= t('tl.autoboost_hint') %>" <%- connectFormAttrs %>>
+      <input type="hidden" name="actor_uri" value="<%= person.actor_uri %>">
+      <label><input type="checkbox" name="auto_boost" value="1" <% if (person.auto_boost) { %>checked<% } %> data-autosubmit> ✨ <%= t('tl.autoboost') %></label>
+    </form>
+  <% } %>
+  <% if (canUnfollow || canRemove) { %>
+    <div class="conn-row-actions conn-account-actions">
+      <% if (canUnfollow) { %>
+        <form method="post" action="<%= connectAction('/news/unfollow') %>" <%- connectFormAttrs %>>
+          <input type="hidden" name="actor_uri" value="<%= person.actor_uri %>">
+          <button type="submit" class="tl-unfollow"><%= t('tl.unfollow') %></button>
+        </form>
+      <% } %>
+      <% if (canRemove) { %>
+        <form method="post" action="<%= connectAction('/followers/' + person.follower_id + '/remove') %>"
+              <% if (locals.dashboard) { %>hx-confirm="<%= t('tl.remove_confirm') %>"<% } else { %>data-confirm="<%= t('tl.remove_confirm') %>"<% } %>
+              <%- connectFormAttrs %>>
+          <button type="submit" class="tl-unfollow"><%= t('tl.remove_follower') %></button>
+        </form>
+      <% } %>
+    </div>
+  <% } %>
+<% } %>

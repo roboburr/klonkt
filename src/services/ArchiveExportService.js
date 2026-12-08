@@ -17,8 +17,9 @@
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
-import db from '../config/database.js';
+import db, { isoSql } from '../config/database.js';
 import { MEDIA_ROOT, resolveAudioPath } from '../config/paths.js';
+import { parseEmojiStory } from './emoji-story.js';
 
 // v2: audio zit er eindelijk echt in. Tot v1 kon dat niet: gehoste audio staat
 // BUITEN MEDIA_ROOT (eigen gated route, zie routes/audio.js), en het archief
@@ -336,7 +337,11 @@ function postObject(post, site, origin, attachments, audioKaart) {
     'shaer:noindex': post.noindex ? true : undefined,
     'shaer:fanOnly': post.fan_only ? true : undefined,
     'shaer:paid': post.paid ? true : undefined,
-    'shaer:paidMinCents': post.paid ? (post.paid_min_cents || undefined) : undefined,
+    // 0 is een prijs, geen 'niets' (shaer-e56n); null blijft weg.
+    'shaer:paidMinCents': post.paid ? (post.paid_min_cents ?? undefined) : undefined,
+    // De bron van een Emoji Story (shaer-4tnc.3). `render` blijft het pad op
+    // deze server; de importer zoekt het op tussen de bijlagen.
+    'shaer:emojiStory': parseEmojiStory(post.emoji_story_json) || undefined,
     'shaer:apVisibility': post.ap_visibility || undefined,
     'shaer:publishAt': toISO(post.publish_at) || undefined,
     'shaer:coverAlt': post.cover_alt || undefined,
@@ -493,7 +498,7 @@ export function buildArchive(slug, opts = {}) {
   // Vaste volgorde: eerst op publicatiedatum, dan op id. Zonder tweede sleutel
   // is de volgorde van twee posts op dezelfde seconde niet bepaald.
   const posts = db.prepare(`SELECT * FROM posts WHERE site_id = ?
-                             ORDER BY COALESCE(published_at, created_at) ASC, id ASC`).all(site.id);
+                             ORDER BY ${isoSql('COALESCE(published_at, created_at)')} ASC, id ASC`).all(site.id);
 
   for (const post of posts) {
     const attachments = [];
@@ -538,7 +543,7 @@ export function buildArchive(slug, opts = {}) {
     let replies = [];
     try {
       replies = db.prepare(`SELECT * FROM ap_interactions WHERE post_id = ? AND kind = 'reply'
-                             ORDER BY COALESCE(published, created_at) ASC, id ASC`).all(post.id);
+                             ORDER BY ${isoSql('COALESCE(published, created_at)')} ASC, id ASC`).all(post.id);
     } catch { /* tabel kan ontbreken op een heel oude database */ }
     if (replies.length) {
       const coll = {
@@ -556,6 +561,9 @@ export function buildArchive(slug, opts = {}) {
           published: toISO(r.published || r.created_at) || undefined,
           'shaer:actorName': r.actor_name || undefined,
           'shaer:actorHandle': r.actor_handle || undefined,
+          // Ging niet mee, en de import maakte alles openbaar: een
+          // vriendenantwoord stond na een verhuizing voor iedereen (shaer-7jkp).
+          'shaer:visibility': r.visibility || undefined,
         })),
       };
       bestanden.set(`replies/${post.id}.json`, Buffer.from(stableJson(coll), 'utf8'));

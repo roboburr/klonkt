@@ -125,52 +125,6 @@ body.on-post[data-grid-cols="4"] .grid-cols-btn[data-cols="4"] {
 /* Feed layout switching is in the v9 style.css (style.css):
    .feed-timeline always rendered, .feed-grid hidden unless on-home + grid-mode. */
 
-/* ─────────────────────────────────────────────────
-   PWA install button (lives in topnav, hidden by default)
-   ───────────────────────────────────────────────── */
-#pwa-install-btn { color: var(--accent); }
-#pwa-install-btn:hover { background: var(--paper-2); }
-
-/* Shared button + form styles (used across pages) */
-.btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-  padding: 0.55rem 1rem;
-  border: 1px solid var(--rule);
-  background: var(--paper-2);
-  color: var(--ink);
-  font-family: var(--font-ui, system-ui), sans-serif;
-  font-size: 0.9rem;
-  font-weight: 500;
-  text-decoration: none;
-  border-radius: 5px;
-  cursor: pointer;
-  transition: background 150ms, border-color 150ms;
-}
-.btn:hover { border-color: var(--accent); }
-.btn-primary { background: var(--accent); color: white; border-color: var(--accent); }
-.btn-primary:hover { opacity: 0.92; border-color: var(--accent); }
-.btn-success { background: #16a34a; color: white; border-color: #16a34a; }
-.btn-danger { background: #dc2626; color: white; border-color: #dc2626; }
-
-.alert { padding: 0.75rem 1rem; border-radius: 5px; margin-bottom: 1rem; }
-.alert-error { background: #fee2e2; color: #991b1b; border: 1px solid #fecaca; }
-.alert-success { background: #d1fae5; color: #065f46; border: 1px solid #a7f3d0; }
-
-.auth-page { max-width: 420px; margin: 3rem auto; padding: 0 1rem; }
-.auth-page h1 { font-family: var(--font-display, serif); text-align: center; margin: 0 0 1.5rem; }
-.auth-form { display: flex; flex-direction: column; gap: 1rem; }
-.auth-form label { display: flex; flex-direction: column; gap: 0.3rem; }
-.auth-form label > span { font-size: 0.85rem; font-weight: 600; color: var(--ink-soft); }
-.auth-form input { padding: 0.6rem 0.75rem; border: 1px solid var(--rule); border-radius: 4px; background: var(--paper); color: var(--ink); font-size: 1rem; }
-.auth-form .btn { justify-content: center; padding: 0.7rem; font-size: 1rem; margin-top: 0.5rem; }
-.auth-link { text-align: center; color: var(--ink-muted); font-size: 0.9rem; margin: 1rem 0 0; }
-.auth-link a { color: var(--accent); }
-.auth-intro { text-align: center; color: var(--ink-muted); font-size: 0.95rem; margin: 0 0 1rem; }
-.auth-divider { display: flex; align-items: center; gap: 0.75rem; margin: 1.25rem 0; color: var(--ink-muted); font-size: 0.85rem; }
-.auth-divider::before, .auth-divider::after { content: ''; flex: 1; height: 1px; background: var(--rule); }
-
 /* HTMX loading indicator */
 .pcms-loading {
   display: none;
@@ -216,6 +170,11 @@ img.emoji { height: 1.3em; width: auto; margin: 0 .05em; vertical-align: -0.2em;
 .tl-content { line-height: 1.55; overflow-wrap: anywhere; }
 .tl-content p { margin: .4rem 0; } .tl-content p:first-child { margin-top: 0; } .tl-content p:last-child { margin-bottom: 0; }
 .tl-content a { color: var(--accent, #06c); }
+.tl-content a.tl-bare-url {
+  display: inline-block; max-width: 100%; overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom;
+}
+.tl-content p:has(> a.tl-bare-url:only-child) { overflow: hidden; }
 .tl-content img { max-width: 100%; height: auto; border-radius: 10px; background: #fff; }
 
 /* FEP-044f embedded quote card (mirror of the Shaer QuoteCard). Also carries
@@ -253,4 +212,21 @@ img.emoji { height: 1.3em; width: auto; margin: 0 .05em; vertical-align: -0.2em;
 .msg-note .tl-quote, .msg-note .tl-media, .msg-note .tl-media-video, .msg-note .tl-media-audio { margin-top: .5rem; }
 .msg-note .tl-media-img:has(img.is-loading) { min-height: 120px; }
 .msg-note .tl-media-video { max-height: 320px; }
+
+.load-more-wrap { display: flex; justify-content: center; margin: 1.5rem 0 2rem; }
+.load-more-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: .45rem;
+  padding: .62rem 1.55rem; min-height: 42px; border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--accent, #c2410c) 42%, var(--rule, rgba(128,128,128,.25)));
+  background: linear-gradient(180deg, color-mix(in srgb, var(--accent, #c2410c) 10%, var(--paper, #fff)), color-mix(in srgb, var(--accent, #c2410c) 4%, var(--paper-2, #f5f5f5)));
+  color: var(--ink, inherit); font-family: var(--font-ui, inherit); font-size: .88rem; font-weight: 650;
+  cursor: pointer; box-shadow: 0 2px 10px color-mix(in srgb, var(--ink, #000) 6%, transparent);
+  transition: transform .15s ease, border-color .15s ease, background .15s ease, color .15s ease, box-shadow .15s ease;
+}
+.load-more-btn:hover {
+  transform: translateY(-1px); border-color: var(--accent, #c2410c); color: var(--accent, #c2410c);
+  background: color-mix(in srgb, var(--accent, #c2410c) 14%, var(--paper, #fff));
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--accent, #c2410c) 18%, transparent);
+}
+.load-more-btn:active { transform: translateY(0) scale(.98); }
 </style>

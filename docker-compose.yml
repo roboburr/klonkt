@@ -12,6 +12,7 @@ services:
   klonkt:
     build: .
     image: klonkt:latest
+    init: true
     restart: unless-stopped
     env_file: .env
     environment:
@@ -24,8 +25,8 @@ services:
     ports:
       # Bind the host port to loopback only — reach the app through your reverse
       # proxy (Caddy/nginx) on this host, not directly from the internet.
-      # Change the left side if 3000 is taken, e.g. "127.0.0.1:3001:3000".
-      - "127.0.0.1:3000:3000"
+      # Stel KLONKT_HOST_PORT in als poort 3000 bezet is.
+      - "127.0.0.1:${KLONKT_HOST_PORT:-3000}:3000"
     volumes:
       # All data (database, uploaded media + audio) is kept here.
       - klonkt-data:/app/storage

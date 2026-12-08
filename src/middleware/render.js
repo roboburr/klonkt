@@ -9,6 +9,8 @@
  *   renderPage(req, res, 'pages/home', { posts, ...data })
  */
 
+import { liveVersion, liveKey, livePage } from '../services/LiveState.js';
+import { buildRevision } from '../services/BuildVersion.js';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -18,10 +20,11 @@ import PermissionsService from '../services/PermissionsService.js';
 import { isViewer } from './auth.js';
 import { getSetting, apEnabled } from '../services/SettingsService.js';
 import { isPremium as isPremiumInstance, premiumEnabled, premiumUnlocked } from '../services/PatreonService.js';
-import { emojiHtml, emojiName, parseQuote } from '../services/NoteRender.js';
-import ActivityPubService from '../services/ActivityPubService.js';
+import { emojiHtml, noteContentHtml, emojiName, parseQuote } from '../services/NoteRender.js';
+import ActivityPubService, { hasUnreadDirectMessages } from '../services/ActivityPubService.js';
 import { imgProxyUrl } from '../services/ThumbnailService.js';
-import { audioEnabled as audioFeatureEnabled } from '../config/features.js';
+import { audioEnabled as audioFeatureEnabled, papEnabled } from '../config/features.js';
+import { papManagementRole } from '../services/PapAccounts.js';
 
 // Add the per-request CSP nonce to every <script> tag that doesn't already have one, so the
 // strict script-src (nonce + 'strict-dynamic') allows them — including scripts in htmx
@@ -57,6 +60,7 @@ export function renderNoteBody(nb, lang) {
       nb,
       t: (key, vars) => i18nT(_l, key, vars),
       emojiHtml,
+      noteContentHtml,
       emojiName,
       noteQuote: parseQuote,
       thumb: (url, w) => (typeof url === 'string' && /^https?:\/\//i.test(url) ? imgProxyUrl(url, w || 480) : url),
@@ -68,16 +72,10 @@ export function renderNoteBody(nb, lang) {
   }
 }
 
-// App version (from package.json) + short commit hash (from .klonkt-version, written by
-// the deploy script) — shown in the footer next to "Klonkt Beta". The hash is updated
-// automatically on every deploy, so the displayed version is never stale.
 let APP_VERSION = '';
 try {
   APP_VERSION = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'package.json'), 'utf8')).version || '';
-  try {
-    const sha = fs.readFileSync(path.join(__dirname, '..', '..', '.klonkt-version'), 'utf8').trim().slice(0, 7);
-    if (sha) APP_VERSION += ' · ' + sha;
-  } catch { /* no .klonkt-version (local dev) */ }
+  if (buildRevision) APP_VERSION += ' · ' + buildRevision.slice(0, 7);
 } catch { /* no version available */ }
 
 // Site timezone (Admin → Settings). Empty = server default (UTC). Applied to
@@ -107,7 +105,7 @@ const parseStamp = (v) => {
   return Number.isNaN(d.getTime()) ? null : d;
 };
 
-const formatDate = (iso) => {
+export const formatDate = (iso) => {
   const d = parseStamp(iso);
   return d ? d.toLocaleDateString('nl-NL', { timeZone: siteTimezone(), day: 'numeric', month: 'long', year: 'numeric' }) : '';
 };
@@ -121,18 +119,28 @@ export const formatDateTime = (iso) => {
 
 export async function renderPage(req, res, viewName, data = {}) {
   // Decide: partial (HTMX) or full?
-  const isPartial = req.headers['hx-request'] === 'true' || req.query.partial === '1';
+  const isPap = papEnabled();
+  const papManagement = isPap && viewName === 'pages/pap-admin';
+  // OVERAL DEZELFDE KOP IN PAP (Barts wens, 6-12, shaer-b8xs). Alleen het
+  // instantiebeheer kreeg de Klonkt-shell met zijn ingelogde menu; elke andere
+  // pagina -- aanmelden, account, wachtwoord -- stond in een kale pap-shell
+  // zonder Klonkt-opmaak. Nu is het overal de kop van het beheer. Wat
+  // specifiek het beheer is (geen site, de beheerscripts) blijft aan
+  // papManagement hangen.
+  const papChrome = isPap;
+  const isPartial = !isPap && (req.headers['hx-request'] === 'true' || req.query.partial === '1');
 
   // Prevent the browser from caching an htmx PARTIAL (only #pcms-main, without <head>/CSS)
   // under the same URL and serving it as a full page on "back" → unstyled HTML.
   // Vary: HX-Request separates partial and full responses in the cache;
   // no-store on the partial forces "back" to always re-fetch the full page.
   // (Vary also applies to intermediate caches / Cloudflare.)
-  res.setHeader('Vary', 'HX-Request');
+  res.setHeader('Vary', 'HX-Request, HX-Target');
   // A full HTML page must always be revalidated so an online visitor gets the
   // fresh site, never a heuristically-cached copy. no-cache (not no-store) still
   // allows bfcache and conditional requests. Partials stay no-store (see above).
-  res.setHeader('Cache-Control', isPartial ? 'no-store' : 'no-cache');
+  const cacheControl = data.privatePage ? 'private, no-store' : (isPartial || data.noStore ? 'no-store' : 'no-cache');
+  res.setHeader('Cache-Control', cacheControl);
 
   // Does this (non-god) user own a site? Determines whether they see an "Admin"
   // entry (artist self-manage). god always sees admin (by role).
@@ -140,8 +148,8 @@ export async function renderPage(req, res, viewName, data = {}) {
   // Refresh avatar + role from the DB so a stale session (e.g. after an
   // avatar change or role switch) heals itself without a new login.
   if (_u && _u.id) {
-    const _fresh = db.prepare('SELECT role, lang FROM users WHERE id = ?').get(_u.id);
-    if (_fresh) _u = { ..._u, role: _fresh.role, lang: _fresh.lang };
+    const _fresh = db.prepare('SELECT role, lang, readonly, pap_moderator, pap_status, pap_suspended_at FROM users WHERE id = ?').get(_u.id);
+    if (_fresh) _u = { ..._u, role: _fresh.role, lang: _fresh.lang, papManagementRole: isPap && papManagementRole(_fresh) };
     // ONE image: a user's avatar everywhere (nav, account, comments) is simply their SITE
     // photo — there is no separate account avatar. Falls back to the initial-letter
     // placeholder when the site has no photo yet.
@@ -151,7 +159,8 @@ export async function renderPage(req, res, viewName, data = {}) {
   const userOwnsSite = !!(_u && _u.role !== 'god' &&
     db.prepare('SELECT 1 FROM sites WHERE owner_id = ? LIMIT 1').get(_u.id));
 
-  const _site = data.site || res.locals.site || null;
+  // Instantiebeheer hoort bij de instantie en heeft geen profiel of HTML van een acteur.
+  const _site = papManagement ? null : (data.site || res.locals.site || null);
   // The site header uses the SITE photo (site.profile_photo) — the one and only image,
   // set in site settings. (No separate account-avatar fallback anymore.)
   const siteOwnerAvatar = null;
@@ -178,7 +187,10 @@ export async function renderPage(req, res, viewName, data = {}) {
   const canSeeBeheer = !!(_u && (_role === 'god' || _role === 'admin' || _role === 'kijker' || userOwnsSite));
   // Who may use the fediverse client (timeline/notifications/blocking) — actual
   // site managers only (these routes are requireSiteManager; viewers are excluded).
-  const canManageFedi = !!(_u && (_role === 'god' || _role === 'admin' || userOwnsSite));
+  const canManageFedi = !isPap && !_isViewer && PermissionsService.canAdminSite(_u, _site);
+  const federationEnabled = apEnabled();
+  const assetVersion = buildRevision?.slice(0, 12) || '';
+  const fediverseCssVersion = assetVersion || '38';
 
   // Interface language: session choice (this session) → logged-in user's own preference
   // (users.lang) → admin-set default (Admin → Settings) → env → browser → nl.
@@ -189,16 +201,23 @@ export async function renderPage(req, res, viewName, data = {}) {
 
   // Common locals
   const locals = {
+    papManagement,
+    papChrome,
     user: _u,
     lang: _lang,
     t: (key, vars) => i18nT(_lang, key, vars),
     langs: LANGS.map((c) => ({ code: c, name: LANG_NAMES[c], active: c === _lang })),
     timezone: getSetting('timezone') || '',
     notifUnread: (canManageFedi && _site) ? ActivityPubService.countUnseenNotifications(_site.slug) : 0,
+    directMessageUnread: canManageFedi && federationEnabled && (!data.fragmentOnly || data.messageBellOob)
+      && hasUnreadDirectMessages(_site.slug),
+    bellNotifications: (canManageFedi && federationEnabled && (!data.fragmentOnly || data.messageBellOob))
+      ? ActivityPubService.getBellNotifications(_site.slug, 8)
+      : [],
     userOwnsSite,
     canSeeBeheer,
     canManageFedi,
-    apEnabled: apEnabled(),
+    apEnabled: federationEnabled,
     // Cirkel = the artists you feature (auto-boost): shown when AP is on and
     // you auto-boost at least one account.
     hasCirkel: !!(_site && apEnabled() && (ActivityPubService.autoBoostCount(_site.slug) > 0 || ActivityPubService.boostedCount(_site.slug) > 0)),
@@ -212,6 +231,9 @@ export async function renderPage(req, res, viewName, data = {}) {
     audioEnabled: audioFeatureEnabled(),
     audioTracks: data.audioTracks || res.locals.audioTracks || [],
     siteUrlBase: res.locals.siteUrlBase || '',
+    // De wardmodus (middleware/ward-profile.js): een bezoeker van een ward-site ziet
+    // alleen het profiel, en de chrome biedt dan niets aan wat toch dicht is.
+    wardProfile: !!res.locals.wardProfile,
     footerNewsletter: getSetting('footer_newsletter') === '1', // newsletter sign-up in footer (premium)
     agendaEnabled: getSetting('agenda_enabled') === '1', // show agenda/events in the pill (premium, opt-in)
     platforms_catalog: PLATFORMS_CATALOG,
@@ -221,6 +243,7 @@ export async function renderPage(req, res, viewName, data = {}) {
     // Render the Shaer-native bits server-side so the web timeline matches the
     // apps: FEP-9098 custom emojis in content/names, and the FEP-044f quote.
     emojiHtml,   // (html, emoji_json) → HTML with :shortcode: as <img>
+    noteContentHtml, // emojiHtml + single-line bare-URL formatting for note bodies
     emojiName,   // (text, emoji_json) → escaped name with :shortcode: as <img>
     noteQuote: parseQuote,   // (quote_json) → the resolved quoted-post object or null
     // Rewrite a local /media/<file> cover to its on-demand downscaled thumbnail
@@ -247,6 +270,9 @@ export async function renderPage(req, res, viewName, data = {}) {
     pageTitle: (data.pageTitleKey ? i18nT(_lang, data.pageTitleKey, data.pageTitleVars) : data.pageTitle)
       || (data.site && data.site.title) || 'Klonkt',
     appVersion: APP_VERSION,
+    assetVersion,
+    fediverseCssVersion,
+    fediverseCssFallback: data.dashboard && isPartial && req.get('X-Klonkt-Fediverse-CSS') !== fediverseCssVersion,
     bodyClass: data.bodyClass || 'on-home',
     // Welke module(s) deze pagina nodig heeft (shaer-bqr). De shell zet ze op
     // body[data-js]; de bootstrap daar importeert ze uit /assets/js/mod/.
@@ -265,7 +291,11 @@ export async function renderPage(req, res, viewName, data = {}) {
   try {
     // Step 1: Render the page view to HTML
     const viewPath = path.join(VIEWS_DIR, viewName + '.ejs');
-    const pageContent = await ejs.renderFile(viewPath, locals, { async: false });
+    const topic = req.method !== 'GET' || data.fragmentOnly || req.query.append === '1' ? '' : (data.liveTopic || livePage(viewName, _site, _u, isPap));
+    const key = liveKey(topic, _site, _u);
+    const marker = topic ? '<button hidden type="button" class="btn live-refresh" data-live-view="' + topic
+      + '" data-version="' + liveVersion(db, key) + '">' + i18nT(_lang, 'live.refresh') + '</button>' : '';
+    const pageContent = marker + await ejs.renderFile(viewPath, locals, { async: false });
 
     if (isPartial) {
       // A "Load more" append (hx-swap=beforeend into a sub-list) is NOT a
@@ -274,7 +304,7 @@ export async function renderPage(req, res, viewName, data = {}) {
       // chrome here (below) rebuilds the header for the DEFAULT bodyClass —
       // which, on a 'on-special' page like Messages, swaps in the full Klonkt
       // header that the page had hidden. So for an append, send content only.
-      if (req.query.append === '1') {
+      if (req.query.append === '1' || data.fragmentOnly) {
         return res.send(injectCspNonce(pageContent, res.locals.cspNonce));
       }
       // HTMX: just send the content. Set HX-Trigger for body class swap.
@@ -290,12 +320,13 @@ export async function renderPage(req, res, viewName, data = {}) {
       const _navAccent = (_site && _site.accent && /^#[0-9a-fA-F]{6}$/.test(_site.accent))
         ? _site.accent : '#e8b04b';
       const _navPalette = (_site && _site.palette) ? _site.palette : 'klonkt';
+      const _navTheme = ['dark', 'light'].includes(_site?.theme_override) ? _site.theme_override : '';
       // Welke modules de nieuwe pagina wil (shaer-bqr). De bootstrap in de shell
       // zet dit op de body en haalt op wat er nieuw bij staat; 'chrome' hoort er
       // altijd bij, want die komt bij elke navigatie opnieuw binnen.
       const _navJs = ('chrome ' + (locals.pageJs || '')).trim();
       const triggerJson = JSON.stringify({
-        pcmsNav: { bodyClass: locals.bodyClass, accent: _navAccent, palette: _navPalette, js: _navJs },
+        pcmsNav: { bodyClass: locals.bodyClass, accent: _navAccent, palette: _navPalette, theme: _navTheme, js: _navJs },
         pcmsPostSwap: data.post ? {
           title: data.post.title,
           slug: data.post.slug,
@@ -321,7 +352,8 @@ export async function renderPage(req, res, viewName, data = {}) {
 
     // Full: wrap content in shell (rendered to a string so we can inject the CSP nonce).
     locals.pageContent = pageContent;
-    const shellHtml = await ejs.renderFile(path.join(VIEWS_DIR, 'shell.ejs'), locals, { async: false });
+    const shell = 'shell.ejs';
+    const shellHtml = await ejs.renderFile(path.join(VIEWS_DIR, shell), locals, { async: false });
     res.send(injectCspNonce(shellHtml, res.locals.cspNonce));
   } catch (err) {
     console.error('[renderPage] Error rendering', viewName, err);

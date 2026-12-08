@@ -152,15 +152,16 @@ follows, and after the next update the site can 500 on pages whose template
 and route no longer match. Repair it once:
 
 ```bash
-sudo systemctl restart klonkt@<slug>                        # load the current code now
-sudo bash /opt/klonkt/scripts/klonkt-refresh-updater.sh     # fix the updater for good
+sudo bash /opt/klonkt/scripts/klonkt-refresh-updater.sh
+sudo klonkt-update
 ```
 
 The migration script does this by itself nowadays.
 
-That pulls the code once into `/opt/klonkt`, reinstalls dependencies only when
-`package-lock.json` changed, and restarts every instance it finds under
-`/var/lib/klonkt`. There is one copy of the code, so no instance can lag behind.
+That updates the shared checkout in `/opt/klonkt` and reconciles dependencies
+with its manifests and Node runtime before restarting the instances under
+`/var/lib/klonkt`. It also repairs dependencies if the code was already updated
+by hand.
 
 Watch one instance while it comes back:
 
@@ -208,8 +209,11 @@ you owe them, and how they leave. See [HOSTING.md](HOSTING.md).
 | `journalctl -u klonkt@<slug> -f` | follow the log |
 | `systemctl restart klonkt@<slug>` | restart one instance |
 | `klonkt-update` | update the code, restart all instances |
+| `/etc/update-motd.d/60-klonkt` | the status shown at login: code, sites' memory and disk, upgrades, Docker leftovers |
+| `bash /opt/klonkt/scripts/klonkt-motd.sh --install` | refresh that status script after it changed in the code |
 | `ls /var/lib/klonkt` | which instances exist |
 | `cd /opt/klonkt && npm run reset-admin -- --instance <slug>` | reset a forgotten admin password |
+| `cd /opt/klonkt && npm run reset-user -- --instance <slug> <username-or-email>` | reset a named instance user's password |
 
 ### Why the password reset needs `--instance`
 

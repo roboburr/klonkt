@@ -1,0 +1,119 @@
+<% if (locals.hub && canMutate && !movedTo) {
+  const _hubStrings = {
+    addBtn: t('tl.hub_add_btn'),
+    onBtn: t('tl.hub_on_btn'),
+    checkingBtn: t('tl.hub_checking_btn'),
+    submitting: t('tl.hub_submitting'),
+    verified: t('tl.hub_verified_artist'),
+    tracksOne: t('tl.hub_tracks_one'),
+    tracksMany: t('tl.hub_tracks_many'),
+    leaving: t('tl.hub_leaving'),
+    leaveBtn: t('tl.hub_leave_btn'),
+    states: {
+      idle: { title: t('tl.hub_state_idle_title'), desc: t('tl.hub_state_idle_desc') },
+      checking: { title: t('tl.hub_state_checking_title'), desc: t('tl.hub_state_checking_desc') },
+      syncing: { title: t('tl.hub_state_syncing_title'), desc: t('tl.hub_state_syncing_desc') },
+      pending_guardian: { title: t('tl.hub_state_guardian_title'), desc: t('tl.hub_state_guardian_desc') },
+      live: { title: t('tl.hub_state_live_title'), desc: t('tl.hub_state_live_desc') },
+    },
+  };
+  const _initState = hub.onHub ? 'syncing' : ((hub.pendingFollow && hub.ward) ? 'pending_guardian' : (hub.checking ? 'checking' : 'idle'));
+  const _initCopy = _hubStrings.states[_initState] || _hubStrings.states.idle;
+%>
+<dialog id="hub-status-dialog" class="hub-status-dialog"
+        aria-labelledby="hub-status-title"
+        data-hub-status-url="<%= moreBase %>/hub/status"
+        data-hub-join-url="<%= moreBase %>/hub/join"
+        data-hub-leave-url="<%= moreBase %>/hub/leave"
+        data-hub-base-url="<%= hubUrl %>"
+        data-hub-strings="<%= JSON.stringify(_hubStrings) %>"
+        data-hub-state="<%= _initState %>">
+  <div class="hub-status-shell">
+    <header class="hub-status-head">
+      <div class="hub-status-brand">
+        <span class="hub-status-logo-wrap">
+          <img src="/assets/img/klonkt-hub.svg?v=2" width="40" height="40" alt="">
+        </span>
+        <div>
+          <h2 id="hub-status-title"><%= t('tl.hub_status_title') %></h2>
+          <% if (hub.handle) { %><span class="hub-status-handle">@<%= hub.handle %></span><% } %>
+        </div>
+      </div>
+      <button type="button" class="hub-status-close" data-hub-status-close aria-label="<%= t('tl.hub_status_close') %>">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </header>
+
+    <div class="hub-status-hero is-<%= _initState %>" data-hub-hero>
+      <div class="hub-status-orb" aria-hidden="true">
+        <span class="hub-status-ring"></span>
+        <span class="hub-status-core">
+          <svg class="hub-ico-spark" width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l2.2 6.2L20.5 10.5l-6.3 2.3L12 19l-2.2-6.2L3.5 10.5l6.3-2.3z"/></svg>
+          <svg class="hub-ico-check" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+          <span class="hub-ico-spinner"></span>
+        </span>
+      </div>
+      <div class="hub-status-copy">
+        <h3 data-hub-hero-title><%= _initCopy.title %></h3>
+        <p data-hub-hero-desc><%= _initCopy.desc %></p>
+        <p class="hub-status-note" data-hub-note hidden></p>
+      </div>
+    </div>
+
+    <ol class="hub-status-steps" data-hub-steps aria-label="Hub status">
+      <li class="hub-step" data-hub-step="1">
+        <span class="hub-step-dot" aria-hidden="true">1</span>
+        <span class="hub-step-label"><%= t('tl.hub_step_1') %></span>
+      </li>
+      <li class="hub-step" data-hub-step="2">
+        <span class="hub-step-dot" aria-hidden="true">2</span>
+        <span class="hub-step-label"><%= t('tl.hub_step_2') %></span>
+      </li>
+      <li class="hub-step" data-hub-step="3">
+        <span class="hub-step-dot" aria-hidden="true">3</span>
+        <span class="hub-step-label"><%= t('tl.hub_step_3') %></span>
+      </li>
+    </ol>
+
+    <div class="hub-status-channel-card" data-hub-channel-card hidden>
+      <div class="hub-status-channel-meta">
+        <strong data-hub-channel-name></strong>
+        <span class="hub-status-verified" data-hub-channel-verified hidden><%- include('hub-verified-badge') %><span><%= t('tl.hub_verified_artist') %></span></span>
+      </div>
+      <span class="hub-media-badge" data-hub-channel-tracks></span>
+    </div>
+
+    <section class="hub-status-settings" data-hub-settings<% if (_initState === 'idle') { %> hidden<% } %> aria-labelledby="hub-settings-heading">
+      <div class="hub-settings-copy">
+        <h4 id="hub-settings-heading"><%= t('tl.hub_settings_title') %></h4>
+        <p><%= t('tl.hub_settings_desc') %></p>
+      </div>
+      <div class="hub-settings-optout">
+        <button type="button" class="btn hub-status-leave-btn" data-hub-leave-open><%= t('tl.hub_leave_btn') %></button>
+        <div class="hub-leave-confirm" data-hub-leave-confirm hidden>
+          <span><%= t('tl.hub_leave_confirm_msg') %></span>
+          <div class="hub-leave-confirm-btns">
+            <button type="button" class="btn" data-hub-leave-cancel><%= t('tl.hub_leave_cancel_btn') %></button>
+            <button type="button" class="btn hub-status-leave-confirm-btn" data-hub-leave-do><%= t('tl.hub_leave_confirm_btn') %></button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <div class="hub-status-actions">
+      <button type="button" class="btn conn-hub-flashy" data-hub-join-btn<% if (_initState !== 'idle') { %> hidden<% } %>>
+        <span><%= t('tl.hub_add_btn') %></span>
+      </button>
+      <button type="button" class="btn btn-primary" data-hub-view-channel hidden>
+        <span><%= t('tl.hub_status_view_channel') %></span>
+      </button>
+      <button type="button" class="btn" data-hub-refresh-btn<% if (_initState === 'idle') { %> hidden<% } %>>
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+        <span><%= t('tl.hub_status_refresh') %></span>
+      </button>
+      <a class="btn hub-status-ext" data-hub-ext-link href="<%= hub.url %>/?add=<%= encodeURIComponent(hub.handle || '') %>" target="_blank" rel="noopener noreferrer"<% if (_initState === 'idle') { %> hidden<% } %>><%= t('tl.hub_status_open_form') %> &rarr;</a>
+      <button type="button" class="btn hub-status-done" data-hub-status-close><%= t('tl.hub_status_close') %></button>
+    </div>
+  </div>
+</dialog>
+<% } %>

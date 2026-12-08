@@ -14,10 +14,13 @@
 import express from 'express';
 import db from '../config/database.js';
 import OAuth from '../services/OAuthService.js';
-import { requireAuth } from '../middleware/auth.js';
+import { requireAuth, safeNext } from '../middleware/auth.js';
 import { renderPage } from '../middleware/render.js';
 import PermissionsService from '../services/PermissionsService.js';
 import { apEnabled } from '../services/SettingsService.js';
+import { papEnabled } from '../config/features.js';
+import { enrollmentEnabled, papSiteSuspended } from '../services/PapAccounts.js';
+import { actorId } from '../services/ap-core.js';
 
 const router = express.Router();
 router.use((req, res, next) => { if (!apEnabled()) return next('router'); next(); });
@@ -25,10 +28,14 @@ router.use((req, res, next) => { if (!apEnabled()) return next('router'); next()
 const baseUrl = (req) => (process.env.PUBLIC_BASE_URL || `${req.protocol}://${req.get('host')}`).replace(/\/+$/, '');
 
 // Sites this user may post as (owner or co-admin). The consent screen lists these.
+function canAuthorizeSite(user, site) {
+  return papEnabled() ? site.owner_id === user.id : PermissionsService.canAdminSite(user, site);
+}
+
 function manageableSites(user) {
   return db.prepare('SELECT id, slug, title, owner_id FROM sites ORDER BY created_at')
     .all()
-    .filter((s) => PermissionsService.canAdminSite(user, s));
+    .filter((s) => canAuthorizeSite(user, s));
 }
 
 // Append query params to a redirect URI WITHOUT re-serializing it: native custom
@@ -77,6 +84,18 @@ function authError(res, redirectUri, state, error, desc) {
   return res.status(400).json({ error, error_description: desc });
 }
 
+// Wat het toestemmingsscherm belooft: alleen wat de scope geeft. Een app die
+// alleen de deur vraagt, krijgt geen regel over posten en volgen te zien.
+export function scopeLines(parts) {
+  const g = new Set();
+  for (const p of parts) for (const x of OAuth.grantsOf(p)) g.add(x);
+  const regels = [];
+  if (g.has('read')) regels.push('oauth.scope_read');
+  if (g.has('write')) regels.push('oauth.scope_write');
+  else if (g.has('write:door')) regels.push('oauth.scope_door');
+  return regels;
+}
+
 // ── RFC 8414: server metadata ────────────────────────────────────────────
 router.get('/.well-known/oauth-authorization-server', (req, res) => {
   const base = baseUrl(req);
@@ -89,7 +108,8 @@ router.get('/.well-known/oauth-authorization-server', (req, res) => {
     grant_types_supported: ['authorization_code'],
     code_challenge_methods_supported: ['S256'],
     token_endpoint_auth_methods_supported: ['none'],
-    scopes_supported: ['c2s'],
+    scopes_supported: OAuth.SCOPES_SUPPORTED,
+    ...(enrollmentEnabled() ? { account_enrollment_endpoint: `${base}/auth/enroll` } : {}),
   });
 });
 
@@ -110,17 +130,43 @@ router.get('/oauth/authorize', requireAuth, (req, res) => {
   if (response_type !== 'code') return authError(res, redirect_uri, state, 'unsupported_response_type');
   if (code_challenge_method !== 'S256' || !code_challenge) return authError(res, redirect_uri, state, 'invalid_request', 'PKCE S256 required');
 
-  const sites = manageableSites(req.session.user);
+  // RFC 6749 §4.1.2.1: een scope die we niet kennen gaat terug als
+  // invalid_scope, vóór het toestemmingsscherm -- niet stil als c2s.
+  const gevraagd = OAuth.parseScope(scope);
+  if (gevraagd.error) return authError(res, redirect_uri, state, gevraagd.error, gevraagd.error_description);
+
+  const returnTo = papEnabled() ? safeNext(req.originalUrl) : null;
+  const expectedActor = papEnabled() ? req.query.expected_actor : undefined;
+  let sites = manageableSites(req.session.user);
+  if (expectedActor !== undefined) {
+    const base = baseUrl(req);
+    const prefix = actorId(base, '');
+    let slug = '';
+    if (typeof expectedActor === 'string' && expectedActor.startsWith(prefix)) {
+      try { slug = decodeURIComponent(expectedActor.slice(prefix.length)); } catch { /* Ongeldige actor-URL. */ }
+    }
+    const known = slug && db.prepare('SELECT 1 FROM sites WHERE slug = ? AND (COALESCE(is_public, 1) = 1 OR owner_id = ?)').get(slug, req.session.user.id);
+    if (!known || !returnTo || expectedActor !== actorId(base, slug) || papSiteSuspended(slug)) {
+      return authError(res, redirect_uri, state, 'invalid_request', 'unknown account');
+    }
+    sites = sites.filter((site) => site.slug === slug);
+    if (!sites.length) return res.redirect('/auth/login?switch=1&next=' + encodeURIComponent(returnTo));
+  }
+  if (papEnabled() && db.prepare('SELECT pap_status FROM users WHERE id = ?').get(req.session.user.id)?.pap_status === 'rejected') {
+    return authError(res, redirect_uri, state, 'access_denied', 'account rejected');
+  }
   if (!sites.length) return authError(res, redirect_uri, state, 'access_denied', 'no manageable sites for this account');
 
   return renderPage(req, res, 'pages/oauth-consent', {
     pageTitleKey: 'oauth.title', bodyClass: 'on-special',
-    client, sites, params: { client_id, redirect_uri, code_challenge, scope: scope || 'c2s', state: state || '' },
+    client, sites, scopeLines: scopeLines(gevraagd.parts), returnTo,
+    mayEnroll: !!returnTo && expectedActor === undefined && enrollmentEnabled(),
+    params: { client_id, redirect_uri, code_challenge, scope: gevraagd.scope, state: state || '', expectedActor },
   });
 });
 
 router.post('/oauth/authorize', requireAuth, (req, res) => {
-  const { client_id, redirect_uri, code_challenge, scope, state, site_slug, decision } = req.body;
+  const { client_id, redirect_uri, code_challenge, scope, state, site_slug, decision, expected_actor } = req.body;
   const client = OAuth.getClient(client_id);
   if (!client || !client.redirect_uris.includes(String(redirect_uri || ''))) {
     return res.status(400).json({ error: 'invalid_request', error_description: 'client/redirect mismatch' });
@@ -128,7 +174,9 @@ router.post('/oauth/authorize', requireAuth, (req, res) => {
   if (decision !== 'allow') return authError(res, redirect_uri, state, 'access_denied');
 
   const site = db.prepare('SELECT id, slug, owner_id FROM sites WHERE slug = ?').get(String(site_slug || ''));
-  if (!site || !PermissionsService.canAdminSite(req.session.user, site)) {
+  if (!site || !canAuthorizeSite(req.session.user, site)
+    || (papEnabled() && expected_actor !== undefined && expected_actor !== actorId(baseUrl(req), site.slug))
+    || (papEnabled() && db.prepare('SELECT pap_status FROM users WHERE id = ?').get(req.session.user.id)?.pap_status === 'rejected')) {
     return authError(res, redirect_uri, state, 'access_denied', 'not allowed to post as this site');
   }
   const out = OAuth.createCode({
@@ -150,6 +198,15 @@ router.post('/oauth/token', (req, res) => {
     redirect_uri: req.body.redirect_uri, code_verifier: req.body.code_verifier,
   });
   if (out.error) return res.status(400).json(out);
+  if (papEnabled()) {
+    const auth = OAuth.verifyBearer('Bearer ' + out.access_token, []);
+    if (!auth) {
+      OAuth.revokeToken(out.access_token);
+      return res.status(400).json({ error: 'invalid_grant' });
+    }
+    out.actor = actorId(baseUrl(req), auth.site.slug);
+    out.account_status = auth.user.pap_status;
+  }
   return res.json(out);
 });
 

@@ -96,11 +96,23 @@ So before you update:
   `stable` is what you want unless you have decided otherwise on purpose.
 - **do it when you are awake.** Not before you leave the house.
 
-`klonkt-update` prints the previous commit and the command to go back. It looks
-like this:
+If code was pulled by hand or an install was interrupted, run `sudo klonkt-update`
+to reconcile the checkout and its installed dependencies. It stages dependencies
+when the manifests or Node runtime change, or when the installed SQLite module
+fails its startup check. The staged install must succeed before the service
+restarts. On an existing server, load this updater once:
+
+```bash
+sudo bash /opt/klonkt/scripts/klonkt-refresh-updater.sh
+sudo klonkt-update
+```
+
+`klonkt-update` prints the previous commit and the commands to restore both its
+code and dependencies. For a standard installation:
 
 ```bash
 runuser -u klonkt -- git -C /opt/klonkt checkout -qf -B stable <previous-sha>
+runuser -u klonkt -- env HOME=/opt/klonkt npm --prefix /opt/klonkt ci --omit=dev
 systemctl restart 'klonkt@*'
 ```
 

@@ -139,6 +139,30 @@ if [ -z "$NO_CADDY" ]; then
     apt-get install -y caddy
   fi
   ok "caddy present"
+
+  # Keep Caddy patched. unattended-upgrades only follows Debian's own archive by
+  # default, so a Caddy from the Cloudsmith repo above would never move on its
+  # own. Add that repo; the package's postinst try-restarts caddy on upgrade.
+  # A Caddy from elsewhere (Debian's own package) is already covered.
+  if [ -f /etc/apt/sources.list.d/caddy-stable.list ]; then
+    apt-get install -y unattended-upgrades >/dev/null
+    cat > /etc/apt/apt.conf.d/51klonkt-caddy-upgrades <<'EOF'
+// Written by Klonkt's install.sh: let unattended-upgrades update Caddy too.
+Unattended-Upgrade::Origins-Pattern { "origin=cloudsmith/caddy/stable"; };
+EOF
+    # Switch the daily run on only if nothing decided yet; an operator's "0" stands.
+    UU=""; eval "$(apt-config shell UU APT::Periodic::Unattended-Upgrade)"
+    if [ -z "$UU" ] && [ ! -e /etc/apt/apt.conf.d/20auto-upgrades ]; then
+      printf '%s\n' 'APT::Periodic::Update-Package-Lists "1";' \
+                    'APT::Periodic::Unattended-Upgrade "1";' > /etc/apt/apt.conf.d/20auto-upgrades
+      UU=1
+    fi
+    if [ -n "$UU" ] && [ "$UU" != 0 ]; then   # a number of days; 0 = off
+      ok "caddy updates itself (unattended-upgrades)"
+    else
+      warn "unattended-upgrades is off on this server: Caddy will NOT update itself (apt-get install --only-upgrade caddy)"
+    fi
+  fi
 fi
 
 log "Service user '${KLONKT_USER}'…"
@@ -311,6 +335,12 @@ KLONKT_DATA_ROOT="$KLONKT_DATA_ROOT" KLONKT_BRANCH="$KLONKT_BRANCH" \
   bash "$KLONKT_DIR/scripts/klonkt-refresh-updater.sh"
 ok "klonkt-update"
 
+log "Login status (MOTD)…"
+# A root-owned copy, not a link: it runs as root at every SSH login.
+KLONKT_DIR="$KLONKT_DIR" KLONKT_DATA_ROOT="$KLONKT_DATA_ROOT" \
+  bash "$KLONKT_DIR/scripts/klonkt-motd.sh" --install >/dev/null
+ok "/etc/update-motd.d/60-klonkt"
+
 echo
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 echo "  Klonkt is running! 🎉"
@@ -331,6 +361,7 @@ fi
 echo "  • First run:       go to /auth/register and create your admin account."
 echo
 echo "  Manage:  systemctl status ${SERVICE} · journalctl -u ${SERVICE} -f · klonkt-update"
+echo "  Status:  shown at every SSH login (sites, versions, upgrades, Docker leftovers)"
 echo "  Lost password: cd ${KLONKT_DIR} && runuser -u ${KLONKT_USER} -- env HOME=${KLONKT_DIR} npm run reset-admin"
 if [ "$LAYOUT" = split ]; then
   echo

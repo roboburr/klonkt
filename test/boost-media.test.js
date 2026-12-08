@@ -63,3 +63,22 @@ test('images-fallback (oude callers zonder note.media) blijft werken', () => {
   assert.equal(m[0].url, 'https://old.test/img.jpg');
   assert.equal(m[0].type, 'image/jpeg');
 });
+
+test('boost van een Audio-object met array-url crasht niet en verschijnt in de Cirkel', () => {
+  AP.setReaction('me', 'https://audio.test/tracks/1', 'boost', true, {
+    note: {
+      object_uri: 'https://audio.test/tracks/1',
+      actor_uri: 'https://audio.test/u/a',
+      actor_name: 'Audio Maker',
+      url: [{ type: 'Link', href: 'https://audio.test/stream/1.mp3', mediaType: 'audio/mpeg' }],
+      content: '<p><strong>Money In The Pool</strong></p>',
+      images: ['https://audio.test/cover.webp'],
+      visibility: 'public',
+    },
+  });
+  const cirkel = AP.getCirkelPosts('me', 20, 0);
+  const hit = cirkel.find((r) => r.id === 'https://audio.test/tracks/1');
+  assert.ok(hit, 'geboostte Hub-audio moet in getCirkelPosts verschijnen');
+  assert.equal(hit.url, 'https://audio.test/tracks/1');
+  assert.equal(hit.boosted, 1);
+});

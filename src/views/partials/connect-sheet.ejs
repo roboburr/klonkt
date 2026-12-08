@@ -1,0 +1,55 @@
+<%
+// Connect bottom sheet — mobile-only (hidden ≥768px).
+// Triggered by tapping [data-connect-sheet-toggle] in bottom-tab.ejs.
+// Hergebruikt .profile-sheet-stijlen zodat alle mobiele sheets gelijk voelen.
+
+if (!user || !locals.canManageFedi || !locals.apEnabled) return;
+
+const _base = (typeof siteUrlBase !== 'undefined' && siteUrlBase) ? siteUrlBase : '';
+const _fediHref = _base + '/news/preview';
+const _hubHref  = _base + '/hub';
+%>
+
+<div class="profile-sheet connect-sheet" id="connect-sheet" aria-hidden="true" role="dialog" aria-label="<%= t('tl.tab_connect') %>">
+  <div class="profile-sheet-backdrop" id="connect-sheet-backdrop"></div>
+  <div class="profile-sheet-panel">
+
+    <div class="profile-sheet-drag-zone" id="connect-sheet-drag-zone">
+      <button type="button" class="profile-sheet-handle" id="connect-sheet-close" aria-label="<%= t('cfeed.close') %>"></button>
+    </div>
+
+    <div class="profile-sheet-header connect-sheet-header">
+      <div class="profile-sheet-meta">
+        <div class="profile-sheet-name"><%= t('tl.tab_connect') %></div>
+      </div>
+    </div>
+
+    <ul class="profile-sheet-menu" role="menu">
+      <li role="none">
+        <a href="<%= _fediHref %>#krant" class="profile-sheet-item" role="menuitem" data-close-sheet data-connect-fedi
+           hx-get="<%= _fediHref %>?partial=1" hx-target="#pcms-main" hx-swap="innerHTML"
+           hx-push-url="<%= _fediHref %>#krant" hx-indicator="#pcms-loading">
+          <img class="psi-icon psi-icon-brand" src="/assets/img/fediverse.svg" width="22" height="22" alt="" aria-hidden="true">
+          <span class="psi-label">
+            <span class="psi-title"><%= t('nav.fediverse') %></span>
+            <span class="psi-sub"><%= t('tl.tab_feed') %> · <%= t('tl.tab_connect') %> · <%= t('msg.title') %></span>
+          </span>
+          <svg class="psi-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+        </a>
+      </li>
+      <li role="none">
+        <a href="<%= _hubHref %>" class="profile-sheet-item" role="menuitem" data-close-sheet data-connect-hub
+           hx-get="<%= _hubHref %>?partial=1" hx-target="#pcms-main" hx-swap="innerHTML"
+           hx-push-url="<%= _hubHref %>" hx-indicator="#pcms-loading">
+          <img class="psi-icon psi-icon-brand" src="/assets/img/klonkt-hub.svg?v=2" width="22" height="22" alt="" aria-hidden="true">
+          <span class="psi-label">
+            <span class="psi-title"><%= t('tl.hub_title') %></span>
+            <span class="psi-sub"><%= t('tl.hub_news') %> · <%= t('tl.hub_player') %></span>
+          </span>
+          <svg class="psi-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+        </a>
+      </li>
+    </ul>
+
+  </div>
+</div>

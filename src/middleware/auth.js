@@ -4,6 +4,7 @@
 
 import db from '../config/database.js';
 import PermissionsService from '../services/PermissionsService.js';
+import { papEnabled } from '../config/features.js';
 
 /**
  * Validate a "next" URL for safe redirect after login.
@@ -15,10 +16,17 @@ import PermissionsService from '../services/PermissionsService.js';
  *  - Must not point back at /auth/* (prevents login → login loop).
  */
 export function safeNext(raw) {
-  if (typeof raw !== 'string' || !raw.length || raw.length > 256) return null;
+  if (typeof raw !== 'string' || !raw.length) return null;
+  const maxLength = papEnabled() && raw.startsWith('/oauth/authorize?') ? 2048 : 256;
+  if (raw.length > maxLength) return null;
   if (raw[0] !== '/' || raw[1] === '/' || raw[1] === '\\') return null;
   if (/^\/auth(\/|$)/i.test(raw)) return null;
   return raw;
+}
+
+export function hasExpectedOAuthActor(next) {
+  return papEnabled() && next.startsWith('/oauth/authorize?')
+    && new URLSearchParams(next.slice('/oauth/authorize?'.length)).has('expected_actor');
 }
 
 function loginRedirect(req, res) {

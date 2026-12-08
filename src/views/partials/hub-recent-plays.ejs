@@ -1,0 +1,31 @@
+<section id="hub-recent-plays" class="hub-recent-plays" aria-labelledby="hub-recent-title" data-hub-recent-url="<%= hubUrl %>/recent">
+  <h2 id="hub-recent-title"><%= t('tl.hub_recent') %></h2>
+  <% const recentItems = hubRecent?.items || []; %>
+  <% if (!recentItems.length) { %>
+    <p class="conn-unreach-lead"><%= t('tl.hub_recent_empty') %></p>
+  <% } else { %>
+    <ul class="hub-recent-list">
+      <% for (const item of recentItems) {
+           const queueAttr = hubQueueJson(item);
+           const badge = typeof hubMediaBadge === 'function' ? hubMediaBadge(item, t) : ''; %>
+        <li class="hub-recent-item" data-hub-post="<%= item.id || '' %>"<% if (queueAttr) { %> data-hub-queue="<%= queueAttr %>"<% } %>>
+          <% if (queueAttr) { %>
+            <button type="button" class="btn hub-recent-play" data-hub-play="0" aria-label="<%= t('tl.hub_play') %>"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4l12 8-12 8z" fill="currentColor"/></svg></button>
+          <% } %>
+          <div class="hub-recent-meta">
+            <span class="hub-recent-title"><%= item.title || item.author.name || 'Audio' %></span>
+            <small class="fd-handle">
+              <%= item.author.name %><% if (item.album) { %> — <%= item.album %><% } else if (item.tracks.length > 1) { %> — <%= t('tl.hub_tracks_many', { n: item.tracks.length }) %><% } %>
+            </small>
+          </div>
+          <% if (badge || item.playCount > 0) { %>
+            <div class="hub-recent-aside">
+              <% if (badge) { %><span class="hub-media-badge"><%= badge %></span><% } %>
+              <% if (item.playCount > 0) { %><span class="hub-recent-count"><%= item.playCount %>&times;</span><% } %>
+            </div>
+          <% } %>
+        </li>
+      <% } %>
+    </ul>
+  <% } %>
+</section>

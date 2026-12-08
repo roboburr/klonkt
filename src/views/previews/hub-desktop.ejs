@@ -1,0 +1,29 @@
+<% const _fediBase = (typeof siteUrlBase !== 'undefined' && siteUrlBase ? siteUrlBase : '') + '/news/preview'; %>
+<nav class="fd-jumps fd-jumps--hub fd-jumps--4" aria-label="<%= t('tl.hub_title') %>">
+  <a href="<%= _fediBase %>?panel=connect" hx-get="<%= _fediBase %>?panel=connect&partial=1" hx-target="#pcms-main" hx-swap="innerHTML" hx-push-url="<%= _fediBase %>?panel=connect" hx-indicator="#pcms-loading"><%= t('tl.tab_connect') %></a>
+  <a href="<%= _fediBase %>" hx-get="<%= _fediBase %>?partial=1" hx-target="#pcms-main" hx-swap="innerHTML" hx-push-url="<%= _fediBase %>" hx-indicator="#pcms-loading"><%= t('tl.tab_feed') %></a>
+  <a href="#hub-feed" id="fd-jump-content" aria-current="location"><%= t('tl.hub_title') %></a>
+  <a href="<%= _fediBase %>?panel=messages" hx-get="<%= _fediBase %>?panel=messages&partial=1" hx-target="#pcms-main" hx-swap="innerHTML" hx-push-url="<%= _fediBase %>?panel=messages" hx-indicator="#pcms-loading"><span><%= t('msg.title') %></span><span class="fd-jump-unread nav-dm-label"><%= t('nav.dm_new') %></span></a>
+</nav>
+<div class="fd-hub-mobile-subtabs" aria-label="<%= t('tl.hub_channels') %>">
+  <a href="#hub-feed" class="fd-hub-subtab" aria-current="location"><%= t('tl.hub_news') %></a>
+  <a href="#hub-channels" class="fd-hub-subtab"><%= t('tl.hub_channels') %></a>
+</div>
+<%# Een open tabblad met een oudere shell heeft de stylesheet nog niet geladen. %>
+<% if (fediverseCssFallback) { %>
+  <link rel="stylesheet" href="/assets/css/fediverse-dashboard.css?v=<%= fediverseCssVersion %>">
+<% } %>
+<div class="fd-layout fd-layout--hub" data-fd-start="hub-feed" data-fd-hub-page>
+  <aside id="hub-channels" class="fd-network" tabindex="0" aria-label="<%= t('tl.hub_channels') %>" data-fd-inactive>
+    <%- include('../partials/hub-channels') %>
+  </aside>
+  <div class="fd-divider" data-fd-divider="left" role="separator" aria-orientation="vertical" aria-label="<%= t('tl.hub_channels') %>" aria-controls="hub-channels hub-feed" tabindex="0"></div>
+  <section id="hub-feed" tabindex="0" aria-label="<%= t('tl.hub_news') %>"><%- include('../partials/dashboard-hub') %></section>
+  <div class="fd-divider" data-fd-divider="right" role="separator" aria-orientation="vertical" aria-label="<%= t('tl.hub_player') %>" aria-controls="hub-feed speler" tabindex="0"></div>
+  <aside id="speler" tabindex="0" aria-labelledby="fd-hub-player-title" data-fd-inactive>
+    <%- include('../partials/hub-player-pane') %>
+  </aside>
+</div>
+<%- include('../partials/fd-lightbox') %>
+<%- include('../partials/hub-status-dialog') %>
+<%- include('../partials/post-reply-dialog') %>

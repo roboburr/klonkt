@@ -17,13 +17,15 @@ import { fileURLToPath } from 'url';
 import http from 'http';
 import db, { initializeDatabase } from './config/database.js';
 import { startScheduler } from './services/Scheduler.js';
+import { attachLiveSocket } from './services/LiveSocket.js';
 import { SqliteSessionStore } from './services/SqliteSessionStore.js';
 import { ensurePrimarySite } from './services/ensurePrimarySite.js';
 import { getThumbnail, getRemoteThumbnail, verifyImg, THUMB_SIZES } from './services/ThumbnailService.js';
 import { resolveSite, loadAudioTracks, loadTheme } from './middleware/site.js';
+import { wardProfileGate } from './middleware/ward-profile.js';
 import { isViewer } from './middleware/auth.js';
 import { renderPage } from './middleware/render.js';
-import { audioEnabled } from './config/features.js';
+import { audioEnabled, papEnabled } from './config/features.js';
 import authRoutes from './routes/auth.js';
 import accountRoutes from './routes/account.js';
 import adminRoutes from './routes/admin.js';
@@ -32,6 +34,9 @@ import adminPlaylistsRoutes from './routes/admin-playlists.js';
 import adminListenersRoutes from './routes/admin-listeners.js';
 import adminSitesRoutes from './routes/admin-sites.js';
 import adminUsersRoutes from './routes/admin-users.js';
+import papAdminRoutes from './routes/pap-admin.js';
+import { papAccountSuspended, papManagementRoleFor } from './services/PapAccounts.js';
+import { papMediaSuspended } from './services/PapStorage.js';
 import adminSettingsRoutes from './routes/admin-settings.js';
 import adminSeoRoutes from './routes/admin-seo.js';
 import audioRoutes from './routes/audio.js';
@@ -68,6 +73,9 @@ import apRoutes from './routes/activitypub.js';
 import owaRoutes, { owaMiddleware } from './routes/openwebauth.js';
 import oauthRoutes from './routes/oauth.js';
 import { apWants, startDeliveryWorker, selfHealTimeline, migrateReactions } from './services/ActivityPubService.js';
+import { migrateHashtagTags } from './services/hashtag-backfill.js';
+import { startDoorWorker } from './services/door-watch.js';
+import { startWakeWatch } from './services/wake.js';
 
 // SESSION_SECRET: use the env var if set. Otherwise auto-generate a strong one
 // and persist it next to the database, so it stays stable across restarts and
@@ -97,6 +105,7 @@ const PORT = process.env.PORT || 3000;
 // directly from the internet (only via the proxy) — see README/install docs.
 const HOST = process.env.HOST || '0.0.0.0';
 const isDev = process.env.NODE_ENV !== 'production';
+const isPap = papEnabled();
 
 const app = express();
 const server = http.createServer(app);
@@ -206,12 +215,19 @@ app.use((req, res, next) => {
 // queries the `sessions` table on construction, so on a fresh install the tables
 // must exist first (otherwise: "no such table: sessions" → crash loop on first boot).
 initializeDatabase();
-startScheduler(); // release planning: publish scheduled posts when publish_at is reached
+if (!isPap) startScheduler(); // release planning: publish scheduled posts when publish_at is reached
 startDeliveryWorker(); // retry failed fediverse deliveries with backoff
+startDoorWorker(); // shaer-3dwr: de deuren in de lucht volgen, en na een herstart navragen
+// Wakker worden na echte afwezigheid (shaer-xzab.4/.5): aankondigen en inhalen.
+// Niet bij een gewone herstart; zie services/wake.js.
+startWakeWatch();
 // Once per REACTIONS_MIGRATION_VERSION bump: reacties naar de tussentabel, onder
 // de canonieke object-URI. Moet VOOR het serveren, want vanaf nu leest de code
 // die tabel -- draait hij niet, dan tonen oude likes als niet-gegeven.
 migrateReactions();
+// Eenmalig (shaer-m5s6): hashtags uit de tekst van bestaande posts ook als tags,
+// zodat ze op de tagpagina staan waar hun hashtag al naartoe linkte.
+migrateHashtagTags();
 selfHealTimeline(); // once per SELFHEAL_VERSION bump: re-sync the fediverse cache (covers/edits) after a drastic update
 
 // Safety net: guarantee that there is always a primary site (solo/hub/circle).
@@ -225,7 +241,7 @@ const sessionMiddleware = session({
   secret: process.env.SESSION_SECRET,
   resave: false,
   saveUninitialized: false,
-  name: 'pcms.sid',
+  name: isPap ? 'pap.sid' : 'pcms.sid',
   cookie: {
     httpOnly: true,
     secure: !isDev,
@@ -234,8 +250,27 @@ const sessionMiddleware = session({
   },
 });
 app.use(sessionMiddleware);
+attachLiveSocket(server, sessionMiddleware, {
+  pap: isPap,
+  papTopic(topic, userId) {
+    if (!userId) return null;
+    if (topic === 'account') return db.prepare('SELECT 1 FROM users WHERE id = ? AND pap_suspended_at IS NULL').get(userId) ? 'account:' + userId : null;
+    const role = papManagementRoleFor(userId);
+    return (topic === 'pap-admin' && role === 'administrator') || (topic === 'pap-mod' && role === 'moderator') ? topic : null;
+  },
+});
+
+if (isPap) app.use((req, res, next) => {
+  if (!req.session.user || !papAccountSuspended(req.session.user.id)) return next();
+  req.session.regenerate(next);
+});
 
 app.use('/assets', express.static(path.join(__dirname, 'assets'), { maxAge: isDev ? 0 : '1y' }));
+
+if (isPap) app.use('/media', (req, res, next) => {
+  if (papMediaSuspended(req.path)) return res.set('Cache-Control', 'no-store').sendStatus(404);
+  next();
+});
 
 // On-demand cover thumbnails: /media/thumb/<w>/<path> → a small lanczos-downscaled WebP
 // (cached on disk), so the browser doesn't jaggily shrink a high-res cover for the grid/
@@ -246,12 +281,13 @@ app.get('/media/thumb/:w/*', async (req, res) => {
   if (!THUMB_SIZES.has(w)) return res.status(400).end();
   let file = null;
   try { file = await getThumbnail(rel, w); } catch { /* fall through to original */ }
+  if (isPap && papMediaSuspended('/' + rel)) return res.set('Cache-Control', 'no-store').sendStatus(404);
   if (!file) {
     // Generation unavailable/failed → serve the original instead of 404'ing.
     return res.redirect(302, '/media/' + rel.split('/').map(encodeURIComponent).join('/'));
   }
   res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
-  res.setHeader('Cache-Control', isDev ? 'no-cache' : 'public, max-age=31536000, immutable');
+  res.setHeader('Cache-Control', isPap || isDev ? 'no-cache' : 'public, max-age=31536000, immutable');
   res.type('webp');
   res.sendFile(file);
 });
@@ -278,15 +314,18 @@ app.use('/media', express.static(process.env.MEDIA_PATH || './storage/media', {
   // Klonkt sites in their CIRCLE. Helmet sets CORP=same-origin by default, which
   // causes the browser to block those images (the file arrives, but the browser
   // refuses to render it). Set cross-origin explicitly for /media.
-  setHeaders: (res) => res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin'),
+  setHeaders: (res) => {
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+    if (isPap) res.setHeader('Cache-Control', 'public, no-cache');
+  },
   // An upload never changes under its name (unique filenames; a new upload is
   // a new name), so say so. Without this the default is max-age=0 and every
   // platform image-loader may re-ask for every image on every screen: Shaer's
   // cards visibly re-loaded what the previous view had just shown. The thumbs
   // and the avatar proxy already declared this; the originals were the one
   // place that forgot.
-  maxAge: isDev ? 0 : '1y',
-  immutable: !isDev,
+  maxAge: isPap || isDev ? 0 : '1y',
+  immutable: !isPap && !isDev,
 }));
 
 // (Removed) TWA / digital-asset-links — only needed for the APK/TWA variant.
@@ -319,43 +358,46 @@ app.use(owaRoutes);
 app.use(owaMiddleware);
 // ActivityPub C2S: OAuth 2.0 (native/web clients). Site-agnostic; the consent
 // screen picks which site the token can post as.
+if (isPap) app.use('/oauth/authorize', checkOrigin);
 app.use(oauthRoutes);
 
-// Themed OG cards (/og/:slug.png) — resolve the site by slug themselves, so they
-// run before resolveSite and need no site context.
-app.use('/og', ogRoutes);
+if (!isPap) {
+  // Themed OG cards (/og/:slug.png) — resolve the site by slug themselves, so they
+  // run before resolveSite and need no site context.
+  app.use('/og', ogRoutes);
 
-app.use(resolveSite);
-app.use(loadAudioTracks);
-app.use(loadTheme);
+  app.use(resolveSite);
+  app.use(loadAudioTracks);
+  app.use(loadTheme);
 
-// ActivityPub content negotiation on the human URLs: an AP request (Accept:
-// application/activity+json) to a profile/post URL is redirected to its /ap/*
-// representation — same URL serves HTML to browsers, AP-JSON to servers (this is
-// how Mastodon resolves a pasted profile/post URL). Gated on apWants() so normal
-// browser requests pay nothing.
-app.use((req, res, next) => {
-  if (req.method !== 'GET' || !apWants(req)) return next();
-  const site = res.locals.site;
-  if (!site || !site.slug) return next();
-  const seg = req.path.replace(/^\/+|\/+$/g, '');
-  if (seg === '') return res.redirect(302, `/ap/users/${encodeURIComponent(site.slug)}`);
-  if (!seg.includes('/')) {
-    try {
-      const post = db.prepare(
-        "SELECT id FROM posts WHERE site_id = ? AND slug = ? AND status = 'published' AND (fan_only IS NULL OR fan_only = 0)"
-      ).get(site.id, seg);
-      if (post) return res.redirect(302, `/ap/notes/${post.id}`);
-    } catch { /* fall through to normal HTML handling */ }
-  }
-  return next();
-});
+  // ActivityPub content negotiation on the human URLs: an AP request (Accept:
+  // application/activity+json) to a profile/post URL is redirected to its /ap/*
+  // representation — same URL serves HTML to browsers, AP-JSON to servers (this is
+  // how Mastodon resolves a pasted profile/post URL). Gated on apWants() so normal
+  // browser requests pay nothing.
+  app.use((req, res, next) => {
+    if (req.method !== 'GET' || !apWants(req)) return next();
+    const site = res.locals.site;
+    if (!site || !site.slug) return next();
+    const seg = req.path.replace(/^\/+|\/+$/g, '');
+    if (seg === '') return res.redirect(302, `/ap/users/${encodeURIComponent(site.slug)}`);
+    if (!seg.includes('/')) {
+      try {
+        const post = db.prepare(
+          "SELECT id FROM posts WHERE site_id = ? AND slug = ? AND status = 'published' AND (fan_only IS NULL OR fan_only = 0)"
+        ).get(site.id, seg);
+        if (post) return res.redirect(302, `/ap/notes/${post.id}`);
+      } catch { /* fall through to normal HTML handling */ }
+    }
+    return next();
+  });
+}
 
 // Lightweight CSRF defense: reject cross-origin state-mutating requests.
 // Same-origin forms + HTMX send a matching Origin; missing Origin is allowed
 // through (non-browser clients). sameSite:'lax' on the session cookie is the
 // second layer. (Does not apply to GET/HEAD/OPTIONS.)
-app.use((req, res, next) => {
+function checkOrigin(req, res, next) {
   if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') return next();
   const origin = req.get('origin');
   if (!origin) return next(); // no Origin → no browser CSRF vector
@@ -369,7 +411,8 @@ app.use((req, res, next) => {
   if (process.env.PUBLIC_BASE_URL) { try { allowedHosts.push(new URL(process.env.PUBLIC_BASE_URL).host); } catch { /* ignore bad config */ } }
   if (!allowedHosts.includes(originHost)) return res.status(403).send('Cross-origin request geweigerd');
   next();
-});
+}
+app.use(checkOrigin);
 
 // Viewer accounts: may view everything (including Admin), change nothing. This is
 // the ONLY write gate — fail-closed, before all route handlers. Every state-mutating
@@ -395,125 +438,138 @@ app.use((req, res, next) => {
   next();
 });
 
+// De wardmodus (30-9): heeft deze Klonkt guardians, dan ziet een bezoeker alleen
+// het profiel. Hier en niet eerder: de federatie, OAuth, /media en /assets hangen
+// hierboven en moeten gewoon blijven werken. Zie middleware/ward-profile.js.
+if (!isPap) app.use(wardProfileGate);
 app.use('/auth', authRoutes);
 app.use('/account', accountRoutes);
-// NB: /notifications is the fediverse notifications page (in postsRoutes). The old
-// user-notifications route was removed — it collided with the fedi route after the
-// /meldingen -> /notifications rename, and the user-notifications system is dead.
-if (audioEnabled()) {
-  app.use('/admin/audio', adminAudioRoutes);
-  app.use('/admin/playlists', adminPlaylistsRoutes);
-  app.use('/admin/listeners', adminListenersRoutes);
-}
-app.use('/admin/media', adminMediaRoutes); // image library + cleanup (works in lite mode too)
-app.use('/admin/migrate', adminMigrateRoutes); // posts + media naar/van een andere Klonkt
-app.use('/admin/sites', adminSitesRoutes);
-app.use('/admin/users', adminUsersRoutes);
-app.use('/admin/settings', adminSettingsRoutes);
-app.use('/admin/seo', adminSeoRoutes);
-app.use('/admin/updates', adminUpdatesRoutes);
-app.use('/admin/patreon', adminPatreonRoutes);
-app.use('/admin/stats', adminStatsRoutes);
-app.use('/admin/paid', adminPaidRoutes);
-app.use('/admin/push', adminPushRoutes);
-app.use('/admin/newsletter', adminNewsletterRoutes);
-app.use('/admin/shows', adminShowsRoutes);
-app.use('/admin/epk', adminEpkRoutes);
-app.use('/admin', adminRoutes);
-if (audioEnabled()) app.use('/audio', audioRoutes);
-app.use('/search', searchRoutes);
-app.use('/tag', tagsRoutes);
-app.use('/type', typesRoutes);
-app.use('/users', usersRoutes);
-// Feed/sitemap routes are mounted at root because they're at well-known paths
-app.use('/', feedRoutes);
-app.use('/', circleRoutes); // /cirkel-feed (solo: next() -> postsRoutes)
-app.use('/', epkRoutes); // /pers perskit (premium; niet-premium: next() -> 404)
-app.use('/', newsletterRoutes); // /nieuwsbrief in/uitschrijven (premium; niet-premium: next())
-if (audioEnabled()) app.use('/', downloadRoutes); // /downloads + /download/:id (audio; lite: uit)
-app.use('/', linkbioRoutes); // /links link-in-bio + klikstats (premium)
-if (audioEnabled()) app.use('/', embedRoutes); // /embed inbedbare audiospeler (audio; lite: uit)
-app.use('/', showsRoutes); // /shows agenda + notify-me (premium)
-app.use('/', changelogRoutes); // /changelog publieke release-/wijzigingen-pagina
-app.use('/', langRoutes); // /lang/:code — interface-taal kiezen (vóór de catch-all)
-app.use('/paid', paidRoutes);   // paid-posts patron/passkey flow (before the /:slug catch-all)
-app.use('/push', pushRoutes);   // web-push subscribe/test (before the /:slug catch-all)
-app.use('/guardian', guardianRoutes);   // the Guardian PWA (FEP-633c): losse guardians, meekijken, follow-gating, wave, invite (was guardian2, v1 verwijderd)
-app.use('/', postsRoutes);
 
-app.get('/manifest.webmanifest', (req, res) => {
-  const site = res.locals.site;
-
-  // PWA scope: confines installed apps to ONE site. If a user is in the
-  // bedrijf1 PWA and clicks a link to /sites/bedrijf2/..., the browser will
-  // open it in a regular tab (out-of-scope) instead of within the PWA.
-  // Same applies to APK packaging — the WebView is locked to this scope.
-  //
-  // For path-mounted sites: scope = /sites/<slug>/
-  // For root/subdomain sites:  scope = /
-  const base = res.locals.siteUrlBase || '';   // '' or '/sites/<slug>'
-  const scope = (base || '') + '/';
-  const startUrl = (base || '') + '/?source=pwa';
-
-  // A stable identity per site so installs don't collide (Chromium uses `id`).
-  // NB: changing the id orphans existing PWA installs (no migration carries an
-  // install across an id change) — anyone who already installed the site as a
-  // PWA will need to reinstall once. Data stays server-side, so nothing is lost.
-  const idBase = site?.slug ? `klonkt-${site.slug}` : 'klonkt';
-
-  res.set('Cache-Control', 'no-cache');
-  res.json({
-    id: idBase,
-    name: site?.title || 'Klonkt',
-    short_name: (site?.title || 'Klonkt').slice(0, 12),
-    description: site?.description || site?.tagline || '',
-    scope,
-    start_url: startUrl,
-    display: 'standalone',
-    display_override: ['standalone', 'minimal-ui'],
-    orientation: 'any',
-    background_color: '#1a1a17',
-    theme_color: site?.accent || '#e8b04b',
-    lang: site?.language || 'nl',
-    icons: [
-      { src: '/favicon.svg', sizes: 'any', type: 'image/svg+xml' },
-      { src: '/favicon.ico', sizes: '64x64', type: 'image/x-icon' },
-    ],
-    // Hint to capable browsers: capture all in-scope links inside the PWA
-    capture_links: 'existing-client-navigate',
+if (isPap) {
+  app.use('/admin', papAdminRoutes);
+  app.use(langRoutes);
+  app.get('/', (req, res) => {
+    const user = req.session.user;
+    res.redirect(!user ? '/auth/login' : papManagementRoleFor(user.id) ? '/admin' : '/account');
   });
-});
+} else {
+  // NB: /notifications is the fediverse notifications page (in postsRoutes). The old
+  // user-notifications route was removed — it collided with the fedi route after the
+  // /meldingen -> /notifications rename, and the user-notifications system is dead.
+  if (audioEnabled()) {
+    app.use('/admin/audio', adminAudioRoutes);
+    app.use('/admin/playlists', adminPlaylistsRoutes);
+    app.use('/admin/listeners', adminListenersRoutes);
+  }
+  app.use('/admin/media', adminMediaRoutes); // image library + cleanup (works in lite mode too)
+  app.use('/admin/migrate', adminMigrateRoutes); // posts + media naar/van een andere Klonkt
+  app.use('/admin/sites', adminSitesRoutes);
+  app.use('/admin/users', adminUsersRoutes);
+  app.use('/admin/settings', adminSettingsRoutes);
+  app.use('/admin/seo', adminSeoRoutes);
+  app.use('/admin/updates', adminUpdatesRoutes);
+  app.use('/admin/patreon', adminPatreonRoutes);
+  app.use('/admin/stats', adminStatsRoutes);
+  app.use('/admin/paid', adminPaidRoutes);
+  app.use('/admin/push', adminPushRoutes);
+  app.use('/admin/newsletter', adminNewsletterRoutes);
+  app.use('/admin/shows', adminShowsRoutes);
+  app.use('/admin/epk', adminEpkRoutes);
+  app.use('/admin', adminRoutes);
+  if (audioEnabled()) app.use('/audio', audioRoutes);
+  app.use('/search', searchRoutes);
+  app.use('/tag', tagsRoutes);
+  app.use('/type', typesRoutes);
+  app.use('/users', usersRoutes);
+  // Feed/sitemap routes are mounted at root because they're at well-known paths
+  app.use('/', feedRoutes);
+  app.use('/', circleRoutes); // /cirkel-feed (solo: next() -> postsRoutes)
+  app.use('/', epkRoutes); // /pers perskit (premium; niet-premium: next() -> 404)
+  app.use('/', newsletterRoutes); // /nieuwsbrief in/uitschrijven (premium; niet-premium: next())
+  if (audioEnabled()) app.use('/', downloadRoutes); // /downloads + /download/:id (audio; lite: uit)
+  app.use('/', linkbioRoutes); // /links link-in-bio + klikstats (premium)
+  if (audioEnabled()) app.use('/', embedRoutes); // /embed inbedbare audiospeler (audio; lite: uit)
+  app.use('/', showsRoutes); // /shows agenda + notify-me (premium)
+  app.use('/', changelogRoutes); // /changelog publieke release-/wijzigingen-pagina
+  app.use('/', langRoutes); // /lang/:code — interface-taal kiezen (vóór de catch-all)
+  app.use('/paid', paidRoutes);   // paid-posts patron/passkey flow (before the /:slug catch-all)
+  app.use('/push', pushRoutes);   // web-push subscribe/test (before the /:slug catch-all)
+  app.use('/guardian', guardianRoutes);   // the Guardian PWA (FEP-633c): losse guardians, meekijken, follow-gating, wave, invite (was guardian2, v1 verwijderd)
+  app.use('/', postsRoutes);
 
-// Favicon — served as SVG so it picks up the site's accent color dynamically.
-// Browsers also request /favicon.ico by convention; we serve the same SVG
-// content there with a forgiving content-type since modern browsers accept it.
-function _renderFavicon(res, accent) {
-  const safeAccent = /^#[0-9a-fA-F]{3,8}$/.test(accent) ? accent : '#e8b04b';
-  // Site mark: rounded square in the site accent + bold white 'K' (Klonkt)
-  const svg = `<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="14" fill="${safeAccent}"/>
-  <text x="50%" y="50%" dy="0.35em" text-anchor="middle"
-        font-family="Arial, Helvetica, sans-serif"
-        font-size="42" font-weight="800" fill="#fff">K</text>
-</svg>`;
-  res.set('Content-Type', 'image/svg+xml');
-  res.set('Cache-Control', 'public, max-age=86400');
-  res.send(svg);
-}
+  app.get('/manifest.webmanifest', (req, res) => {
+    const site = res.locals.site;
 
-app.get('/favicon.svg', (req, res) => {
-  _renderFavicon(res, res.locals.site?.accent);
-});
-app.get('/favicon.ico', (req, res) => {
-  // Browsers requesting .ico will accept SVG content; chrome/firefox both fine.
-  // Keeping the route prevents 404 spam in the console.
-  _renderFavicon(res, res.locals.site?.accent);
-});
+    // PWA scope: confines installed apps to ONE site. If a user is in the
+    // bedrijf1 PWA and clicks a link to /sites/bedrijf2/..., the browser will
+    // open it in a regular tab (out-of-scope) instead of within the PWA.
+    // Same applies to APK packaging — the WebView is locked to this scope.
+    //
+    // For path-mounted sites: scope = /sites/<slug>/
+    // For root/subdomain sites:  scope = /
+    const base = res.locals.siteUrlBase || '';   // '' or '/sites/<slug>'
+    const scope = (base || '') + '/';
+    const startUrl = (base || '') + '/?source=pwa';
 
-app.get('/sw.js', (req, res) => {
-  res.set('Content-Type', 'application/javascript');
-  res.set('Cache-Control', 'no-cache');
+    // A stable identity per site so installs don't collide (Chromium uses `id`).
+    // NB: changing the id orphans existing PWA installs (no migration carries an
+    // install across an id change) — anyone who already installed the site as a
+    // PWA will need to reinstall once. Data stays server-side, so nothing is lost.
+    const idBase = site?.slug ? `klonkt-${site.slug}` : 'klonkt';
+
+    res.set('Cache-Control', 'no-cache');
+    res.json({
+      id: idBase,
+      name: site?.title || 'Klonkt',
+      short_name: (site?.title || 'Klonkt').slice(0, 12),
+      description: site?.description || site?.tagline || '',
+      scope,
+      start_url: startUrl,
+      display: 'standalone',
+      display_override: ['standalone', 'minimal-ui'],
+      orientation: 'any',
+      background_color: '#1a1a17',
+      theme_color: site?.accent || '#e8b04b',
+      lang: site?.language || 'nl',
+      icons: [
+        { src: '/favicon.svg', sizes: 'any', type: 'image/svg+xml' },
+        { src: '/favicon.ico', sizes: '64x64', type: 'image/x-icon' },
+      ],
+      // Hint to capable browsers: capture all in-scope links inside the PWA
+      capture_links: 'existing-client-navigate',
+    });
+  });
+
+  // Favicon — served as SVG so it picks up the site's accent color dynamically.
+  // Browsers also request /favicon.ico by convention; we serve the same SVG
+  // content there with a forgiving content-type since modern browsers accept it.
+  function _renderFavicon(res, accent) {
+    const safeAccent = /^#[0-9a-fA-F]{3,8}$/.test(accent) ? accent : '#e8b04b';
+    // Site mark: rounded square in the site accent + bold white 'K' (Klonkt)
+    const svg = `<?xml version="1.0" encoding="UTF-8"?>
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+    <rect width="64" height="64" rx="14" fill="${safeAccent}"/>
+    <text x="50%" y="50%" dy="0.35em" text-anchor="middle"
+          font-family="Arial, Helvetica, sans-serif"
+          font-size="42" font-weight="800" fill="#fff">K</text>
+  </svg>`;
+    res.set('Content-Type', 'image/svg+xml');
+    res.set('Cache-Control', 'public, max-age=86400');
+    res.send(svg);
+  }
+
+  app.get('/favicon.svg', (req, res) => {
+    _renderFavicon(res, res.locals.site?.accent);
+  });
+  app.get('/favicon.ico', (req, res) => {
+    // Browsers requesting .ico will accept SVG content; chrome/firefox both fine.
+    // Keeping the route prevents 404 spam in the console.
+    _renderFavicon(res, res.locals.site?.accent);
+  });
+
+  app.get('/sw.js', (req, res) => {
+    res.set('Content-Type', 'application/javascript');
+    res.set('Cache-Control', 'no-cache');
   res.send(`
 const CACHE_VERSION = 'pcms-v19-' + new Date().toISOString().split('T')[0];
 self.addEventListener('install', e => {
@@ -593,7 +649,8 @@ self.addEventListener('notificationclick', e => {
   }));
 });
   `);
-});
+  });
+}
 
 process.on('unhandledRejection', (reason) => {
   console.error('⚠️  Unhandled Rejection:', reason);
@@ -623,15 +680,19 @@ app.use((req, res) => {
 server.listen(PORT, HOST, () => {
   const baseUrl = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
   console.log('');
-  console.log('🪶 Klonkt');
+  console.log(isPap ? '🪶 Klonkt-PAP' : '🪶 Klonkt');
   console.log(`   ${baseUrl || `http://localhost:${PORT}`}`);
   if (baseUrl) console.log(`   (bound to ${HOST}:${PORT})`);
   console.log('');
   console.log(`   ✓ Security: Helmet, CSP, secure sessions`);
   console.log(`   ✓ Privacy:  Self-hosted fonts, no third-party requests`);
-  console.log(`   ✓ Layout:   v9 editorial feel (top nav, profile header)`);
-  console.log(`   ✓ Auth:     wachtwoord (beheer) + Google (luisteraars) / logout`);
-  console.log(`   ✓ Posts:    create / edit / view / archive`);
+  if (isPap) {
+    console.log('   ✓ ActivityPub, OAuth, accountbeheer en moderatie');
+  } else {
+    console.log(`   ✓ Layout:   v9 editorial feel (top nav, profile header)`);
+    console.log(`   ✓ Auth:     wachtwoord (beheer) + Google (luisteraars) / logout`);
+    console.log(`   ✓ Posts:    create / edit / view / archive`);
+  }
   console.log('');
   console.log(`   Mode: ${isDev ? 'development' : 'PRODUCTION'}`);
   console.log('');

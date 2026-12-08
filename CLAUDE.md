@@ -2,6 +2,34 @@
 
 This file provides instructions and context for AI coding agents working on this project.
 
+> **The beads database in this repository is retired. Do not write to it, and
+> do not read it either: it is no longer the truth about anything.**
+>
+> Klonkt's issues live in `~/work/shaer-frontend/.beads` (Dolt database
+> `shaer`). All 34 of them are there, keeping their original `prutfolio-src-*`
+> ids, so `bd show prutfolio-src-7cz` works from that repository and means the
+> issue it always did.
+>
+> Create, update and close Klonkt issues from `~/work/shaer-frontend`. The `bd`
+> commands below apply there, not here.
+>
+> Why: this repository has no `core.hooksPath`, so the beads hooks in
+> `.beads/hooks/` never ran. The Dolt database is gitignored and the one tracked
+> artefact, `.beads/issues.jsonl`, is only refreshed by those hooks — it had
+> drifted four days and two issues behind before anyone noticed. shaer-frontend
+> has the hooks wired, so its export stays current.
+>
+> **That drift bit once more.** The move of 2026-08-23 carried the 32 issues in
+> the stale JSONL, not the 34 in the database beside it, so `prutfolio-src-uj9`
+> (open) and `prutfolio-src-ap6` (closed) stayed behind where nobody would look
+> for them. Folded in on 2026-08-26; the count above is the whole set. The
+> mirror image is also true and explains the arithmetic: `prutfolio-src-086` and
+> `prutfolio-src-da7` live only in that JSONL and never existed in this
+> database.
+>
+> The local database is left in place as a historical artefact only. Nothing
+> enforces any of this: a `bd create` run here will succeed and be lost.
+
 <!-- BEGIN BEADS INTEGRATION v:1 profile:minimal hash:7510c1e2 -->
 ## Beads Issue Tracker
 

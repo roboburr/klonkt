@@ -1,22 +1,24 @@
 <%
-// Top nav — RESPONSIVE.
-//
-// Mobile (<768px):
-//   - Brand centered, small theme-toggle right.
-//   - All other actions live in the bottom-tab nav.
-//   - Sticky top, blur background, safe-area-top respected.
-//
-// Desktop (≥768px):
-//   - Full v9 masthead: brand left, action row right
-//     (Archief / Search / Install / Theme / User-menu).
-//   - bottom-tab is hidden via CSS, so all nav must live here.
+// Op mobiel neemt de tabbalk de hoofdnavigatie over.
+// Op desktop staan de acties naast het merk of de teruglink.
 
 const _siteUrlBase = (typeof siteUrlBase !== 'undefined' && siteUrlBase) ? siteUrlBase : '';
+// De PAP-kop op elke PAP-pagina (shaer-b8xs), niet alleen in het beheer.
+const _papManagement = !!(locals.papChrome || locals.papManagement);
 const _isAdmin     = typeof bodyClass !== 'undefined' && bodyClass.indexOf('on-admin') >= 0;
 // Fediverse pages (on-special) get the same top-nav "back to site" treatment as admin.
 const _isSpecial   = typeof bodyClass !== 'undefined' && bodyClass.indexOf('on-special') >= 0;
-const _hasSearch   = !site || site.show_search === undefined || site.show_search;
-const _canPost     = user && (typeof canMutate === 'undefined' || canMutate)
+const _dashboard   = !!locals.dashboard;
+const _fedi        = user && locals.canManageFedi && apEnabled;
+const _fediUrl     = _siteUrlBase + '/news/preview';
+const _hubUrl      = _siteUrlBase + '/hub';
+const _connectUrl  = _fediUrl + '?panel=connect';
+const _isHubPage   = typeof bodyClass !== 'undefined' && bodyClass.indexOf('on-klonkt-hub') >= 0;
+const _isFediPage  = typeof bodyClass !== 'undefined' && bodyClass.indexOf('on-fedi-desktop') >= 0 && !_isHubPage;
+// In de wardmodus is zoeken dicht voor een bezoeker: geen knop naar een deur op slot.
+const _hasSearch   = !_papManagement && (!site || site.show_search === undefined || site.show_search)
+                     && !(typeof wardProfile !== 'undefined' && wardProfile);
+const _canPost     = !_papManagement && user && (typeof canMutate === 'undefined' || canMutate)
                      && permissions && permissions.canCreatePost && permissions.canCreatePost(user, site);
 %>
 
@@ -25,28 +27,20 @@ const _canPost     = user && (typeof canMutate === 'undefined' || canMutate)
 
     <!-- Brand block (always visible) -->
     <div class="masthead-brand">
-      <% if (_isAdmin || _isSpecial) { %>
+      <% if (_papManagement) { %>
+        <a class="site-title" href="<%= locals.papManagement ? '/admin' : '/' %>">Klonkt-PAP</a>
+      <% } else if (_isAdmin || _isSpecial) { %>
         <a href="<%= _siteUrlBase %>/" class="nav-link nav-link-admin"><%= t('nav.back_to_site') %></a>
       <% } else { %>
         <a class="site-title" href="/">Klonkt</a>
       <% } %>
     </div>
 
-    <!-- Mobile: theme toggle ONLY for logged-out users.
-         Logged-in users get the toggle inside the profile sheet
-         (bottom-tab → Profiel → Thema). All other actions in bottom-tab. -->
-    <% if (!user) { %>
-    <div class="top-nav-mobile">
-      <button type="button" class="nav-btn" id="theme-toggle-mobile" aria-label="Thema wisselen" title="Thema wisselen">
-        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
-      </button>
-    </div>
-    <% } %>
-
     <!-- Desktop-only: full action row -->
     <nav class="top-nav top-nav-desktop" aria-label="Hoofdnavigatie">
 
-      <% if (!_isAdmin && !_isSpecial) { %>
+      <%# Niet in de wardmodus: daar is het archief dicht voor een bezoeker. %>
+      <% if (!_papManagement && !_isAdmin && !_isSpecial && !(typeof wardProfile !== 'undefined' && wardProfile)) { %>
         <a class="nav-link" href="<%= _siteUrlBase %>/archive"
            hx-get="<%= _siteUrlBase %>/archive?partial=1" hx-target="#pcms-main"
            hx-swap="innerHTML" hx-push-url="<%= _siteUrlBase %>/archive"
@@ -62,13 +56,11 @@ const _canPost     = user && (typeof canMutate === 'undefined' || canMutate)
         </button>
       <% } %>
 
-      <button type="button" class="nav-btn" id="pwa-install-btn" hidden aria-label="App installeren" title="App installeren">
-        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-      </button>
-
-      <button type="button" class="nav-btn" id="theme-toggle" aria-label="Thema wisselen" title="Thema wisselen">
-        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
-      </button>
+      <% if (_papManagement) { %>
+        <button type="button" class="nav-btn" id="theme-toggle" aria-label="Thema wisselen" title="Thema wisselen">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
+        </button>
+      <% } %>
 
       <% if (typeof langs !== 'undefined' && langs && langs.length > 1) {
            var _curLang = (langs.find(function(l){ return l.active; }) || { code: 'nl' }).code;
@@ -88,11 +80,17 @@ const _canPost     = user && (typeof canMutate === 'undefined' || canMutate)
         </details>
       <% } %>
 
-      <% if (user && typeof canManageFedi !== 'undefined' && canManageFedi && apEnabled) { %>
-        <a class="nav-btn nav-notif" href="/notifications" aria-label="<%= t('notif.title') %>" title="<%= t('notif.title') %>"
-           hx-get="/notifications?partial=1" hx-target="#pcms-main" hx-swap="innerHTML" hx-push-url="/notifications" hx-indicator="#pcms-loading">
-          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
-          <% if (typeof notifUnread !== 'undefined' && notifUnread > 0) { %><span class="notif-badge"><%= notifUnread > 9 ? '9+' : notifUnread %></span><% } %>
+      <% if (_fedi) { %>
+        <%- include('./direct-message-bell', { messageBellOob: false }) %>
+        <a class="nav-btn<%= _isFediPage ? ' is-active' : '' %>" href="<%= _isFediPage ? '#krant' : _fediUrl %>"
+           aria-label="<%= t('nav.fediverse') %>" title="<%= t('nav.fediverse') %>"
+           <% if (_isFediPage) { %>aria-current="page"<% } else { %>hx-get="<%= _fediUrl %>?partial=1" hx-target="#pcms-main" hx-swap="innerHTML" hx-push-url="<%= _fediUrl %>" hx-indicator="#pcms-loading"<% } %>>
+          <img src="/assets/img/fediverse.svg" width="22" height="22" alt="">
+        </a>
+        <a class="nav-btn<%= _isHubPage ? ' is-active' : '' %>" href="<%= _isHubPage ? '#hub-feed' : _hubUrl %>"
+           aria-label="<%= t('tl.hub_title') %>" title="<%= t('tl.hub_title') %>"
+           <% if (_isHubPage) { %>aria-current="page"<% } else { %>hx-get="<%= _hubUrl %>?partial=1" hx-target="#pcms-main" hx-swap="innerHTML" hx-push-url="<%= _hubUrl %>" hx-indicator="#pcms-loading"<% } %>>
+          <img src="/assets/img/klonkt-hub.svg?v=2" width="22" height="22" alt="">
         </a>
       <% } %>
 
@@ -114,7 +112,9 @@ const _canPost     = user && (typeof canMutate === 'undefined' || canMutate)
               <% } %>
               <div class="udh-meta">
                 <span class="udh-name"><%= user.username %></span>
-                <% if (user.role === 'god') { %>
+                <% if (_papManagement) { %>
+                  <span class="udh-role"><%= user.papManagementRole %></span>
+                <% } else if (user.role === 'god') { %>
                   <span class="udh-role">God</span>
                 <% } else if (user.role === 'admin' || user.role === 'moderator') { %>
                   <span class="udh-role"><%= user.role.charAt(0).toUpperCase() + user.role.slice(1) %></span>
@@ -128,7 +128,21 @@ const _canPost     = user && (typeof canMutate === 'undefined' || canMutate)
                 <svg class="udi-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
                 <span><%= t('nav.account') %></span>
               </a>
-              <% if (typeof canSeeBeheer !== 'undefined' && canSeeBeheer) { %>
+              <%# Terug naar het beheer vanaf elke PAP-pagina (shaer-b8xs); de kale
+                  pap-shell had deze twee in zijn kop. Engels, zoals de rest van
+                  het PAP-beheer. %>
+              <% if (_papManagement && user.papManagementRole === 'administrator') { %>
+                <a href="/admin" role="menuitem" class="udi">
+                  <svg class="udi-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3h7v7H3z"/><path d="M14 3h7v7h-7z"/><path d="M14 14h7v7h-7z"/><path d="M3 14h7v7H3z"/></svg>
+                  <span>Instance management</span>
+                </a>
+              <% } else if (_papManagement && user.papManagementRole === 'moderator') { %>
+                <a href="/admin/reports" role="menuitem" class="udi">
+                  <svg class="udi-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg>
+                  <span>Moderation</span>
+                </a>
+              <% } %>
+              <% if (!_papManagement && typeof canSeeBeheer !== 'undefined' && canSeeBeheer) { %>
                 <a href="/admin" role="menuitem" class="udi"
                    hx-get="/admin?partial=1" hx-target="#pcms-main" hx-swap="innerHTML"
                    hx-push-url="/admin" hx-indicator="#pcms-loading">
@@ -144,12 +158,12 @@ const _canPost     = user && (typeof canMutate === 'undefined' || canMutate)
                   <span><%= t('nav.new_post') %></span>
                 </a>
               <% } %>
-              <% if (typeof canManageFedi !== 'undefined' && canManageFedi && apEnabled) { %>
-                <a href="/news" role="menuitem" class="udi"
-                   hx-get="/news?partial=1" hx-target="#pcms-main" hx-swap="innerHTML"
-                   hx-push-url="/news" hx-indicator="#pcms-loading">
-                  <svg class="udi-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
-                  <span><%= t('nav.fediverse') %></span>
+              <% if (_fedi) { %>
+                <a href="<%= _connectUrl %>" role="menuitem" class="udi"
+                   hx-get="<%= _connectUrl %>&partial=1" hx-target="#pcms-main" hx-swap="innerHTML"
+                   hx-push-url="<%= _connectUrl %>" hx-indicator="#pcms-loading">
+                  <svg class="udi-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2m20 0v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/><circle cx="9" cy="7" r="4"/></svg>
+                  <span><%= t('tl.tab_connect') %></span>
                 </a>
               <% } %>
             </div>
@@ -174,24 +188,12 @@ const _canPost     = user && (typeof canMutate === 'undefined' || canMutate)
   </div>
 </header>
 
-<!-- Search overlay (shared by mobile bottom-tab + desktop top-nav) -->
-<%# De teksten staan op het element dat ze gebruikt, niet in het script: een
-    module is een statisch bestand en kan geen vertaling interpoleren. %>
-<div id="search-overlay" class="search-overlay" hidden data-suggest="<%= _siteUrlBase %>/search/suggest" data-action="<%= _siteUrlBase %>/search"
-     data-i18n="<%= JSON.stringify({ posts: t('search.section_posts'), tracks: t('search.section_tracks'), events: t('search.section_events'), pages: t('search.section_pages'), all: t('search.suggest_all'), none: t('search.suggest_empty') }) %>">
-  <div class="container">
-    <form class="search-overlay-form" method="get" action="<%= _siteUrlBase %>/search">
-      <input type="search" name="q" placeholder="<%= t('search.placeholder') %>" autocomplete="off">
-      <button type="submit" class="nav-btn" aria-label="<%= t('search.button') %>">
-        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-      </button>
-      <button type="button" class="nav-btn" id="search-close" aria-label="<%= t('imed.cancel') %>">
-        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-      </button>
-    </form>
-    <div id="search-suggest" class="search-suggest" data-lenis-prevent></div>
-  </div>
-</div>
+<!-- Het zoeken (gedeeld door de tabbalk op mobiel en de topnav op desktop) -->
+<%# Balk + vak, dezelfde partial als de pagina /search: zie search-surface.ejs. %>
+<% if (!_papManagement) { %>
+<%- include('./search-surface', { mode: 'overlay', t: t, siteUrlBase: _siteUrlBase }) %>
+<%- include('./search-styles') %>
+<% } %>
 
 <%# Het script van de topnav staat in assets/js/mod/chrome.js (shaer-bqr). %>
 
@@ -202,13 +204,113 @@ const _canPost     = user && (typeof canMutate === 'undefined' || canMutate)
    Desktop (≥768px): full v9 layout — brand left, action row right.
    ============================================================ */
 
+.masthead {
+  position: relative;
+  background: transparent;
+  border-bottom: 1px solid color-mix(in srgb, var(--rule) 85%, transparent);
+}
+.masthead::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--paper) 88%, transparent);
+  backdrop-filter: blur(14px) saturate(140%);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+}
 .masthead-inner {
   /* Override v9's flex-end → space-between so brand is on the left */
   justify-content: space-between !important;
+  align-items: center;
   gap: 1rem;
+  min-height: 54px;
 }
-.masthead-brand .site-title,
-.masthead-brand .nav-link-admin {
+.top-nav-desktop {
+  display: inline-flex;
+  align-items: center;
+  gap: .4rem;
+}
+.top-nav-desktop .nav-btn,
+.top-nav-desktop .nav-link,
+.top-nav-desktop .lang-toggle,
+.top-nav-desktop .nav-bell-toggle,
+.top-nav-desktop .user-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 38px;
+  min-height: 38px;
+  box-sizing: border-box;
+  border-radius: 11px;
+  border: 1px solid color-mix(in srgb, var(--rule) 85%, transparent);
+  background: color-mix(in srgb, var(--paper-2) 65%, transparent);
+  color: var(--ink);
+  text-decoration: none;
+  font-family: var(--font-ui);
+  font-size: .84rem;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  transition: background .15s ease, border-color .15s ease, color .15s ease, transform .12s ease, box-shadow .15s ease;
+}
+.top-nav-desktop .nav-btn:not(.lang-toggle),
+.top-nav-desktop .nav-bell-toggle,
+.top-nav-desktop .user-toggle {
+  width: 38px;
+  min-width: 38px;
+  padding: 0;
+}
+.top-nav-desktop .nav-link,
+.top-nav-desktop .lang-toggle {
+  padding: 0 .78rem;
+  gap: .4rem;
+  white-space: nowrap;
+}
+.top-nav-desktop .nav-btn .icon,
+.top-nav-desktop .nav-link .icon,
+.top-nav-desktop .nav-btn > img,
+.top-nav-desktop .nav-bell-toggle .icon {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  display: block;
+}
+.top-nav-desktop .lang-toggle .icon {
+  width: 17px;
+  height: 17px;
+}
+.top-nav-desktop .lang-toggle .lang-caret {
+  width: 13px;
+  height: 13px;
+  opacity: .7;
+}
+.top-nav-desktop .nav-btn:hover,
+.top-nav-desktop .nav-link:hover,
+.top-nav-desktop .lang-toggle:hover,
+.top-nav-desktop .nav-bell-toggle:hover,
+.top-nav-desktop .user-toggle:hover {
+  background: color-mix(in srgb, var(--accent) 10%, var(--paper-2));
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--rule));
+  color: var(--accent);
+  transform: translateY(-1px);
+  box-shadow: 0 3px 10px color-mix(in srgb, var(--ink) 8%, transparent);
+}
+.top-nav-desktop .nav-btn:active,
+.top-nav-desktop .nav-link:active,
+.top-nav-desktop .lang-toggle:active,
+.top-nav-desktop .nav-bell-toggle:active,
+.top-nav-desktop .user-toggle:active {
+  transform: translateY(0) scale(.97);
+}
+.top-nav-desktop .nav-btn.is-active,
+.top-nav-desktop .nav-link.is-active {
+  background: color-mix(in srgb, var(--accent) 16%, var(--paper-2));
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  color: var(--accent);
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--accent) 18%, transparent);
+}
+.masthead-brand .site-title {
   display: inline-block;
   vertical-align: middle;
 }
@@ -216,7 +318,7 @@ const _canPost     = user && (typeof canMutate === 'undefined' || canMutate)
 /* Site title is suppressed everywhere — the profile-header carries the brand
    on content pages, and admin pages have their own "← Terug naar site" link
    (a different selector, .nav-link-admin, which stays visible). The masthead
-   becomes a thin utility strip with just theme-toggle / search / etc. */
+   becomes a thin utility strip for navigation and search. */
 .masthead-brand .site-title {
   display: none;
 }
@@ -237,11 +339,11 @@ const _canPost     = user && (typeof canMutate === 'undefined' || canMutate)
    provides all navigation. Admin keeps it because the "← Terug naar site"
    link is the only way back to the public site from /admin/*. */
 @media (max-width: 767px) {
-  body:not(.on-admin) .masthead { display: none; }
+  body:not(.on-admin):not(.on-pap-management):not(.on-pap) .masthead { display: none; }
   /* The masthead is gone on mobile, so it can't carry the iOS safe-area top inset
      (env() resolves to 0 in the home-screen PWA; --ios-safe-top is set by JS in shell).
      Pad the body instead so the profile-header clears the Dynamic Island / notch. */
-  body:not(.on-admin) { padding-top: var(--ios-safe-top, 0px); }
+  body:not(.on-admin):not(.on-pap-management):not(.on-pap) { padding-top: var(--ios-safe-top, 0px); }
 }
 
 /* On mobile, center the brand in the masthead */
@@ -253,59 +355,33 @@ const _canPost     = user && (typeof canMutate === 'undefined' || canMutate)
   .masthead-brand {
     text-align: center;
   }
-  /* Lone theme button for logged-out users — minimal, icon-only,
-     no border/background to avoid the iOS sticky-hover look. */
-  .top-nav-mobile {
-    position: absolute;
-    right: 0;
-    top: 50%;
-    transform: translateY(-50%);
-  }
-  .top-nav-mobile .nav-btn {
-    width: 44px;
-    height: 44px;
-    padding: 0;
-    background: transparent !important;
-    border-color: transparent !important;
-    color: var(--ink-soft);
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-  }
-  .top-nav-mobile .nav-btn:active {
-    transform: scale(0.92);
-    color: var(--ink);
-  }
-  /* Suppress sticky hover on touch — only show feedback for real hover devices */
-  @media (hover: none) {
-    .top-nav-mobile .nav-btn:hover {
-      background: transparent !important;
-      border-color: transparent !important;
-      color: var(--ink-soft);
-    }
-  }
   .top-nav-desktop {
     display: none !important;
   }
 }
 
-/* On desktop, hide the mobile-only theme button */
-@media (min-width: 768px) {
-  .top-nav-mobile { display: none; }
-}
-
 /* ── Admin "back" link styling (inherited from v9 patterns) ── */
+.masthead-brand .nav-link-admin,
 .nav-link-admin {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 38px;
+  line-height: 1;
+  box-sizing: border-box;
+  vertical-align: middle;
   background: var(--accent);
   color: #fff !important;
-  padding: .5rem .85rem;
-  border-radius: 6px;
+  padding: 0 .92rem;
+  border-radius: 11px;
   text-decoration: none;
   font-family: var(--font-ui);
-  font-size: .875rem;
-  font-weight: 500;
+  font-size: .85rem;
+  font-weight: 600;
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--accent) 26%, transparent);
+  transition: opacity .15s ease, transform .12s ease;
 }
-.nav-link-admin:hover { opacity: .9; color: #fff !important; }
+.nav-link-admin:hover { opacity: .92; color: #fff !important; transform: translateY(-1px); }
 
 /* ── Tap-target enforcement for all nav buttons on touch ── */
 @media (hover: none) {
@@ -321,22 +397,15 @@ const _canPost     = user && (typeof canMutate === 'undefined' || canMutate)
 
 /* ── User dropdown (desktop only — mobile uses bottom-tab → /account) ── */
 .user-menu { position: relative; list-style: none; }
-.user-menu > summary {
-  list-style: none; cursor: pointer;
-  padding: .25rem; border-radius: 6px;
-  display: inline-flex; align-items: center;
-  border: 1px solid transparent;
-  transition: all var(--transition);
-}
+.user-menu > summary { list-style: none; }
 .user-menu > summary::-webkit-details-marker { display: none; }
 .user-menu > summary::marker { content: ''; }
-.user-menu > summary:hover { background: var(--paper-2); border-color: var(--rule); }
 .user-avatar {
   display: inline-flex; align-items: center; justify-content: center;
-  width: 28px; height: 28px; border-radius: 50%;
-  background: var(--paper-2);   /* neutral so transparent avatars blend */
-  color: var(--accent);          /* fallback initial color */
-  font-family: var(--font-ui); font-weight: 600; font-size: .8rem;
+  width: 26px; height: 26px; border-radius: 50%;
+  background: color-mix(in srgb, var(--accent) 14%, var(--paper));
+  color: var(--accent);
+  font-family: var(--font-ui); font-weight: 700; font-size: .78rem;
   pointer-events: none;
   overflow: hidden;
 }
@@ -344,14 +413,16 @@ const _canPost     = user && (typeof canMutate === 'undefined' || canMutate)
   /* When the pill renders as <img> instead of <span>, fill it edge-to-edge. */
   object-fit: cover;
 }
+.user-dropdown,
+.lang-dropdown {
+  background: color-mix(in srgb, var(--paper) 60%, transparent);
+  backdrop-filter: blur(34px) saturate(190%);
+  -webkit-backdrop-filter: blur(34px) saturate(190%);
+}
 .user-dropdown {
   position: absolute; top: calc(100% + .55rem); right: 0;
   min-width: 220px;
   padding: .35rem;
-  /* Frosted glass: transparent + heavy blur so the frosted effect is clearly visible. */
-  background: color-mix(in srgb, var(--paper) 60%, transparent);
-  backdrop-filter: blur(34px) saturate(190%);
-  -webkit-backdrop-filter: blur(34px) saturate(190%);
   border: 1px solid var(--rule);
   border-radius: 12px;
   box-shadow:
@@ -440,50 +511,39 @@ const _canPost     = user && (typeof canMutate === 'undefined' || canMutate)
   color: #dc2626;
 }
 
-/* ── Search overlay ── */
-.search-overlay {
-  position: fixed; top: 0; left: 0; right: 0;
-  background: color-mix(in srgb, var(--paper) 96%, transparent);
-  backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
-  border-bottom: 1px solid var(--rule);
-  padding: 1rem 0; z-index: 200;
-  padding-top: calc(1rem + env(safe-area-inset-top, 0));
-  box-shadow: 0 8px 24px color-mix(in srgb, var(--ink) 8%, transparent);
+/* Het zoeken heeft zijn opmaak in partials/search-styles.ejs. */
+.nav-bell-dropdown { width: min(320px, 90vw); max-height: min(70vh, 26rem); overflow-y: auto; }
+.nav-bell-head {
+  display: flex; align-items: center; justify-content: space-between; gap: .5rem;
+  padding: .4rem .65rem .45rem; font-size: .78rem; font-weight: 700;
+  color: var(--ink-soft); text-transform: uppercase; letter-spacing: .04em;
+  border-bottom: 1px solid color-mix(in srgb, var(--rule) 65%, transparent); margin-bottom: .25rem;
 }
-.search-overlay-form { display: flex; gap: .5rem; align-items: center; }
-.search-overlay-form input {
-  flex: 1; padding: .85rem 1rem;
-  min-height: 44px;
-  border: 1px solid var(--rule); border-radius: 8px;
-  font-family: var(--font-ui); font-size: 1rem;
-  background: var(--paper); color: var(--ink);
+.nav-bell-count {
+  background: var(--accent); color: #fff; font-size: .7rem; font-weight: 700;
+  padding: .1rem .4rem; border-radius: 999px; line-height: 1.2;
 }
-.search-overlay-form input:focus {
-  outline: 2px solid var(--accent); outline-offset: 0;
+.nav-bell-empty { margin: 0; padding: .7rem .65rem; font-size: .84rem; color: var(--ink-soft); }
+.nav-bell-item { flex-direction: column; align-items: stretch !important; gap: .15rem !important; }
+.nav-bell-item.is-unread-item { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.nav-bell-row { display: flex; align-items: center; justify-content: space-between; gap: .4rem; font-size: .85rem; }
+.nav-bell-badge {
+  font-size: .68rem; font-weight: 700; text-transform: uppercase; letter-spacing: .03em;
+  color: var(--accent); flex: none;
 }
-.search-overlay-form .nav-btn {
-  width: 44px; height: 44px;
-  display: inline-flex; align-items: center; justify-content: center;
+.nav-bell-sub, .nav-bell-preview {
+  font-size: .78rem; color: var(--ink-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-/* Live-resultaten dropdown */
-.search-suggest { margin-top: .6rem; max-height: 60vh; overflow-y: auto; display: flex; flex-direction: column; gap: .25rem; }
-.search-suggest:empty { display: none; }
-.ss-group { padding: .25rem 0; }
-.ss-title { font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--ink-soft, var(--ink-muted)); padding: .35rem .25rem .2rem; }
-.ss-item { display: block; padding: .55rem .6rem; border-radius: 8px; color: var(--ink); text-decoration: none; font-size: .95rem; }
-.ss-item:hover { background: var(--paper-2); color: var(--accent); }
-.ss-item.ss-noclick { opacity: .7; cursor: default; }
-.ss-sub { color: var(--ink-soft, var(--ink-muted)); font-size: .85em; }
-.ss-empty { padding: .8rem .6rem; color: var(--ink-soft, var(--ink-muted)); font-size: .9rem; }
-.ss-all { display: block; margin-top: .35rem; padding: .55rem .6rem; border-top: 1px solid var(--rule); color: var(--accent); font-weight: 600; text-decoration: none; font-size: .9rem; }
-.ss-all:hover { text-decoration: underline; }
-/* Notification bell + unread badge */
-.nav-notif { position: relative; }
-.notif-badge {
-  position: absolute; top: 1px; right: 1px;
-  min-width: 16px; height: 16px; padding: 0 4px; box-sizing: border-box;
-  display: inline-flex; align-items: center; justify-content: center;
-  background: #e0245e; color: #fff; font-size: 10px; font-weight: 700;
-  border-radius: 999px; line-height: 1; pointer-events: none;
+.nav-bell-all { justify-content: center; font-weight: 600; color: var(--accent) !important; }
+.nav-dm-indicator { display: inline-flex; position: relative; align-items: center; color: var(--ink-soft); }
+.nav-dm-indicator .icon { width: 22px; height: 22px; }
+.nav-dm-indicator.is-unread { color: var(--ink); }
+.nav-dm-indicator.is-unread::after {
+  content: ''; position: absolute; inset: 0 -2px auto auto; width: 7px; height: 7px;
+  background: var(--accent); border: 1px solid var(--ink); border-radius: 50%;
+}
+.nav-dm-label {
+  position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden;
+  clip-path: inset(50%); white-space: nowrap;
 }
 </style>

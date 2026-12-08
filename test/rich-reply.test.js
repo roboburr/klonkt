@@ -200,3 +200,58 @@ test('editing a multi-mention reply keeps every co-mention', async () => {
   assert.deepEqual(note.tag.filter((t) => t.type === 'Mention').map((t) => t.href).sort(),
     [parent.actor_uri, 'https://b.test/u/bob'].sort());
 });
+
+// ── De media van een ander op de postpagina (shaer-oi26) ───────────────────
+// boiert.eu/n-ab850cb7: een reactie met alleen een video stond er als lege
+// reactie, want media_json werd nooit gelezen.
+test('een binnenkomende reactie draagt haar media mee naar de draad', () => {
+  db.prepare(`INSERT INTO ap_interactions (kind, post_id, object_uri, actor_uri, actor_name, content, visibility, media_json, created_at)
+              VALUES ('reply','p1','https://elders.test/notes/v1','https://elders.test/u/bob','Bob','',
+                      'public', ?, CURRENT_TIMESTAMP)`)
+    .run(JSON.stringify([
+      { url: 'https://elders.test/media/clip.mp4', type: 'video/mp4', name: 'clip', poster: 'https://elders.test/media/clip.jpg' },
+      { url: 'javascript:alert(1)', type: 'image/png' },
+    ]));
+  const { thread } = AP.getInteractions('p1', 'https://klonkt.test', site);
+  const bob = (function zoek(nodes) {
+    for (const n of nodes) { if (n.noteId === 'https://elders.test/notes/v1') return n; const k = zoek(n.children || []); if (k) return k; }
+    return null;
+  })(thread);
+  assert.ok(bob, 'de reactie staat in de draad');
+  assert.equal(bob.media.length, 1, 'alleen wat http(s) is');
+  assert.deepEqual(bob.media[0], { url: 'https://elders.test/media/clip.mp4', mediaType: 'video/mp4', name: 'clip', poster: 'https://elders.test/media/clip.jpg' });
+});
+
+test('fedi-node tekent die video, met zijn poster', async () => {
+  const ejs = (await import('ejs')).default;
+  const path = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const partial = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'src', 'views', 'partials', 'fedi-node.ejs');
+  const html = await ejs.renderFile(partial, {
+    n: { noteId: 'x', content: '', actor_name: 'Bob', media: [{ url: 'https://elders.test/media/clip.mp4', mediaType: 'video/mp4', poster: 'https://elders.test/media/clip.jpg' }], children: [] },
+    t: (k) => k, emojiHtml: (s) => s || '', emojiName: (s) => s || '', avatar: (u) => u, formatDateTime: (d) => String(d), canManageSite: false, _base: '', postSlug: 'hallo', siteAvatar: null,
+  });
+  assert.match(html, /<video controls playsinline preload="metadata" poster="https:\/\/elders\.test\/media\/clip\.jpg" src="https:\/\/elders\.test\/media\/clip\.mp4">/);
+});
+
+// ── Nooit onszelf noemen (shaer-shjv) ──────────────────────────────────────
+test('een antwoord op je eigen post noemt jezelf niet, en alleen media is geen lege alinea', async () => {
+  const eigen = {
+    id: 99, post_id: 'p1', actor_uri: 'https://klonkt.test/ap/users/me', actor_url: 'https://klonkt.test/',
+    actor_handle: '@me@klonkt.test', object_uri: 'https://klonkt.test/ap/notes/p1',
+  };
+  const r = await AP.deliverReply(site, {
+    postId: 'p1', postSlug: 'hallo', parent: eigen, text: '',
+    attachments: [{ url: '/media/reply-media/zelf.mp4', mediaType: 'video/mp4', name: 'video.mp4' }],
+  });
+  assert.ok(r && r.id, 'het antwoord is er');
+  const row = db.prepare('SELECT * FROM ap_outbox WHERE id = ?').get(r.id);
+  assert.ok(!row.content.includes('@me@klonkt.test'), 'geen eigen handle');
+  assert.equal(row.content, '', 'en geen lege <p></p>');
+  const r2 = await AP.deliverReply(site, {
+    postId: 'p1', postSlug: 'hallo', parent: eigen, text: 'kijk', mentions: [{ uri: 'https://klonkt.test/ap/users/me', handle: '@me@klonkt.test' }],
+  });
+  const row2 = db.prepare('SELECT * FROM ap_outbox WHERE id = ?').get(r2.id);
+  assert.ok(!row2.content.includes('@me@klonkt.test'), 'ook niet als de balk hem meestuurt');
+  assert.match(row2.content, /kijk/);
+});

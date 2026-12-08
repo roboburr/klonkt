@@ -1,0 +1,97 @@
+<% const _playerMode = typeof playerMode !== 'undefined' ? playerMode : 'hub'; %>
+<section id="fd-hub-player-sync" class="hub-player-sync" data-player-mode="<%= _playerMode %>" aria-labelledby="fd-hub-player-title">
+  <h2 id="fd-hub-player-title"><%= t('tl.hub_player') %></h2>
+  <% if (typeof hubPlaybackAllowed !== 'undefined' && !hubPlaybackAllowed) { %>
+    <p class="conn-unreach-lead"><%= t('tl.hub_playback_disabled') %></p>
+  <% } %>
+  <div id="hub-player-slot" class="hub-player-slot" hidden></div>
+  <div class="hub-sync-card" id="hub-sync-card">
+    <div class="hub-sync-tape post-tape" id="hub-sync-tape" hidden>
+      <div class="tape-shell">
+        <div class="tape-stage">
+        <svg class="tape-svg" viewBox="0 0 340 216" role="img" aria-label="Cassette" preserveAspectRatio="xMidYMid meet">
+          <defs>
+            <clipPath id="tapewin-sync-pane"><rect x="74" y="102" width="192" height="60" rx="8"/></clipPath>
+            <linearGradient id="tapebody-sync-pane" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="currentColor" stop-opacity="0.16"/><stop offset="100%" stop-color="currentColor" stop-opacity="0.02"/></linearGradient>
+            <linearGradient id="tapeglass-sync-pane" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#ffffff" stop-opacity="0.14"/><stop offset="45%" stop-color="#ffffff" stop-opacity="0.02"/><stop offset="100%" stop-color="#000000" stop-opacity="0.18"/></linearGradient>
+          </defs>
+          <rect class="tape-body" x="3" y="3" width="334" height="210" rx="13"/>
+          <rect x="3" y="3" width="334" height="210" rx="13" fill="url(#tapebody-sync-pane)"/>
+          <rect class="tape-body-inner" x="11" y="11" width="318" height="194" rx="9"/>
+          <rect class="tape-labelplate" x="24" y="21" width="292" height="70" rx="6"/>
+          <path class="tape-label-stripe" d="M30 21 H310 A6 6 0 0 1 316 27 V31 H24 V27 A6 6 0 0 1 30 21 Z"/>
+          <rect class="tape-window-bezel" x="68" y="96" width="204" height="72" rx="11"/>
+          <rect class="tape-glass" x="74" y="102" width="192" height="60" rx="8"/>
+          <g clip-path="url(#tapewin-sync-pane)">
+            <circle class="tape-pack tape-pack--left" cx="118" cy="132" r="33"/>
+            <circle class="tape-pack tape-pack--right" cx="222" cy="132" r="19"/>
+            <rect class="tape-ribbon" x="118" y="156" width="104" height="3.2" rx="1"/>
+            <g class="tape-scale"><line x1="154" y1="126" x2="154" y2="138"/><line x1="162" y1="129" x2="162" y2="135"/><line x1="170" y1="124" x2="170" y2="140"/><line x1="178" y1="129" x2="178" y2="135"/><line x1="186" y1="126" x2="186" y2="138"/></g>
+          </g>
+          <g class="tape-reel tape-reel--left" style="transform-origin:118px 132px">
+            <circle class="tape-hub-ring" cx="118" cy="132" r="16.5"/><circle class="tape-hub" cx="118" cy="132" r="13.5"/>
+            <rect class="tape-tooth" x="115.6" y="118.5" width="4.8" height="8" rx="1" transform="rotate(0 118 132)"/><rect class="tape-tooth" x="115.6" y="118.5" width="4.8" height="8" rx="1" transform="rotate(60 118 132)"/><rect class="tape-tooth" x="115.6" y="118.5" width="4.8" height="8" rx="1" transform="rotate(120 118 132)"/><rect class="tape-tooth" x="115.6" y="118.5" width="4.8" height="8" rx="1" transform="rotate(180 118 132)"/><rect class="tape-tooth" x="115.6" y="118.5" width="4.8" height="8" rx="1" transform="rotate(240 118 132)"/><rect class="tape-tooth" x="115.6" y="118.5" width="4.8" height="8" rx="1" transform="rotate(300 118 132)"/>
+            <circle class="tape-hub-core" cx="118" cy="132" r="5"/>
+          </g>
+          <g class="tape-reel tape-reel--right" style="transform-origin:222px 132px">
+            <circle class="tape-hub-ring" cx="222" cy="132" r="16.5"/><circle class="tape-hub" cx="222" cy="132" r="13.5"/>
+            <rect class="tape-tooth" x="219.6" y="118.5" width="4.8" height="8" rx="1" transform="rotate(0 222 132)"/><rect class="tape-tooth" x="219.6" y="118.5" width="4.8" height="8" rx="1" transform="rotate(60 222 132)"/><rect class="tape-tooth" x="219.6" y="118.5" width="4.8" height="8" rx="1" transform="rotate(120 222 132)"/><rect class="tape-tooth" x="219.6" y="118.5" width="4.8" height="8" rx="1" transform="rotate(180 222 132)"/><rect class="tape-tooth" x="219.6" y="118.5" width="4.8" height="8" rx="1" transform="rotate(240 222 132)"/><rect class="tape-tooth" x="219.6" y="118.5" width="4.8" height="8" rx="1" transform="rotate(300 222 132)"/>
+            <circle class="tape-hub-core" cx="222" cy="132" r="5"/>
+          </g>
+          <rect x="74" y="102" width="192" height="60" rx="8" fill="url(#tapeglass-sync-pane)" pointer-events="none"/>
+          <polygon class="tape-bridge" points="80,213 94,176 246,176 260,213"/>
+          <circle class="tape-slot tape-slot--capstan" cx="114" cy="196" r="5.5"/><circle class="tape-slot tape-slot--capstan" cx="226" cy="196" r="5.5"/>
+          <circle class="tape-slot" cx="142" cy="198" r="4"/><circle class="tape-slot" cx="198" cy="198" r="4"/>
+          <rect class="tape-slot" x="157" y="189" width="26" height="14" rx="3"/>
+          <circle class="tape-screw" cx="20" cy="20" r="4"/><circle class="tape-screw" cx="320" cy="20" r="4"/><circle class="tape-screw" cx="20" cy="196" r="4"/><circle class="tape-screw" cx="320" cy="196" r="4"/>
+        </svg>
+        <div class="tape-label">
+          <div class="tape-label-top">
+            <span class="tape-kind">Mixtape</span>
+            <span class="tape-side" id="hub-sync-tape-side">SIDE A</span>
+          </div>
+          <div class="tape-label-main">
+            <div class="tape-label-text">
+              <h3 class="tape-title" id="hub-sync-tape-title">Mixtape</h3>
+              <p class="tape-meta-line" id="hub-sync-tape-artist"></p>
+            </div>
+          </div>
+        </div>
+        </div>
+      </div>
+    </div>
+    <div class="hub-sync-now">
+      <div class="hub-sync-cover" id="hub-sync-cover" aria-hidden="true" hidden></div>
+      <div class="hub-sync-meta">
+        <div class="hub-sync-title" id="hub-sync-title"><%= t('tl.hub_pick_media') %></div>
+        <div class="hub-sync-artist" id="hub-sync-artist"></div>
+      </div>
+    </div>
+    <div class="hub-sync-controls" id="hub-sync-controls" hidden>
+      <button type="button" class="btn" data-hub-ctrl="prev" aria-label="Vorige"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14M20 5l-11 7 11 7V5z" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <button type="button" class="btn btn-primary" data-hub-ctrl="play" aria-label="<%= t('tl.hub_play') %>"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4l12 8-12 8z" fill="currentColor"/></svg></button>
+      <button type="button" class="btn hub-sync-stop" data-hub-ctrl="stop" aria-label="Stop" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1.5" fill="currentColor"/></svg></button>
+      <button type="button" class="btn" data-hub-ctrl="next" aria-label="Volgende"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14M4 5l11 7-11 7V5z" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <span class="hub-sync-time mono" id="hub-sync-time">0:00 / 0:00</span>
+    </div>
+    <div class="hub-sync-seek" id="hub-sync-seek" role="slider" aria-label="Voortgang" tabindex="0" hidden>
+      <div class="hub-sync-seek-bar"><div class="hub-sync-seek-fill" id="hub-sync-seek-fill"></div></div>
+    </div>
+    <div class="hub-sync-queue-wrap" id="hub-sync-queue-wrap" hidden>
+      <h3><%= t('tl.hub_queue') %></h3>
+      <ol class="hub-sync-queue" id="hub-sync-queue"></ol>
+    </div>
+  </div>
+</section>
+
+<% if (_playerMode === 'fedi') { %>
+  <section id="fedi-recent-plays" class="hub-recent-plays" aria-labelledby="fedi-recent-title"
+           data-fedi-recent-empty="<%= t('tl.hub_recent_empty') %>"
+           data-fedi-recent-play="<%= t('tl.hub_play') %>">
+    <h2 id="fedi-recent-title"><%= t('tl.fedi_recent') %></h2>
+    <p class="conn-unreach-lead" data-fedi-recent-empty-el><%= t('tl.hub_recent_empty') %></p>
+    <ul class="hub-recent-list" data-fedi-recent-list hidden></ul>
+  </section>
+<% } else { %>
+  <%- include('hub-recent-plays') %>
+<% } %>

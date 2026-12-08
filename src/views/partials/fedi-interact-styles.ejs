@@ -1,0 +1,176 @@
+<%#
+  De opmaak van de fediverse-interactieschermen. Staat apart zodat de pagina en
+  de zoekresultaten dezelfde render krijgen zonder de regels twee keer op te
+  schrijven (een tweede kopie loopt gegarandeerd uit de pas).
+%>
+<style>
+  .auth-interact { max-width: 640px; margin: 1rem auto; padding: 0 1rem; }
+  .auth-interact-title { margin: 0 0 1rem; }
+  .auth-interact-form { display: flex; flex-direction: column; gap: .75rem; }
+  .auth-interact-form textarea, .auth-interact-form input[type=url] {
+    width: 100%; box-sizing: border-box; padding: .6rem .8rem; font: inherit; resize: vertical;
+    border-radius: 12px; border: 1px solid color-mix(in srgb, var(--ink, #000) 18%, transparent);
+    background: var(--paper, #fff); color: var(--ink, #000);
+  }
+  .auth-interact-actions { display: flex; gap: .5rem; align-items: center; }
+  .auth-interact-note { color: var(--ink-soft, #999); font-size: .85rem; margin-top: 1rem; }
+  .fedi-manage { list-style: none; padding: 0; margin: 1.25rem 0 1rem; display: flex; flex-direction: column; gap: .7rem; }
+  .fedi-manage-item { padding: .9rem 1rem; border-radius: 14px; background: color-mix(in srgb, var(--ink, #000) 3.5%, transparent); border: 1px solid color-mix(in srgb, var(--ink, #000) 9%, transparent); transition: border-color .15s ease, box-shadow .15s ease; }
+  .fedi-manage-item:hover { border-color: color-mix(in srgb, var(--accent, #888) 28%, transparent); box-shadow: 0 2px 12px color-mix(in srgb, var(--ink, #000) 6%, transparent); }
+  .fedi-manage-head { display: flex; align-items: center; gap: .5rem; margin: 0 0 .5rem; }
+  .fedi-manage-icon { flex: 0 0 26px; width: 26px; height: 26px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+    background: color-mix(in srgb, var(--accent, #888) 16%, transparent); color: var(--accent, #06c); }
+  .fedi-manage-icon svg { width: 14px; height: 14px; }
+  .fedi-manage-to { font-weight: 600; color: var(--ink, inherit); font-size: .9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .fedi-manage-time { color: var(--ink-soft, #999); font-size: .76rem; margin-left: auto; flex: 0 0 auto; white-space: nowrap; }
+  .fedi-manage-content { line-height: 1.55; overflow-wrap: anywhere; padding-left: calc(26px + .5rem); }
+  .fedi-manage-content p { margin: .15rem 0; }
+  .fedi-manage-content p:first-child { margin-top: 0; }
+  .fedi-manage-content p:last-child { margin-bottom: 0; }
+  .fedi-manage-foot { display: flex; align-items: center; justify-content: flex-start; flex-wrap: wrap; gap: .5rem; margin-top: .65rem; }
+  .fedi-goto-btn { display: inline-flex; align-items: center; gap: .35rem; border: 1px solid color-mix(in srgb, var(--accent, #888) 45%, transparent); background: color-mix(in srgb, var(--accent, #888) 12%, transparent); color: var(--accent, #06c); border-radius: 999px; padding: .3rem .8rem; font-size: .82rem; text-decoration: none; transition: background .15s ease; }
+  .fedi-goto-btn:hover { background: color-mix(in srgb, var(--accent, #888) 22%, transparent); }
+  .fedi-del-btn { display: inline-flex; align-items: center; gap: .35rem; border: 1px solid color-mix(in srgb, #d9534f 45%, transparent); background: color-mix(in srgb, #d9534f 12%, transparent); color: #e06b66; border-radius: 999px; padding: .3rem .8rem; font: inherit; font-size: .82rem; cursor: pointer; transition: background .15s ease; }
+  .fedi-del-btn:hover { background: color-mix(in srgb, #d9534f 24%, transparent); }
+  .fedi-bm { margin: 0 0 1.5rem; padding: 1rem; border-radius: 14px;
+    border: 1px dashed color-mix(in srgb, var(--accent, #888) 45%, transparent);
+    background: color-mix(in srgb, var(--accent, #888) 7%, transparent); }
+  .fedi-bm-btn { display: inline-flex; align-items: center; gap: .45rem; padding: .5rem 1rem; border-radius: 999px;
+    background: var(--accent, #06c); color: #fff; font: inherit; font-weight: 600; font-size: .9rem; text-decoration: none;
+    cursor: grab; user-select: none; box-shadow: 0 2px 8px color-mix(in srgb, var(--accent, #000) 30%, transparent); }
+  .fedi-bm-btn:active { cursor: grabbing; }
+  .fedi-bm-btn.nudge { animation: fedi-bm-nudge .6s ease; }
+  @keyframes fedi-bm-nudge { 0%,100% { transform: translateX(0); } 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }
+  .fedi-bm-help { color: var(--ink-soft, #888); font-size: .82rem; line-height: 1.5; margin: .6rem 0 0; }
+  .fedi-edit-btn { display: inline-flex; align-items: center; gap: .35rem; border: 1px solid color-mix(in srgb, var(--ink, #888) 28%, transparent);
+    background: color-mix(in srgb, var(--ink, #888) 8%, transparent); color: var(--ink-soft, #aaa); border-radius: 999px; padding: .3rem .8rem;
+    font: inherit; font-size: .82rem; cursor: pointer; transition: background .15s ease, color .15s ease; }
+  .fedi-edit-btn:hover { background: color-mix(in srgb, var(--ink, #888) 16%, transparent); }
+  .fedi-edit-btn.is-open { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, transparent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+  .fedi-del-form { margin-left: auto; }
+  .fedi-edit-form { display: none; margin: .55rem 0 0; }
+  .fedi-edit-form.is-open { display: block; }
+  .fedi-edit-ta { width: 100%; box-sizing: border-box; min-height: 70px; resize: vertical; padding: .55rem .7rem;
+    border: 1.5px solid var(--rule, #333); border-radius: 10px; background: var(--paper-2, #14141a); color: var(--ink, #eee); font: inherit; font-size: .9rem; }
+  .fedi-edit-ta:focus { outline: none; border-color: var(--accent); }
+  .fedi-edit-actions { display: flex; justify-content: flex-end; margin-top: .5rem; }
+  .fedi-edit-save { padding: .4rem 1rem; border: 0; border-radius: 999px; background: var(--accent); color: var(--paper, #fff);
+    font: inherit; font-weight: 600; font-size: .82rem; cursor: pointer; }
+
+  /* ── De kaart van een post of profiel van een andere server ──────────────
+     Eén kaart voor de live-preview, de zoekpagina en /authorize_interaction.
+     De telefoon is het uitgangspunt: knoppen van minstens 44 punten, en op
+     een smal scherm vallen de woorden weg en blijven de tekens staan. */
+  .rp-card { position: relative; padding: 14px 16px 4px; border-radius: 16px;
+    border: 1px solid color-mix(in srgb, var(--ink, #000) 10%, transparent);
+    background: color-mix(in srgb, var(--ink, #000) 2.5%, var(--paper, transparent));
+    color: var(--ink, inherit); overflow: hidden; }
+  .rp-head { display: flex; align-items: center; gap: 10px; min-width: 0; margin: 0 0 10px; }
+  .rp-avatar { flex: 0 0 40px; width: 40px; height: 40px; border-radius: 50%; object-fit: cover;
+    background: color-mix(in srgb, var(--ink, #000) 8%, transparent); }
+  .rp-profile .rp-avatar { flex-basis: 56px; width: 56px; height: 56px; }
+  .rp-avatar-empty { display: inline-flex; align-items: center; justify-content: center;
+    font-weight: 700; color: var(--ink-soft, #888); }
+  .rp-who { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+  .rp-name { font-weight: 700; color: var(--ink, inherit); text-decoration: none;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rp-name:hover { text-decoration: underline; }
+  .rp-handle { font-size: .82rem; color: var(--ink-soft, #888); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  .rp-body { line-height: 1.55; overflow-wrap: anywhere; }
+  .rp-body p { margin: .45rem 0; }
+  .rp-body > :first-child { margin-top: 0; }
+  .rp-body > :last-child { margin-bottom: 0; }
+  .rp-body a { color: var(--accent, #06c); }
+  .rp-body img { max-width: 100%; height: auto; }
+
+  /* Beeld als raster: één foto op volle breedte, meer als tegels, zodat een
+     lange reeks de knoppen niet van het scherm duwt. */
+  /* Vaste rijhoogtes in plaats van verhoudingen: met verhoudingen groeit het
+     raster mee met de breedte, en werd op een desktop de eerste van drie foto's
+     zo hoog dat de knoppen onder de vouw van de uitklaplijst verdwenen. */
+  .rp-media { display: grid; gap: 3px; margin: 10px 0 0; border-radius: 12px; overflow: hidden; }
+  .rp-media a { display: block; min-width: 0; }
+  .rp-media img { display: block; width: 100%; height: 100%; object-fit: cover; }
+  .rp-media-1 img { height: auto; max-height: 480px; }
+  .rp-media-2, .rp-media-3, .rp-media-4 { grid-template-columns: 1fr 1fr; grid-auto-rows: clamp(120px, 28vw, 220px); }
+  .rp-media-3 a:first-child { grid-column: 1 / -1; }
+  .rp-compact .rp-media-1 img { max-height: 240px; }
+  .rp-compact .rp-media-2, .rp-compact .rp-media-3, .rp-compact .rp-media-4 { grid-auto-rows: 110px; }
+
+  /* Een inhoudswaarschuwing: dicht tot je ervoor kiest. */
+  .rp-cw > summary { list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    min-height: 44px; padding: 8px 12px; border-radius: 10px; cursor: pointer; font-weight: 600;
+    background: color-mix(in srgb, #e8b04b 12%, transparent); border: 1px solid color-mix(in srgb, #e8b04b 35%, transparent); }
+  .rp-cw > summary::-webkit-details-marker { display: none; }
+  .rp-cw-text { min-width: 0; overflow-wrap: anywhere; }
+  .rp-cw-open { flex: 0 0 auto; font-size: .8rem; color: var(--accent, #06c); }
+  .rp-cw[open] > summary { margin: 0 0 10px; }
+  .rp-cw[open] .rp-cw-open { display: none; }
+
+  /* De rij knoppen: gelijke tekens, het origineel rechts. */
+  .rp-actions { display: flex; align-items: center; gap: 2px; margin: 10px -8px 0; padding: 2px 0;
+    border-top: 1px solid color-mix(in srgb, var(--ink, #000) 8%, transparent); }
+  .rp-actions form { margin: 0; }
+  .rp-act { display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    min-width: 44px; min-height: 44px; padding: 0 12px; border: 0; border-radius: 999px;
+    background: transparent; color: var(--ink-soft, #888); font: inherit; font-size: .88rem; font-weight: 600;
+    text-decoration: none; cursor: pointer; white-space: nowrap; -webkit-tap-highlight-color: transparent;
+    transition: background .12s, color .12s; }
+  .rp-act svg { flex: 0 0 18px; width: 18px; height: 18px; }
+  .rp-act:hover { background: color-mix(in srgb, var(--ink, #000) 6%, transparent); color: var(--ink, inherit); }
+  .rp-act:focus-visible { outline: 2px solid var(--accent, #06c); outline-offset: 2px; }
+  .rp-act[disabled] { opacity: .55; cursor: progress; }
+  .rp-like.is-on { color: #d99a1e; }
+  .rp-like.is-on svg { fill: currentColor; }
+  .rp-boost.is-on { color: #2fa85a; }
+  .rp-reply-btn[aria-expanded="true"] { color: var(--accent, #06c); }
+  .rp-src { margin-left: auto; }
+  .rp-primary { background: var(--accent, #06c); color: var(--paper, #fff); }
+  .rp-primary:hover { background: var(--accent, #06c); color: var(--paper, #fff); filter: brightness(1.08); }
+  .rp-profile .rp-actions { border-top: 0; margin-top: 4px; padding-bottom: 8px; }
+  .rp-profile .rp-actions form { flex: 0 0 auto; }
+
+  /* Een peiling in de kaart. */
+  .rp-poll { display: flex; flex-direction: column; gap: 6px; margin: 12px 0 0; }
+  .rp-poll-choice { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 12px; border-radius: 10px; cursor: pointer;
+    border: 1px solid color-mix(in srgb, var(--ink, #000) 14%, transparent); }
+  .rp-poll-choice:hover { border-color: var(--accent, #06c); }
+  .rp-poll-choice input { accent-color: var(--accent, #06c); }
+  .rp-poll-res { position: relative; display: flex; align-items: center; gap: 8px; padding: 9px 12px; border-radius: 10px; overflow: hidden;
+    background: color-mix(in srgb, var(--ink, #000) 6%, transparent); }
+  .rp-poll-fill { position: absolute; inset: 0 auto 0 0; background: color-mix(in srgb, var(--accent, #06c) 22%, transparent); }
+  .rp-poll-name { position: relative; flex: 1; }
+  .rp-poll-pct { position: relative; font-variant-numeric: tabular-nums; font-weight: 600; }
+  .rp-poll-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+    font-size: .82rem; color: var(--ink-soft, #888); }
+
+  /* Wat er onder de kaart staat, op de volle pagina. */
+  .rp-reply { margin: 12px 0 0; }
+  .rp-reply-where { margin: 0 0 8px; font-size: .85rem; line-height: 1.5; color: var(--ink-soft, #888); }
+  .rp-reply-foot { display: flex; justify-content: flex-end; margin-top: 4px; }
+  .rp-as { margin: 12px 2px 0; font-size: .8rem; color: var(--ink-soft, #999); }
+  .rp-report { margin: 6px 2px 0; }
+  .rp-report > summary { display: inline-block; padding: 8px 0; cursor: pointer; font-size: .8rem; color: var(--ink-soft, #888); }
+  .rp-report > summary:hover, .rp-report[open] > summary { color: #c0392b; }
+  .rp-report-form { display: flex; flex-direction: column; gap: .6rem; }
+  .rp-report-note { margin: 0; font-size: .82rem; color: var(--ink-soft, #999); }
+  .rp-report-form textarea { width: 100%; box-sizing: border-box; padding: .6rem .8rem; font: inherit; resize: vertical; border-radius: 12px;
+    border: 1px solid color-mix(in srgb, var(--ink, #000) 18%, transparent); background: var(--paper, #fff); color: var(--ink, #000); }
+
+  /* De compacte kaart in het zoekvak: de link naar de volle pagina eronder. */
+  .rp-open { display: block; padding: 10px 4px 2px; text-align: right; font-weight: 600; font-size: .88rem;
+    color: var(--accent, #06c); text-decoration: none; }
+  .rp-open:hover { text-decoration: underline; }
+
+  /* Smal scherm: alleen de tekens, gelijk verdeeld over de breedte. De woorden
+     blijven bestaan voor wie het scherm voorgelezen krijgt. */
+  @media (max-width: 480px) {
+    .rp-card { padding: 12px 12px 2px; border-radius: 14px; }
+    .rp-actions { margin: 8px -4px 0; justify-content: space-between; }
+    .rp-act .rp-act-label { position: absolute; width: 1px; height: 1px; overflow: hidden;
+      clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
+    .rp-src { margin-left: 0; }
+    .rp-media-1 img { max-height: 360px; }
+  }
+</style>

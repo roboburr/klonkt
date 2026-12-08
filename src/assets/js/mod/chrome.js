@@ -27,6 +27,74 @@
   if (window.__chromeMod) return;
   window.__chromeMod = true;
 
+  document.body.addEventListener('pcmsNav', function () {
+    const connectTab = document.querySelector('.bottom-tab-connect');
+    const dashboard = document.body.classList.contains('on-fedi-desktop');
+    if (connectTab && (dashboard || connectTab.classList.contains('is-active'))) {
+      for (const item of connectTab.parentElement.querySelectorAll('.bottom-tab-item')) {
+        const active = dashboard ? item === connectTab : item.pathname === location.pathname;
+        item.classList.toggle('is-active', active);
+        if (active) item.setAttribute('aria-current', 'page');
+        else item.removeAttribute('aria-current');
+      }
+    }
+    if (!dashboard) {
+      try {
+        const saved = JSON.parse(sessionStorage.getItem('klonkt.viewstate.home') || '{}');
+        if (saved.path === location.pathname + location.search && Number.isFinite(saved.winY) && saved.winY > 0) {
+          requestAnimationFrame(() => window.scrollTo({ top: saved.winY, behavior: 'instant' }));
+        }
+      } catch {}
+    }
+  });
+
+  // Onthoud scrollpositie op frontpage/contentpagina's en herstel laatste Hub/Fedi-URL bij terugschakelen.
+  let homeScrollTimer = 0;
+  window.addEventListener('scroll', function () {
+    if (document.body.classList.contains('on-fedi-desktop') || homeScrollTimer) return;
+    homeScrollTimer = setTimeout(function () {
+      homeScrollTimer = 0;
+      try {
+        sessionStorage.setItem('klonkt.viewstate.home', JSON.stringify({
+          path: location.pathname + location.search,
+          winY: window.scrollY,
+        }));
+      } catch {}
+    }, 180);
+  }, { passive: true });
+
+  document.addEventListener('click', function (e) {
+    const a = e.target.closest && e.target.closest('a[href]');
+    if (!a || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    const href = a.getAttribute('href') || '';
+    const isHubNav = /\/hub$/.test(href) && !a.closest('#reader-feed, #fd-hub-channels');
+    const isFediNav = /\/news\/preview$/.test(href) && !a.closest('#reader-feed, #fd-contacts');
+    if (!isHubNav && !isFediNav) return;
+    const key = isHubNav ? 'klonkt.viewstate.hub' : 'klonkt.viewstate.fedi';
+    try {
+      const snap = JSON.parse(sessionStorage.getItem(key) || '{}');
+      if (snap.url && snap.url !== href && snap.url.startsWith(href)) {
+        e.preventDefault();
+        if (window.htmx) {
+          const sep = snap.url.includes('?') ? '&' : '?';
+          const noHash = snap.url.split('#')[0];
+          window.htmx.ajax('GET', noHash + sep + 'partial=1', { target: '#pcms-main', swap: 'innerHTML' });
+          history.pushState({}, '', snap.url);
+        } else {
+          location.href = snap.url;
+        }
+      }
+    } catch {}
+  });
+
+  document.addEventListener('click', event => {
+    if (!event.target.closest('[data-hub-consent]')) return;
+    document.getElementById('connect-hub-consent')?.showModal();
+  });
+  document.addEventListener('submit', event => {
+    if (event.target.matches('[data-hub-approve]')) event.target.closest('dialog')?.close();
+  });
+
   // De zoekknop in de bottom-tab opent de overlay. De overlay zelf wordt bij een
   // htmx-navigatie vervangen, dus hem hier vasthouden zou na een klik binnen de
   // site niets meer opleveren: elke keer opnieuw opzoeken.
@@ -100,6 +168,15 @@
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape') close(); });
 })();
 
+function toggleTheme() {
+  const root = document.documentElement;
+  const theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
+  root.dataset.theme = theme;
+  try {
+    localStorage.setItem('pcms-theme', JSON.stringify({ theme, siteDefault: root.dataset.siteTheme || '' }));
+  } catch (_) {}
+}
+
 // ── de topnav ──────────────────────────────────────────────────
 // Zat inline in partials/topnav.ejs. De zoekteksten komen nu van het
 // overlay-element (data-i18n) in plaats van uit interpolatie.
@@ -112,23 +189,36 @@
   if (window.__pcmsChromeWired) return;
   window.__pcmsChromeWired = true;
 
-  function toggleTheme() {
-    var cur = document.documentElement.getAttribute('data-theme') || 'dark';
-    var next = cur === 'dark' ? 'light' : 'dark';
-    document.documentElement.setAttribute('data-theme', next);
-    try { localStorage.setItem('pcms-theme', next); } catch (e) {}
-  }
+  // ── Het zoeken: de balk bovenaan, het vak met resultaten eronder ─────
+  // Twee plekken, één vorm (Robins ontwerp, 30-9): de overlay die op elke
+  // pagina kan openen, en de pagina /search?q=... zelf. Alles hieronder werkt
+  // op elk .search-surface, zodat de twee zich ook hetzelfde gedragen.
   function overlay() { return document.getElementById('search-overlay'); }
-  function openSearch() { var o = overlay(); if (o) { o.hidden = false; var i = o.querySelector('input'); if (i) i.focus(); } }
-  function closeSearch() { var o = overlay(); if (o) { o.hidden = true; var b = document.getElementById('search-suggest'); if (b) b.innerHTML = ''; } }
+  function openSearch() {
+    var o = overlay(); if (!o) return;
+    var inp = o.querySelector('input[name="q"]');
+    var box = o.querySelector('.search-box-inner');
+    // Een verse start: tekst en resultaten van de vorige keer horen niet te
+    // blijven staan als je hem opnieuw opent.
+    if (inp) inp.value = '';
+    if (box) box.innerHTML = '';
+    o.hidden = false;
+    document.documentElement.classList.add('search-open');
+    if (inp) inp.focus();
+  }
+  function closeSearch() {
+    var o = overlay(); if (!o) return;
+    o.hidden = true;
+    document.documentElement.classList.remove('search-open');
+  }
 
   document.body.addEventListener('click', function(e) {
-    if (e.target.closest('#theme-toggle, #theme-toggle-mobile, #theme-toggle-footer')) { toggleTheme(); return; }
+    if (e.target.closest('#theme-toggle, #theme-toggle-footer')) { toggleTheme(); return; }
     if (e.target.closest('#search-toggle')) { openSearch(); return; }
     if (e.target.closest('#search-close')) { closeSearch(); return; }
-    // Close open dropdowns (user menu + language picker) on click outside.
-    document.querySelectorAll('.user-menu[open], .lang-menu[open]').forEach(function(d) {
-      if (!d.contains(e.target)) d.removeAttribute('open');
+    // Close open dropdowns (user menu + language picker + bell menu) on click outside or item selection.
+    document.querySelectorAll('.user-menu[open], .lang-menu[open], .nav-bell-menu[open]').forEach(function(d) {
+      if (!d.contains(e.target) || e.target.closest('.nav-bell-dropdown a, .user-dropdown a')) d.removeAttribute('open');
     });
   });
 
@@ -136,135 +226,223 @@
     if (e.key === 'Escape') { var o = overlay(); if (o && !o.hidden) closeSearch(); }
   });
 
-  // ── Live results while typing ───────────────────────────────────
-  // De teksten komen van de overlay zelf, elke keer opnieuw: bij een
-  // htmx-navigatie wordt die vervangen en kan de taal gewisseld zijn.
-  function _st() {
-    var o = document.getElementById('search-overlay');
-    try { return JSON.parse((o && o.getAttribute('data-i18n')) || '{}'); } catch (e) { return {}; }
-  }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
-  function renderSuggest(box, d, q, ov) {
-    var html = '';
-    function grp(title, items, fmt) {
-      if (!items || !items.length) return;
-      html += '<div class="ss-group"><div class="ss-title">' + esc(title) + '</div>' + items.map(fmt).join('') + '</div>';
+  function texts(surface) { try { return JSON.parse(surface.getAttribute('data-i18n') || '{}'); } catch (e) { return {}; } }
+
+  // Iets dat van een andere server moet komen: een adres of een handle. Dezelfde
+  // regels als lookupUri en lookupHandle in routes/search.js. Hier alleen om te
+  // weten of er meteen een wachtregel moet staan: de server beslist daarna
+  // zelf, met de rechten erbij.
+  function isRemoteLookup(q) {
+    if (/^https?:\/\//i.test(q) && !/\s/.test(q)) {
+      try { return new URL(q).hostname.indexOf('.') >= 0; } catch (e) { return false; }
     }
-    grp(_st().posts, d.posts, function(p){ return '<a class="ss-item" href="' + esc(p.url) + '">' + esc(p.title) + '</a>'; });
-    grp(_st().tracks, d.tracks, function(tk){ var sub = tk.artist ? ' <span class="ss-sub">' + esc(tk.artist) + '</span>' : ''; return tk.url ? '<a class="ss-item" href="' + esc(tk.url) + '">' + esc(tk.title) + sub + '</a>' : '<span class="ss-item ss-noclick">' + esc(tk.title) + sub + '</span>'; });
-    grp(_st().events, d.events, function(ev){ return '<a class="ss-item" href="' + esc(ev.url) + '">' + esc(ev.where || ev.when) + ' <span class="ss-sub">' + esc(ev.when) + '</span></a>'; });
-    grp(_st().pages, d.pages, function(pg){ return '<a class="ss-item" href="' + esc(pg.url) + '">' + esc(pg.label) + '</a>'; });
-    var hasAny = (d.posts && d.posts.length) || (d.tracks && d.tracks.length) || (d.events && d.events.length) || (d.pages && d.pages.length);
-    if (!hasAny) { box.innerHTML = '<div class="ss-empty">' + esc(_st().none) + '</div>'; return; }
-    var action = (ov && ov.getAttribute('data-action')) || '/search';
-    html += '<a class="ss-all" href="' + esc(action) + '?q=' + encodeURIComponent(q) + '">' + esc(_st().all) + '</a>';
-    box.innerHTML = html;
+    return /^@?[a-z0-9_.-]+@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/i.test(q);
   }
-  var _sTimer;
-  document.addEventListener('input', function(e) {
-    var inp = e.target.closest && e.target.closest('#search-overlay input[name="q"]');
-    if (!inp) return;
-    var box = document.getElementById('search-suggest');
-    if (!box) return;
+
+  // Elke zoekopdracht krijgt een volgnummer per vlak. Een ophaling van een
+  // andere server duurt soms seconden; zonder nummer overschrijft een traag
+  // antwoord op een oude vraag wat je inmiddels hebt getypt.
+  function runSearch(surface, now) {
+    if (!surface) return;
+    var inp = surface.querySelector('input[name="q"]');
+    var box = surface.querySelector('.search-box-inner');
+    if (!inp || !box) return;
     var q = inp.value.trim();
-    clearTimeout(_sTimer);
+    var seq = (surface.__seq = (surface.__seq || 0) + 1);
+    clearTimeout(surface.__timer);
     if (q.length < 2) { box.innerHTML = ''; return; }
-    _sTimer = setTimeout(function() {
-      var ov = document.getElementById('search-overlay');
-      var url = (ov && ov.getAttribute('data-suggest')) || '/search/suggest';
-      fetch(url + '?q=' + encodeURIComponent(q))
-        .then(function(r){ return r.ok ? r.json() : null; })
-        .then(function(d){ if (d) renderSuggest(box, d, q, ov); })
-        .catch(function(){});
-    }, 200);
+    var remote = isRemoteLookup(q);
+    if (remote) box.innerHTML = '<div class="sr-loading">' + esc(texts(surface).looking) + '</div>';
+    // Op de pagina beweegt het adres mee, zodat wat je ziet te delen blijft.
+    if (surface.classList.contains('is-page') && history.replaceState) {
+      history.replaceState(history.state, '', (surface.getAttribute('data-action') || '/search') + '?q=' + encodeURIComponent(q));
+    }
+    surface.__timer = setTimeout(function() {
+      var url = surface.getAttribute('data-results') || '/search/results';
+      fetch(url + '?q=' + encodeURIComponent(q), { credentials: 'same-origin', headers: { 'X-Requested-With': 'fetch' } })
+        .then(function(r) { return r.status === 200 ? r.text() : ''; })
+        .then(function(html) {
+          if (seq !== surface.__seq) return;
+          box.innerHTML = html;
+          // De links naar een post zijn htmx-links; wat via innerHTML binnenkomt
+          // kent htmx nog niet.
+          if (window.htmx && window.htmx.process) window.htmx.process(box);
+        })
+        .catch(function() {});
+    }, now ? 0 : (remote ? 300 : 200));
+  }
+  document.addEventListener('input', function(e) {
+    var inp = e.target.closest && e.target.closest('.search-surface input[name="q"]');
+    if (inp) runSearch(inp.closest('.search-surface'), false);
   });
-  // Click on a suggestion → close the overlay (the link/boost handles navigation).
+  // Enter blijft waar hij is: het vak IS de resultaten. Zonder JS gaat het
+  // formulier naar /search, dat er precies zo uitziet.
+  document.addEventListener('submit', function(e) {
+    var f = e.target.closest && e.target.closest('.search-surface .search-bar-form');
+    if (!f) return;
+    e.preventDefault();
+    runSearch(f.closest('.search-surface'), true);
+  });
+  // Sluiten op de pagina is teruggaan, als je van deze site kwam; anders volgt
+  // de link naar het begin van de site.
   document.addEventListener('click', function(e) {
-    if (e.target.closest && e.target.closest('#search-suggest a')) { var o = overlay(); if (o) o.hidden = true; }
+    var leave = e.target.closest && e.target.closest('[data-search-leave]');
+    if (!leave) return;
+    if (document.referrer.indexOf(location.origin + '/') === 0 && history.length > 1) { e.preventDefault(); history.back(); }
+  });
+  // Een klik op een resultaat in de overlay sluit hem, want de link gaat ergens
+  // heen. Behalve wat in een nieuw tabblad opent: dan blijf je hier.
+  document.addEventListener('click', function(e) {
+    var a = e.target.closest && e.target.closest('#search-overlay .search-box a');
+    if (a && a.getAttribute('target') !== '_blank') closeSearch();
   });
 })();
 
-// ── het profielblad ────────────────────────────────────────────
-// Zat inline in partials/profile-sheet.ejs, dat de shell opneemt.
+// ── De kaart van een post van een andere server ─────────────────────────
+// Staat hier en niet in authorize-interaction.js, want de kaart staat nu op
+// drie plekken: de live-preview (elke pagina, via de zoekbalk), de zoekpagina
+// en /authorize_interaction. Alles luistert op document, dus een kaart die
+// later binnenkomt (de preview, een htmx-wissel) doet vanzelf mee.
 (function() {
-  const sheet = document.getElementById('profile-sheet');
-  if (!sheet) return;
+  if (window.__remoteCardWired) return; window.__remoteCardWired = true;
 
-  const backdrop  = document.getElementById('profile-sheet-backdrop');
-  const panel     = sheet.querySelector('.profile-sheet-panel');
-  const closeBtn  = document.getElementById('profile-sheet-close');
-  const dragZone  = document.getElementById('profile-sheet-drag-zone');
-  const themeBtn  = document.getElementById('profile-sheet-theme');
-  const themeLbl  = document.getElementById('profile-sheet-theme-state');
+  // Waarderen en boosten ter plekke: POST via fetch, de knop omzetten, blijven
+  // waar je bent. Zonder JS doet het formulier hetzelfde met een omweg.
+  document.addEventListener('submit', function(e) {
+    var f = e.target.closest && e.target.closest('.fedi-react-form');
+    if (!f) return;
+    e.preventDefault();
+    var btn = f.querySelector('button'); if (!btn || btn.disabled) return;
+    btn.disabled = true;
+    var body = new URLSearchParams();
+    new FormData(f).forEach(function(v, k) { body.append(k, v); });
+    fetch(f.action, { method: 'POST', body: body, headers: { 'X-Requested-With': 'fetch' }, credentials: 'same-origin' })
+      .then(function(r) { return r.ok ? r.json() : null; })
+      .then(function(j) {
+        if (!j) return;
+        var on = !!j.on;
+        btn.classList.toggle('is-on', on);
+        btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+        var lbl = btn.querySelector('.rp-act-label');
+        if (lbl) lbl.textContent = on ? (btn.getAttribute('data-on') || lbl.textContent) : (btn.getAttribute('data-off') || lbl.textContent);
+      })
+      .catch(function() {})
+      .then(function() { btn.disabled = false; });
+  });
 
-  function openSheet() {
-    sheet.classList.add('is-open');
-    sheet.setAttribute('aria-hidden', 'false');
-    document.body.classList.add('profile-sheet-locked');
-    syncTheme();
-  }
-  function closeSheet() {
-    sheet.classList.remove('is-open');
-    sheet.setAttribute('aria-hidden', 'true');
-    document.body.classList.remove('profile-sheet-locked');
-    panel.style.removeProperty('--pcms-drag-y');
-  }
-
-  // Open: any element with [data-profile-sheet-toggle]
+  // Antwoorden klapt open waar de kaart staat. Staat er geen venster (de
+  // preview), dan volgt de knop gewoon zijn link naar de volle pagina, met het
+  // venster daar al open.
   document.addEventListener('click', function(e) {
-    const trigger = e.target.closest('[data-profile-sheet-toggle]');
-    if (trigger) {
-      e.preventDefault();
-      openSheet();
+    var open = e.target.closest && e.target.closest('[data-rp-reply]');
+    var close = !open && e.target.closest && e.target.closest('[data-rp-reply-close]');
+    if (!open && !close) return;
+    var panel = document.getElementById('rp-reply');
+    if (!panel) return;
+    e.preventDefault();
+    var btn = document.querySelector('[data-rp-reply][aria-controls="rp-reply"]');
+    var show = !!open && panel.hidden;
+    panel.hidden = !show;
+    if (btn) btn.setAttribute('aria-expanded', show ? 'true' : 'false');
+    if (show) {
+      var ed = panel.querySelector('.re-editor, textarea');
+      if (ed) ed.focus();
+      // Op een telefoon staat het venster vaak onder de vouw.
+      if (panel.scrollIntoView) panel.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    } else if (btn) {
+      btn.focus();
     }
   });
+})();
 
-  // Close: backdrop tap, handle tap, ESC, or any [data-close-sheet] item
-  if (backdrop) backdrop.addEventListener('click', closeSheet);
-  if (closeBtn) closeBtn.addEventListener('click', closeSheet);
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && sheet.classList.contains('is-open')) closeSheet();
-  });
+// ── de mobiele bladen (profiel & connect) ─────────────────────
+// Gedeelde bottom-sheet bediening (slide-up, backdrop, drag-to-dismiss).
+(function() {
+  const sheets = [];
 
-  // Menu items that navigate: close synchronously before nav fires
-  sheet.querySelectorAll('[data-close-sheet]').forEach((el) => {
-    el.addEventListener('click', closeSheet);
-  });
-
-  // Drag-down-to-close on touch.
-  // Uses --pcms-drag-y custom property rather than overwriting the panel's
-  // transform string. This composes correctly with any horizontal centering
-  // (currently none here, but the pattern matches audio-sheet for safety).
-  let startY = 0, lastY = 0, dragging = false;
-  function onDown(e) {
-    if (e.pointerType !== 'touch') return;
-    if (panel.scrollTop > 0) return;
-    startY = lastY = e.clientY;
-    dragging = true;
-    panel.classList.add('is-dragging');
-  }
-  function onMove(e) {
-    if (!dragging) return;
-    lastY = e.clientY;
-    const dy = Math.max(0, lastY - startY);
-    panel.style.setProperty('--pcms-drag-y', dy + 'px');
-  }
-  function onUp() {
-    if (!dragging) return;
-    dragging = false;
-    panel.classList.remove('is-dragging');
-    const dy = lastY - startY;
-    if (dy > 80) closeSheet();
-    else panel.style.removeProperty('--pcms-drag-y');
-  }
-  if (window.PointerEvent && dragZone) {
-    dragZone.addEventListener('pointerdown', onDown);
-    document.addEventListener('pointermove', onMove);
-    document.addEventListener('pointerup', onUp);
-    document.addEventListener('pointercancel', onUp);
+  function closeAllSheets(except) {
+    for (const close of sheets) {
+      if (close !== except) close();
+    }
   }
 
-  // Theme toggle inside sheet — syncs label
+  function wireSheet({ sheetId, backdropId, closeId, dragZoneId, toggleAttr, onOpen }) {
+    const sheet = document.getElementById(sheetId);
+    if (!sheet) return;
+
+    const backdrop = document.getElementById(backdropId);
+    const panel    = sheet.querySelector('.profile-sheet-panel');
+    const closeBtn = document.getElementById(closeId);
+    const dragZone = document.getElementById(dragZoneId);
+
+    function openSheet() {
+      closeAllSheets(closeSheet);
+      sheet.classList.add('is-open');
+      sheet.setAttribute('aria-hidden', 'false');
+      document.body.classList.add('profile-sheet-locked');
+      if (onOpen) onOpen();
+    }
+    function closeSheet() {
+      sheet.classList.remove('is-open');
+      sheet.setAttribute('aria-hidden', 'true');
+      if (!document.querySelector('.profile-sheet.is-open')) {
+        document.body.classList.remove('profile-sheet-locked');
+      }
+      if (panel) panel.style.removeProperty('--pcms-drag-y');
+    }
+    sheets.push(closeSheet);
+
+    document.addEventListener('click', function(e) {
+      const trigger = e.target.closest('[' + toggleAttr + ']');
+      if (trigger) {
+        e.preventDefault();
+        openSheet();
+      }
+    });
+
+    if (backdrop) backdrop.addEventListener('click', closeSheet);
+    if (closeBtn) closeBtn.addEventListener('click', closeSheet);
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && sheet.classList.contains('is-open')) closeSheet();
+    });
+
+    sheet.querySelectorAll('[data-close-sheet]').forEach((el) => {
+      el.addEventListener('click', closeSheet);
+    });
+
+    let startY = 0, lastY = 0, dragging = false;
+    function onDown(e) {
+      if (e.pointerType !== 'touch') return;
+      if (panel && panel.scrollTop > 0) return;
+      startY = lastY = e.clientY;
+      dragging = true;
+      if (panel) panel.classList.add('is-dragging');
+    }
+    function onMove(e) {
+      if (!dragging) return;
+      lastY = e.clientY;
+      const dy = Math.max(0, lastY - startY);
+      if (panel) panel.style.setProperty('--pcms-drag-y', dy + 'px');
+    }
+    function onUp() {
+      if (!dragging) return;
+      dragging = false;
+      if (panel) panel.classList.remove('is-dragging');
+      const dy = lastY - startY;
+      if (dy > 80) closeSheet();
+      else if (panel) panel.style.removeProperty('--pcms-drag-y');
+    }
+    if (window.PointerEvent && dragZone) {
+      dragZone.addEventListener('pointerdown', onDown);
+      document.addEventListener('pointermove', onMove);
+      document.addEventListener('pointerup', onUp);
+      document.addEventListener('pointercancel', onUp);
+    }
+  }
+
+  const themeBtn = document.getElementById('profile-sheet-theme');
+  const themeLbl = document.getElementById('profile-sheet-theme-state');
   function syncTheme() {
     if (!themeLbl) return;
     const t = document.documentElement.getAttribute('data-theme') || 'dark';
@@ -274,11 +452,24 @@
   }
   if (themeBtn) {
     themeBtn.addEventListener('click', function() {
-      const cur = document.documentElement.getAttribute('data-theme') || 'dark';
-      const next = cur === 'dark' ? 'light' : 'dark';
-      document.documentElement.setAttribute('data-theme', next);
-      try { localStorage.setItem('pcms-theme', next); } catch (e) {}
+      toggleTheme();
       syncTheme();
     });
   }
+
+  wireSheet({
+    sheetId: 'profile-sheet',
+    backdropId: 'profile-sheet-backdrop',
+    closeId: 'profile-sheet-close',
+    dragZoneId: 'profile-sheet-drag-zone',
+    toggleAttr: 'data-profile-sheet-toggle',
+    onOpen: syncTheme,
+  });
+  wireSheet({
+    sheetId: 'connect-sheet',
+    backdropId: 'connect-sheet-backdrop',
+    closeId: 'connect-sheet-close',
+    dragZoneId: 'connect-sheet-drag-zone',
+    toggleAttr: 'data-connect-sheet-toggle',
+  });
 })();

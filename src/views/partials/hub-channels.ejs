@@ -1,0 +1,80 @@
+<section id="fd-hub-channels">
+  <% const allChannelsUrl = hubFeedUrl({ actor: '', hubBefore: '' }); %>
+  <div class="fd-connect-head">
+    <h2><%= t('tl.hub_channels') %></h2>
+    <% if (hubChannelsData) { %>
+      <small class="fd-handle"><%= t(hubChannelsData.total === 1 ? 'tl.hub_channel_count_one' : 'tl.hub_channel_count', { n: hubChannelsData.total }) %></small>
+    <% } %>
+    <div class="fd-connect-actions fd-hub-connect-actions">
+      <a class="btn fd-hub-all-btn" href="<%= allChannelsUrl %>"
+         hx-get="<%= allChannelsUrl %>" hx-target="#reader-feed" hx-sync="#reader-feed:replace"
+         hx-swap="outerHTML scroll:#hub-feed:top show:#hub-feed:top"
+         data-fd-hub-actor=""<% if (!actor) { %> aria-current="true"<% } %>>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+        <span><%= t('tl.hub_all_channels') %></span>
+      </a>
+      <% if (locals.hub && canMutate && !movedTo) { %>
+        <button type="button"
+                class="btn conn-hub-flashy<%= hub.onHub ? ' is-live' : (hub.checking ? ' is-checking' : '') %>"
+                data-hub-status-open
+                aria-haspopup="dialog">
+          <span class="conn-hub-flashy-icon" aria-hidden="true">
+            <% if (hub.onHub) { %>
+              <span class="conn-hub-live-dot"></span>
+            <% } else { %>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l2.1 5.9L20 10l-5.9 2.1L12 18l-2.1-5.9L4 10l5.9-2.1z"/></svg>
+            <% } %>
+          </span>
+          <span class="conn-hub-flashy-label"><%= hub.onHub ? t('tl.hub_on_btn') : t('tl.hub_add_btn') %></span>
+        </button>
+      <% } %>
+    </div>
+  </div>
+  <form class="fd-search search-bar-form fd-hub-channel-search" role="search" method="get" action="<%= hubUrl %>"
+        hx-get="<%= hubUrl %>" hx-target="#fd-hub-channels" hx-swap="outerHTML"
+        hx-trigger="input changed delay:300ms from:find input, search from:find input, submit">
+    <% if (actor) { %><input type="hidden" name="actor" value="<%= actor %>"><% } %>
+    <input type="search" name="q" value="<%= q || '' %>" placeholder="<%= t('tl.hub_channels_search') %>" aria-label="<%= t('tl.hub_channels_search') %>">
+  </form>
+  <% const list = hubChannelsData?.channels || []; %>
+  <% if (!hubChannelsData) { %>
+    <p class="conn-unreach-lead"><%= t('tl.hub_unavailable') %></p>
+  <% } else if (!list.length) { %>
+    <p class="conn-unreach-lead"><%= t('tl.hub_channels_empty') %></p>
+  <% } else { %>
+    <ul class="fd-contacts">
+      <% for (const ch of list) {
+           const chUrl = hubFeedUrl({ actor: ch.actor, hubBefore: '' }); %>
+        <li class="fd-contact-card<%= ch.detached ? ' is-stale' : '' %>">
+          <div class="fd-contact-identity">
+            <a class="fd-contact-link" href="<%= chUrl %>"
+               hx-get="<%= chUrl %>" hx-target="#reader-feed" hx-sync="#reader-feed:replace"
+               hx-swap="outerHTML scroll:#hub-feed:top show:#hub-feed:top"
+               data-fd-hub-actor="<%= ch.actor %>"<% if (actor === ch.actor) { %> aria-current="true"<% } %>>
+              <span class="fd-avatar" aria-hidden="true">
+                <% if (ch.icon) { %><img src="<%= avatar(ch.icon, 96) %>" alt="" loading="lazy"><% } else { %><%= (ch.name || ch.domain || '?').charAt(0).toUpperCase() %><% } %>
+              </span>
+              <b><%= ch.name %><% if (ch.verified) { %><%- include('hub-verified-badge') %><% } %></b>
+              <span class="fd-contact-current" aria-hidden="true">✓</span>
+            </a>
+            <small class="fd-handle">
+              <%= ch.domain %><% if (ch.track_count > 0) { %> · <%= t(ch.track_count === 1 ? 'tl.hub_tracks_one' : 'tl.hub_tracks_many', { n: ch.track_count }) %><% } %>
+            </small>
+          </div>
+        </li>
+      <% } %>
+    </ul>
+    <% const hasPrev = hubOffset > 0;
+       const hasMore = hubChannelsData.offset + list.length < hubChannelsData.total;
+       if (hasPrev || hasMore) { %>
+      <nav class="fd-pager" aria-label="<%= t('tl.hub_channels') %>" hx-target="#fd-hub-channels" hx-swap="outerHTML">
+        <% if (hasPrev) { const prevUrl = hubFeedUrl({ hubOffset: Math.max(0, hubOffset - 50) }); %>
+          <a href="<%= prevUrl %>" hx-get="<%= prevUrl %>">← <%= t('tl.hub_channels_prev') %></a>
+        <% } %>
+        <% if (hasMore) { const nextUrl = hubFeedUrl({ hubOffset: hubChannelsData.offset + list.length, hubSeed: hubChannelsData.seed }); %>
+          <a href="<%= nextUrl %>" hx-get="<%= nextUrl %>"><%= t('tl.hub_channels_more') %> →</a>
+        <% } %>
+      </nav>
+    <% } %>
+  <% } %>
+</section>

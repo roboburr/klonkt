@@ -18,62 +18,148 @@ set -euo pipefail
 KLONKT_DIR="${KLONKT_DIR:-/opt/klonkt}"
 KLONKT_USER="${KLONKT_USER:-klonkt}"
 DATA_ROOT="${KLONKT_DATA_ROOT:-/var/lib/klonkt}"
-# Follow whatever branch the checkout is on (stable for most self-hosters).
-BRANCH="${KLONKT_BRANCH:-$(git -C "$KLONKT_DIR" rev-parse --abbrev-ref HEAD 2>/dev/null || echo stable)}"
-
-[ "$(id -u)" = 0 ] || { echo "run this as root (sudo)." >&2; exit 1; }
-[ -d "$KLONKT_DIR/.git" ] || { echo "no git checkout at $KLONKT_DIR" >&2; exit 1; }
-
-cat > /usr/local/bin/klonkt-update <<EOF
-#!/usr/bin/env bash
-set -euo pipefail
-D="${KLONKT_DIR}"
-B=\$(runuser -u ${KLONKT_USER} -- git -C "\$D" rev-parse HEAD 2>/dev/null || true)
-# Deepen a shallow checkout ONCE. \`fetch --depth 1\` keeps only the newest commit
-# and \`checkout -f\` throws away the tree that was there, so after an update the
-# previous version existed nowhere on the machine: a bad release could not be
-# undone without the network, and only if you knew which commit to ask for.
-# One deepening buys back the history; every later fetch keeps it.
-if [ "\$(runuser -u ${KLONKT_USER} -- git -C "\$D" rev-parse --is-shallow-repository 2>/dev/null)" = "true" ]; then
-  echo "deepening the checkout once so updates can be rolled back..."
-  runuser -u ${KLONKT_USER} -- git -C "\$D" fetch --unshallow origin ${BRANCH} || true
+# Lees de branch als eigenaar van de checkout, ook bij een aanroep met sudo.
+BRANCH="${KLONKT_BRANCH:-}"
+if [ -z "$BRANCH" ]; then
+  if [ "$(id -u)" = 0 ]; then
+    BRANCH=$(runuser -u "$KLONKT_USER" -- git -C "$KLONKT_DIR" symbolic-ref --quiet --short HEAD 2>/dev/null || echo stable)
+  else
+    BRANCH=$(git -C "$KLONKT_DIR" symbolic-ref --quiet --short HEAD 2>/dev/null || echo stable)
+  fi
 fi
-runuser -u ${KLONKT_USER} -- git -C "\$D" fetch origin ${BRANCH}
-runuser -u ${KLONKT_USER} -- git -C "\$D" checkout -qf -B ${BRANCH} FETCH_HEAD
-A=\$(runuser -u ${KLONKT_USER} -- git -C "\$D" rev-parse HEAD)
-if [ "\$B" = "\$A" ]; then
-  echo "Klonkt is already up to date (\$A) — nothing to do."
+
+write_updater() {
+  printf '#!/usr/bin/env bash\nset -euo pipefail\n'
+  printf 'D=%q\nAPP_USER=%q\nBRANCH=%q\nDATA_ROOT=%q\n' "$KLONKT_DIR" "$KLONKT_USER" "$BRANCH" "$DATA_ROOT"
+  cat <<'EOF'
+
+as_app() { runuser -u "$APP_USER" -- "$@"; }
+git_app() { as_app git -C "$D" "$@"; }
+
+# Hetzelfde slot voor alle processen die deze checkout bijwerken, ook na een
+# vervanging van het gegenereerde script.
+exec 9<"$D"
+flock -n 9 || { echo "A Klonkt update is already running." >&2; exit 1; }
+
+previous=$(git_app rev-parse HEAD)
+git_dir=$(git_app rev-parse --absolute-git-dir)
+if [ "$(git_app rev-parse --is-shallow-repository)" = true ]; then
+  echo "Deepening the checkout once so updates can be rolled back..."
+  git_app fetch --unshallow origin "$BRANCH" || true
+fi
+git_app fetch origin "$BRANCH"
+target=$(git_app rev-parse FETCH_HEAD)
+
+# De lockfile op schijf zegt niets over de geïnstalleerde packages als iemand
+# al git pull heeft gedaan of als een eerdere npm ci is afgebroken.
+dependency_id=$(
+  {
+    git_app rev-parse "$target:package.json" "$target:package-lock.json"
+    git_app ls-tree "$target" -- .npmrc
+    as_app node -p '[process.version, process.platform, process.arch, process.versions.modules].join(" ")'
+  } | sha256sum | cut -d ' ' -f1
+)
+applied="$target $dependency_id"
+restart_stamp="$git_dir/klonkt-last-restart"
+dependency_stamp="$D/node_modules/.klonkt-dependencies"
+
+check_sqlite() {
+  as_app bash -c 'cd "$1" && exec node -e "$2"' -- "$1" '
+    const expected = require("./package-lock.json").packages["node_modules/better-sqlite3"].version;
+    const actual = require("better-sqlite3/package.json").version;
+    if (actual !== expected) throw new Error("better-sqlite3: expected " + expected + ", installed " + actual);
+    const db = new (require("better-sqlite3"))(":memory:");
+    db.prepare("SELECT 1").get();
+    db.close();
+  '
+}
+
+stage=
+cleanup() {
+  [ -n "$stage" ] || return 0
+  # Laat een eventuele reservekopie staan als de installatiemap niet hersteld kan worden.
+  if { [ -e "$stage/previous" ] || [ -L "$stage/previous" ]; } &&
+     [ ! -e "$D/node_modules" ] && [ ! -L "$D/node_modules" ]; then
+    as_app mv -T -- "$stage/previous" "$D/node_modules" || return 1
+  fi
+  as_app rm -rf -- "$stage"
+}
+trap cleanup EXIT
+
+if [ "$(as_app cat "$dependency_stamp" 2>/dev/null || true)" != "$dependency_id" ] ||
+   ! check_sqlite "$D" >/dev/null 2>&1; then
+  echo "Installing Klonkt dependencies before switching versions..."
+  stage=$(as_app mktemp -d "$D/.klonkt-deps.XXXXXX")
+  git_app archive "$target" | as_app tar -x -C "$stage"
+  if ! as_app env HOME="$D" npm --prefix "$stage" ci --omit=dev || ! check_sqlite "$stage"; then
+    echo "Dependency installation failed. Retry klonkt-update after fixing the error above." >&2
+    exit 1
+  fi
+  printf '%s\n' "$dependency_id" | as_app tee "$stage/node_modules/.klonkt-dependencies" >/dev/null
+fi
+
+if [ "$previous" = "$target" ] && [ -z "$stage" ] &&
+   [ "$(as_app cat "$restart_stamp" 2>/dev/null || true)" = "$applied" ]; then
+  echo "Klonkt is already up to date ($target)."
   exit 0
 fi
-if ! runuser -u ${KLONKT_USER} -- git -C "\$D" diff --quiet "\$B" "\$A" -- package-lock.json 2>/dev/null; then
-  runuser -u ${KLONKT_USER} -- env HOME="\$D" bash -c "cd '\$D' && npm ci --omit=dev"
-fi
-# Restart every instance sharing this checkout: one directory with an .env
-# under the data root per instance. No instances there = the pre-split
-# single-service layout, which still runs plain klonkt.service.
-N=0
-for d in ${DATA_ROOT}/*/; do
-  [ -f "\$d/.env" ] || continue
-  s=\$(basename "\$d")
-  systemctl restart "klonkt@\$s" && N=\$((N+1))
+
+services=()
+for d in "$DATA_ROOT"/*/; do
+  [ -f "$d/.env" ] || continue
+  services+=("klonkt@$(basename "$d")")
 done
-if [ "\$N" = 0 ]; then
-  systemctl restart klonkt
-  echo "Klonkt updated (\$A) + restarted."
-else
-  echo "Klonkt updated (\$A) + restarted \$N instance(s)."
+if [ "${#services[@]}" = 0 ]; then services=(klonkt); fi
+
+if [ "$previous" != "$target" ]; then
+  git_app checkout -qf -B "$BRANCH" "$target"
 fi
-# History alone is not a rollback; at three in the morning you also need the
-# command. Print it while the previous commit is still known.
-if [ -n "\$B" ]; then
-  echo
-  echo "Previous version: \$B"
-  echo "To go back:"
-  echo "  runuser -u ${KLONKT_USER} -- git -C \$D checkout -qf -B ${BRANCH} \$B"
-  echo "  then restart the instances (systemctl restart 'klonkt@*')"
+if [ -n "$stage" ]; then
+  if [ -e "$D/node_modules" ] || [ -L "$D/node_modules" ]; then
+    if ! as_app mv -T -- "$D/node_modules" "$stage/previous"; then
+      git_app checkout -qf -B "$BRANCH" "$previous"
+      exit 1
+    fi
+  fi
+  if ! as_app mv -T -- "$stage/node_modules" "$D/node_modules"; then
+    if [ -e "$stage/previous" ] || [ -L "$stage/previous" ]; then
+      if ! as_app mv -T -- "$stage/previous" "$D/node_modules"; then
+        echo "Could not restore the previous dependencies from $stage/previous." >&2
+        trap - EXIT
+      fi
+    fi
+    git_app checkout -qf -B "$BRANCH" "$previous"
+    exit 1
+  fi
 fi
+
+# Print ook bij een mislukte restart hoe je met passende dependencies teruggaat.
+if [ "$previous" != "$target" ]; then
+  printf '\nPrevious version: %s\nTo go back:\n' "$previous"
+  printf '  runuser -u %q -- git -C %q checkout -qf -B %q %q\n' "$APP_USER" "$D" "$BRANCH" "$previous"
+  printf '  runuser -u %q -- env HOME=%q npm --prefix %q ci --omit=dev\n' "$APP_USER" "$D" "$D"
+  printf '  systemctl restart'; printf ' %q' "${services[@]}"; printf '\n\n'
+fi
+as_app rm -f -- "$restart_stamp"
+systemctl restart "${services[@]}"
+printf '%s\n' "$applied" | as_app tee "$restart_stamp" >/dev/null
+echo "Klonkt updated ($target) and restarted ${#services[@]} service(s)."
 EOF
-chmod +x /usr/local/bin/klonkt-update
+}
+
+if [ "${1:-}" = --print ]; then
+  write_updater
+  exit
+fi
+[ "$(id -u)" = 0 ] || { echo "run this as root (sudo)." >&2; exit 1; }
+[ -e "$KLONKT_DIR/.git" ] || { echo "no git checkout at $KLONKT_DIR" >&2; exit 1; }
+
+tmp=$(mktemp /usr/local/bin/.klonkt-update.XXXXXX)
+trap 'rm -f -- "$tmp"' EXIT
+write_updater > "$tmp"
+bash -n "$tmp"
+chmod 0755 "$tmp"
+mv -f -- "$tmp" /usr/local/bin/klonkt-update
 echo "klonkt-update rewritten: branch ${BRANCH}, code ${KLONKT_DIR}, instances under ${DATA_ROOT}"
 
 # On a split install the old single unit must not be startable at all.

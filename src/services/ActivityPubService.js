@@ -15,12 +15,13 @@
  *   inbox   = <actor>/inbox      outbox = <actor>/outbox
  *   note    = <base>/ap/notes/<postId>
  */
+import { deliverStored, initialDelivery } from './OutboxDelivery.js';
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
-import dns from 'dns';
-import net from 'net';
-import db from '../config/database.js';
+import db, { NU_ISO, isoSql } from '../config/database.js';
+import { papEnabled } from '../config/features.js';
+import { papActorSuspended, papActorVisible, papFeedVisibilityChanged, papNoteSuspended, papSiteSuspended, papSiteVisible } from './PapAccounts.js';
 import HtmlSanitizerService from './HtmlSanitizerService.js';
 import AudioEmbedService from './AudioEmbedService.js';
 import EmbedResolver from './EmbedResolver.js';
@@ -28,15 +29,118 @@ import Push from './PushService.js';
 import { t as i18nT } from './i18n.js';
 import Blocklist from './BlocklistService.js';
 import * as Guardianship from './guardianship/index.js';
-import { PUBLIC, AP_CONTEXT, safeUrl, actorId, noteId, guessMediaType, normalizeTags, tagParts, hashtagTags, buildHashtagList, pagedCollection, PAGINA_GROOTTE, artiestUrl } from './ap-core.js';
+import { PUBLIC, AP_CONTEXT, safeUrl, actorId, noteId, canonicalLocalNoteId, guessMediaType, normalizeTags, tagParts, hashtagTags, buildHashtagList, pagedCollection, PAGINA_GROOTTE, artiestUrl } from './ap-core.js';
+// Stap 3 van de opsplitsing (shaer-drc): het transport -- de SSRF-poort, de
+// sleutels, HTTP Signatures, de bezorging met wachtrij en de ondertekende
+// GET -- woont in ap-transport.js. Hier her-geëxporteerd zodat elke bestaande
+// importeur blijft werken, hetzelfde patroon als de Guardianship-exports onderaan.
+import {
+  safeFetch, getOrCreateKeys, deliver, fetchActor,
+  enqueueDelivery, deliverWithRetry, deliverNowOrQueue, cancelUndelivered, processDeliveryQueue, startDeliveryWorker,
+  anySigningSlug, verifyRequest, signedGetHeaders, signedGetJson, apGetJson, wireLocalTransport,
+} from './ap-transport.js';
+export {
+  safeFetch, getOrCreateKeys, deliver, fetchActor,
+  enqueueDelivery, deliverWithRetry, deliverNowOrQueue, cancelUndelivered, processDeliveryQueue, startDeliveryWorker,
+  verifyRequest, signedGetHeaders, signedGetJson,
+};
+// Stap 4 (shaer-drc): de C2S-inname woont in ap-c2s.js. Die is een coordinator
+// en krijgt zijn werktuigen uit de dienstlaag onderaan dit bestand via
+// wireC2S -- de regel blijft dat een module NOOIT uit dit bestand importeert.
+import { ingestOutboxActivity, wireC2S } from './ap-c2s.js';
+export { ingestOutboxActivity };
+// Stap 5 (shaer-drc): de leeskant van de tijdlijn woont in ap-timeline.js.
+// tlStmts komt mee terug omdat de SCHRIJVERS (inbox, backfill, self-heal,
+// upsertBoostedNote) hier wonen; wireTimeline krijgt onderaan zijn ene
+// werktuig uit het reactiecluster.
+import {
+  tlStmts, wireTimeline,
+  getTimeline, replyRowsByUri, timelineRowsByIds, getReplyMessages,
+  feedCursor, feedChangesSince, waitForFeedChange,
+  conversationHeads, conversationHistory, inboxPage, inboxRandomPage, messageRowsByUri,
+  readMarkers, markRead, unreadPerConversation, getDirectMessages,
+  isoStamp, timelineAttachments, extractEmojiTags, gateAttachments,
+  stripEmojiTags, timelineEmojis, extractObjectLinkTags, timelineObjectLinks,
+  extractQuoteUrl, extractLinkJson, quoteHrefOf, timelineQuote,
+} from './ap-timeline.js';
+export {
+  getTimeline, replyRowsByUri, timelineRowsByIds, getReplyMessages,
+  feedCursor, feedChangesSince, waitForFeedChange,
+  conversationHeads, conversationHistory, inboxPage, inboxRandomPage, messageRowsByUri,
+  readMarkers, markRead, unreadPerConversation, getDirectMessages,
+  isoStamp, timelineAttachments, extractEmojiTags, gateAttachments,
+  stripEmojiTags, timelineEmojis, extractObjectLinkTags, timelineObjectLinks,
+  extractQuoteUrl, extractLinkJson, quoteHrefOf, timelineQuote,
+};
+// Stap 6 (shaer-drc): het reactiecluster woont in ap-reactions.js. Dat
+// importeert tlStmts zelf statisch uit ap-timeline; alleen movedLock gaat er
+// onderaan via wireReactions in.
+import {
+  wireReactions,
+  setMyReaction, getMyReactions,
+  markBoosted, unmarkBoosted, markLiked, unmarkLiked,
+  migrateReactions, canonicalReactionUri, getReaction, getReactionsFor,
+  setReaction, getTimelineReaction, upsertBoostedNote, boostedCount,
+} from './ap-reactions.js';
+export {
+  setMyReaction, getMyReactions,
+  markBoosted, unmarkBoosted, markLiked, unmarkLiked,
+  migrateReactions, canonicalReactionUri, getReaction, getReactionsFor,
+  setReaction, getTimelineReaction, upsertBoostedNote, boostedCount,
+};
+// Stap 7 (shaer-drc): de volgwinkel woont in ap-following.js. fwStmts komt
+// mee terug voor de Accept-tak van de inbox en de verhuizing (FEP-7628);
+// wireFollowing krijgt onderaan zijn zes werktuigen.
+import {
+  fwStmts, wireFollowing,
+  webfingerResolve, listFollowing, listSentFollowRequests, retractFollowRequest, setAutoBoost,
+  followActor, resolveRemoteActor, unfollowActor,
+} from './ap-following.js';
+export {
+  webfingerResolve, listFollowing, listSentFollowRequests, retractFollowRequest, setAutoBoost,
+  followActor, resolveRemoteActor, unfollowActor,
+};
+// Stap 8 (shaer-drc): de peilingen wonen in ap-polls.js. parsePoll,
+// applyPollToNote en recordPollBallot komen terug voor de inbox, buildNote en
+// de backfill, maar blijven naar buiten toe prive zoals ze waren.
+import {
+  wirePolls,
+  parsePoll, applyPollToNote, recordPollBallot,
+  parseOwnPoll, pollTally, ownPollView, deliverPollUpdate,
+  voteOnPoll, voteOnRemotePoll,
+} from './ap-polls.js';
+export {
+  parseOwnPoll, pollTally, ownPollView, deliverPollUpdate,
+  voteOnPoll, voteOnRemotePoll,
+};
+// Stap 9 (shaer-drc): de inbox woont in ap-inbox.js. De schakelkast krijgt
+// onderaan zijn vierendertig werktuigen via wireInbox.
+import { handleInbox, plainModerationReason, storeModerationReport, wireInbox } from './ap-inbox.js';
+import { normalizeEmojiStory, parseEmojiStory } from './emoji-story.js';
+export { handleInbox };
+// Stap 10 (shaer-drc): de Cirkel woont in ap-cirkel.js. Geen wire: hij leest
+// alleen db.
+import { autoBoostCount, getCirkelPosts, getCirkelMembers, herkeurCirkel } from './ap-cirkel.js';
+export { autoBoostCount, getCirkelPosts, getCirkelMembers };
+
+// De herkeuring van oude Cirkel-rijen (shaer-7jkp), één keer per site per
+// proces: wie de Cirkel opvraagt zet hem in gang, niemand wacht erop.
+const _herkeurd = new Set();
+export function recheckCirkelOnce(slug) {
+  if (!slug || _herkeurd.has(slug)) return null;
+  _herkeurd.add(slug);
+  return herkeurCirkel(slug, { get: signedGetJson, zicht: noteVisibility })
+    .catch((e) => { console.warn('[AP] Cirkel-herkeuring mislukt:', e && e.message); return null; });
+}
 // Doorgeven wat hier altijd vandaan kwam, zodat elke bestaande aanroep blijft werken.
 export { AP_CONTEXT, actorId, noteId, guessMediaType };
 // De muziekkant woont in music/ (shaer-drc). Doorgeven wat hier altijd
 // vandaan kwam, zodat elke bestaande aanroep blijft werken.
 import { luisteraars } from './music/index.js';
+import { doorStub } from './door.js';
 import { TRACK_KOLOMMEN,
   playlistOpenTracks, siteOpenTracks, openTrack, trackHostPosts,
-  buildTrackAudio, buildTrackCollection, buildTrackCreate,
+  buildTrackAudio, buildTrackCollection, buildTrackCreate, trackUri, buildMixtapeObject, postMusicType,
   buildPlaylistCollection, listPlaylistsAP, playlistLinkTags,
   buildPostTrackCollection, uitgavePost,
   buildLibrary, libraryId,
@@ -58,120 +162,10 @@ const rid = () => crypto.randomBytes(4).toString('hex');
 // Keep only http(s) URLs — drops javascript:/data:/etc so a remote actor can't
 // smuggle a dangerous scheme into a stored href/src (rendered in owner-only views).
 
-// ── SSRF guard for outbound fetches ───────────────────────────────
-// Remote URLs (actor/keyId/webfinger/inbox/inReplyTo) are attacker-controlled, so
-// every outbound fetch must refuse hosts that resolve to private/loopback ranges
-// (cloud metadata, internal services) — on the initial host AND each redirect hop.
-function isBlockedIp(ip) {
-  if (!ip) return true;
-  const v = net.isIP(ip);
-  if (v === 4) {
-    const o = ip.split('.').map(Number);
-    return o[0] === 127 || o[0] === 10 || o[0] === 0
-      || (o[0] === 172 && o[1] >= 16 && o[1] <= 31)
-      || (o[0] === 192 && o[1] === 168)
-      || (o[0] === 169 && o[1] === 254)
-      || (o[0] === 100 && o[1] >= 64 && o[1] <= 127); // CGNAT
-  }
-  if (v === 6) {
-    const s = ip.toLowerCase().replace(/^\[|\]$/g, '');
-    return s === '::1' || s === '::' || s.startsWith('fc') || s.startsWith('fd') || s.startsWith('fe80')
-      || s.startsWith('::ffff:127.') || s.startsWith('::ffff:10.') || s.startsWith('::ffff:192.168.')
-      || s.startsWith('::ffff:169.254.') || s.startsWith('::ffff:172.');
-  }
-  return true; // not an IP literal we recognise → refuse
-}
-/**
- * Uitzonderingen op de SSRF-poort, voor een testkudde op de eigen machine
- * (shaer-6wt: honderd wards met een guardian, Barts opdracht 8-8).
- *
- * WAAROM DIT MAG BESTAAN. De bescherming hierboven is er omdat een actor-URI van
- * een VREEMDE komt: een aanvaller die "http://169.254.169.254/" doorgeeft laat
- * ons zijn werk doen. Deze lijst gaat niet over vreemden -- hij staat in de
- * omgeving van deze server, wordt door de beheerder gezet, en is leeg tenzij
- * iemand hem expliciet vult.
- *
- * WAAROM HIJ ZO SMAL IS. Geen vlag die "loopback is oke" zegt, maar een lijst
- * van precieze host:poort-paren. `[::1]:3060` opent niet 127.0.0.1, niet poort
- * 3061, en niets in het interne netwerk. Een brede vlag zou de bescherming in
- * een dev-omgeving uitzetten, en dev-omgevingen worden productie.
- *
- *   AP_ALLOW_HOSTS="[::1]:3060,[::1]:3061"
- */
-const AP_ALLOW_HOSTS = new Set(
-  String(process.env.AP_ALLOW_HOSTS || '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean),
-);
-function isAllowedTestHost(u) {
-  if (!AP_ALLOW_HOSTS.size) return false;
-  return AP_ALLOW_HOSTS.has(u.host.toLowerCase());
-}
-async function assertPublicHost(hostname) {
-  // URL.hostname geeft een IPv6-literal MET blokhaken ("[::1]"), en net.isIP
-  // herkent die vorm niet. Zonder strippen viel elk IPv6-adres door naar de
-  // DNS-tak, waar het strandde op ENOTFOUND: geweigerd, maar per ongeluk en met
-  // de verkeerde reden. isBlockedIp strippde ze al -- die verwachtte dus input
-  // die hier nooit aankwam.
-  const naakt = String(hostname || '').replace(/^\[|\]$/g, '');
-  if (net.isIP(naakt)) { if (isBlockedIp(naakt)) throw new Error('ssrf-blocked-ip'); return; }
-  const addrs = await dns.promises.lookup(naakt, { all: true });
-  if (!addrs.length || addrs.some((a) => isBlockedIp(a.address))) throw new Error('ssrf-blocked-host');
-}
-// One honest name on ALL outbound federation traffic (Robins vraag, 31-7):
-// safeFetch went out with the bare Node default before, and polite fediverse
-// citizens say who they are (some instances even refuse anonymous UAs). A
-// caller-provided User-Agent (the EmbedResolver) still wins.
-let _uaVer = '1.0';
-try { _uaVer = JSON.parse(fs.readFileSync(new URL('../../package.json', import.meta.url))).version || _uaVer; } catch { /* keep default */ }
-const KLONKT_UA = `Klonkt/${_uaVer} (+https://klonkt.com)`;
-
-export async function safeFetch(url, opts = {}, maxRedirects = 3) {
-  let target = url;
-  for (let hop = 0; ; hop++) {
-    const u = new URL(target); // throws on malformed → caller's catch
-    if (u.protocol !== 'https:' && u.protocol !== 'http:') throw new Error('ssrf-bad-scheme');
-    // Alleen op de precieze host:poort uit AP_ALLOW_HOSTS, en per hop opnieuw:
-    // een omleiding naar een ANDER intern adres blijft geweigerd.
-    if (!isAllowedTestHost(u)) await assertPublicHost(u.hostname);
-    const r = await fetch(target, {
-      ...opts,
-      headers: { 'User-Agent': KLONKT_UA, ...(opts.headers || {}) },
-      redirect: 'manual',
-      signal: AbortSignal.timeout(8000),
-    });
-    const loc = (r.status >= 300 && r.status < 400) ? r.headers.get('location') : null;
-    if (loc && hop < maxRedirects) { target = new URL(loc, target).toString(); continue; }
-    return r;
-  }
-}
 const MAX_OUTBOX = 20;
 // Cache-buster for the music listen-link → forces Mastodon to re-crawl a FRESH
 // (square) player card. Bump this whenever the twitter:player card dimensions change.
 const FEDI_CARD_VER = '2';
-
-// ── RSA keys per actor (lazy, cached in DB) ───────────────────────
-// Prepared lazily (NOT at module load) — the ap_keys table is created in
-// initializeDatabase(), which runs after this module is imported.
-let _sel, _ins;
-function keyStmts() {
-  if (!_sel) {
-    _sel = db.prepare('SELECT public_pem, private_pem FROM ap_keys WHERE slug = ?');
-    _ins = db.prepare('INSERT OR IGNORE INTO ap_keys (slug, public_pem, private_pem, created_at) VALUES (?,?,?,CURRENT_TIMESTAMP)');
-  }
-  return { sel: _sel, ins: _ins };
-}
-
-export function getOrCreateKeys(slug) {
-  const { sel, ins } = keyStmts();
-  const row = sel.get(slug);
-  if (row) return row;
-  const { publicKey, privateKey } = crypto.generateKeyPairSync('rsa', {
-    modulusLength: 2048,
-    publicKeyEncoding: { type: 'spki', format: 'pem' },
-    privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
-  });
-  ins.run(slug, publicKey, privateKey);
-  return sel.get(slug) || { public_pem: publicKey, private_pem: privateKey };
-}
 
 // ── content negotiation ───────────────────────────────────────────
 // True when the caller wants ActivityPub JSON rather than the HTML page.
@@ -225,7 +219,7 @@ export function sendMaybe304(req, res, obj, { cacheControl, contentType } = {}) 
 export function sendAP(res, obj, cacheControl) {
   res.type(AP_CONTENT_TYPE);
   // A per-caller (e.g. guardian-widened) view must not be publicly cached.
-  res.set('Cache-Control', cacheControl || 'public, max-age=120');
+  res.set('Cache-Control', cacheControl || (papEnabled() ? 'public, no-cache' : 'public, max-age=120'));
   res.send(JSON.stringify(obj));
 }
 
@@ -244,6 +238,40 @@ function pickLink(url, test) {
   return null;
 }
 
+// Bewaar de volgorde en de speelbare links wanneer een bandje via federatie binnenkomt.
+function readMixtape(object) {
+  if (object?.type !== 'Mixtape' || typeof object.id !== 'string' || !safeUrl(object.id)
+      || !Array.isArray(object.orderedItems)) return null;
+  const text = (value) => typeof value === 'string' ? value.trim().slice(0, 1500) || undefined : undefined;
+  const orderedItems = [];
+  for (const track of object.orderedItems) {
+    if (track?.type !== 'Audio') continue;
+    const stream = pickLink(track.url, (mime) => /^audio\//i.test(mime))
+      || (typeof track.url === 'string' && (!track.mediaType || /^audio\//i.test(track.mediaType))
+        ? pickLink(track.url, () => true) : null);
+    if (!stream) continue;
+    orderedItems.push({
+      type: 'Audio', name: text(track.name), duration: text(track.duration),
+      mediaType: stream.mediaType || track.mediaType || 'audio/mpeg', url: stream.href,
+    });
+  }
+  if (!orderedItems.length) return null;
+  const credit = object.artist_credit?.[0];
+  const artist = text(credit?.credit) || text(credit?.artist?.name);
+  const image = pickLink(object.image?.url ?? object.image, () => true);
+  return {
+    type: 'Mixtape', id: safeUrl(object.id), name: text(object.name), duration: text(object.duration),
+    artist_credit: artist ? [{ credit: artist }] : undefined,
+    image: image ? { type: 'Image', url: image.href } : undefined,
+    orderedItems, totalItems: orderedItems.length,
+  };
+}
+
+function mixtapesFromNote(note) {
+  const attachments = Array.isArray(note.attachment) ? note.attachment : [note.attachment];
+  return attachments.map(readMixtape).filter(Boolean);
+}
+
 /**
  * De `url` van de actor als kanaal (shaer-0nh): de webpagina en, als die er is,
  * de RSS-feed ernaast.
@@ -255,6 +283,7 @@ function pickLink(url, test) {
  * link die iemand anders' muziek belooft.
  */
 export function channelUrls(base, site) {
+  if (papEnabled()) return [{ type: 'Link', href: actorId(base, site.slug), mediaType: 'application/activity+json' }];
   const isPrimair = site.slug === site.primary_slug;
   const pagina = `${base}/${isPrimair ? '' : 'user/' + encodeURIComponent(site.slug)}`;
   const uit = [{ type: 'Link', href: pagina, mediaType: 'text/html' }];
@@ -262,16 +291,6 @@ export function channelUrls(base, site) {
   return uit;
 }
 
-
-/**
- * Welke objectsoorten deze inbox in de tijdlijn opneemt.
- *
- * `Audio` staat erbij sinds de kanaalbeslissing (shaer-0nh): een Funkwhale-
- * kanaal stuurt Create(Audio), geen Note. Uitbreiden gebeurt HIER en in
- * timelineFields -- en uitdrukkelijk NIET door vreemde soorten tot Note om te
- * vormen. Een Audio is geen Note, en die soort willen we kunnen blijven zien.
- */
-const TIJDLIJN_SOORTEN = new Set(['Note', 'Article', 'Question', 'Audio']);
 
 /**
  * Wat de tijdlijn van een binnengekomen object nodig heeft, PER SOORT: de
@@ -303,23 +322,15 @@ export function contentWarning(o) {
 }
 
 export function timelineFields(o) {
-  // De hoes: een `image` op het object. Bij een Note alleen als terugval (daar
-  // is het de kaart-afbeelding van een player-post), bij een Audio altijd,
-  // want daar IS het de albumhoes.
-  const hoes = () => {
-    if (!o.image) return null;
-    const im = Array.isArray(o.image) ? o.image[0] : o.image;
-    const iu = safeUrl(typeof im === 'string' ? im : (im && im.url));
-    return iu ? { url: iu, type: (im && im.mediaType) || 'image/jpeg' } : null;
-  };
-
   if (o.type === 'Audio') {
     const geluid = pickLink(o.url, (mt) => /^audio\//i.test(mt));
     // De webpagina van de track. Zonder mediaType is dat de veilige aanname:
     // er een speler op zetten zou een HTML-pagina als geluid aanbieden.
     const pagina = pickLink(o.url, (mt) => /^text\/html/i.test(mt)) || pickLink(o.url, (mt) => !mt);
     const atts = [];
-    const h = hoes(); if (h) atts.push(h);              // eerst kijken, dan luisteren
+    const im = Array.isArray(o.image) ? o.image[0] : o.image;
+    const cover = safeUrl(typeof im === 'string' ? im : im?.url);
+    if (cover) atts.push({ url: cover, type: im?.mediaType || 'image/jpeg' });
     if (geluid) atts.push({ url: geluid.href, type: geluid.mediaType || 'audio/mpeg' });
     // Een Audio heeft geen `content`; de titel is wat er te lezen valt. Door de
     // sanitizer, want hij komt van een vreemde server.
@@ -338,7 +349,7 @@ export function timelineFields(o) {
   // antwoordpad zeggen eindelijk hetzelfde.
   if (o.type && o.type !== 'Note' && typeof o.name === 'string' && o.name.trim()) {
     const kop = `<p><strong>${HtmlSanitizerService.escape ? HtmlSanitizerService.escape(o.name) : o.name}</strong></p>`;
-    const atts = mediaFromNote(o);
+    const atts = noteMedia(o);
     const pagina = pickLink(o.url, (mt) => !mt || /html/i.test(mt));
     return {
       html: HtmlSanitizerService.sanitize(kop + (o.content || '')),
@@ -347,15 +358,8 @@ export function timelineFields(o) {
     };
   }
 
-  // Note / Question -- ongewijzigd gedrag.
-  const atts = (Array.isArray(o.attachment) ? o.attachment : [])
-    .map((a) => ({ url: safeUrl(a && a.url), type: (a && a.mediaType) || '' }))
-    .filter((m) => m.url);
-  if (!atts.some((m) => !m.type || /image/i.test(m.type))) {
-    const h = hoes(); if (h) atts.push(h);
-  }
   const pagina = pickLink(o.url, () => true);
-  return { html: HtmlSanitizerService.sanitize(o.content || ''), atts, url: pagina ? pagina.href : null };
+  return { html: HtmlSanitizerService.sanitize(o.content || ''), atts: noteMedia(o), url: pagina ? pagina.href : null };
 }
 
 /**
@@ -397,11 +401,14 @@ export function buildActor(base, site) {
     outbox: `${id}/outbox`,
     followers: `${id}/followers`,
     following: `${id}/following`,
+    // De eigenaar vindt hier eigen volgverzoeken die op een besluit wachten.
+    'shaer:followRequests': `${id}/follow-requests`,
+    'shaer:sentFollowRequests': `${id}/sent-follow-requests`,
     featured: `${id}/featured`,
     // AS2-kern `streams`: "supplementary Collections which may be of
     // interest" -- precies wat de playlist-lijst is (shaer-ayc, stap 2).
     // Geen eigen vocabulaire nodig, en wie het niet kent negeert het.
-    streams: [`${id}/tracks`, `${id}/playlists`],
+    ...(papEnabled() ? {} : { streams: [`${id}/tracks`, `${id}/playlists`] }),
     // AP §5.6: the private blocked collection (owner-only GET). The server
     // list is the source of truth for Shaer's "in Orbit"; clients keep no
     // separate state.
@@ -412,6 +419,13 @@ export function buildActor(base, site) {
     // server die dit niet kent" anders niet uit elkaar te houden zijn.
     migration: `${id}/migration`,
     moves: `${id}/moves`,
+    // De deur van Playtime (shaer-ivi4). Altijd een OBJECT, nooit een kale IRI,
+    // en altijd hetzelfde: open of dicht zie je aan de deur zelf (200 of 404),
+    // zodat de actor er nooit een Update voor nodig heeft. Geen adres hier.
+    'shaer:door': doorStub(base, site.slug),
+    // En de deuren in JOUW lucht die open staan (shaer-3dwr): eigenaar-only,
+    // zoals `blocked`. Hier staat alleen waar Playtime het leest.
+    'shaer:openDoors': `${id}/openDoors`,
     // FEP-633c §2: shaer:guardians / shaer:isGuardian / shaer:queues
     // (guardianship module owns these).
     ...Guardianship.guardianshipActorProps(id, site.slug),
@@ -423,6 +437,9 @@ export function buildActor(base, site) {
       oauthAuthorizationEndpoint: `${base}/oauth/authorize`,
       oauthTokenEndpoint: `${base}/oauth/token`,
       uploadMedia: `${id}/uploadMedia`,
+      // FEP-c390 (shaer-jpxj): waar de eigenaar een identiteitsbewijs aanbiedt.
+      // Alleen met zijn token; Shaer vindt het hier in plaats van het te raden.
+      'shaer:identityProofs': `${id}/identityProofs`,
     },
     publicKey: {
       id: `${id}#main-key`,
@@ -479,6 +496,16 @@ export function buildActor(base, site) {
       if (rows.length) actor.attachment = rows;
     }
   } catch { /* skip malformed profile_links */ }
+  // FEP-c390: de identiteitsbewijzen, ACHTER de profiellinks. Ongewijzigd uit de
+  // database: ze werden bij binnenkomst gecontroleerd, en een handtekening hangt
+  // aan elke byte. Elke verklaring draagt haar eigen @context, dus de actor zelf
+  // hoeft er geen bij.
+  try {
+    const bewijzen = JSON.parse(site.identity_proofs || '[]');
+    if (Array.isArray(bewijzen) && bewijzen.length) {
+      actor.attachment = [...(actor.attachment || []), ...bewijzen.filter((b) => b && b.type === 'VerifiableIdentityStatement')];
+    }
+  } catch { /* skip malformed identity_proofs */ }
   return actor;
 }
 
@@ -495,8 +522,71 @@ export function hasPlayableAudio(content, siteId) {
   return false;
 }
 
+// fedi_open tracks → real AS2 Audio attachments (the actual file URL, served ungated) so
+// EVERY client incl. the Mastodon apps plays them inline natively. Gated tracks (default)
+// stay link/card-only — the file is never exposed for them. Resolve from post.content so a
+// later body mutation can't affect it.
+//
+// Staat apart en niet meer midden in buildNote, omdat een BETAALDE post hem ook
+// nodig heeft: daar staat de muur om de TEKST en niet om de muziek.
+function openAudioAttachments(base, site, post) {
+  const openAudio = [];
+  if (!/\[\[(track|album|playlist):/i.test(post.content || '')) return openAudio;
+  const abs = (u) => !u ? null : (/^https?:/i.test(u) ? u : `${base}${u.startsWith('/') ? '' : '/'}${u}`);
+  const seenA = new Set();
+  const addRow = (r) => {
+    const fn = r.filename || (r.storage_path || '').split('/').pop();
+    if (!fn || seenA.has(fn)) return; seenA.add(fn);
+    const a = { type: 'Audio', mediaType: r.mime_type || 'audio/mpeg', url: `${base}/audio/stream/${encodeURIComponent(fn)}`, name: r.title || 'Audio' };
+    // Cover art on the Audio attachment (AS2 `icon`): track cover, else the post cover.
+    // Mastodon renders it as the artwork thumbnail on its native audio player.
+    const art = abs(r.cover_url || post.cover_image_url || null);
+    if (art) a.icon = { type: 'Image', mediaType: guessMediaType(art), url: art };
+    openAudio.push(a);
+  };
+  const SEL = 'SELECT t.title, t.cover_url, m.filename, m.storage_path, m.mime_type FROM audio_tracks t JOIN media m ON m.id = t.media_id WHERE t.fedi_open = 1 AND ';
+  try {
+    for (const mm of (post.content || '').matchAll(/\[\[track:([A-Za-z0-9_-]+)\]\]/g)) { const r = db.prepare(SEL + 't.id = ?').get(mm[1]); if (r) addRow(r); }
+    for (const mm of (post.content || '').matchAll(/\[\[album:([^\]]+)\]\]/g)) for (const r of db.prepare(SEL + 't.site_id = ? AND t.album = ? ORDER BY t.rowid').all(site.id, mm[1].trim())) addRow(r);
+    for (const mm of (post.content || '').matchAll(/\[\[playlist:([A-Za-z0-9_-]+)\]\]/g)) for (const r of db.prepare('SELECT t.title, t.cover_url, m.filename, m.storage_path, m.mime_type FROM playlist_tracks pt JOIN audio_tracks t ON t.id = pt.track_id JOIN media m ON m.id = t.media_id WHERE t.fedi_open = 1 AND pt.playlist_id = ? ORDER BY pt.position').all(mm[1])) addRow(r);
+  } catch { /* non-fatal */ }
+  return openAudio;
+}
+
+// HET BANDJE OP DE DRAAD. Zonder dit stuk bestaat `Mixtape` alleen in onze
+// eigen code: de playlist-collectie blijft namelijk een OrderedCollection
+// (dat moet, anders verliest een lezer die `type` als tekst uitpakt het hele
+// object), en dan zegt niets naar buiten toe ooit dat dit een cassette is.
+// Gemeten op 21-8: in de Note van een mixtape-post kwam het woord Mixtape
+// niet voor, en de hub gooide zo'n bandje daarom stil weg.
+//
+// Als bijlage en niet als het object zelf: de post blijft een Note, zodat
+// Mastodon en alles wat `Mixtape` niet kent gewoon een bericht met audio
+// ziet. Wie het type wel kent, vindt het bandje als geheel.
+//
+// Het bandje draagt alleen wat al open staat: playlistOpenTracks filtert op
+// fedi_open. Daarom is het veilig om hem ook aan een betaalde teaser te hangen.
+function mixtapeAttachment(base, site, post) {
+  try {
+    const soort = postMusicType(post.content || '', site.id);
+    if (!soort || soort.type !== 'mixtape' || !soort.collectie || !soort.collectie.id) return null;
+    const pl = db.prepare('SELECT * FROM playlists WHERE id = ? AND site_id = ?')
+      .get(soort.collectie.id, site.id);
+    if (!pl) return null;
+    return buildMixtapeObject(base, site, { ...pl, _post: post }, playlistOpenTracks(pl.id)) || null;
+  } catch { return null; /* een bandje minder is geen kapotte post */ }
+}
+
 // A single post as an AS2 Note (the object), and as a Create activity (for outbox/delivery).
+/** De bron van een Emoji Story op een antwoord, met een absolute render. */
+function replyStoryProps(base, row) {
+  const story = parseEmojiStory(row.emoji_story_json);
+  if (!story) return {};
+  return { 'shaer:emojiStory': story.render ? { ...story, render: base + story.render } : story };
+}
+
 export function buildNote(base, site, post, opts = {}) {
+  const id = noteId(base, post.id);
   // Replies are Notes too. buildNote is the single entry point for ALL Notes; a reply is
   // (for now) the simple flavor: pre-baked content, no title/cover/image/audio/embed
   // machinery, addressed to the parent actor + thread. This early branch keeps that output
@@ -520,15 +610,19 @@ export function buildNote(base, site, post, opts = {}) {
       }
     } catch { /* malformed attachments never block the Note */ }
     return {
-      id: noteId(base, post.id),
+      id,
       type: 'Note',
       attributedTo: meR,
       inReplyTo: post.in_reply_to || undefined,
+      // FEP-7888 (shaer-mbji): het gesprek waar dit bij hoort, in AS2 dat
+      // andere servers ook lezen. Alleen op wat er een heeft -- oude rijen en
+      // gewone antwoorden blijven precies zoals ze waren.
+      context: post.context || undefined,
       content: post.content,
       // Reply language (rich replies): the AS2 language map next to `content`.
       contentMap: post.language ? { [post.language]: post.content } : undefined,
       attachment: replyAtt,
-      url: post.post_slug ? `${base}/${encodeURIComponent(post.post_slug)}` : undefined,
+      url: papEnabled() ? id : post.post_slug ? `${base}/${encodeURIComponent(post.post_slug)}` : undefined,
       published: toISO(post.created_at),
       // A direct note (private mention, shaer-tqc) addresses ONLY its
       // recipients: no Public anywhere, so it cannot be boosted and never
@@ -548,15 +642,16 @@ export function buildNote(base, site, post, opts = {}) {
       ...Guardianship.awayProps(post),
       // FEP-633c §2.2: object hint that the author is a ward.
       ...Guardianship.hasGuardiansProps(site.slug),
+      // De bron van een Emoji Story als antwoord (shaer-v3pc), zoals op een post.
+      ...replyStoryProps(base, post),
       tag: [
         ...mentionTags(post.content),
         ...hashtagTags(base, post.content),
       ],
     };
   }
-  const id = noteId(base, post.id);
   const aId = actorId(base, site.slug);
-  const human = `${base}/${encodeURIComponent(post.slug)}`;
+  const permalink = papEnabled() ? id : `${base}/${encodeURIComponent(post.slug)}`;
   // Mastodon ignores a Note's `name`, so put the title INTO the content (bold
   // first line) — the standard blog→fediverse convention. post.content is
   // already sanitized HTML; the title is plain text, so escape it.
@@ -564,20 +659,36 @@ export function buildNote(base, site, post, opts = {}) {
   const titleHtml = post.title ? `<p><strong>${escTitle}</strong></p>` : '';
 
   // Paid post (klonkt-demo-aki): federate a PUBLIC teaser + link, never the full
-  // content, so nothing leaks past the paywall. No media attachments either.
+  // content, so nothing leaks past the paywall. Images stay home too.
+  //
+  // MAAR DE OPENGEZETTE AUDIO REIST WEL MEE (Robin, 24-8, naar aanleiding van
+  // boiert.eu/introducing-this-machine). De muur staat om de TEKST. `fedi_open`
+  // is een aparte, eenrichtings, per nummer bewust gezette vlag van de eigenaar,
+  // en die nummers federeren toch al los als eigen Audio-objecten met hun
+  // `context` naar deze post. Hield deze tak het bandje tegen, dan hield hij
+  // niets geheim -- alleen de VOLGORDE en het feit dat het een cassette is. In
+  // de hub viel het bandje daardoor uiteen in vier losse nummers onder een kale
+  // teaserkaart. Een cassette die terugwijst naar "lees verder (supporters)"
+  // dient de betaalde post beter dan vier weesnummers.
   if (post.paid) {
     const esc = (x) => String(x || '').replace(/[<>&]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;' }[c]));
     const _firstP = (String(post.content || '').match(/<p[^>]*>([\s\S]*?)<\/p>/i) || [null, ''])[1] || '';
     const rawTeaser = String(post.excerpt || '').trim()
       || _firstP.replace(/<[^>]+>/g, ' ').replace(/&[a-z#0-9]+;/gi, ' ').replace(/\s+/g, ' ').trim().slice(0, 280);
+    const openBijlagen = openAudioAttachments(base, site, post);
+    const band = mixtapeAttachment(base, site, post);
+    // Het bandje alleen als er ook echt iets open in zit: een cassette waarvan
+    // elk nummer gesloten is, is een lege doos met een titel erop.
+    if (band && openBijlagen.length) openBijlagen.push(band);
     return {
       '@context': AP_CONTEXT,
       id,
       type: 'Note',
       attributedTo: aId,
-      content: `${titleHtml}<p>${esc(rawTeaser)}${rawTeaser ? '…' : ''}</p><p><a href="${human}">Lees de volledige post (supporters)</a></p>`,
-      url: human,
+      content: `${titleHtml}<p>${esc(rawTeaser)}${rawTeaser ? '…' : ''}</p><p><a href="${permalink}">Lees de volledige post (supporters)</a></p>`,
+      url: permalink,
       published: toISO(post.published_at || post.created_at || Date.now()),
+      ...(openBijlagen.length ? { attachment: openBijlagen } : {}),
       to: [PUBLIC],
       cc: [`${aId}/followers`],
       tag: [...hashtagTags(base, post.content)],
@@ -704,30 +815,7 @@ export function buildNote(base, site, post, opts = {}) {
       }
     }
   } catch { /* non-fatal */ }
-  // fedi_open tracks → real AS2 Audio attachments (the actual file URL, served ungated) so
-  // EVERY client incl. the Mastodon apps plays them inline natively. Gated tracks (default)
-  // stay link/card-only — the file is never exposed for them. Resolve from post.content so a
-  // later body mutation can't affect it.
-  const openAudio = [];
-  if (hadAudio) {
-    const seenA = new Set();
-    const addRow = (r) => {
-      const fn = r.filename || (r.storage_path || '').split('/').pop();
-      if (!fn || seenA.has(fn)) return; seenA.add(fn);
-      const a = { type: 'Audio', mediaType: r.mime_type || 'audio/mpeg', url: `${base}/audio/stream/${encodeURIComponent(fn)}`, name: r.title || 'Audio' };
-      // Cover art on the Audio attachment (AS2 `icon`): track cover, else the post cover.
-      // Mastodon renders it as the artwork thumbnail on its native audio player.
-      const art = abs(r.cover_url || post.cover_image_url || null);
-      if (art) a.icon = { type: 'Image', mediaType: guessMediaType(art), url: art };
-      openAudio.push(a);
-    };
-    const SEL = 'SELECT t.title, t.cover_url, m.filename, m.storage_path, m.mime_type FROM audio_tracks t JOIN media m ON m.id = t.media_id WHERE t.fedi_open = 1 AND ';
-    try {
-      for (const mm of (post.content || '').matchAll(/\[\[track:([A-Za-z0-9_-]+)\]\]/g)) { const r = db.prepare(SEL + 't.id = ?').get(mm[1]); if (r) addRow(r); }
-      for (const mm of (post.content || '').matchAll(/\[\[album:([^\]]+)\]\]/g)) for (const r of db.prepare(SEL + 't.site_id = ? AND t.album = ? ORDER BY t.rowid').all(site.id, mm[1].trim())) addRow(r);
-      for (const mm of (post.content || '').matchAll(/\[\[playlist:([A-Za-z0-9_-]+)\]\]/g)) for (const r of db.prepare('SELECT t.title, t.cover_url, m.filename, m.storage_path, m.mime_type FROM playlist_tracks pt JOIN audio_tracks t ON t.id = pt.track_id JOIN media m ON m.id = t.media_id WHERE t.fedi_open = 1 AND pt.playlist_id = ? ORDER BY pt.position').all(mm[1])) addRow(r);
-    } catch { /* non-fatal */ }
-  }
+  const openAudio = openAudioAttachments(base, site, post);
   // ONVERTAALD voor een verhuizing (FEP-1580). De doelinstantie IS een Klonkt:
   // die rendert [[track:]], [[album:]] en [[playlist:]] zelf en maakt er een
   // speler van. Bakken we ze eerst om, dan komt er een tekstlink aan en is de
@@ -749,7 +837,7 @@ export function buildNote(base, site, post, opts = {}) {
     // Elke titel als eigen link naar zijn anker; een titel zonder id (een
     // albumnaam zonder tracks) blijft gewone tekst.
     const lbl = audioLabels.slice(0, 4)
-      .map((a) => (a.id ? `<a href="${human}#track-${esc(a.id)}">${esc(a.titel)}</a>` : esc(a.titel)))
+      .map((a) => (a.id && !papEnabled() ? `<a href="${permalink}#track-${esc(a.id)}">${esc(a.titel)}</a>` : esc(a.titel)))
       .join(', ');
     if (trackEmbedLinks.length) {
       // Link-only track(s): emit the external link(s). Mastodon cards the first (Spotify → its
@@ -761,7 +849,7 @@ export function buildNote(base, site, post, opts = {}) {
       // sees a NEW card URL and re-crawls it (fresh SQUARE player card) instead of
       // reusing the cached landscape one. Invisible: the link TEXT stays clean, the
       // page ignores the param. Bump FEDI_CARD_VER when the card dimensions change.
-      const listenHref = playable ? `${human}?fc=${FEDI_CARD_VER}` : human;
+      const listenHref = playable && !papEnabled() ? `${permalink}?fc=${FEDI_CARD_VER}` : permalink;
       body += `<p>🎵 ${lbl ? `<strong>${lbl}</strong> — ` : ''}<a href="${listenHref}">listen on ${esc(site.title || 'the site')}</a></p>`;
     }
   }
@@ -794,6 +882,10 @@ export function buildNote(base, site, post, opts = {}) {
       return a; });
   for (const a of openAudio) attachment.push(a); // fedi_open tracks → native Audio players
 
+  // Het bandje als bijlage — zie mixtapeAttachment() voor het waarom.
+  const tape = mixtapeAttachment(base, site, post);
+  if (tape) attachment.push(tape);
+
   // Inline @user@host mentions: the Mention tag objects + the mentioned actor URIs. Only
   // present when the content was already mention-linked (deliverCreate/Update resolve them
   // at send time); a plain buildNote (outbox/notes) yields none.
@@ -805,14 +897,19 @@ export function buildNote(base, site, post, opts = {}) {
     type: 'Note',
     attributedTo: aId,
     content: titleHtml + body,
-    url: human,
+    url: permalink,
     published: new Date(post.published_at || post.created_at || Date.now()).toISOString(),
     // fan_only = "fans only" → followers-only visibility (delivered to your followers
     // but not addressed to Public, so Mastodon shows it only to them and can't boost it).
-    to: (post.fan_only || post.ap_visibility === 'quiet') ? [`${aId}/followers`] : [PUBLIC],
+    // Een post voor alleen de mensen erin (shaer-ypug): geen Public en geen
+    // volgers, alleen wie er met naam in staat. Stond hier als vriendenpost,
+    // omdat hij ook fan_only heeft -- en zo kwam hij bij een verhuizing aan de
+    // andere kant als vriendenpost binnen.
+    to: post.ap_visibility === 'direct' ? [..._mentionCc]
+      : (post.fan_only || post.ap_visibility === 'quiet') ? [`${aId}/followers`] : [PUBLIC],
     // Mentioned actors (from inline @user@host links the caller resolved) are addressed in cc
     // so Mastodon notifies them; empty unless the content was mention-linked (delivery time).
-    cc: [...new Set([
+    cc: post.ap_visibility === 'direct' ? [] : [...new Set([
       ...(post.ap_visibility === 'quiet' ? [PUBLIC] : []),          // quiet public: Public in cc, not to
       ...((post.fan_only || post.ap_visibility === 'quiet') ? [] : [`${aId}/followers`]),
       ..._mentionCc])],
@@ -827,6 +924,10 @@ export function buildNote(base, site, post, opts = {}) {
   // FEP-044f: this post quotes a fediverse object. Emit it the way the network
   // actually reads it, and address the quoted author so they get told.
   applyQuoteProps(note, post.quote_uri, post.quote_actor);
+  // De bron van een Emoji Story reist mee (shaer-4tnc.3), met een absolute
+  // `render`: elders is de relatieve /media-url nergens.
+  const story = parseEmojiStory(post.emoji_story_json);
+  if (story) note['shaer:emojiStory'] = story.render ? { ...story, render: abs(story.render) } : story;
   if (post.nsfw) note.summary = post.content_warning || 'Gevoelige inhoud';
   if (attachment.length) note.attachment = attachment;
   // When the cover attachment is suppressed (hosted audio OR an external embed/link-only track →
@@ -842,7 +943,7 @@ export function buildNote(base, site, post, opts = {}) {
   // getting the audio file — the anti-steal posture is untouched. `embedUrl` is a real
   // standard field name (not a Klonkt invention); if Mastodon's apps honour it on a Note we
   // make it JSON-LD-clean with a context term, otherwise it degrades to the player card.
-  if (playable) note.embedUrl = `${base}/embed?post=${encodeURIComponent(post.slug)}`;
+  if (playable && !papEnabled()) note.embedUrl = `${base}/embed?post=${encodeURIComponent(post.slug)}`;
   // Content language → AS2 contentMap (a BCP-47-keyed copy of the content). Mastodon reads the
   // language from its key for the timeline language filter + the translate button. Emitted
   // alongside `content` (Mastodon sends both); a plain receiver just uses `content`.
@@ -854,14 +955,21 @@ export function buildNote(base, site, post, opts = {}) {
   return note;
 }
 
-// All reply note URIs on a local post (inbound fediverse replies + our own
-// outbound replies) — backs the Note's `replies` Collection so remote servers
-// can fetch the whole thread.
+// Alleen openbare links in de replies-collectie. Ook een privéantwoord dat
+// in Berichten onder deze post staat, hoort daar niet in.
 export function getReplyUris(base, postId) {
   const out = [];
   try {
-    for (const r of db.prepare("SELECT object_uri FROM ap_interactions WHERE kind = 'reply' AND post_id = ? AND object_uri != '' ORDER BY created_at").all(postId)) out.push(r.object_uri);
-    for (const r of db.prepare('SELECT id FROM ap_outbox WHERE post_id = ? ORDER BY rowid').all(postId)) out.push(`${base}/ap/notes/${r.id}`);
+    const incoming = db.prepare(`SELECT object_uri FROM ap_interactions i
+      WHERE kind = 'reply' AND post_id = ? AND object_uri != ''
+        AND COALESCE(visibility, 'public') NOT IN ('direct', 'followers', 'onbekend')
+        AND ${papActorVisible('i.actor_uri')}
+      ORDER BY created_at`).all(postId);
+    const sent = db.prepare(`SELECT id FROM ap_outbox o WHERE post_id = ?
+      AND COALESCE(visibility, 'public') NOT IN ('direct', 'friends')
+      AND ${papSiteVisible('o.site_slug')} ORDER BY rowid`).all(postId);
+    for (const r of incoming) out.push(r.object_uri);
+    for (const r of sent) out.push(noteId(base, r.id));
   } catch { /* non-fatal */ }
   return out;
 }
@@ -874,13 +982,7 @@ export function markNotificationsSeen(slug) {
   } catch { /* non-fatal */ }
 }
 export function countUnseenNotifications(slug) {
-  try {
-    const row = db.prepare('SELECT value FROM app_settings WHERE key = ?').get(`fedi_notif_seen:${slug}`);
-    const seen = row ? Date.parse(row.value) : 0;
-    let n = 0;
-    for (const it of getNotifications(slug, 50)) { if (Date.parse(it.created_at) > seen) n++; }
-    return n;
-  } catch { return 0; }
+  return getNotifications(slug, 50, { unreadOnly: true }).length;
 }
 // The seen-watermark itself (ms epoch, 0 = never marked) — the Messages page reads it
 // BEFORE marking seen, so it can render unread dots on the items newer than last visit.
@@ -889,6 +991,61 @@ export function notificationsSeenAt(slug) {
     const row = db.prepare('SELECT value FROM app_settings WHERE key = ?').get(`fedi_notif_seen:${slug}`);
     return row ? (Date.parse(row.value) || 0) : 0;
   } catch { return 0; }
+}
+
+// Bij gelijke ontvangsttijd bepaalt het rij-id de volgorde. Een eigen bericht
+// staat boven de ontvangen berichten met dezelfde tijdstempel.
+function messageSequence(message) {
+  return message.type === 'sent' ? Number.MAX_SAFE_INTEGER : message.interactionId || message.mentionId || 0;
+}
+
+export function markMessageThreadRead(slug, message) {
+  const key = threadKey(message);
+  const stamp = _msgTs(message);
+  if (!key || !stamp) return;
+  try {
+    db.prepare(`INSERT INTO ap_thread_read_markers (slug, thread_key, seen_at, seen_id)
+      VALUES (?, ?, ?, ?) ON CONFLICT(slug, thread_key) DO UPDATE
+      SET seen_at = excluded.seen_at, seen_id = excluded.seen_id
+      WHERE (excluded.seen_at, excluded.seen_id) > (seen_at, seen_id)`)
+      .run(slug, key, stamp, messageSequence(message));
+  } catch (e) {
+    console.warn('[AP] gelezen markeren in Berichten mislukt:', e.message);
+  }
+}
+
+function messageThreadReadMarkers(slug) {
+  try {
+    return new Map(db.prepare('SELECT thread_key, seen_at, seen_id FROM ap_thread_read_markers WHERE slug = ?')
+      .all(slug).map(row => [row.thread_key, row]));
+  } catch { return new Map(); }
+}
+
+function messageReadInThread(item, markers) {
+  const marker = markers.size && markers.get(threadKey(item));
+  if (!marker) return false;
+  const stamp = _msgTs(item);
+  return stamp < marker.seen_at || (stamp === marker.seen_at && messageSequence(item) <= marker.seen_id);
+}
+
+export function hasUnreadDirectMessages(slug) {
+  const markers = messageThreadReadMarkers(slug);
+  const seen = notificationsSeenAt(slug);
+  const self = actorId((process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, ''), slug);
+  const messages = db.prepare(`
+    SELECT 'mention' AS type, m.id AS mentionId, NULL AS interactionId, m.actor_uri AS actorUri,
+      m.actor_handle AS handle, m.created_at, NULL AS post_slug
+    FROM ap_mentions m WHERE m.slug = @slug AND m.visibility = 'direct'
+      AND m.actor_uri <> @self AND COALESCE(m.wave, 0) = 0 AND COALESCE(m.help_request, 0) = 0
+    UNION ALL
+    SELECT 'reply', NULL, i.id, i.actor_uri, i.actor_handle, i.created_at, p.slug
+    FROM ap_interactions i JOIN posts p ON p.id = i.post_id JOIN sites s ON s.id = p.site_id
+    WHERE s.slug = @slug AND i.kind = 'reply' AND i.visibility = 'direct' AND i.actor_uri <> @self
+  `).iterate({ slug, self });
+  for (const message of messages) {
+    if (_msgTs(message) > seen && !messageReadInThread(message, markers)) return true;
+  }
+  return false;
 }
 
 // Messages = the unified inbox (Reacties + Meldingen merged, decision Robin+Bart 2026-07-16):
@@ -922,6 +1079,7 @@ export function getMessages(slug, limit, offset) {
     for (const m of listOutbox(slug).slice(0, need)) {
       items.push({
         type: 'sent', outboxId: m.id, to_handle: m.to_handle, to_actor: m.to_actor, to_actors: m.to_actors,
+        visibility: m.visibility,
         in_reply_to: m.in_reply_to, post_slug: m.post_slug, content: m.content,
         editable: m.editable, language: m.language, created_at: m.created_at,
         // Je eigen bericht hoort er hetzelfde uit te zien als dat van een ander:
@@ -991,6 +1149,7 @@ export function threadKey(it) {
   if (!it || !CONV_TYPES.has(it.type)) return null;
   if (it.post_slug) return `post:${it.post_slug}`;
   let who = it.handle || it.to_handle || '';
+  if (!who && (it.actorUri || it.to_actor)) who = deriveHandle(it.actorUri || it.to_actor);
   // Een direct bericht kan zonder to_handle in de tabel staan (de handle van de
   // ontvanger was niet af te leiden). De eerste uit to_actors is dan alsnog de
   // tegenpartij, en zonder deze terugval kreeg een gesprek dat JIJ begon geen
@@ -1039,7 +1198,7 @@ export function groupConversations(items) {
     }
   }
   for (const t of threads.values()) {
-    t.messages.sort((a, b) => _msgTs(a) - _msgTs(b));
+    t.messages.sort((a, b) => _msgTs(a) - _msgTs(b) || messageSequence(a) - messageSequence(b));
     t.count = t.messages.length;
     // Wie zit er in dit gesprek, jij niet meegerekend: 'sent' ben jij.
     const seen = new Set();
@@ -1061,6 +1220,8 @@ export function groupConversations(items) {
     const laatste = inkomend[inkomend.length - 1];
     t.replyTo = {
       interactionId: (laatste && laatste.interactionId) || null,
+      messageType: laatste?.type,
+      messageId: laatste?.interactionId || laatste?.objectUri,
       postSlug: (t.post && t.post.slug) || null,
       actorUri: (laatste && (laatste.actorUri || laatste.url))
         || (t.messages.find((m) => m.to_actor) || {}).to_actor
@@ -1118,57 +1279,74 @@ export function buildCreate(base, site, post, opts = {}) {
  *
  * @param {boolean} fanOnly  mag de lezer ook de fans-only posts zien?
  */
-export function outboxSlice(siteId, { fanOnly = false, offset = 0, limit = MAX_OUTBOX } = {}) {
-  const fanClause = fanOnly ? '' : 'AND (p.fan_only IS NULL OR p.fan_only = 0)';
+export function outboxSlice(siteId, { fanOnly = false, metDirect = false, dmVoor = null, offset = 0, limit = MAX_OUTBOX } = {}) {
+  // Drie standen (shaer-ypug). Een vriend krijgt de vriendenposts, maar een
+  // post voor alleen de mensen erin alleen als hij de maker IS: de eigen app,
+  // of de instantie waar het account naartoe verhuisde (metDirect). Zo'n post
+  // heeft ook fan_only, dus zonder die tweede regel ging hij mee naar elke volger.
+  const fanClause = !fanOnly ? 'AND (p.fan_only IS NULL OR p.fan_only = 0)'
+    : metDirect ? '' : "AND COALESCE(p.ap_visibility, '') <> 'direct'";
+  // De directe berichten die aan DEZE lezer gericht waren (dmVoor = zijn
+  // geverifieerde actor). Uit ap_outbox, waar ze sinds shaer-tqc wonen; de
+  // ontvangers staan in to_actors.
+  const slug = dmVoor ? (db.prepare('SELECT slug FROM sites WHERE id = ?').get(siteId) || {}).slug : null;
+  const dmBeen = slug ? `
+    UNION ALL
+    SELECT 'dm', o.id, ${isoSql('o.created_at')}
+      FROM ap_outbox o WHERE o.site_slug = ? AND o.visibility = 'direct'
+       AND (o.to_actor = ? OR EXISTS (SELECT 1 FROM json_each(COALESCE(o.to_actors, '[]')) j WHERE j.value = ?))` : '';
   const unie = `
-    SELECT 'post' AS soort, p.id AS id, COALESCE(p.published_at, p.created_at) AS wanneer
+    SELECT 'post' AS soort, p.id AS id, ${isoSql('COALESCE(p.published_at, p.created_at)')} AS wanneer
       FROM posts p WHERE p.site_id = ? AND p.status = 'published' ${fanClause}
     UNION ALL
     SELECT 'track', t.id, t.created_at
-      FROM audio_tracks t WHERE t.site_id = ? AND t.fedi_open = 1`;
+      FROM audio_tracks t WHERE t.site_id = ? AND t.fedi_open = 1${dmBeen}`;
+  const args = slug ? [siteId, siteId, slug, dmVoor, dmVoor] : [siteId, siteId];
   let rijen = [], totaal = 0;
   try {
-    totaal = db.prepare(`SELECT COUNT(*) n FROM (${unie})`).get(siteId, siteId).n;
+    totaal = db.prepare(`SELECT COUNT(*) n FROM (${unie})`).get(...args).n;
     rijen = db.prepare(`SELECT soort, id FROM (${unie}) ORDER BY wanneer DESC LIMIT ? OFFSET ?`)
-      .all(siteId, siteId, limit, Math.max(0, offset));
-  } catch { return { posts: [], tracks: [], totaal: 0 }; }
+      .all(...args, limit, Math.max(0, offset));
+  } catch { return { posts: [], tracks: [], dms: [], totaal: 0 }; }
 
   const postIds = rijen.filter((r) => r.soort === 'post').map((r) => r.id);
   const trackIds = rijen.filter((r) => r.soort === 'track').map((r) => r.id);
+  const dmIds = rijen.filter((r) => r.soort === 'dm').map((r) => r.id);
   const gaten = (n) => Array.from({ length: n }, () => '?').join(',');
   const posts = postIds.length ? db.prepare(
-    // fan_only en ap_visibility MOETEN mee. buildNote adresseert hierop, en
-    // zonder deze twee kolommen is post.fan_only altijd undefined: elke
-    // fan-only post ging dan de outbox uit met to: as:Public, terwijl hij
-    // alleen aan vrienden geserveerd wordt. Een volger kreeg dus een
-    // vrienden-post met een publiek etiket erop, en die mag hij dan publiek
-    // boosten. Gevonden tijdens de FEP-1580 end-to-end test (shaer-fuyo).
-    // EN paid + excerpt, om exact dezelfde reden (Barts melding, 15-8). Zonder
-    // `paid` is post.paid hier `undefined`, dan slaat buildNote zijn redactie
-    // over en gaat de VOLLEDIGE tekst van een betaalde post de outbox uit. Zo
-    // kwam een post via een hub-actor gewoon te lezen. `excerpt` moet mee omdat
-    // de teaser daaruit komt; zonder dat veld valt hij terug op de eerste
-    // alinea van precies de tekst die verborgen hoort te blijven.
+    // ALLE KOLOMMEN, zoals /ap/notes/:id ook doet. Hier stond een lijst, en
+    // die faalde stil: een vergeten kolom is `undefined` en geen fout, en
+    // buildNote besluit dan zonder dat veld. Het ging vier keer mis voordat
+    // deze regel er stond --
+    //   fan_only/ap_visibility: een vriendenpost ging de deur uit als publiek
+    //     (shaer-fuyo);
+    //   paid/excerpt: de VOLLEDIGE tekst van een betaalde post stond in de
+    //     outbox (Barts melding, 15-8);
+    //   tags, poll_json, quote_uri/quote_actor, cover_alt, language: geen
+    //     hashtags, een peiling als gewone post, een citaat zonder citaat
+    //     (Robin, 30-9 -- de hub vond de tags van soundfabrics niet, want die
+    //     staan niet in de tekst en kwamen alleen via de outbox binnen).
     //
-    // Dit is een KOLOMMENLIJST, en die faalt stil: een vergeten kolom is
-    // `undefined` en niet een fout. Wie hier een veld toevoegt waar buildNote
-    // op beslist, moet het HIER ook toevoegen.
-    `SELECT id, slug, title, excerpt, content, cover_image_url, cover_video_url, nsfw, content_warning,
-            c2s_attachments, quote_json, embed_json, published_at, created_at,
-            fan_only, ap_visibility, paid, paid_min_cents
-       FROM posts WHERE id IN (${gaten(postIds.length)})`).all(...postIds) : [];
+    // De outbox en de losse Note horen HETZELFDE object te zijn; wie een post
+    // op twee manieren ophaalt, hoort geen twee verschillende berichten te
+    // zien. test/outbox-gelijk-aan-note.test.js legt dat vast, voor elk veld,
+    // ook voor velden die er later bijkomen.
+    `SELECT * FROM posts WHERE id IN (${gaten(postIds.length)})`).all(...postIds) : [];
   const tracks = trackIds.length ? db.prepare(
     `SELECT ${TRACK_KOLOMMEN}
        FROM audio_tracks t JOIN media m ON m.id = t.media_id
       WHERE t.id IN (${gaten(trackIds.length)})`).all(...trackIds) : [];
-  return { posts, tracks, totaal };
+  const dms = dmIds.length ? db.prepare(`SELECT * FROM ap_outbox WHERE id IN (${gaten(dmIds.length)})`).all(...dmIds) : [];
+  return { posts, tracks, dms, totaal };
 }
 
-export function buildOutbox(base, site, posts, tracks = [], { page = false, totalItems, alGesneden = false, rauweInhoud = false } = {}) {
+export function buildOutbox(base, site, posts, tracks = [], { page = false, totalItems, alGesneden = false, rauweInhoud = false, dms = [] } = {}) {
   const id = `${actorId(base, site.slug)}/outbox`;
   const wanneer = (x) => Date.parse(x && x.published ? x.published : 0) || 0;
   const items = [
     ...(posts || []).map((p) => buildCreate(base, site, p, { rauweInhoud })),
+    // De DM's die de route voor deze lezer vrijgaf (outboxSlice dmVoor).
+    ...(dms || []).map((r) => buildSentCreate(base, site, r)),
     // Eén zoekopdracht voor alle tracks samen, niet per stuk.
     ...(() => {
       const posts = (tracks || []).length && site.id ? trackHostPosts(site.id) : null;
@@ -1248,7 +1426,9 @@ function fStmts() {
     _listF = db.prepare('SELECT inbox, shared_inbox FROM ap_followers WHERE slug = ?');
     _cntF = db.prepare('SELECT COUNT(*) n FROM ap_followers WHERE slug = ?');
   }
-  return { ins: _insF, del: _delF, list: _listF, cnt: _cntF };
+  // updDisp hoort erbij: ap-inbox.js krijgt deze set via wireInbox en kan niet
+  // bij de module-privé naam (shaer-yn3l).
+  return { ins: _insF, updDisp: _updFDisp, del: _delF, list: _listF, cnt: _cntF };
 }
 export function followerCount(slug) { return fStmts().cnt.get(slug).n; }
 
@@ -1256,20 +1436,183 @@ export function followerCount(slug) { return fStmts().cnt.get(slug).n; }
 // first, then oldest successful delivery first — i.e. the cleanup candidates on top.
 export function listFollowers(slug) {
   return db.prepare(
-    `SELECT id, actor_uri, inbox, shared_inbox, created_at, last_delivery_at, last_error_at
+    `SELECT id, actor_uri, inbox, shared_inbox, created_at, last_delivery_at, last_error_at, name, handle, icon
      FROM ap_followers WHERE slug = ?
      ORDER BY (last_delivery_at IS NULL) DESC, last_delivery_at ASC, created_at ASC`
   ).all(slug);
 }
 // Manually drop a follower after a check (a still-live account would have to re-follow).
+/**
+ * Een volger verwijderen, en het hem ook LATEN WETEN (Robin, 21-8).
+ *
+ * Reject(Follow) is het standaardsignaal voor "je volgt me niet meer": de
+ * andere kant ruimt de relatie dan op in plaats van te blijven denken dat hij
+ * volgt. Zonder dit merkte de hub niets -- die bleef als volger in zijn eigen
+ * boeken staan terwijl er nooit meer iets werd bezorgd.
+ *
+ * Verwijderen gaat altijd door; de melding is een gunst en mag mislukken.
+ */
 export function removeFollower(slug, id) {
+  const rij = db.prepare('SELECT actor_uri FROM ap_followers WHERE slug = ? AND id = ?').get(slug, id);
   const info = db.prepare('DELETE FROM ap_followers WHERE slug = ? AND id = ?').run(slug, id);
+  if (info.changes > 0 && rij && rij.actor_uri) meldNietLangerVolger(slug, rij.actor_uri);
   return info.changes > 0;
+}
+
+/** Reject(Follow) naar een ex-volger; faalt stil, want de relatie is al weg. */
+export function meldNietLangerVolger(slug, actorUri) {
+  try {
+    const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
+    const me = actorId(base, slug);
+    const site = db.prepare('SELECT * FROM sites WHERE slug = ?').get(slug);
+    if (!site) return;
+    const reject = {
+      '@context': AP_CONTEXT,
+      id: `${me}#reject-follow-${Date.now()}-${rid()}`,
+      type: 'Reject',
+      actor: me,
+      to: [actorUri],
+      object: { type: 'Follow', actor: actorUri, object: me },
+    };
+    deliverToActor(site, actorUri, reject)
+      .then((r) => console.log('[AP] Reject(Follow)', slug, '→', actorUri, r && r.delivered ? 'bezorgd' : 'niet bezorgd'))
+      .catch(() => {});
+  } catch { /* nooit blokkerend */ }
 }
 
 // Best cached display for an actor URI, across the caches Klonkt already fills:
 // followers (now with name/icon), following, interactions, timeline, mentions.
 // Falls back to a handle derived from the URI. Display info is not sensitive.
+/**
+ * Naam en avatar van een actor verversen, overal waar we hem als volger of
+ * gevolgde bewaren (shaer-xc4g).
+ *
+ * Dat gebeurde alleen bij een (herhaalde) Follow; daarna veroudert het. Wisselt
+ * iemand van avatar, dan gooit zijn server het oude bestand weg, en serveerden
+ * wij in de vriendenlijst een dode URL -- de hemel viel terug op een initiaal
+ * (Hotel, 19-11).
+ *
+ * `doc` is het actor-document zelf, dus gezaghebbend: ook GEEN icoon is een
+ * antwoord (wie zijn avatar weghaalt, krijgt hier geen oude terug). Naam en
+ * handle alleen als er iets staat.
+ */
+export const ACTOR_TYPES = new Set(['Person', 'Service', 'Group', 'Application', 'Organization']);
+export function refreshActorDisplay(actorUri, doc) {
+  if (!actorUri || !doc || doc.id !== actorUri) return 0;
+  const fi = actorInfo(doc, actorUri);
+  let n = 0;
+  try {
+    n += db.prepare(`UPDATE ap_followers SET name = COALESCE(?, name), handle = COALESCE(?, handle), icon = ?,
+                     display_at = CURRENT_TIMESTAMP WHERE actor_uri = ?`).run(fi.name, fi.handle, fi.icon, actorUri).changes;
+    n += db.prepare(`UPDATE ap_following SET name = COALESCE(?, name), handle = COALESCE(?, handle), icon = ?,
+                     url = COALESCE(?, url), display_at = CURRENT_TIMESTAMP WHERE actor_uri = ?`).run(fi.name, fi.handle, fi.icon, fi.url, actorUri).changes;
+  } catch { /* best effort: een verouderde avatar is geen storing */ }
+  // En elke KOPIE (shaer-9r7f): bij een bericht in de tijdlijn, een antwoord
+  // onder een post en een bericht aan ons kreeg de schrijver zijn naam en
+  // avatar mee zoals ze toen waren. De app en het web tonen die kopieën, en
+  // ze verouderden net zo.
+  for (const [tabel, pre] of [['ap_timeline', 'author'], ['ap_interactions', 'actor'], ['ap_mentions', 'actor']]) {
+    try {
+      n += db.prepare(`UPDATE ${tabel} SET ${pre}_name = COALESCE(?, ${pre}_name), ${pre}_handle = COALESCE(?, ${pre}_handle),
+                       ${pre}_icon = ? WHERE ${pre}_uri = ?`).run(fi.name, fi.handle, fi.icon, actorUri).changes;
+    } catch { /* tabel of kolom ontbreekt op een oude database */ }
+  }
+  return n;
+}
+
+/**
+ * Oude rijen opnieuw ophalen (shaer-xc4g). Wie ons volgt maar die wij niet
+ * volgen, stuurt ons zijn Update niet; die rijen verversen we dus zelf, af en
+ * toe en begrensd: hooguit `max` per keer, alleen wat ouder is dan `dagen`.
+ * Ondertekend als de site, want een server met authorized fetch weigert
+ * anders ook een gewoon profiel.
+ *
+ *   gelukt          → refreshActorDisplay;
+ *   4xx (weg, dicht) → alleen display_at, zodat hij een week met rust blijft;
+ *   storing         → niets, de volgende keer opnieuw.
+ */
+export async function refreshStaleDisplays(slug, { dagen = 7, max = 25, get = signedGetJson } = {}) {
+  let uris = [];
+  try {
+    const oud = `(display_at IS NULL OR display_at < datetime('now', '-${Math.max(1, Math.floor(dagen))} days'))`;
+    uris = db.prepare(`SELECT actor_uri FROM ap_followers WHERE slug = ? AND ${oud}
+                       UNION SELECT actor_uri FROM ap_following WHERE slug = ? AND status = 'accepted' AND ${oud}
+                       LIMIT ?`).all(slug, slug, max).map((r) => r.actor_uri);
+  } catch { return { ververst: 0, bekeken: 0 }; }
+  let ververst = 0;
+  for (const uri of uris) {
+    let status = 0;
+    const doc = await Promise.resolve(get(slug, uri, (st) => { status = st; })).catch(() => null);
+    if (doc && doc.id === uri && ACTOR_TYPES.has(doc.type)) {
+      if (refreshActorDisplay(uri, doc)) ververst++;
+    } else if (status >= 400 && status < 500) {
+      try {
+        db.prepare('UPDATE ap_followers SET display_at = CURRENT_TIMESTAMP WHERE slug = ? AND actor_uri = ?').run(slug, uri);
+        db.prepare('UPDATE ap_following SET display_at = CURRENT_TIMESTAMP WHERE slug = ? AND actor_uri = ?').run(slug, uri);
+      } catch { /* volgende keer */ }
+    }
+  }
+  return { ververst, bekeken: uris.length };
+}
+
+/**
+ * Op verzoek van de app (shaer-9r7f): deze mensen opnieuw ophalen. De app weet
+ * welke gezichten alleen een initiaal tonen; die vraagt hij, en Klonkt haalt
+ * hun actor-document op en ververst elke kopie van naam en avatar.
+ *
+ * Begrensd, want het is een verzoek van buiten:
+ *   - alleen wie we KENNEN (volger, gevolgd, schrijver in de tijdlijn, van een
+ *     antwoord of een bericht) -- geen ophaaldienst voor willekeurige adressen;
+ *   - per actor hooguit eens per dag, ook als het mislukte;
+ *   - hooguit `max` per verzoek.
+ * Antwoordt meteen; het ophalen loopt erachter, en de volgende keer dat de app
+ * de lijst of de berichten laadt, staat het er.
+ */
+const _gevraagd = new Map();   // actor -> laatste poging (ms)
+function bekendeActor(slug, uri) {
+  const vragen = [
+    ['SELECT 1 FROM ap_followers WHERE slug = ? AND actor_uri = ? LIMIT 1', [slug, uri]],
+    ['SELECT 1 FROM ap_following WHERE slug = ? AND actor_uri = ? LIMIT 1', [slug, uri]],
+    ['SELECT 1 FROM ap_timeline WHERE slug = ? AND author_uri = ? LIMIT 1', [slug, uri]],
+    ['SELECT 1 FROM ap_mentions WHERE slug = ? AND actor_uri = ? LIMIT 1', [slug, uri]],
+    ['SELECT 1 FROM ap_interactions WHERE actor_uri = ? LIMIT 1', [uri]],
+  ];
+  for (const [sql, args] of vragen) { try { if (db.prepare(sql).get(...args)) return true; } catch { /* tabel ontbreekt */ } }
+  return false;
+}
+export function refreshActorsOnRequest(slug, uris, { max = 25, get = signedGetJson, nu = Date.now() } = {}) {
+  const invoer = Array.isArray(uris) ? uris : [];
+  const lijst = [...new Set(invoer.filter((u) => typeof u === 'string' && /^https:\/\//i.test(u)))];
+  const gaan = [];
+  for (const uri of lijst) {
+    if (gaan.length >= max || nu - (_gevraagd.get(uri) || 0) < 24 * 3600_000 || isBlockedAny(uri) || !bekendeActor(slug, uri)) continue;
+    _gevraagd.set(uri, nu);
+    gaan.push(uri);
+  }
+  // Overgeslagen = alles uit het verzoek dat niet opgehaald wordt: onbekend,
+  // vandaag al gedaan, geen https-adres, dubbel of boven de grens.
+  const overgeslagen = invoer.length - gaan.length;
+  const klaar = (async () => {
+    let ververst = 0;
+    for (const uri of gaan) {
+      const doc = await Promise.resolve(get(slug, uri)).catch(() => null);
+      if (doc && doc.id === uri && ACTOR_TYPES.has(doc.type) && refreshActorDisplay(uri, doc)) ververst++;
+    }
+    return ververst;
+  })().catch(() => 0);
+  return { gevraagd: gaan.length, overgeslagen, klaar };
+}
+
+// Hooguit eens per uur per site, en niemand wacht erop: de lijst die de app
+// nu vraagt, krijgt wat er staat; de volgende keer staat het er beter.
+const _laatsteVerversing = new Map();
+export function refreshStaleDisplaysSoon(slug) {
+  const nu = Date.now();
+  if (!slug || nu - (_laatsteVerversing.get(slug) || 0) < 3600_000) return null;
+  _laatsteVerversing.set(slug, nu);
+  return refreshStaleDisplays(slug).catch((e) => { console.warn('[AP] avatars verversen mislukt:', e && e.message); return null; });
+}
+
 export function actorDisplay(slug, uri) {
   const ok = (r) => r && (r.name || r.icon);
   try {
@@ -1313,7 +1656,7 @@ export function selfAuthor(base, site) {
   const out = {
     name: site.title || site.slug,
     handle: `@${site.slug}@${String(base).replace(/^https?:\/\//, '')}`,
-    url: `${base}/${site.slug === site.primary_slug ? '' : 'user/' + encodeURIComponent(site.slug)}`,
+    url: channelUrls(base, site)[0].href,
   };
   if (site.profile_photo) {
     out.icon = /^https?:/.test(site.profile_photo) ? site.profile_photo : `${base}${site.profile_photo.startsWith('/') ? '' : '/'}${site.profile_photo}`;
@@ -1326,9 +1669,10 @@ export function selfAuthor(base, site) {
 // direction (following →, follower ←, mutual ↔) and, for accounts we deliver to, an
 // `unreachable` flag (never delivered, or last attempt failed after the last success) so
 // the view can split dead connections into their own section. Powers the Connect page.
-export function listConnections(slug) {
+export function listConnections(slug, { includePending = false } = {}) {
   const byUri = new Map();
   for (const f of listFollowing(slug)) {
+    if (f.status === 'pending' && !includePending) continue;
     byUri.set(f.actor_uri, {
       actor_uri: f.actor_uri, name: f.name || null, handle: f.handle || null,
       icon: f.icon || null, url: f.url || null, auto_boost: f.auto_boost ? 1 : 0,
@@ -1339,8 +1683,11 @@ export function listConnections(slug) {
   for (const fo of listFollowers(slug)) {
     const e = byUri.get(fo.actor_uri);
     if (e) { e.follower = true; e.last_delivery_at = fo.last_delivery_at; e.last_error_at = fo.last_error_at; e.follower_id = fo.id; }
+    // Naam en avatar die we van een volger bewaren (shaer-9r7f): stonden er
+    // wel, maar werden hier niet gelezen -- wie alleen ons volgde, stond op
+    // Connect zonder gezicht.
     else byUri.set(fo.actor_uri, {
-      actor_uri: fo.actor_uri, name: null, handle: null, icon: null, url: null,
+      actor_uri: fo.actor_uri, name: fo.name || null, handle: fo.handle || null, icon: fo.icon || null, url: null,
       auto_boost: 0, status: null, following: false, follower: true,
       last_delivery_at: fo.last_delivery_at, last_error_at: fo.last_error_at, follower_id: fo.id,
     });
@@ -1427,12 +1774,12 @@ export function belongsInTimeline(o) {
 
 function iStmts() {
   if (!_insI) {
-    _insI = db.prepare('INSERT OR IGNORE INTO ap_interactions (kind, post_id, object_uri, actor_uri, actor_name, actor_handle, actor_url, actor_icon, content, published, parent_uri, visibility, emoji_json, actor_emoji_json, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP)');
+    _insI = db.prepare(`INSERT OR IGNORE INTO ap_interactions (kind, post_id, object_uri, actor_uri, actor_name, actor_handle, actor_url, actor_icon, content, published, parent_uri, visibility, emoji_json, actor_emoji_json, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,${NU_ISO})`);
     _delLA = db.prepare('DELETE FROM ap_interactions WHERE kind = ? AND post_id = ? AND actor_uri = ?');
     _delReply = db.prepare("DELETE FROM ap_interactions WHERE kind = 'reply' AND object_uri = ?");
-    _listI = db.prepare('SELECT id, kind, object_uri, parent_uri, actor_uri, actor_name, actor_handle, actor_url, actor_icon, content, published, created_at, acted_boost, acted_like, visibility, emoji_json, actor_emoji_json FROM ap_interactions WHERE post_id = ? ORDER BY created_at ASC');
+    _listI = db.prepare('SELECT id, kind, object_uri, parent_uri, actor_uri, actor_name, actor_handle, actor_url, actor_icon, content, published, created_at, acted_boost, acted_like, visibility, emoji_json, actor_emoji_json, media_json FROM ap_interactions WHERE post_id = ? ORDER BY created_at ASC');
     _getI = db.prepare('SELECT * FROM ap_interactions WHERE id = ?');
-    _insO = db.prepare('INSERT INTO ap_outbox (id, site_slug, post_id, post_slug, in_reply_to, to_actor, to_handle, content, language, attachments, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP)');
+    _insO = db.prepare(`INSERT INTO ap_outbox (id, site_slug, post_id, post_slug, in_reply_to, to_actor, to_handle, content, language, attachments, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,${NU_ISO})`);
     _listO = db.prepare('SELECT * FROM ap_outbox WHERE post_id = ? ORDER BY created_at ASC');
     _getO = db.prepare('SELECT * FROM ap_outbox WHERE id = ?');
   }
@@ -1446,17 +1793,13 @@ export function setInteractionBoosted(id, on) {
 export function setInteractionLiked(id, on) {
   db.prepare('UPDATE ap_interactions SET acted_like = ? WHERE id = ?').run(on ? 1 : 0, id);
 }
-// Your like/boost state on a REMOTE post (interact page toggles).
-export function setMyReaction(slug, uri, kind, on) {
-  if (on) db.prepare('INSERT OR IGNORE INTO ap_my_reactions (site_slug, target_uri, kind) VALUES (?,?,?)').run(slug, uri, kind);
-  else db.prepare('DELETE FROM ap_my_reactions WHERE site_slug = ? AND target_uri = ? AND kind = ?').run(slug, uri, kind);
-}
-export function getMyReactions(slug, uri) {
-  const rows = (slug && uri) ? db.prepare('SELECT kind FROM ap_my_reactions WHERE site_slug = ? AND target_uri = ?').all(slug, uri) : [];
-  return { liked: rows.some((r) => r.kind === 'like'), boosted: rows.some((r) => r.kind === 'boost') };
-}
 
-const localPostExists = (id) => { try { return !!db.prepare('SELECT 1 FROM posts WHERE id = ?').get(id); } catch { return false; } };
+const localPostExists = (id) => {
+  try {
+    return !!db.prepare(`SELECT 1 FROM posts p WHERE id = ?
+      AND ${papSiteVisible('(SELECT slug FROM sites WHERE id = p.site_id)')}`).get(id);
+  } catch { return false; }
+};
 // Extract our local post id from a note URL, but only if it's ours (base match).
 // One host, two spellings (Barts WebFinger-les, 2-8): a URL the client hands
 // back may carry the punycoded host (every URL parser silently punycodes)
@@ -1478,6 +1821,12 @@ function postIdFromNoteUrl(url, base) {
   if (base) { const a = asciiOrigin(s); if (!a || a !== asciiOrigin(base)) return null; }
   const m = s.match(/\/ap\/notes\/([^/?#]+)/);
   return m ? decodeURIComponent(m[1]) : null;
+}
+
+function suspendedNoteUri(uri) {
+  if (!papEnabled()) return false;
+  const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
+  return papNoteSuspended(canonicalLocalNoteId(base, uri));
 }
 export function deriveHandle(actorUri) {
   try { const u = new URL(actorUri); const seg = u.pathname.split('/').filter(Boolean).pop() || ''; return `@${seg}@${u.host}`; } catch { return String(actorUri || ''); }
@@ -1526,9 +1875,15 @@ function findThreadTarget(inReplyTo, base) {
   const seg = postIdFromNoteUrl(inReplyTo, base); // our /ap/notes/<id> segment (if ours)
   if (seg && localPostExists(seg)) return { post_id: seg, parent_uri: inReplyTo };
   if (seg) {
-    try { const o = db.prepare('SELECT post_id FROM ap_outbox WHERE id = ?').get(seg); if (o && o.post_id) return { post_id: o.post_id, parent_uri: inReplyTo }; } catch { /* ignore */ }
+    try {
+      const o = db.prepare(`SELECT post_id FROM ap_outbox o WHERE id = ? AND ${papSiteVisible('o.site_slug')}`).get(seg);
+      if (o?.post_id && (!papEnabled() || localPostExists(o.post_id))) return { post_id: o.post_id, parent_uri: inReplyTo };
+    } catch { /* ignore */ }
   }
-  try { const row = db.prepare("SELECT post_id FROM ap_interactions WHERE object_uri = ? AND kind = 'reply' LIMIT 1").get(inReplyTo); if (row && row.post_id) return { post_id: row.post_id, parent_uri: inReplyTo }; } catch { /* ignore */ }
+  try {
+    const row = db.prepare(`SELECT post_id FROM ap_interactions i WHERE object_uri = ? AND kind = 'reply' AND ${papActorVisible('i.actor_uri')} LIMIT 1`).get(inReplyTo);
+    if (row?.post_id && (!papEnabled() || localPostExists(row.post_id))) return { post_id: row.post_id, parent_uri: inReplyTo };
+  } catch { /* ignore */ }
   return null;
 }
 
@@ -1545,6 +1900,22 @@ export function stripLeadingMentions(html) {
 
 // View-ready threaded view of a post's fediverse activity (inbound replies +
 // our outbound replies, nested), plus like/boost counts.
+/** media_json van een binnenkomende reactie ({url, type, name, poster}) in de
+ *  vorm van onze eigen antwoorden ({url, mediaType, name, poster}). Alleen
+ *  http(s); een bandje (mixtape) hoort niet in een reactie. */
+function replyMedia(json) {
+  let lijst = [];
+  try { lijst = JSON.parse(json || '[]'); } catch { return []; }
+  if (!Array.isArray(lijst)) return [];
+  return lijst
+    .filter((m) => m && typeof m.url === 'string' && /^https?:\/\//i.test(m.url))
+    .slice(0, 4)
+    .map((m) => ({
+      url: m.url, mediaType: String(m.type || m.mediaType || ''), name: typeof m.name === 'string' ? m.name : '',
+      ...(typeof m.poster === 'string' && /^https?:\/\//i.test(m.poster) ? { poster: m.poster } : {}),
+    }));
+}
+
 export function getInteractions(postId, base, site) {
   const s = iStmts();
   // Privacy: a followers-only or direct (DM) reply is addressed to people, not to the
@@ -1552,7 +1923,7 @@ export function getInteractions(postId, base, site) {
   // via notifications (post context + reference included there). Legacy rows without a
   // visibility value are treated as public. Likes/boosts stay counted (count-only).
   const rows = s.list.all(postId).filter((r) =>
-    r.kind !== 'reply' || !(r.visibility === 'followers' || r.visibility === 'direct'));
+    r.kind !== 'reply' || !(r.visibility === 'followers' || r.visibility === 'direct' || r.visibility === 'onbekend'));
   const baseClean = (base || process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
   const postNoteId = baseClean ? `${baseClean}/ap/notes/${postId}` : null;
   // Our own (outbound) replies show the SITE identity for everyone (not "You").
@@ -1584,15 +1955,31 @@ export function getInteractions(postId, base, site) {
       actor_name: r.actor_name, actor_handle: r.actor_handle, actor_url: r.actor_url,
       actor_icon: r.actor_icon, content: stripLeadingMentions(r.content), created_at: r.published || r.created_at,
       emoji_json: r.emoji_json, actor_emoji_json: r.actor_emoji_json,   // FEP-9098 (thread render)
+      // De media van een ander (shaer-oi26). De inbox bewaarde ze al in
+      // media_json, maar hier werden ze nooit gelezen: een video-reactie stond
+      // op de postpagina als lege reactie. Zelfde vorm als onze eigen
+      // antwoorden hieronder, zodat fedi-node er één tekening voor heeft.
+      media: replyMedia(r.media_json),
       acted_boost: ik.boosted, acted_like: ik.liked,
       children: [],
     });
   }
-  for (const o of s.listO.all(postId)) {
+  // Ook ONZE eigen antwoorden alleen als ze openbaar waren (shaer-7jkp): een
+  // vriendenantwoord of een DM in dit draadje stond hier voor iedereen, en
+  // vertelde zo ook met wie we spraken. Dezelfde regel als hierboven voor de
+  // antwoorden van een ander.
+  for (const o of s.listO.all(postId).filter((r) => r.visibility !== 'friends' && r.visibility !== 'direct')) {
     nodes.push({
       noteId: baseClean ? `${baseClean}/ap/notes/${o.id}` : o.id, parent: o.in_reply_to || null,
       mine: true, outboxId: o.id, content: stripLeadingMentions(o.content), created_at: o.created_at,
-      media: (() => { try { return o.attachments ? JSON.parse(o.attachments) : []; } catch { return []; } })(),
+      // De PNG van een Emoji Story blijft van de webpagina af (shaer-v3pc):
+      // daar staat de tabel al, net als op een post.
+      media: (() => {
+        let m = [];
+        try { m = o.attachments ? JSON.parse(o.attachments) : []; } catch { return []; }
+        const st = parseEmojiStory(o.emoji_story_json);
+        return st && st.render ? m.filter((a) => a && a.url !== st.render) : m;
+      })(),
       actor_name: siteName, actor_handle: siteHandle, actor_url: siteUrl, actor_icon: siteIcon,
       children: [],
     });
@@ -1638,7 +2025,6 @@ export function getInteractions(postId, base, site) {
   };
 }
 
-// ── HTTP Signatures + delivery ────────────────────────────────────
 const slugFromActorUrl = (url) => { const m = String(url || '').match(/\/ap\/users\/([^/?#]+)/); return m ? decodeURIComponent(m[1]) : null; };
 // Which of OUR sites are named in a note's Mention tags? Only hrefs on our own base count
 // (an /ap/users/<slug> path on a remote host is someone else's actor), and the slug must be
@@ -1650,223 +2036,10 @@ export function localMentionSlugs(tags, base) {
     if (!t || t.type !== 'Mention' || typeof t.href !== 'string') continue;
     if (!t.href.startsWith(base + '/ap/users/')) continue;
     const slug = slugFromActorUrl(t.href);
-    if (!slug || seen.has(slug)) continue; seen.add(slug);
+    if (!slug || seen.has(slug) || papSiteSuspended(slug)) continue; seen.add(slug);
     try { if (db.prepare('SELECT 1 FROM sites WHERE slug = ?').get(slug)) out.push(slug); } catch { /* ignore */ }
   }
   return out;
-}
-
-// Sign + POST an activity to a remote inbox (draft-cavage HTTP Signatures, RSA-SHA256).
-export async function deliver(inboxUrl, bodyObj, keyId, privatePem) {
-  const body = JSON.stringify(bodyObj);
-  const u = new URL(inboxUrl);
-  const date = new Date().toUTCString();
-  const digest = 'SHA-256=' + crypto.createHash('sha256').update(body).digest('base64');
-  const signingString = `(request-target): post ${u.pathname}\nhost: ${u.host}\ndate: ${date}\ndigest: ${digest}`;
-  const signature = crypto.sign('sha256', Buffer.from(signingString), privatePem).toString('base64');
-  const sig = `keyId="${keyId}",algorithm="rsa-sha256",headers="(request-target) host date digest",signature="${signature}"`;
-  const r = await safeFetch(inboxUrl, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/activity+json', Accept: 'application/activity+json', Date: date, Digest: digest, Signature: sig },
-    body,
-  });
-  return r.status;
-}
-
-export async function fetchActor(url, opts = {}) {
-  // Authorized fetch (Mastodons secure mode): zo'n instance serveert zijn
-  // actor-document -- en dus zijn publieke sleutel -- alleen aan een ONDERTEKEND
-  // verzoek en antwoordt anders met 401. Zonder sleutel kunnen we een correct
-  // ondertekende Follow van die instance niet verifiëren en wijzen we hem af,
-  // waarna Mastodon het dagenlang blijft proberen. Gemeten op boiert.eu: vier
-  // accounts eindeloos geweigerd, en precies die vier geven 401 op een
-  // onbetekende GET (shaer-afq).
-  //
-  // Geen kip-ei: om ONZE handtekening te controleren haalt de andere kant ons
-  // actor-document op, en dat serveert Klonkt publiek.
-  //
-  // ONBETEKEND EERST, en dat is een veiligheidskeuze en geen optimalisatie.
-  // verifyRequest haalt de keyId-URL op VOORDAT er iets geverifieerd is, en die
-  // URL komt uit een header die iedereen mag sturen. Tekenden we dat verzoek
-  // standaard, dan kan een volslagen onbekende ons een ONDERTEKEND verzoek laten
-  // sturen naar een adres van zijn keuze -- met onze identiteit eronder. Dat is
-  // precies hoe een instance op een blocklist belandt. Ondertekenen doen we dus
-  // pas als het onbetekend niet lukt, en dan alleen voor deze ene URL.
-  let doc = null;
-  try {
-    const r = await safeFetch(url, { headers: { Accept: 'application/activity+json' } });
-    if (r.ok) {
-      const len = Number(r.headers.get('content-length') || 0);
-      if (len > 2_000_000) return null; // refuse oversized actor docs
-      doc = await r.json();
-    }
-  } catch { /* val door naar de ondertekende poging */ }
-  // Genoeg? Dan klaar. Sommige instances serveren onbetekend wel een document
-  // maar zonder sleutel; voor een verificatie hebben we daar niets aan, dus die
-  // telt als mislukt.
-  if (doc && (!opts.asSlug || (doc.publicKey && doc.publicKey.publicKeyPem))) return doc;
-  if (!opts.asSlug) return doc;
-  const signed = await signedGetJson(opts.asSlug, url).catch(() => null);
-  return (signed && signed.id) ? signed : doc;
-}
-
-// ── Delivery queue with retries ───────────────────────────────────
-// Outbound deliveries are tried immediately; on failure (down server, timeout,
-// non-2xx) they're queued and retried with backoff so a briefly-offline follower
-// doesn't silently miss the post. The signing key is NOT stored — the worker
-// re-derives it from the actor slug at send time.
-const DELIVERY_MAX_ATTEMPTS = 6;
-const DELIVERY_BACKOFF_MIN = [1, 5, 15, 60, 180, 360];
-let _insDeliv, _dueDeliv, _delDeliv, _bumpDeliv;
-function deliveryStmts() {
-  if (!_insDeliv) {
-    _insDeliv = db.prepare('INSERT INTO ap_delivery (slug, inbox, body, attempts, next_at) VALUES (?,?,?,0,CURRENT_TIMESTAMP)');
-    _dueDeliv = db.prepare("SELECT * FROM ap_delivery WHERE datetime(next_at) <= datetime('now') ORDER BY next_at LIMIT 30");
-    _delDeliv = db.prepare('DELETE FROM ap_delivery WHERE id = ?');
-    _bumpDeliv = db.prepare('UPDATE ap_delivery SET attempts = ?, next_at = ? WHERE id = ?');
-  }
-  return { ins: _insDeliv, due: _dueDeliv, del: _delDeliv, bump: _bumpDeliv };
-}
-export function enqueueDelivery(slug, inbox, activity) {
-  if (!slug || !inbox || !activity) return;
-  try { deliveryStmts().ins.run(slug, inbox, JSON.stringify(activity)); } catch { /* ignore */ }
-}
-// Record delivery health per follower so the followers list can flag dead accounts.
-// Keyed by inbox: a shared-inbox POST reaches every follower behind it, so all of them
-// are marked. A non-follower inbox (inline @mention) simply matches 0 rows.
-let _fDelivOk, _fDelivErr;
-function markFollowerDelivery(slug, inbox, ok) {
-  if (!slug || !inbox) return;
-  try {
-    if (!_fDelivOk) {
-      _fDelivOk = db.prepare('UPDATE ap_followers SET last_delivery_at = CURRENT_TIMESTAMP WHERE slug = ? AND (inbox = ? OR shared_inbox = ?)');
-      _fDelivErr = db.prepare('UPDATE ap_followers SET last_error_at = CURRENT_TIMESTAMP WHERE slug = ? AND (inbox = ? OR shared_inbox = ?)');
-    }
-    (ok ? _fDelivOk : _fDelivErr).run(slug, inbox, inbox);
-  } catch { /* health tracking is non-fatal */ }
-}
-// Deliver now; queue for retry if it fails.
-export async function deliverWithRetry(slug, inbox, activity, keyId, privPem) {
-  if (!inbox) return;
-  try { const st = await deliver(inbox, activity, keyId, privPem); if (st >= 200 && st < 300) { markFollowerDelivery(slug, inbox, true); return; } } catch { /* queue below */ }
-  enqueueDelivery(slug, inbox, activity);
-}
-let _processingDeliv = false;
-export async function processDeliveryQueue() {
-  if (_processingDeliv) return; // re-entrancy guard: 30 rows × 8s can exceed the 60s tick → no double-delivery
-  _processingDeliv = true;
-  try {
-    let rows;
-    try { rows = deliveryStmts().due.all(); } catch { return; }
-    if (!rows || !rows.length) return;
-    const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
-    for (const row of rows) {
-      let ok = false;
-      try {
-        const keys = getOrCreateKeys(row.slug);
-        const st = await deliver(row.inbox, JSON.parse(row.body), `${actorId(base, row.slug)}#main-key`, keys.private_pem);
-        ok = st >= 200 && st < 300;
-      } catch { ok = false; }
-      if (ok) { markFollowerDelivery(row.slug, row.inbox, true); deliveryStmts().del.run(row.id); continue; }
-      const attempts = row.attempts + 1;
-      if (attempts >= DELIVERY_MAX_ATTEMPTS) { markFollowerDelivery(row.slug, row.inbox, false); deliveryStmts().del.run(row.id); console.warn('[AP] delivery gave up after', attempts, 'tries →', row.inbox); continue; }
-      // Index the backoff on the CURRENT attempt count (row.attempts) so the first
-      // retry uses the 1-min tier instead of skipping it.
-      const mins = DELIVERY_BACKOFF_MIN[Math.min(row.attempts, DELIVERY_BACKOFF_MIN.length - 1)];
-      deliveryStmts().bump.run(attempts, new Date(Date.now() + mins * 60000).toISOString(), row.id);
-    }
-  } finally { _processingDeliv = false; }
-}
-let _delivTimer = null;
-export function startDeliveryWorker() {
-  if (_delivTimer) return;
-  _delivTimer = setInterval(() => { processDeliveryQueue().catch(() => {}); }, 60 * 1000);
-  if (_delivTimer.unref) _delivTimer.unref();
-}
-
-/** Een lokale site om GETs mee te ondertekenen wanneer er geen specifieke is
- *  (de gedeelde inbox). Gecached: dit draait per binnenkomend verzoek. */
-let _signSlug;
-function anySigningSlug() {
-  if (_signSlug !== undefined) return _signSlug;
-  try { const r = db.prepare('SELECT slug FROM sites ORDER BY rowid LIMIT 1').get(); _signSlug = (r && r.slug) || null; }
-  catch { _signSlug = null; }
-  return _signSlug;
-}
-
-// Best-effort verification of an incoming signed request. Returns the sender's
-// actor doc if the signature checks out, else null. (Not gating yet — MVP.)
-// Max clock skew for the signed Date header (replay window). Generous default to tolerate
-// federating servers with drifting clocks; an operator can widen it via env.
-const SIG_MAX_SKEW_MS = (Number(process.env.AP_SIG_MAX_SKEW_MIN) || 60) * 60 * 1000;
-export async function verifyRequest(req, asSlug = null) {
-  const sigH = req.headers['signature'];
-  if (!sigH) return null;
-  const p = Object.fromEntries([...sigH.matchAll(/([a-zA-Z]+)="([^"]*)"/g)].map((m) => [m[1], m[2]]));
-  if (!p.keyId || !p.signature) return null;
-  // Onderteken de sleutel-ophaal, anders faalt elke instance met authorized
-  // fetch (shaer-afq). Zonder aangewezen site -- de gedeelde inbox -- tekenen we
-  // als een willekeurige lokale actor: elke Klonkt-actor is een geldige
-  // ondertekenaar, het gaat de andere kant er alleen om DAT er ondertekend is.
-  const actor = await fetchActor(p.keyId.split('#')[0], { asSlug: asSlug || anySigningSlug() });
-  const pem = actor && actor.publicKey && actor.publicKey.publicKeyPem;
-  if (!pem) return null;
-  // Bind the key to the actor it speaks for. Without this we hand back whatever
-  // `id` the fetched document claims, so anyone could host a document carrying a
-  // VICTIM's id next to their OWN public key, sign with their own private half,
-  // and be believed: the victim's server is never contacted. The caller decides on
-  // `verified.id`, so the identity has to come from where the key was FETCHED,
-  // never from what the document says about itself.
-  // Adds conditions only, and there is no exemption list on purpose: an
-  // "unless it's a known peer" escape hatch is exactly the door this closes.
-  // Note this does not narrow what we accept in practice, since the line above
-  // already requires the embedded publicKey object (an array or a bare URI
-  // reference never worked here).
-  const key = actor.publicKey;
-  try {
-    if (new URL(p.keyId).host !== new URL(actor.id).host) return null;   // same origin as the key
-    if (key.id && key.id !== p.keyId) return null;                       // this key, not a neighbour's
-    if (key.owner && key.owner !== actor.id) return null;                // and it belongs to this actor
-  } catch { return null; }                                               // unparseable id or keyId
-  const hs = (p.headers || '(request-target) host date').split(/\s+/);
-  // Behind a reverse proxy the raw Host header is the backend bind (e.g. localhost:3000, when
-  // the proxy doesn't preserve it — Apache .htaccess [P] proxying), but the sender signed the
-  // HTTP-Signature over the PUBLIC host. Try each candidate host (the configured PUBLIC_BASE_URL
-  // host, the proxy's X-Forwarded-Host, and the raw Host) and accept if the signature verifies
-  // against any. An attacker can't forge a match (no private key), so this only rescues the
-  // legitimate proxied case. Also normalise a leading double-slash in the request-target.
-  let _pubHost = null;
-  if (process.env.PUBLIC_BASE_URL) { try { _pubHost = new URL(process.env.PUBLIC_BASE_URL).host; } catch { /* ignore */ } }
-  const _hosts = [...new Set([_pubHost, req.headers['x-forwarded-host'], req.headers['host']].filter(Boolean))];
-  const _target = `${req.method.toLowerCase()} ${String(req.originalUrl || '').replace(/^\/{2,}/, '/')}`;
-  const _sig = Buffer.from(p.signature, 'base64');
-  let ok = false;
-  for (const _h of _hosts) {
-    const line = hs.map((x) => x === '(request-target)'
-      ? `(request-target): ${_target}`
-      : x === 'host' ? `host: ${_h}`
-      : `${x}: ${req.headers[x] || ''}`).join('\n');
-    try { if (crypto.verify('sha256', Buffer.from(line), pem, _sig)) { ok = true; break; } } catch { /* try next host */ }
-  }
-  // Replay defence: the Date header must be signed and recent. A captured signed request
-  // replayed later (or with a swapped body) is rejected.
-  if (ok) {
-    if (!hs.includes('date')) ok = false;
-    else {
-      const t = Date.parse(req.headers['date'] || '');
-      if (isNaN(t) || Math.abs(Date.now() - t) > SIG_MAX_SKEW_MS) ok = false;
-    }
-  }
-  // Digest is MANDATORY when the request carries a body: without a signed digest the body
-  // isn't covered by the signature and could be swapped on a replay.
-  if (ok && req.rawBody && req.rawBody.length) {
-    if (!hs.includes('digest')) ok = false;
-    else {
-      const exp = 'SHA-256=' + crypto.createHash('sha256').update(req.rawBody).digest('base64');
-      if (req.headers['digest'] !== exp) ok = false;
-    }
-  }
-  return ok ? actor : null;
 }
 
 // ── Authorized fetch for a single Note (2-8) ─────────────────────
@@ -1879,17 +2052,61 @@ export function noteAudience(post) {
   if (post.fan_only || post.ap_visibility === 'friends') return 'followers';
   return 'public';
 }
+/**
+ * Mag deze actor een van ONZE verzonden notes lezen (ap_outbox: antwoorden,
+ * directe berichten, een 🛟-hulpvraag, een zwaai)? (shaer-ypug)
+ *
+ * /ap/notes/:id gaf zo'n rij aan iedereen, ook ongetekend: wie het id had, las
+ * een DM. Nu dezelfde regels als de note zelf adresseert (buildNote, isReply):
+ *   - 'direct'  → alleen wie in to_actors (of to_actor) staat;
+ *   - 'friends' → de ouder-auteur in `to`, en onze volgers;
+ *   - de rest   → quiet-public, iedereen.
+ * Herkend op actor, net als mayReadNote. Een geblokkeerde komt niet zo ver: de
+ * route geeft die al een 404 voordat hij hier vraagt.
+ */
+export function mayReadSentNote(row, actorUri) {
+  if (!row) return false;
+  const vis = row.visibility || 'public';
+  if (vis !== 'direct' && vis !== 'friends') return true;
+  if (!actorUri) return false;
+  if (row.to_actor && row.to_actor === actorUri) return true;
+  if (vis === 'direct') {
+    try { return (JSON.parse(row.to_actors || '[]') || []).includes(actorUri); } catch { return false; }
+  }
+  try { return !!db.prepare('SELECT 1 FROM ap_followers WHERE slug = ? AND actor_uri = ?').get(row.site_slug, actorUri); } catch { return false; }
+}
+
+/** De ruwe ap_outbox-rij achter een note-id, voor de poort in /ap/notes/:id. */
+export function getSentRow(id) {
+  return iStmts().getO.get(id) || null;
+}
+
+/** Een van onze verzonden notes als Create, zoals deliverReply hem bezorgt. */
+export function buildSentCreate(base, site, row) {
+  const note = buildReplyNote(base, site, row);
+  return {
+    '@context': AP_CONTEXT,
+    id: note.id + '#create', type: 'Create', actor: actorId(base, site.slug),
+    published: note.published, to: note.to, cc: note.cc, object: note,
+  };
+}
+
 // A follower earns the friends-only Note; a blocked actor gets the same
 // nothing as a stranger (the standing rule: a blocked actor's signed fetch
 // earns the empty set, gated server-side at serialisation).
 export function mayReadNote(site, post, actorUri) {
   const aud = noteAudience(post);
   if (aud === 'public') return true;
-  if (aud === 'direct' || !site || !actorUri) return false;
+  if (!site || !actorUri) return false;
   // FEP-1580: dezelfde regel als in outboxAudience, en hier net zo hard nodig.
   // De outbox geeft de LIJST vrij; zonder deze tak strandt de doelinstantie
-  // alsnog op elke losse Note die niet publiek is.
+  // alsnog op elke losse Note die niet publiek is. Ook een post voor alleen de
+  // mensen erin (shaer-ypug): de doelinstantie IS de maker, en de outbox geeft
+  // hem die ook.
   if (isMoveTarget(site.slug, actorUri)) return true;
+  // Verder niemand: zo'n post bewaart geen ontvangers, dus er valt niemand te
+  // herkennen. Een volger is geen deelnemer.
+  if (aud === 'direct') return false;
   try {
     const blocked = db.prepare("SELECT 1 FROM ap_blocks WHERE slug = ? AND kind = 'actor' AND target = ?").get(site.slug, actorUri);
     if (blocked) return false;
@@ -1902,131 +2119,6 @@ export function mayReadNote(site, post, actorUri) {
   } catch { return false; }
 }
 
-// Parse a fediverse poll (an ActivityStreams `Question` — the Mastodon-standard poll form)
-// into our compact shape. `oneOf` = single choice, `anyOf` = multiple; each option is a Note
-// with a `name` and a `replies` collection whose `totalItems` is that option's vote count.
-function parsePoll(o) {
-  if (!o || o.type !== 'Question') return null;
-  const raw = Array.isArray(o.oneOf) ? o.oneOf : (Array.isArray(o.anyOf) ? o.anyOf : null);
-  if (!raw || !raw.length) return null;
-  const options = raw.slice(0, 12).map((opt) => ({
-    name: String((opt && opt.name) || '').slice(0, 300),
-    count: Math.max(0, Number(opt && opt.replies && opt.replies.totalItems) || 0),
-  })).filter((x) => x.name);
-  if (!options.length) return null;
-  const endTime = o.endTime || (typeof o.closed === 'string' ? o.closed : null);
-  const closed = !!o.closed || (endTime ? Date.parse(endTime) <= Date.now() : false);
-  return { multiple: Array.isArray(o.anyOf), options, endTime, closed, voters: Number(o.votersCount) || null, voted: null };
-}
-
-// ── Polls WE host (a local post with a poll) ──────────────────────
-// Parse the poll definition stored on our own post (posts.poll_json). Counts are
-// NOT stored here — they're derived from the poll_votes ballots so a re-render always
-// reflects the authoritative tally.
-export function parseOwnPoll(pollJson) {
-  if (!pollJson) return null;
-  let d; try { d = typeof pollJson === 'string' ? JSON.parse(pollJson) : pollJson; } catch { return null; }
-  if (!d || !Array.isArray(d.options)) return null;
-  const options = d.options.map((o) => ({ name: String((o && o.name != null ? o.name : o) || '').slice(0, 300) })).filter((o) => o.name);
-  if (options.length < 2) return null;
-  const endTime = d.endTime || null;
-  const closed = !!d.closed || (endTime ? Date.parse(endTime) <= Date.now() : false);
-  return { multiple: !!d.multiple, options, endTime, closed };
-}
-
-// Live tally of a hosted poll from its ballots: per-option counts + unique voters.
-export function pollTally(postId) {
-  const counts = {}; let voters = 0;
-  try {
-    for (const r of db.prepare('SELECT choice, COUNT(*) AS n FROM poll_votes WHERE post_id = ? GROUP BY choice').all(postId)) counts[r.choice] = r.n;
-    voters = db.prepare('SELECT COUNT(DISTINCT actor_uri) AS n FROM poll_votes WHERE post_id = ?').get(postId).n || 0;
-  } catch { /* table may not exist yet */ }
-  return { counts, voters };
-}
-
-// Render-ready view of a hosted poll (options with counts + percentages, totals, state).
-// Voting is fediverse-only, so this is display-only on the site.
-export function ownPollView(post) {
-  const poll = parseOwnPoll(post && post.poll_json);
-  if (!poll) return null;
-  const { counts, voters } = pollTally(post.id);
-  const total = Object.values(counts).reduce((a, b) => a + b, 0);
-  const denom = poll.multiple ? voters : total; // multiple-choice %: share of voters (can sum >100%)
-  const options = poll.options.map((o) => {
-    const count = counts[o.name] || 0;
-    return { name: o.name, count, pct: denom ? Math.round((count / denom) * 100) : 0 };
-  });
-  return { multiple: poll.multiple, options, total, voters, endTime: poll.endTime, closed: poll.closed };
-}
-
-// Attach the AS2 Question shape to a note built for a hosted poll. Mastodon renders a
-// status with either media OR a poll (never both), so a poll federates as content +
-// options with no media attachment. oneOf = single choice, anyOf = multiple.
-function applyPollToNote(note, postId, poll) {
-  const { counts, voters } = pollTally(postId);
-  const opts = poll.options.map((o) => ({
-    type: 'Note',
-    name: o.name,
-    replies: { type: 'Collection', totalItems: counts[o.name] || 0 },
-  }));
-  note.type = 'Question';
-  note[poll.multiple ? 'anyOf' : 'oneOf'] = opts;
-  if (poll.endTime) note.endTime = new Date(poll.endTime).toISOString();
-  // Once closed, Mastodon expects a `closed` timestamp (the effective end).
-  if (poll.closed) note.closed = poll.endTime ? new Date(poll.endTime).toISOString() : new Date().toISOString();
-  note.votersCount = voters;
-  delete note.attachment;   // media ATTACHMENTS + a poll are mutually exclusive on Mastodon
-  // Keep note.image: it's the cover, which Mastodon ignores on a Question anyway
-  // (same as on any Note) but Klonkt reads to show the cover in feeds/the Cirkel.
-  // Deleting it stripped the cover off every boosted poll.
-  return note;
-}
-
-// Record an inbound ballot on one of OUR polls. A vote arrives as a Create(Note) whose
-// `name` is the chosen option and `inReplyTo` is our poll note — the Mastodon-standard
-// vote form. Returns { handled } — handled=true means it was addressed to a poll (so the
-// caller must NOT also store it as a reply), false means "not a poll, fall through".
-function recordPollBallot(postId, actorUri, rawChoice) {
-  const choice = String(rawChoice == null ? '' : rawChoice).slice(0, 300);
-  if (!choice) return { handled: false };
-  let post; try { post = db.prepare('SELECT poll_json FROM posts WHERE id = ?').get(postId); } catch { return { handled: false }; }
-  const poll = post && parseOwnPoll(post.poll_json);
-  if (!poll) return { handled: false };               // not a poll → let the reply logic handle it
-  if (poll.closed) return { handled: true };          // voting closed → drop
-  if (!poll.options.some((o) => o.name === choice)) return { handled: true }; // unknown option → drop
-  try {
-    // Single choice = one ballot per actor: ignore a later/different vote. Multiple choice
-    // allows one ballot per distinct option (the UNIQUE(post,actor,choice) dedupes repeats).
-    if (!poll.multiple && db.prepare('SELECT 1 FROM poll_votes WHERE post_id = ? AND actor_uri = ? LIMIT 1').get(postId, actorUri)) return { handled: true };
-    db.prepare('INSERT OR IGNORE INTO poll_votes (post_id, actor_uri, choice) VALUES (?, ?, ?)').run(postId, actorUri, choice);
-  } catch { return { handled: true }; }
-  schedulePollUpdate(postId);
-  return { handled: true };
-}
-
-// Coalesce a burst of votes into ONE Update(Question) per poll: the first vote schedules a
-// refresh ~15s out; further votes in that window ride the same pending update (which carries
-// the accumulated tally). Non-follower voters re-fetch the Question (live tally) themselves.
-const _pollUpdTimers = new Map();
-function schedulePollUpdate(postId) {
-  if (_pollUpdTimers.has(postId)) return;
-  const t = setTimeout(() => { _pollUpdTimers.delete(postId); deliverPollUpdate(postId).catch(() => { /* best-effort */ }); }, 15000);
-  if (t.unref) t.unref();
-  _pollUpdTimers.set(postId, t);
-}
-
-// Push the fresh poll tally (or closed state) to followers as Update(Question).
-export async function deliverPollUpdate(postId) {
-  const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
-  if (!base || !postId) return;
-  let post, site;
-  try {
-    post = db.prepare('SELECT * FROM posts WHERE id = ?').get(postId);
-    if (!post || !post.poll_json) return;
-    site = db.prepare('SELECT * FROM sites WHERE id = ?').get(post.site_id);
-  } catch { return; }
-  if (site) await deliverUpdate(site, post);
-}
 
 // ── Web push to the owner (docs/webpush-design.md, slice 3) ─────────
 // Fire-and-forget: a notification must never block or break inbox processing.
@@ -2100,846 +2192,6 @@ function pushPostCtx(postId) {
   } catch { return null; }
 }
 
-/**
- * Een DOORGESTUURDE activiteit alsnog verifiëren (shaer-s8k).
- *
- * Reageert iemand in een thread, dan stuurt de server van de oorspronkelijke
- * poster die reactie door naar de deelnemers -- en ondertekent met zijn EIGEN
- * sleutel. De handtekening klopt dan, maar de ondertekenaar is niet de auteur,
- * dus de gate hieronder wees hem af. Gevolg: reacties van derden kwamen niet
- * binnen, zonder dat iemand een fout zag.
- *
- * Mastodon lost dit op met een LD-Signature over de payload. Dat vraagt
- * JSON-LD-canonicalisatie; wij doen het lichter en strenger: we geloven de
- * bezorgde inhoud NIET en halen het object op bij de bron.
- *
- * Vier voorwaarden, en geen ervan is optioneel:
- *
- *  1. Alleen Create en Update. Een doorgestuurde Delete is per definitie niet te
- *     dereferencen -- het object is weg -- dus die blijft geweigerd.
- *  2. De host van de object-id MOET die van de geclaimde actor zijn. Zonder dit
- *     anker wijst een doorsturer je naar een host die hij zelf beheert, waar
- *     attributedTo alles kan beweren.
- *  3. Het OPGEHAALDE object wordt gebruikt, niet de bezorgde payload. Anders
- *     levert een doorsturer een echt id met verdraaide inhoud.
- *  4. Mislukt het ophalen, of wijst het object zichzelf niet toe aan de
- *     geclaimde actor, dan blijft het een weigering. Geen twijfelgeval opslaan.
- */
-/** Kennen we deze note? Een eigen post, een eigen outbox-antwoord, een
- *  gecachete post in de tijdlijn, of een reactie die al in een thread van ons
- *  staat. Alle vier zijn een geldige reden dat iemand ons een antwoord daarop
- *  doorstuurt; iets anders is dat niet. */
-function knownNoteUri(uri) {
-  if (!uri || typeof uri !== 'string') return false;
-  const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
-  try {
-    if (base && uri.startsWith(`${base}/ap/notes/`)) {
-      const seg = decodeURIComponent(uri.slice(`${base}/ap/notes/`.length).split(/[?#]/)[0]);
-      if (db.prepare('SELECT 1 FROM ap_outbox WHERE id = ?').get(seg)) return true;
-      if (db.prepare('SELECT 1 FROM posts WHERE id = ?').get(seg)) return true;
-    }
-    if (db.prepare('SELECT 1 FROM ap_timeline WHERE id = ? LIMIT 1').get(uri)) return true;
-    if (db.prepare('SELECT 1 FROM ap_interactions WHERE object_uri = ? LIMIT 1').get(uri)) return true;
-    // Een antwoord dat we al bezorgd kregen van iemand die we volgen (shaer-e9g).
-    if (db.prepare('SELECT 1 FROM ap_seen_notes WHERE uri = ? LIMIT 1').get(uri)) return true;
-  } catch { /* bij twijfel niet ophalen */ }
-  return false;
-}
-
-/**
- * Onthoud dat we dit bericht al eens bezorgd kregen.
- *
- * Alleen de URI. Geen inhoud, niets op het scherm, geen tweede weergave -- dit
- * beantwoordt uitsluitend de vraag "kennen wij dit bericht?" die knownNoteUri
- * stelt voordat er iets bij de bron wordt opgehaald.
- *
- * De beller bepaalt WIE er onthouden wordt, en dat is de hele veiligheidsvraag:
- * onthouden we zomaar alles wat iemand aflevert, dan kan een vreemde eerst een
- * bericht neerleggen en daarna met een doorgestuurd antwoord dáárop ons naar een
- * adres van zijn keuze sturen. Vandaar dat handleInbox dit alleen doet voor
- * schrijvers die je zelf volgt.
- */
-const SEEN_NOTES_DAYS = 30;
-let _seenSinceSnoei = 0;
-function rememberNoteUri(uri) {
-  if (!uri || typeof uri !== 'string') return;
-  try {
-    db.prepare('INSERT OR IGNORE INTO ap_seen_notes (uri) VALUES (?)').run(uri);
-    // Af en toe opruimen, niet bij het opstarten: een server die weken doorloopt
-    // zou anders nooit snoeien. Doorsturen gebeurt kort na het antwoord, dus wat
-    // ouder is dan een maand beantwoordt geen enkele vraag meer.
-    if (++_seenSinceSnoei >= 500) {
-      _seenSinceSnoei = 0;
-      const r = db.prepare(`DELETE FROM ap_seen_notes WHERE created_at < datetime('now', '-${SEEN_NOTES_DAYS} days')`).run();
-      if (r.changes) console.log(`[AP] seen notes: ${r.changes} pruned`);
-    }
-  } catch { /* niet fataal */ }
-}
-const isFollowedActor = (uri) => {
-  try { return !!db.prepare('SELECT 1 FROM ap_following WHERE actor_uri = ? LIMIT 1').get(uri); } catch { return false; }
-};
-
-// Mislukte dereferences kort onthouden. Mastodon herhaalt een bezorging
-// dagenlang; zonder dit doet elke herhaling de fetch opnieuw, ook als die de
-// vorige twintig keer niets opleverde. Dempt meteen de scherpte van misbruik.
-const _derefMiss = new Map();
-const DEREF_MISS_MS = 30 * 60 * 1000;
-function derefRecentlyFailed(uri) {
-  const t = _derefMiss.get(uri);
-  if (t === undefined) return false;
-  if (Date.now() - t > DEREF_MISS_MS) { _derefMiss.delete(uri); return false; }
-  return true;
-}
-function noteDerefFailure(uri) {
-  if (_derefMiss.size > 500) {   // simpele begrenzing: oudste helft eruit
-    const oud = [..._derefMiss.entries()].sort((a, b) => a[1] - b[1]).slice(0, 250);
-    for (const [k] of oud) _derefMiss.delete(k);
-  }
-  _derefMiss.set(uri, Date.now());
-}
-
-async function dereferenceForwarded(act, claimedActor, type, slugParam) {
-  // Every exit states its reason. Five of the six used to return silently, so a
-  // rejection count could not be told apart from a narrowing that closed too far
-  // — and that is exactly the measurement shaer-drf is waiting for. Bounded by
-  // the signer-mismatch rate (tens per hour), so this is not a noisy log.
-  const skipped = (reason, detail) => {
-    console.log(`[AP] inbox forwarded, skipped (${reason}):`, claimedActor, detail || '');
-    return null;
-  };
-  if (type !== 'Create' && type !== 'Update') return skipped('not Create/Update', type);
-  const o = act && act.object;
-  const objId = typeof o === 'string' ? o : (o && o.id);
-  if (!objId || typeof objId !== 'string' || !/^https:\/\//i.test(objId)) return skipped('no https object id', objId || '(none)');
-  try {
-    if (new URL(objId).host !== new URL(claimedActor).host) return skipped('host anchor', objId);   // ankereis
-  } catch { return skipped('unparsable id', objId); }
-  // Alleen dereferencen als het object beweert een antwoord te zijn op iets van
-  // ONS (shaer-drf). Zonder die eis zijn claimedActor en object.id allebei door
-  // de aanvaller gekozen en eist het host-anker alleen dat ze aan elkaar gelijk
-  // zijn -- dan kan iedereen met een werkende actor ons naar elke URL sturen.
-  // Doorsturen bestaat juist omdát wij in de thread zitten, dus deze eis kost
-  // niets aan legitiem verkeer waarvan we de ouder kennen.
-  const parent = typeof o === 'object' && o
-    ? (typeof o.inReplyTo === 'string' ? o.inReplyTo : (o.inReplyTo && o.inReplyTo.id))
-    : null;
-  if (!knownNoteUri(parent)) return skipped('unknown inReplyTo', parent || '(none)');
-  if (derefRecentlyFailed(objId)) return skipped('recent failure', objId);
-  // Onbetekend eerst; tekenen alleen als terugval. Anders kan een ander ons een
-  // ONDERTEKEND verzoek naar een adres van zijn keuze laten sturen -- dezelfde
-  // reden als bij fetchActor sinds efe5633.
-  let fetched = await apGetJson(objId).catch(() => null);
-  if (!fetched || fetched.id !== objId) {
-    // The signer used to be slugParam, which is null on the shared inbox — and
-    // that is where forwarded traffic lands, because we advertise a sharedInbox.
-    // signedGetJson falls back to an unsigned GET for a null slug, so a source in
-    // secure mode could never be dereferenced at all. Same fix verifyRequest got
-    // in shaer-afq: any local actor is a valid signer.
-    const asSlug = slugParam || anySigningSlug();
-    if (asSlug) fetched = await signedGetJson(asSlug, objId).catch(() => null);
-  }
-  const attributed = fetched && (typeof fetched.attributedTo === 'string'
-    ? fetched.attributedTo
-    : (fetched.attributedTo && fetched.attributedTo.id));
-  if (!fetched || fetched.id !== objId) {
-    noteDerefFailure(objId);
-    return skipped('fetch failed', objId);
-  }
-  if (attributed !== claimedActor) {
-    // Not a transport hiccup: the source itself says someone else wrote this.
-    noteDerefFailure(objId);
-    return skipped('attributedTo mismatch', `${objId} claims ${attributed || '(none)'}`);
-  }
-  return fetched;
-}
-
-// Handle an incoming inbox POST. slugParam = null for the shared /ap/inbox.
-export async function handleInbox(req, slugParam, preVerified = null) {
-  const act = req.body || {};
-  const type = act.type;
-  // Real client IP (behind the proxy via `trust proxy`) — logged on dropped/rejected/
-  // ignored inbox hits so an operator can see who is probing their fediverse inbox.
-  const ip = req.ip || (req.connection && req.connection.remoteAddress) || '?';
-  const base = (process.env.PUBLIC_BASE_URL || `${req.protocol}://${req.get('host')}`).replace(/\/+$/, '');
-  // preVerified is the loopback (see deliverToActor): a delivery between two
-  // actors on THIS instance never crosses a socket, so there is no signature to
-  // check — but we do know who signed, because we signed it. Handing that in
-  // keeps everything below identical, including the actor-versus-signer check,
-  // which is exactly the check that must not be skipped for being local.
-  const verified = preVerified || await verifyRequest(req, slugParam).catch(() => null);
-
-  // ENFORCE HTTP signatures: a data-affecting activity must be signed by the very
-  // actor it claims to be. No valid signature, or signer ≠ actor → reject (no
-  // forged replies/likes/follows/timeline posts). GET/discovery stays open.
-  const claimedActor = typeof act.actor === 'string' ? act.actor : (act.actor && act.actor.id);
-  // Blocked actor/domain → silently drop (202, don't reveal the block).
-  if (claimedActor && isBlockedAny(claimedActor)) { console.log('[AP] inbox dropped (blocked)', claimedActor, 'from', ip); return 202; }
-  const GATED = ['Create', 'Like', 'Announce', 'Follow', 'Delete', 'Undo', 'Accept', 'Reject', 'Add', 'Remove', 'Update', 'Flag', 'Offer', 'Move'];
-  if (GATED.includes(type)) {
-    // Een geldige handtekening van iemand anders dan de auteur is doorsturen,
-    // geen vervalsing. Haal het object dan bij de bron op in plaats van het af
-    // te wijzen; lukt dat niet, dan valt het door naar de weigering hieronder.
-    let forwarded = null;
-    if (verified && claimedActor && verified.id !== claimedActor) {
-      forwarded = await dereferenceForwarded(act, claimedActor, type, slugParam).catch(() => null);
-      if (forwarded) {
-        act.object = forwarded;   // de OPGEHAALDE inhoud, niet de bezorgde
-        console.log('[AP] inbox forwarded, verified at the source:', type, claimedActor, 'via', verified.id);
-      }
-    }
-    if (!forwarded && (!verified || !claimedActor || verified.id !== claimedActor)) {
-      // Drie verschillende oorzaken, die eerder allemaal "unsigned/invalid"
-      // heetten: geen handtekening meegestuurd, wel een handtekening maar niet
-      // te verifiëren (meestal een opgeheven account waarvan de sleutel weg is),
-      // of geldig ondertekend door iemand anders.
-      const reden = verified ? '(signer mismatch)'
-        : (req.headers && req.headers.signature) ? '(signature present, unverifiable)'
-        : '(no signature)';
-      console.warn('[AP] inbox REJECTED (signature)', type, claimedActor || '?', 'from', ip, reden);
-      return 401;
-    }
-    // One answer restores everything (FEP-633c 3.6): any VERIFIED activity
-    // from an actor that guards someone here restores it to active for those
-    // wards and cancels any lapse running against it, before the activity is
-    // even looked at. Signature-gated on purpose: an unverified claim of
-    // being gran must not wake gran up.
-    try {
-      const ev = Guardianship.availability.oneAnswer(claimedActor, Date.now());
-      if (ev.restored.length) console.log('[AP] guardian restored (one answer, 3.6):', claimedActor, '→', ev.restored.join(', '));
-      for (const c of ev.cancelledLapses) console.log('[AP] lapse cancelled by an answer from its target:', c.id);
-    } catch { /* availability is never load-bearing for delivery */ }
-  }
-
-  // FEP-633c §5.3 (modelled on the adoption offer): a gated follow forwarded to
-  // the guardians as an Offer(Follow), their Accept/Reject back to the ward.
-  if ((type === 'Offer' || type === 'Accept' || type === 'Reject') && act['shaer:followApproval'] === true) {
-    if (await handleFollowApprovalInbox(act, slugParam)) { console.log('[AP] follow-approval', type, 'from', claimedActor); return 202; }
-  }
-
-  // FEP-633c: the adoption handshake. An Offer lands at the local ward; an
-  // Accept/Reject answers an offer a local guardian sent. Anything the
-  // guardianship module does not recognize falls through to the old paths.
-  // An Undo of the guardianship Relationship (§3.2) is handled here too, and it
-  // must be seen BEFORE the generic Undo branch below, which only knows about
-  // Follow/Like/Announce and would swallow it with a 202.
-  if (type === 'Offer' || type === 'Accept' || type === 'Reject' || (type === 'Undo' && Guardianship.parseUndoRelationship(act))) {
-    // Every LOCAL party this activity is addressed to gets its own copy of the
-    // handshake (a ward and a co-guardian may both live here). Gather candidate
-    // local slugs from the inbox owner, the `to` list, and the ward.
-    // MET localSlugOf en niet met slugFromActorUrl. Dat laatste knipt alleen de
-    // staart van een pad af, zonder naar de HOST te kijken -- en deze uri's
-    // komen uit `to` en uit de relatie, dus van de afzender. Een Offer gericht
-    // aan https://elders.example/ap/users/dev leverde zo de slug "dev" op, en
-    // die bestaat hier. Dan draait onze dev de afhandeling van een activiteit
-    // die nooit aan hem geadresseerd was. localSlugOf eist dat de uri met onze
-    // eigen basis begint en dat de site echt bestaat.
-    const cand = new Set();
-    if (slugParam) cand.add(slugParam);
-    for (const t of (Array.isArray(act.to) ? act.to : (act.to ? [act.to] : []))) {
-      if (typeof t === 'string') { const s = localSlugOf(t); if (s) cand.add(s); }
-    }
-    if (type === 'Offer' || type === 'Undo') {
-      const rel = type === 'Undo' ? Guardianship.parseUndoRelationship(act) : Guardianship.parseRelationship(act.object);
-      if (rel) { const s = localSlugOf(rel.ward); if (s) cand.add(s); }
-    }
-    let consumed = false;
-    for (const slug of cand) {
-      const gsite = db.prepare('SELECT * FROM sites WHERE slug = ?').get(slug);
-      if (gsite && await Guardianship.handleGuardianshipInbox(gsite, act).catch(() => false)) consumed = true;
-    }
-    if (consumed) { console.log('[AP] guardianship', type, 'from', claimedActor); return 202; }
-  }
-
-  // A moderation report (Flag) about our content — store it for the targeted site's owner
-  // (each Klonkt site is moderated by its own owner). Signature is enforced (GATED).
-  if (type === 'Flag') {
-    const objs = Array.isArray(act.object) ? act.object : (act.object ? [act.object] : []);
-    const objectUris = objs.map((o) => (typeof o === 'string' ? o : (o && o.id))).filter(Boolean);
-    let targetSlug = null;
-    const noteIds = [];
-    for (const u of objectUris) {
-      const s = localSlugOf(u);             // one of OURS -- host meegewogen
-      if (s) { targetSlug = targetSlug || s; continue; }
-      const pid = postIdFromNoteUrl(u, base); // one of our notes?
-      if (pid) noteIds.push(pid);
-    }
-    if (!targetSlug && noteIds.length) {
-      try { const r = db.prepare('SELECT s.slug FROM posts p JOIN sites s ON s.id = p.site_id WHERE p.id = ? LIMIT 1').get(noteIds[0]); if (r) targetSlug = r.slug; } catch { /* ignore */ }
-    }
-    if (!targetSlug) return 202; // not about us / can't tell → drop
-    // Flag is GATED, so `verified` is the signer's (reporter's) actor doc already.
-    const ai = actorInfo(verified || null, claimedActor);
-    try {
-      db.prepare('INSERT INTO ap_reports (slug, actor_uri, actor_name, actor_handle, actor_icon, content, objects, created_at) VALUES (?,?,?,?,?,?,?,CURRENT_TIMESTAMP)')
-        .run(targetSlug, claimedActor || null, ai.name, ai.handle, ai.icon, HtmlSanitizerService.toPlainText(act.content || '').slice(0, 3000), JSON.stringify(objectUris.slice(0, 20)));
-      console.log('[AP] report received for', targetSlug, 'from', claimedActor);
-    } catch { /* ignore */ }
-    return 202;
-  }
-
-  // FEP-7628 (DRAFT): an account moved house. Handled before Follow on purpose:
-  // a Move often arrives seconds before the new actor's re-Follow wave, and the
-  // swap below must not race our own outgoing Follow of the target.
-  if (type === 'Move') {
-    return handleMoveInbox(act, { verifiedActor: claimedActor });
-  }
-
-  if (type === 'Follow') {
-    const who = typeof act.actor === 'string' ? act.actor : (act.actor && act.actor.id);
-    // EERST: volgt iemand onze BIBLIOTHEEK in plaats van onze actor? (shaer-0nh)
-    //
-    // Een luisteraar krijgt de muziek en NIET de gewone posts -- wie zich
-    // abonneert op een platenkast heeft niet om de Krant gevraagd. Vandaar een
-    // eigen tabel: zolang ze daar staan kan een postbezorging ze niet per
-    // ongeluk meenemen.
-    //
-    // De bibliotheek is openbaar (alles erin is fedi_open), dus dit accepteert
-    // meteen. Er valt niets goed te keuren, en dan is wachten oneerlijk.
-    const libSlug = libraryOwnerSlug(typeof act.object === 'string' ? act.object : (act.object && act.object.id));
-    if (who && libSlug) {
-      const remote = await fetchActor(who);
-      if (!remote || !remote.inbox) return 202;
-      const fi = actorInfo(remote, who);
-      luisteraars.voegToe(libSlug, {
-        actorUri: who, inbox: remote.inbox,
-        sharedInbox: (remote.endpoints && remote.endpoints.sharedInbox) || null,
-        name: fi.name, handle: fi.handle, icon: fi.icon,
-      });
-      const keys = getOrCreateKeys(libSlug);
-      const accept = {
-        '@context': AP_CONTEXT,
-        id: `${actorId(base, libSlug)}#accept-library-${Date.now()}-${rid()}`,
-        type: 'Accept', actor: actorId(base, libSlug), object: act,
-      };
-      deliver(remote.inbox, accept, `${actorId(base, libSlug)}#main-key`, keys.privatePem)
-        .catch(() => { /* de volger staat er; een mislukte Accept mag dat niet omgooien */ });
-      console.log('[AP] library follow from', who, '->', libSlug);
-      return 202;
-    }
-    // slugParam is de eigenaar van een per-actor inbox; op de GEDEELDE inbox is
-    // die er niet en werd de slug uit act.object geraden. Zonder hostcontrole
-    // kon een Follow op andermans actor met dezelfde padstaart hier een volger
-    // opleveren.
-    const slug = slugParam || localSlugOf(typeof act.object === 'string' ? act.object : (act.object && act.object.id));
-    if (!who || !slug) return 400;
-    const remote = await fetchActor(who);
-    if (!remote || !remote.inbox) return 202; // can't reach them → drop quietly
-    const sharedInbox = (remote.endpoints && remote.endpoints.sharedInbox) || null;
-    const fi = actorInfo(remote, who);   // cache display for the friends list (shaer-aa3)
-    // FEP-633c §5.3: if the followed actor is a WARD (has guardians), the
-    // follow is gated. A committed guardian's own Follow is auto-accepted
-    // (it needs no gate); anyone else is held pending for guardian approval.
-    // Free actors / normal sites have no guardians → fall through, unchanged.
-    const wardGuardians = Guardianship.listGuardians(slug).map((g) => g.other_uri);
-    if (wardGuardians.length && !wardGuardians.includes(who)) {
-      const followId = (typeof act.id === 'string' && act.id) || `${who}#follow-${Date.now()}-${rid()}`;
-      Guardianship.follows.recordPending(slug, {
-        id: followId, follower: who, inbox: remote.inbox, sharedInbox,
-        name: fi.name, handle: fi.handle, icon: fi.icon, activity: act,
-      });
-      // FEP-633c §5.3, modelled on the guardian offer: the ward forwards the
-      // gated follow to its guardians for approval. A LOCAL guardian gets a
-      // push and reads /guardian directly; a REMOTE guardian gets an
-      // Offer(Follow) delivered so its instance stores a copy (same distributed
-      // pattern as the adoption offer). On quorum the ward returns Accept(Follow).
-      const wardActor = actorId(base, slug);
-      const wardKeys = getOrCreateKeys(slug);
-      const followObj = { id: followId, type: 'Follow', actor: who, object: wardActor };
-      // Dormancy evidence (FEP-633c 3.6.2): this decision directly addresses
-      // every guardian. The ONLY admissible evidence is a request like this
-      // one going unanswered; recordRequest itself skips a declared absence.
-      for (const g of wardGuardians) {
-        try { Guardianship.availability.recordRequest(slug, g, followId, Date.now()); } catch { /* never load-bearing */ }
-      }
-      for (const g of wardGuardians) {
-        // Local ONLY when the guardian lives on THIS instance: slugFromActorUrl
-        // ignores the host (an /ap/users/x path on a remote host is someone
-        // else's actor), so also require our base + an existing local site.
-        const gslug = g.startsWith(`${base}/`) ? slugFromActorUrl(g) : null;
-        const isLocal = gslug && db.prepare('SELECT 1 FROM sites WHERE slug = ?').get(gslug);
-        if (isLocal) {
-          const L = pushLang(gslug);
-          // Een volgverzoek is geen mede-voogdij. Deze push leende de tekst van
-          // offer_for_ward en meldde dus een adoptie die niet gebeurde -- met de
-          // volger als onderwerp. Eigen woorden, en allebei de namen erin: wie
-          // er vraagt, en om wie het gaat (shaer-p729).
-          pushEvent(gslug, { type: 'guardian', title: i18nT(L, 'push.n_guard_folin_t'), body: i18nT(L, 'push.n_guard_folin_b', { who: fi.name || fi.handle || i18nT(L, 'notif.someone'), ward: slug }), url: `${pushPrefix(gslug)}/guardian` });
-        } else {
-          fetchActor(g).then((ga) => {
-            const inbox = ga && ((ga.endpoints && ga.endpoints.sharedInbox) || ga.inbox);
-            if (!inbox) return;
-            const beslissend2 = Guardianship.gated.isDecisive(0, Guardianship.follows.followThreshold(guardians.length));
-            const offer = { '@context': AP_CONTEXT, id: `${wardActor}#followoffer-${Date.now()}-${rid()}`, type: 'Offer', actor: wardActor, to: [g], object: followObj, 'shaer:followApproval': true, 'shaer:decisive': beslissend2 };
-            deliverWithRetry(slug, inbox, offer, `${wardActor}#main-key`, wardKeys.private_pem).catch(() => {});
-          }).catch(() => {});
-        }
-      }
-      console.log('[AP] Follow', who, '→ ward', slug, '(gated, awaiting guardians)');
-      return 202;
-    }
-    // De eigenaarspoort (Robins wens, 18-8): met approve_followers aan wordt
-    // een Follow niet automatisch geaccepteerd — hij wacht in dezelfde
-    // wachtrij als een ward-follow, maar hier beslist de EIGENAAR, op
-    // /connect. Zo kan niemand een klonkt zomaar aan een hub of ander
-    // verzamelplatform hangen zonder dat de eigenaar ja heeft gezegd.
-    // Wards vallen hier nooit: de guardianpoort hierboven gaat vóór.
-    const ownerGate = db.prepare('SELECT approve_followers FROM sites WHERE slug = ?').get(slug);
-    if (ownerGate && ownerGate.approve_followers) {
-      const followId = (typeof act.id === 'string' && act.id) || `${who}#follow-${Date.now()}-${rid()}`;
-      Guardianship.follows.recordPending(slug, {
-        id: followId, follower: who, inbox: remote.inbox, sharedInbox,
-        name: fi.name, handle: fi.handle, icon: fi.icon, activity: act, quorum: 'owner',
-      });
-      const L = pushLang(slug);
-      pushEvent(slug, {
-        type: 'follow',
-        title: i18nT(L, 'push.n_folreq_t'),
-        body: i18nT(L, 'push.n_folreq_b', { who: fi.name || fi.handle || i18nT(L, 'notif.someone') }),
-        url: `${pushPrefix(slug)}/connect`,
-      });
-      console.log('[AP] Follow', who, '→', slug, '(awaiting owner approval)');
-      return 202;
-    }
-    fStmts().ins.run(slug, who, remote.inbox, sharedInbox, fi.name, fi.handle, fi.icon);
-    try { _updFDisp.run(fi.name, fi.handle, fi.icon, slug, who); } catch { /* best effort */ }
-    { const L = pushLang(slug); pushEvent(slug, { type: 'follow', title: i18nT(L, 'push.n_follow_t'), body: i18nT(L, 'push.n_follow_b', { who: fi.name || fi.handle || i18nT(L, 'notif.someone') }), url: `${pushPrefix(slug)}/connect` }); }
-    const me = actorId(base, slug);
-    const keys = getOrCreateKeys(slug);
-    const accept = { '@context': AP_CONTEXT, id: `${me}#accept-${Date.now()}-${rid()}`, type: 'Accept', actor: me, object: act };
-    deliver(remote.inbox, accept, `${me}#main-key`, keys.private_pem).catch((e) => console.warn('[AP] Accept delivery failed:', e.message));
-    // Auto-backfill: send our recent posts as Create so the instance has our history
-    // (Mastodon doesn't fetch history on follow). ONCE PER REMOTE INSTANCE only —
-    // Mastodon dedupes notes per-instance, so re-filling an instance that already has
-    // a follower of ours is wasted work (and won't re-populate the new follower's
-    // timeline anyway). Deliver to the shared inbox (instance-level) when present.
-    // Sync insert+check (no await between) → no interleave race with concurrent Follows.
-    const instanceFilled = sharedInbox &&
-      db.prepare('SELECT 1 FROM ap_followers WHERE slug = ? AND shared_inbox = ? AND actor_uri != ? LIMIT 1')
-        .get(slug, sharedInbox, who);
-    if (!instanceFilled) {
-      backfillNewFollower(base, slug, sharedInbox || remote.inbox).catch(() => { /* best-effort */ });
-    }
-    console.log('[AP] Follow', who, '→', slug, verified ? '(sig ok)' : '(sig unverified)');
-    return 202;
-  }
-  // Een luisteraar die weggaat, hoort meteen weg te zijn.
-  if (type === 'Undo' && act.object && act.object.type === 'Follow') {
-    const doel = typeof act.object.object === 'string' ? act.object.object : (act.object.object && act.object.object.id);
-    const libSlug = libraryOwnerSlug(doel);
-    const wie = typeof act.actor === 'string' ? act.actor : (act.actor && act.actor.id);
-    if (libSlug && wie && luisteraars.verwijder(libSlug, wie)) {
-      console.log('[AP] library unfollow from', wie, '->', libSlug);
-      return 202;
-    }
-  }
-
-  if (type === 'Undo' && act.object) {
-    const who = typeof act.actor === 'string' ? act.actor : (act.actor && act.actor.id);
-    const ot = act.object.type;
-    if (ot === 'Follow') {
-      const obj = act.object.object;
-      const slug = slugParam || slugFromActorUrl(typeof obj === 'string' ? obj : (obj && obj.id));
-      if (who && slug) { fStmts().del.run(slug, who); console.log('[AP] Unfollow', who, '→', slug); }
-      return 202;
-    }
-    if (ot === 'Like' || ot === 'Announce') {
-      const tgt = act.object.object;
-      const pid = postIdFromNoteUrl(typeof tgt === 'string' ? tgt : (tgt && tgt.id), base);
-      if (who && pid) { iStmts().delLA.run(ot.toLowerCase(), pid, who); console.log('[AP] Undo', ot, who, '→', pid); }
-      return 202;
-    }
-    return 202;
-  }
-
-  const actorUri = typeof act.actor === 'string' ? act.actor : (act.actor && act.actor.id);
-  const resolveActor = async (uri) => ((verified && verified.id === uri) ? verified : await fetchActor(uri).catch(() => null));
-  // Our OWN activity is already stored via ap_outbox: don't store it twice.
-  // "Our own" means THIS inbox's owner, not "anyone who happens to live on this
-  // machine". The old reading dropped every activity between two sites on one
-  // instance, so a note from a co-located guardian to its ward was accepted
-  // with a 202 and then quietly thrown away: no mention, no away, no help
-  // request. Neighbours are not us (Robins regel, 29-7: on this machine
-  // everything behaves as if every Klonkt were somewhere else).
-  const isLocalActor = !!(actorUri && slugParam && actorUri === actorId(base, slugParam));
-
-  // Inbound reply: a Create whose object replies to one of our notes (post OR comment).
-  if (type === 'Create' && act.object && TIJDLIJN_SOORTEN.has(act.object.type)) {
-    const o = act.object;
-    // A poll ballot: a Note carrying a `name` (the chosen option) inReplyTo one of OUR poll
-    // posts. Record it (deduped per actor) BEFORE the reply logic so a vote is never stored
-    // as a comment. recordPollBallot returns handled=false only if the target isn't a poll.
-    if (o.name && o.inReplyTo && actorUri && !isLocalActor) {
-      const seg = postIdFromNoteUrl(o.inReplyTo, base);
-      if (seg && localPostExists(seg)) {
-        const rec = recordPollBallot(seg, actorUri, o.name);
-        if (rec.handled) { console.log('[AP] poll vote', actorUri, '→', seg); return 202; }
-      }
-    }
-    const tgt = findThreadTarget(o.inReplyTo, base);
-    if (tgt && actorUri && !isLocalActor) {
-      const ai = actorInfo(await resolveActor(actorUri), actorUri);
-      const html = HtmlSanitizerService.sanitize(o.content || '');
-      if (isRejectedObject(o.id)) { console.log('[AP] reply skipped (tombstoned)', o.id); return 202; }
-      iStmts().ins.run('reply', tgt.post_id, o.id || '', actorUri, ai.name, ai.handle, ai.url, ai.icon, html, o.published || null, tgt.parent_uri, noteVisibility(o), extractEmojiTags(o.tag), emojiJsonOf(ai.emojis));
-      console.log('[AP] reply', actorUri, '→', tgt.post_id);
-      // A reply is a post too: Berichten renders it the way de Krant renders a
-      // timeline row, so it needs the same media and the same quote/preview card.
-      {
-        const where = 'kind = ? AND post_id = ? AND actor_uri = ? AND object_uri = ?';
-        const key = ['reply', tgt.post_id, actorUri, o.id || ''];
-        const mj = mediaFromNote(o);
-        if (mj && mj !== '[]') { try { db.prepare(`UPDATE ap_interactions SET media_json = ? WHERE ${where}`).run(mj, ...key); } catch { /* ignore */ } }
-        resolveCard(o).then((c) => {
-          if (!c) return;
-          const col = c.column === 'quote_json' ? 'quote_json' : 'embed_json';   // never a value from the wire
-          try { db.prepare(`UPDATE ap_interactions SET ${col} = ? WHERE ${where}`).run(c.json, ...key); } catch { /* ignore */ }
-        }).catch(() => { /* best-effort */ });
-      }
-      {
-        // Private (followers/direct) replies push as a DM ping WITHOUT content
-        // (the push service should never carry private text, design decision);
-        // public replies carry a short snippet.
-        const ctx = pushPostCtx(tgt.post_id);
-        const vis = noteVisibility(o);
-        const priv = vis === 'direct' || vis === 'followers';
-        if (ctx) {
-          const L = pushLang(ctx.site);
-          const who = ai.name || ai.handle || i18nT(L, 'notif.someone');
-          if (priv) pushEvent(ctx.site, { type: 'dm', title: i18nT(L, 'push.n_dm_t'), body: i18nT(L, 'push.n_dm_b', { who }), url: `${pushPrefix(ctx.site)}/messages` });
-          else pushEvent(ctx.site, { type: 'reply', title: i18nT(L, 'push.n_reply_t', { title: ctx.title }), body: `${who}: ${HtmlSanitizerService.toPlainText(html).slice(0, 90)}`, url: ctx.url });
-        }
-      }
-      return 202;
-    }
-    // Home timeline (client): a top-level post from an account we follow.
-    if (actorUri && !isLocalActor && belongsInTimeline(o)) {
-      let subs = []; try { subs = db.prepare('SELECT slug, auto_boost FROM ap_following WHERE actor_uri = ?').all(actorUri); } catch { /* table may not exist yet */ }
-      if (subs.length) {
-        const ai = actorInfo(await resolveActor(actorUri), actorUri);
-        const { html, atts: _atts, url: _url } = timelineFields(o);
-        const media = JSON.stringify(_atts);
-        const poll = parsePoll(o); // a Question (fediverse poll) → cache its options/counts
-        // "Feature" = show in the Cirkel (local only). We do NOT auto-Announce
-        // incoming posts to the fediverse — that flooded followers. Boosting to the
-        // fediverse is only ever a deliberate, manual per-post action (the 🔁 on
-        // the timeline).
-        for (const s of subs) {
-          tlStmts().ins.run(o.id, s.slug, actorUri, ai.name, ai.handle, ai.icon, ai.url, html, _url, o.published || null, media, o.sensitive ? 1 : 0, contentWarning(o));
-          // FEP-633c §2.2: register the ward hint on the stored object (no action yet).
-          if (Guardianship.objectHasGuardians(o)) { try { db.prepare('UPDATE ap_timeline SET has_guardians = 1 WHERE id = ? AND slug = ?').run(o.id, s.slug); } catch { /* ignore */ } }
-          // FEP-9098: keep the note's custom-emoji tags so the C2S inbox read can serve them.
-          { const ej = extractEmojiTags(o.tag); if (ej) { try { db.prepare('UPDATE ap_timeline SET emoji_json = ? WHERE id = ? AND slug = ?').run(ej, o.id, s.slug); } catch { /* ignore */ } } }
-          storeAuthorEmoji(o.id, s.slug, ai);   // custom-emoji display name for the byline
-
-          // FEP-e232 + FEP-044f: keep the note's object-link/quote tags for the same read.
-          { const lj = extractLinkJson(o); if (lj) { try { db.prepare('UPDATE ap_timeline SET link_json = ? WHERE id = ? AND slug = ?').run(lj, o.id, s.slug); } catch { /* ignore */ } } }
-          if (poll) { try { db.prepare('UPDATE ap_timeline SET poll_json = ? WHERE id = ? AND slug = ?').run(JSON.stringify(poll), o.id, s.slug); } catch { /* ignore */ } }
-        }
-        // FEP-044f embedded quote card: resolve the quoted post out of band so
-        // the inbox response is not blocked on a remote fetch. Best-effort.
-        if (quoteHrefOf(o)) {
-          const slugs = subs.map((s) => s.slug);
-          resolveQuote(o).then((qj) => {
-            if (!qj) return;
-            for (const sl of slugs) { try { db.prepare('UPDATE ap_timeline SET quote_json = ? WHERE id = ? AND slug = ?').run(qj, o.id, sl); } catch { /* ignore */ } }
-          }).catch(() => { /* best-effort */ });
-        } else {
-          // No fediverse quote: try an EXTERNAL embed (oEmbed / known provider),
-          // thumbnail-only. Also out of band, and stored for everyone; the gate
-          // that decides who may SEE it is applied at serve time (§5.3-style
-          // gated feature, see the inbox read).
-          const slugs = subs.map((s) => s.slug);
-          resolveExternalEmbed(o.content).then((ej) => {
-            if (!ej) return;
-            for (const sl of slugs) { try { db.prepare('UPDATE ap_timeline SET embed_json = ? WHERE id = ? AND slug = ?').run(ej, o.id, sl); } catch { /* ignore */ } }
-          }).catch(() => { /* best-effort */ });
-        }
-        console.log('[AP] timeline +', actorUri, 'x' + subs.length);
-      }
-    }
-    // Een ANTWOORD van iemand die we volgen: bewaar de URI (shaer-e9g). Zo'n
-    // bericht komt hier gewoon binnen, ondertekend door de schrijver zelf, maar
-    // belongsInTimeline houdt het uit de Krant en daarna raakten we het kwijt.
-    // Kwam er later een doorgestuurd antwoord OP dat bericht, dan kenden we de
-    // ouder niet en wezen we het af -- terwijl we hem wel degelijk hadden gehad.
-    // Er verandert niets aan wat we tonen of van vreemden aannemen: de schrijver
-    // moet iemand zijn die je zelf bent gaan volgen.
-    if (actorUri && !isLocalActor && o.id && o.inReplyTo && noteVisibility(o) !== 'direct' && isFollowedActor(actorUri)) {
-      rememberNoteUri(o.id);
-    }
-    // Mentioned in a post that is NOT a reply to our content (a reply to us already returned
-    // above): store a mention notification for each of our actors named in the Mention tags.
-    // Requires our own base prefix on the tag href — /ap/users/<slug> on a REMOTE host is
-    // someone else's actor, not ours.
-    // Een markering op een hulpvraag (shaer-lgo): een mede-guardian laat weten
-    // dat hij ernaar kijkt, of dat het is afgehandeld. Gewone directe note met
-    // een shaer:-markering, net als de zwaai -- dus die komt hier langs. VOOR de
-    // mention-opslag, want dit is staat en geen bericht om te bewaren; de ward
-    // krijgt hem wel als bericht te lezen, en dat gebeurt hieronder.
-    if (actorUri && !isLocalActor) {
-      const mark = Guardianship.help.parseMarker(o);
-      if (mark) {
-        const ai = actorInfo(await resolveActor(actorUri).catch(() => null), actorUri);
-        Guardianship.help.record(mark.noteUri, actorUri, mark.kind, ai && ai.handle);
-        wakeGuardian(slug);   // een mede-guardian pakte iets op: het paneel hoort het meteen
-        console.log('[AP] help', mark.kind, actorUri, '→', mark.noteUri);
-      }
-    }
-    if (actorUri && !isLocalActor && o.id) {
-      const slugs = localMentionSlugs(o.tag, base);
-      if (slugs.length) {
-        const ai = actorInfo(await resolveActor(actorUri), actorUri);
-        const html = HtmlSanitizerService.sanitize(o.content || '');
-        // FEP-633c 5.2.1: a ward's call for help rides a direct mention; the
-        // flag is stored so the Guardian PWA's message centre can list it.
-        const help = Guardianship.isHelpRequest(o);
-        const wave = Guardianship.isWave(o);
-        const hasG = Guardianship.objectHasGuardians(o);   // §2.2 hint, register-only
-        // FEP-633c 3.6.1: a guardian declares itself away to its ward, on the
-        // same direct note the mention below stores (so the kid also reads it
-        // as an ordinary message). Recorded only from an actual guardian of
-        // the addressed ward, and only with an end: an absence without an end
-        // is logged and dropped, never guessed.
-        if (Guardianship.availability.isAway(o)) {
-          const until = Guardianship.availability.parseEndTime(o.endTime);
-          for (const slug of slugs) {
-            const isG = (() => { try { return Guardianship.listGuardians(slug).some((g) => g.other_uri === actorUri); } catch { return false; } })();
-            if (!isG) continue;
-            if (!until || until <= Date.now()) { console.warn('[AP] away without a (future) end ignored (3.6.1):', actorUri, '→', slug); continue; }
-            Guardianship.availability.declareAway(slug, actorUri, until);
-            console.log('[AP] guardian declared away (3.6.1):', actorUri, '→', slug, 'until', new Date(until).toISOString());
-          }
-        }
-        // Een kind dat zelf om een poort vraagt (shaer-8ru). Zelfde weg als de
-        // afwezigheidsmelding: een gewone directe note met een shaer:-markering,
-        // per genoemde ontvanger afgehandeld.
-        //
-        // ALLEEN VAN EEN EIGEN WARD. Een verzoek van een vreemde is geen vraag
-        // maar een onbekende die iets over jouw instellingen wil zeggen -- dat
-        // hoort in geen enkele lijst te belanden waar een guardian op afgaat.
-        {
-          const req = Guardianship.gatereq.parseRequest(o);
-          if (req) {
-            for (const slug of slugs) {
-              const mijn = (() => { try { return Guardianship.listWards(slug).some((w) => w.other_uri === actorUri); } catch { return false; } })();
-              if (!mijn) { console.warn('[AP] gate request from someone who is not our ward, ignored:', actorUri, '→', slug); continue; }
-              Guardianship.gatereq.record(slug, actorUri, req.feature, o.id);
-              wakeGuardian(slug);   // het kind vroeg om een poort
-              console.log('[AP] gate request', req.feature, actorUri, '→', slug);
-            }
-          }
-        }
-        for (const slug of slugs) {
-          try {
-            const r = db.prepare(`INSERT OR IGNORE INTO ap_mentions (slug, object_uri, note_url, actor_uri, actor_name, actor_handle, actor_icon, actor_url, content, published, help_request, wave, has_guardians, emoji_json, actor_emoji_json, media_json, created_at)
-                                  VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP)`)
-              .run(slug, o.id, safeUrl(o.url) || null, actorUri, ai.name, ai.handle, ai.icon, ai.url, html, o.published || null, help ? 1 : 0, wave ? 1 : 0, hasG ? 1 : 0,
-                extractEmojiTags(o.tag), emojiJsonOf(ai.emojis), mediaFromNote(o));
-            if (r.changes) {
-              // The quote / link-preview card resolves out of band (a remote
-              // fetch), exactly as it does for a timeline post, so the inbox
-              // answer is never blocked on it.
-              resolveCard(o).then((c) => {
-                if (!c) return;
-                const col = c.column === 'quote_json' ? 'quote_json' : 'embed_json';   // never a value from the wire
-                try { db.prepare(`UPDATE ap_mentions SET ${col} = ? WHERE slug = ? AND object_uri = ?`).run(c.json, slug, o.id); } catch { /* ignore */ }
-              }).catch(() => { /* best-effort */ });
-              console.log('[AP] mention', actorUri, '→', slug, help ? '(help request)' : '');
-              const vis = noteVisibility(o);
-              const priv = vis === 'direct' || vis === 'followers';
-              const L = pushLang(slug);
-              const who = ai.name || ai.handle || i18nT(L, 'notif.someone');
-              // Same privacy rule as replies: private mentions push without content.
-              // A help request pushes as its own alert type, aimed at the
-              // Guardian PWA's message centre.
-              if (help) pushEvent(slug, { type: 'help', title: i18nT(L, 'push.n_help_t'), body: i18nT(L, 'push.n_help_b', { who }), url: '/guardian' });
-              else if (priv) pushEvent(slug, { type: 'dm', title: i18nT(L, 'push.n_dm_t'), body: i18nT(L, 'push.n_dm_b', { who }), url: `${pushPrefix(slug)}/messages` });
-              else pushEvent(slug, { type: 'reply', title: i18nT(L, 'push.n_mention_t'), body: `${who}: ${HtmlSanitizerService.toPlainText(html).slice(0, 90)}`, url: `${pushPrefix(slug)}/messages` });
-            }
-          } catch { /* ignore */ }
-        }
-      }
-    }
-    return 202;
-  }
-  // A remote post we cached was edited upstream → refresh our cached copy. This is the
-  // push-based edit-sync that keeps the Cirkel/timeline fresh without polling (selfHeal
-  // does it on a version bump; this does it live). Scope to the SIGNING actor so B can't
-  // edit A's note (the signature gate guarantees claimedActor == the verified signer).
-  if (type === 'Update' && act.object && (act.object.type === 'Note' || act.object.type === 'Article' || act.object.type === 'Question')) {
-    const o = act.object;
-    if (o.id && claimedActor) {
-      const html = HtmlSanitizerService.sanitize(o.content || '');
-      const media = mediaFromNote(o);
-      try {
-        // Refresh url too (COALESCE keeps the old one if the Update omits it): a remote slug
-        // rename keeps the same AP id but changes the human url, so without this the cached
-        // post would keep linking to the old, now-dead URL.
-        const r = db.prepare('UPDATE ap_timeline SET content = ?, media_json = ?, nsfw = ?, cw = ?, url = COALESCE(?, url) WHERE id = ? AND author_uri = ?')
-          .run(html, media, o.sensitive ? 1 : 0, contentWarning(o), o.url || null, o.id, claimedActor);
-        if (r.changes) console.log('[AP] timeline update', claimedActor, '→', o.id);
-        // A poll's Update carries the fresh vote counts / closed state. Refresh per-row so each
-        // site keeps its own `voted` state while the counts/closed update to the new totals.
-        const poll = parsePoll(o);
-        if (poll) {
-          const rows = db.prepare('SELECT rowid AS rid, poll_json FROM ap_timeline WHERE id = ? AND author_uri = ?').all(o.id, claimedActor);
-          const upd = db.prepare('UPDATE ap_timeline SET poll_json = ? WHERE rowid = ?');
-          for (const rw of rows) {
-            let voted = null; try { voted = rw.poll_json ? (JSON.parse(rw.poll_json).voted || null) : null; } catch { /* ignore */ }
-            upd.run(JSON.stringify({ ...poll, voted }), rw.rid);
-          }
-        }
-      } catch { /* ignore */ }
-      // If this note is a cached fediverse reply on one of our posts, refresh its text too.
-      try { db.prepare('UPDATE ap_interactions SET content = ? WHERE object_uri = ? AND actor_uri = ?').run(html, o.id, claimedActor); } catch { /* ignore */ }
-    }
-    return 202;
-  }
-  if (type === 'Like' || type === 'Announce') {
-    const tgt = act.object;
-    const objUrl = typeof tgt === 'string' ? tgt : (tgt && tgt.id);
-    const pid = postIdFromNoteUrl(objUrl, base);
-    if (pid && actorUri && !isLocalActor && localPostExists(pid)) {
-      // A boost/like of a non-public post is dropped, not stored: nobody
-      // outside the audience should even hold it (shaer-tqc hardening).
-      const vp = db.prepare('SELECT fan_only, ap_visibility FROM posts WHERE id = ?').get(pid);
-      if (vp && (vp.fan_only || vp.ap_visibility === 'direct' || vp.ap_visibility === 'friends')) {
-        console.log('[AP] dropped', type, 'on non-public post', pid);
-        return;
-      }
-      const ai = actorInfo(await resolveActor(actorUri), actorUri);
-      iStmts().ins.run(type.toLowerCase(), pid, '', actorUri, ai.name, ai.handle, ai.url, ai.icon, null, null, null, noteVisibility(act), null, emojiJsonOf(ai.emojis));
-      console.log('[AP]', type === 'Like' ? 'like' : 'boost', actorUri, '→', pid);
-      {
-        const ctx = pushPostCtx(pid);
-        if (ctx) {
-          const L = pushLang(ctx.site);
-          const who = ai.name || ai.handle || i18nT(L, 'notif.someone');
-          if (type === 'Like') pushEvent(ctx.site, { type: 'like', title: i18nT(L, 'push.n_like_t'), body: i18nT(L, 'push.n_like_b', { who, title: ctx.title }), url: ctx.url });
-          else pushEvent(ctx.site, { type: 'boost', title: i18nT(L, 'push.n_boost_t'), body: i18nT(L, 'push.n_boost_b', { who, title: ctx.title }), url: ctx.url });
-        }
-      }
-    } else if (type === 'Announce' && objUrl && actorUri && !isLocalActor) {
-      // A boost FROM an account we follow, of a REMOTE post → show it in the News feed.
-      // We only STORE it for display; we NEVER auto-Announce it onward (anti-feedback-loop:
-      // re-announcing an incoming Announce would cascade boosts across the network).
-      let subs = []; try { subs = db.prepare('SELECT slug FROM ap_following WHERE actor_uri = ?').all(actorUri); } catch { /* table may not exist */ }
-      if (subs.length) {
-        const bn = await fetchNoteAP(objUrl);
-        if (bn && bn !== 404 && (bn.type === 'Note' || bn.type === 'Article') && bn.id) {
-          const origUri = actorUriOf(bn.attributedTo);
-          // Block completeness: even if you follow the booster, drop a boost whose ORIGINAL
-          // author is blocked — otherwise a block is bypassed via someone else's boost.
-          if (origUri && isBlockedAny(origUri)) { console.log('[AP] timeline boost dropped (blocked origin)', origUri, 'via', actorUri); return 202; }
-          const oai = actorInfo(await resolveActor(origUri), origUri);
-          const html = HtmlSanitizerService.sanitize(bn.content || '');
-          const media = mediaFromNote(bn);
-          const booster = actorInfo(await resolveActor(actorUri), actorUri);
-          for (const s of subs) {
-            // published = now → the boost shows as fresh activity at the top (Mastodon shows
-            // reblogs at reblog-time, not the original's date). INSERT OR IGNORE: if we already
-            // have the note (e.g. we also follow the author), keep it and DON'T relabel it.
-            let inserted = false;
-            try { const r = tlStmts().ins.run(bn.id, s.slug, origUri || '', oai.name, oai.handle, oai.icon, oai.url, html, bn.url || null, new Date().toISOString(), media, bn.sensitive ? 1 : 0, contentWarning(bn)); inserted = r.changes > 0; } catch { /* ignore */ }
-            if (inserted) { try { db.prepare('UPDATE ap_timeline SET reblog_name = ?, reblog_handle = ?, reblog_icon = ?, reblog_emoji_json = ? WHERE slug = ? AND id = ?').run(booster.name, booster.handle, booster.icon, (booster.emojis && Object.keys(booster.emojis).length) ? JSON.stringify(booster.emojis) : null, s.slug, bn.id); } catch { /* ignore */ } }
-            storeAuthorEmoji(bn.id, s.slug, oai);   // custom-emoji display name for the byline
-            // A boost carries the same renderable tags as a Create: capture the
-            // note's content emojis (FEP-9098) and object links / quote (FEP-e232/
-            // 044f) so boosted posts render like any other, not as raw shortcodes.
-            { const ej = extractEmojiTags(bn.tag); if (ej) { try { db.prepare('UPDATE ap_timeline SET emoji_json = ? WHERE id = ? AND slug = ?').run(ej, bn.id, s.slug); } catch { /* ignore */ } } }
-            { const lj = extractLinkJson(bn); if (lj) { try { db.prepare('UPDATE ap_timeline SET link_json = ? WHERE id = ? AND slug = ?').run(lj, bn.id, s.slug); } catch { /* ignore */ } } }
-          }
-          // FEP-044f: resolve the embedded quote card for a boosted post too
-          // (out of band, best-effort, so it does not block the inbox response).
-          if (quoteHrefOf(bn)) {
-            const slugs = subs.map((s) => s.slug);
-            resolveQuote(bn).then((qj) => {
-              if (!qj) return;
-              for (const sl of slugs) { try { db.prepare('UPDATE ap_timeline SET quote_json = ? WHERE id = ? AND slug = ?').run(qj, bn.id, sl); } catch { /* ignore */ } }
-            }).catch(() => { /* best-effort */ });
-          }
-          console.log('[AP] timeline boost +', actorUri, 'x' + subs.length);
-        }
-      }
-    }
-    return 202;
-  }
-  if (type === 'Delete') {
-    // A remote note was deleted upstream → drop it from replies AND the timeline.
-    // Scope to the SIGNING actor so actor B can't delete actor A's content (the
-    // signature gate guarantees claimedActor == the verified signer here).
-    const oid = typeof act.object === 'string' ? act.object : (act.object && act.object.id);
-    if (oid && claimedActor) {
-      try { db.prepare('DELETE FROM ap_interactions WHERE object_uri = ? AND actor_uri = ?').run(oid, claimedActor); } catch { /* ignore */ }
-      try { db.prepare('DELETE FROM ap_timeline WHERE id = ? AND author_uri = ?').run(oid, claimedActor); } catch { /* ignore */ }
-      // Also clear a boost/like YOU made of this now-deleted remote post (the interact-page
-      // ap_my_reactions state), so it can't stay stuck as "boosted" on a post that's gone.
-      // Guard: only when the deleter owns the note's domain (B mustn't clear your reactions
-      // to A's posts).
-      try {
-        let sameHost = false;
-        try { sameHost = new URL(oid).host === new URL(claimedActor).host; } catch { sameHost = false; }
-        if (sameHost) db.prepare('DELETE FROM ap_my_reactions WHERE target_uri = ?').run(oid);
-      } catch { /* ignore */ }
-    }
-    return 202;
-  }
-  // Accept/Reject of a Follow WE sent (client side).
-  if (type === 'Accept' && act.object) {
-    const fid = typeof act.object === 'string' ? act.object : (act.object && act.object.id);
-    let raak = 0;
-    if (fid) { try { raak = fwStmts().acc.run(fid).changes; } catch { /* ignore */ } }
-    // TERUGVAL, en die is nodig gebleken tegen Funkwhale. Een Accept hoort de
-    // Follow terug te geven die hij beantwoordt, maar Funkwhale verzint er een
-    // EIGEN id voor, in ONZE namespace:
-    //
-    //   wij stuurden   .../ap/users/dev#follow-1786161977286-bb2de32f
-    //   Funkwhale zegt .../ap/users/dev#follows/19fd8b00-8f66-...
-    //
-    // Matchen op follow_id raakt dan niets, en de volgrelatie bleef eeuwig op
-    // 'pending' staan terwijl de logregel 'accepted' riep -- een stille no-op
-    // die pas opviel toen er nooit iets binnenkwam.
-    //
-    // Het paar dat we WEL zeker weten is (deze site, deze actor): de Accept is
-    // handtekening-geverifieerd, en actorUri is de ondertekenaar. Alleen een
-    // rij die nog op pending staat wordt geraakt, dus dit kan niets anders
-    // openzetten dan een follow die wij zelf hebben verstuurd.
-    //
-    // En de slug mag NIET van slugParam afhangen: Funkwhale bezorgt op de
-    // GEDEELDE inbox, en dan is die leeg. Wie wij zijn staat in de ingesloten
-    // Follow -- die hebben wij immers zelf verstuurd, dus `object.actor` is
-    // onze eigen actor-URI.
-    let mij = slugParam;
-    if (!mij && act.object && typeof act.object === 'object') mij = slugFromActorUrl(act.object.actor);
-    if (!raak && mij && actorUri) {
-      try { raak = fwStmts().accByActor.run(mij, actorUri).changes; } catch { /* ignore */ }
-    }
-    // Eerlijk loggen: zonder treffer is er niets geaccepteerd, en dat hoort te
-    // zien te zijn in plaats van als succes voorbij te komen.
-    console.log('[AP] follow', raak ? 'accepted' : 'accept UNMATCHED', actorUri, fid ? '(' + fid + ')' : '');
-    // The moment a friendship exists is the moment the history comes along
-    // (Robins besluit, 30-7): delivery cannot reach into the past, so the
-    // fresh follower pulls the outbox, signed, and the other side now serves
-    // the friends-only posts too.
-    if (slugParam && actorUri) backfillFromOutbox(slugParam, actorUri).catch(() => { /* best-effort */ });
-    return 202;
-  }
-  if (type === 'Reject' && act.object) {
-    const who = actorUri;
-    if (who && slugParam) { try { fwStmts().del.run(slugParam, who); } catch { /* ignore */ } }
-    return 202;
-  }
-
-  // Zeg ook WAT er viel. Een kale "Create (ignored)" verbergt het verschil
-  // tussen een soort die we bewust overslaan en een die we niet kennen -- en
-  // dat verschil was precies de vraag bij Funkwhale, dat Create(Audio) stuurt
-  // waar deze inbox alleen Note, Article en Question aanneemt.
-  const objType = act.object && typeof act.object === 'object' ? act.object.type : (typeof act.object === 'string' ? '<uri>' : null);
-  console.log('[AP] inbox', type || 'unknown', objType ? '(' + objType + ')' : '', '→', slugParam || 'shared',
-    'from', ip, 'by', claimedActor || '?', '(ignored)');
-  return 202;
-}
-
 // ── Op slot na een verhuizing (FEP-7628) ──────────────────────────
 //
 // Een verhuisd account serveert `movedTo` en is daarmee dood verklaard. Toch kon
@@ -2983,8 +2235,20 @@ function movedRefusal(site, wat) {
 
 // Deliver a new post as Create(Note) to all followers' inboxes (fire-and-forget).
 // Needs PUBLIC_BASE_URL (absolute URLs); no-op without followers or base.
+/**
+ * Is dit een post voor alleen de mensen erin? (shaer-ypug) Die gaat nooit naar
+ * de volgers. De aanroeper geeft niet altijd ap_visibility mee -- de web-editor
+ * bouwt zijn eigen object -- dus bij twijfel kijken we in de rij.
+ */
+function isDirectPost(post) {
+  if (!post) return false;
+  if (post.ap_visibility !== undefined) return post.ap_visibility === 'direct';
+  try { return ((db.prepare('SELECT ap_visibility FROM posts WHERE id = ?').get(post.id) || {}).ap_visibility) === 'direct'; } catch { return false; }
+}
+
 export async function deliverCreate(site, post) {
   if (movedLock(site).locked) { console.warn('[AP] Create niet bezorgd, account verhuisd:', site && site.slug); return; }
+  if (isDirectPost(post)) return;
   const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
   if (!base || !site || !site.slug) return;
   // Resolve inline @user@host mentions → link them in the note + collect their inboxes, so a
@@ -3057,10 +2321,10 @@ async function backfillNewFollower(base, slug, inbox) {
   // (Barts melding, 15 augustus 2026.)
   const recent = db.prepare(
     `SELECT id, slug, title, excerpt, content, cover_image_url, cover_video_url, nsfw, content_warning,
-            c2s_attachments, published_at, created_at, fan_only, ap_visibility, paid, paid_min_cents
+            c2s_attachments, emoji_story_json, published_at, created_at, fan_only, ap_visibility, paid, paid_min_cents
      FROM posts WHERE site_id = ? AND status = 'published' AND (fan_only IS NULL OR fan_only = 0)
        AND IFNULL(ap_visibility, 'public') = 'public'
-     ORDER BY COALESCE(published_at, created_at) DESC LIMIT 20`
+     ORDER BY ${isoSql('COALESCE(published_at, created_at)')} DESC LIMIT 20`
   ).all(site.id).reverse();
   if (!recent.length) return;
   const keys = getOrCreateKeys(slug);
@@ -3073,24 +2337,52 @@ async function backfillNewFollower(base, slug, inbox) {
 }
 
 // Tell followers a post is gone (Delete + Tombstone) so it's removed from their feeds.
-export async function deliverDelete(site, post) {
+/**
+ * Delete(Tombstone) voor een van onze EIGEN objecten, naar alle volgers.
+ *
+ * De romp staat apart omdat een post niet het enige is dat wij de draad op
+ * sturen. Een track is een eersterangs Audio-object met een eigen id
+ * (shaer-0nh), en die werd bij verwijderen nergens aangekondigd: de rij ging
+ * weg, het object ging 404 en elke server die hem had geindexeerd hield hem
+ * voor altijd. Op de hub kwam dat op 21-8 aan het licht als een track die naar
+ * een dode URL wees.
+ *
+ * Het object-id komt van de aanroeper. Dat moet ook wel: bij verwijderen is de
+ * rij vaak al weg, dus er valt niets meer op te zoeken.
+ */
+export async function deliverObjectDelete(site, objectId) {
   const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
-  if (!base || !site || !site.slug || !post || !post.id) return;
+  if (!base || !site || !site.slug || !objectId) return;
   const followers = fStmts().list.all(site.slug);
   if (!followers.length) return;
   const inboxes = [...new Set(followers.map((f) => f.shared_inbox || f.inbox).filter(Boolean))];
   const keys = getOrCreateKeys(site.slug);
   const me = actorId(base, site.slug);
-  const nid = noteId(base, post.id);
   const del = {
     '@context': AP_CONTEXT,
-    id: `${nid}#delete-${Date.now()}-${rid()}`,
+    id: `${objectId}#delete-${Date.now()}-${rid()}`,
     type: 'Delete',
     actor: me,
     to: [PUBLIC],
-    object: { id: nid, type: 'Tombstone' },
+    object: { id: objectId, type: 'Tombstone' },
   };
   for (const inbox of inboxes) deliverWithRetry(site.slug, inbox, del, `${me}#main-key`, keys.private_pem);
+}
+
+export async function deliverDelete(site, post) {
+  const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
+  if (!base || !post || !post.id) return;
+  return deliverObjectDelete(site, noteId(base, post.id));
+}
+
+/**
+ * Zelfde voor een track. Roep dit aan VOOR het verwijderen van de rij, net als
+ * bij een post: daarna is `id` er nog wel maar de context niet meer.
+ */
+export async function deliverTrackDelete(site, trackId) {
+  const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
+  if (!base || !site || !site.slug || !trackId) return;
+  return deliverObjectDelete(site, trackUri(base, site, trackId));
 }
 
 // Tell followers an already-published post changed (Update + edited Note) so
@@ -3098,6 +2390,7 @@ export async function deliverDelete(site, post) {
 export async function deliverUpdate(site, post) {
   const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
   if (!base || !site || !site.slug || !post || !post.id) return;
+  if (isDirectPost(post)) return;
   const mres = await resolveMentionsInText(base, post.content || ''); // link mentions + collect inboxes
   const post2 = mres.inboxes.length ? { ...post, content: mres.html } : post;
   const followers = fStmts().list.all(site.slug);
@@ -3110,7 +2403,11 @@ export async function deliverUpdate(site, post) {
   const update = {
     '@context': AP_CONTEXT,
     id: `${noteId(base, post.id)}#update-${Date.now()}-${rid()}`,
-    type: 'Update', actor: me, to: [PUBLIC], cc: note.cc,
+    // De envelop zegt wat de brief zegt (shaer-otwu), zoals buildCreate dat
+    // doet. Hier stond hard to: [PUBLIC]: de Note van een vriendenpost ging
+    // naar de volgers, maar de Update eromheen heette openbaar -- en een
+    // relay die meeleest stuurt alles met Public verder.
+    type: 'Update', actor: me, to: note.to, cc: note.cc,
     object: note,
   };
   for (const inbox of inboxes) deliverWithRetry(site.slug, inbox, update, `${me}#main-key`, keys.private_pem);
@@ -3190,7 +2487,7 @@ async function doResyncFeaturedPins(site, alsoRemove = []) {
   const pinned = db.prepare(
     `SELECT id FROM posts WHERE site_id = ? AND status = 'published' AND (fan_only IS NULL OR fan_only = 0)
        AND pinned IS NOT NULL AND pinned > 0
-     ORDER BY pinned DESC, COALESCE(published_at, created_at) ASC LIMIT 20`
+     ORDER BY pinned DESC, ${isoSql('COALESCE(published_at, created_at)')} ASC LIMIT 20`
   ).all(site.id);
   const removeIds = [...new Set([...pinned.map((p) => p.id), ...alsoRemove])];
   // 1. Remove every current pin so Mastodon can recreate them in order.
@@ -3338,385 +2635,10 @@ export function getSentNotes(base, site, limit = 60) {
 // Resolve one of our outbound reply Notes by id (for /ap/notes/:id fallback).
 export function getOutboxNote(base, id) {
   const row = iStmts().getO.get(id);
-  if (!row) return null;
+  if (!row || papSiteSuspended(row.site_slug)) return null;
   const site = db.prepare('SELECT * FROM sites WHERE slug = ?').get(row.site_slug);
   if (!site) return null;
   return buildReplyNote(base, site, row);
-}
-
-// ── ActivityPub Client-to-Server: ingest an activity POSTed to the outbox ──
-// The C2S counterpart of handleInbox: a native/web client (Shaer) posts an
-// activity here and we translate it onto the SAME delivery machinery the web UI
-// uses (deliverReply / sendInteraction / followActor / deliverCreate). Returns
-// { status, id?, url?, error? }. Auth + site-ownership are checked by the route.
-const c2sIdOf = (x) => (typeof x === 'string' ? x : (x && (x.id || x.href))) || null;
-
-export async function ingestOutboxActivity(site, user, activity) {
-  const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
-  if (!base || !site || !activity || typeof activity !== 'object') return { status: 400, error: 'invalid_activity' };
-
-  // AP §6: a client MAY POST a bare object; the server wraps it in a Create.
-  let type = activity.type;
-  let object = activity.object;
-  if (type === 'Note' || type === 'Article') { object = activity; type = 'Create'; }
-  if (Array.isArray(type)) type = type.find((t) => typeof t === 'string');
-
-  // FEP-633c: the adoption handshake (Offer/Accept/Reject on a guardianship
-  // Relationship) belongs to the guardianship module; anything else falls
-  // through to the switch below.
-  if (type === 'Offer' || type === 'Accept' || type === 'Reject') {
-    const g = await Guardianship.handleGuardianshipOutbox(site, activity).catch(() => null);
-    if (g) return g;
-  }
-  // Een gate-voorstel uit de app (5.6, shaer-8ru): een Offer van een
-  // shaer:GatedSetting, de vorm die 5.6 al beschrijft.
-  //
-  // HIER, EN GEEN `case` IN DE SWITCH. Dat was hij eerst, en die claimde ELKE
-  // Offer: wat geen gate-voorstel was kreeg 400 unsupported_offer -- ook de
-  // adoptie-handshake, en straks elke Offer-vorm die we nog toevoegen. Barts
-  // honderd aanbiedingen liepen er meteen op stuk. Alleen claimen wat je
-  // herkent, en de rest laten doorlopen.
-  if (type === 'Offer') {
-    const gs = Guardianship.gated.parseGatedSetting(activity.object);
-    if (gs) {
-      const uit = proposeGate(site, gs.ward, gs.feature, gs.value);
-      return uit.status === 200 ? { ...uit, status: 201, id: uit.offerId } : uit;
-    }
-  }
-
-  try {
-    switch (type) {
-      case 'Create': {
-        if (!object || typeof object !== 'object') return { status: 400, error: 'missing_object' };
-        // Innamepoorten (shaer-ahy.1, 8-8): wat de ward niet mag versturen
-        // wordt HIER geweigerd, niet in de app verstopt -- een knop die de
-        // client alleen verbergt is geen poort. De reddingsboei gaat ALTIJD
-        // voor: een hulpvraag aan de guardians mag door elke dichte deur heen,
-        // anders sluit een messages-poort precies het kanaal af dat het kind
-        // veilig houdt.
-        {
-          const isWard = (() => { try { return Guardianship.listGuardians(site.slug).length > 0; } catch { return false; } })();
-          const isHelp = object['shaer:helpRequest'] === true || object.helpRequest === true;
-          // Een poortverzoek van het kind zelf (shaer-8ru) gaat langs de
-          // messages-poort. Dat lijkt een gat en is het niet: het verzoek draagt
-          // ALLEEN de naam van de feature, geen vrije tekst, dus er ontstaat geen
-          // kanaal om omheen die poort te praten. Zonder deze uitzondering kan
-          // een kind met berichten dicht nergens meer om vragen -- en dan is de
-          // hele weg dood op precies het moment dat hij nodig is.
-          const isGateReq = !!Guardianship.gatereq.parseRequest(object);
-          const direct = c2sVisibility(object) === 'direct';
-          if (!isHelp && !isGateReq) {
-            if (direct && !Guardianship.wardGateAllowed(site.gate_messages, isWard)) {
-              return { status: 403, error: 'gated_messages' };
-            }
-            if (!direct && !object.inReplyTo && !Guardianship.wardGateAllowed(site.gate_compose, isWard)) {
-              return { status: 403, error: 'gated_compose' };
-            }
-            // Meedoen aan een gesprek is ook iets (Bart, 8-8). Hier stond de
-            // aanname dat een antwoord geen eigen podium is en dus onder compose
-            // door mocht. Dat is teruggedraaid: antwoorden heeft een EIGEN poort,
-            // los van compose in beide richtingen -- je kunt willen dat een kind
-            // meepraat zonder podium, en ook andersom.
-            //
-            // Geldt ook voor een DIRECT antwoord, bovenop de messages-poort: een
-            // privé-antwoord is allebei, en dan mag allebei hem tegenhouden.
-            if (object.inReplyTo && !Guardianship.wardGateAllowed(site.gate_replies, isWard)) {
-              return { status: 403, error: 'gated_replies' };
-            }
-          }
-        }
-        // Client sends `source` (plain/markdown) + `content` (HTML). deliverReply
-        // re-escapes, so it needs plain text; a top-level post keeps sanitized HTML.
-        const plain = (object.source && object.source.content) || HtmlSanitizerService.toPlainText(object.content || '');
-        // A picture (or a recording) can be the whole message: media-only
-        // notes pass here; c2sCreatePost validates the attachments themselves.
-        if (!plain.trim() && !object.content && !(Array.isArray(object.attachment) && object.attachment.length)) {
-          return { status: 400, error: 'empty_note' };
-        }
-        // Direct (private mention, shaer-tqc): NOT a post. Delivered over the
-        // outbox machinery to the addressed inboxes only; shows under Messages.
-        if (c2sVisibility(object) === 'direct') {
-          const arr = (v) => (Array.isArray(v) ? v : (v ? [v] : [])).filter((x) => typeof x === 'string');
-          const recipients = [...new Set([...arr(object.to), ...arr(object.cc)])]
-            .filter((u) => /^https?:\/\//i.test(u) && !/\/followers\/?$/.test(u) && u !== PUBLIC);
-          if (!recipients.length) return { status: 400, error: 'no_recipients' };
-          // AS2 attachments (e.g. the help-buoy capture, uploaded via
-          // uploadMedia): normalize our own absolute /media/ URLs to relative
-          // so the deliverReply-style validation applies unchanged.
-          const atts = (Array.isArray(object.attachment) ? object.attachment : [])
-            .map((a) => a && typeof a === 'object' ? {
-              url: String(a.url || '').replace(new RegExp('^' + base.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')), ''),
-              mediaType: String(a.mediaType || ''),
-              name: String(a.name || '').slice(0, 120),
-            } : null)
-            .filter(Boolean);
-          const help = object['shaer:helpRequest'] === true || object.helpRequest === true;
-          // FEP-633c 3.6.1: a guardian here declaring itself away to its
-          // wards. An away without a (future) end fails loudly, exactly as
-          // the daemon refuses it: stored quietly it would be a nominal
-          // guardian holding a seat.
-          let awayUntil = null;
-          if (Guardianship.availability.isAway(object)) {
-            awayUntil = Guardianship.availability.parseEndTime(object.endTime);
-            if (!awayUntil || awayUntil <= Date.now()) return { status: 400, error: 'away_needs_an_end' };
-            // No local shortcut here: the note below reaches a ward on this
-            // instance through the loopback, and its inbox handler applies the
-            // absence like it does for a ward anywhere else. One path.
-          }
-          const gateReq = Guardianship.gatereq.parseRequest(object);
-          // Een hulpvraag oppikken of afsluiten vanuit de app (5.2.1, shaer-lgo).
-          // De markering IS al een gewone directe note met een shaer:-eigenschap,
-          // dus hier hoeft niets nieuws bij: de app stuurt precies wat de PWA
-          // stuurt, en het gaat over dezelfde bezorging naar de mede-guardians.
-          //
-          // We boeken hem ook LOKAAL. Zonder dat zou de guardian die de knop
-          // indrukt zijn eigen markering pas zien als hij bij zichzelf
-          // terugkomt -- en die weg bestaat niet.
-          const mark = Guardianship.help.parseMarker(object);
-          if (mark) {
-            const base2 = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
-            // Met de VOLLEDIGE handle. Hier stond `@${site.slug}` -- zonder host,
-            // dus een derde vorm naast de kale URI van de PWA-route en de echte
-            // handle die een binnengekomen markering draagt. Drie spellingen van
-            // dezelfde naam, en "door wie" was de hele vraag van shaer-lgo.
-            const mij = actorId(base2, site.slug);
-            Guardianship.help.record(mark.noteUri, mij, mark.kind, deriveHandle(mij));
-          }
-          const r = await deliverDirectNote(site, { recipients, text: plain, language: object.language || null, inReplyTo: typeof object.inReplyTo === 'string' ? object.inReplyTo : null, attachments: atts, helpRequest: help, awayUntil, gateRequest: gateReq && gateReq.feature, helpMark: mark });
-          if (!r || !r.id) return { status: 502, error: 'direct_failed' };
-          return { status: 201, id: r.id, url: `${base}/ap/notes/${r.id}` };
-        }
-        if (object.inReplyTo) {
-          const parent = await resolveRemoteNote(c2sIdOf(object.inReplyTo), { asSlug: site.slug }).catch(() => null);
-          if (!parent) return { status: 502, error: 'cannot_resolve_inReplyTo' };
-          // The attachments ride along (Robins melding, 30-7: "502
-          // reply_failed" op een reply met een foto): deliverReply validates
-          // them itself (own /media only, image|audio|video, max 4) and a
-          // media-only reply is a valid reply there. Dropping them here made
-          // a photo reply arrive naked, and a photo-ONLY reply fail outright.
-          const atts = (Array.isArray(object.attachment) ? object.attachment : [])
-            .map((a) => a && typeof a === 'object' ? {
-              url: String(a.url || '').replace(new RegExp('^' + base.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')), ''),
-              mediaType: String(a.mediaType || ''),
-              name: String(a.name || '').slice(0, 120),
-            } : null)
-            .filter(Boolean);
-          // Honour the client's visibility for the reply: 'friends' (followers-
-          // only, the Shaer detail-view Reply) drops Public; anything else stays
-          // quiet-public. 'direct' was already handled above.
-          const r = await deliverReply(site, {
-            postId: parent.localPostId || '', postSlug: null, parent, text: plain,
-            html: object.content || null, attachments: atts,
-            language: object.language || null, visibility: c2sVisibility(object),
-          });
-          if (!r || !r.id) return { status: 502, error: 'reply_failed' };
-          return { status: 201, id: r.id, url: `${base}/ap/notes/${r.id}` };
-        }
-        return await c2sCreatePost(base, site, user, object);
-      }
-      // ── Gelezen tot hier (shaer-frontend-3tx) ───────────────────
-      //
-      // AS2 kent Read: 'the actor has read the object'. Geen shaer:seen
-      // verzinnen, en geen zetbare stand: dit is een GEBEURTENIS, dus twee
-      // toestellen kunnen elkaar niet terugzetten. Blijft lokaal -- een
-      // leesbevestiging heeft in de fediverse niets te zoeken.
-      case 'Read': {
-        const targetUri = c2sIdOf(object);
-        if (!targetUri) return { status: 400, error: 'missing_object' };
-        const uit = markRead(site.slug, targetUri);
-        // Kennen we die note niet, dan is er niets gelezen om te onthouden.
-        // Geen fout: een client mag best een oud bericht aanwijzen.
-        return { status: uit ? 200 : 202 };
-      }
-      case 'Like':
-      case 'Announce': {
-        const targetUri = c2sIdOf(object);
-        if (!targetUri) return { status: 400, error: 'missing_object' };
-        // A non-public local note cannot be boosted or liked into the open
-        // (shaer-tqc hardening; the Mastodon 422 equivalent).
-        const localPid = postIdFromNoteUrl(targetUri, base);
-        if (localPid) {
-          const p = db.prepare('SELECT fan_only, ap_visibility FROM posts WHERE id = ?').get(localPid);
-          if (p && (p.fan_only || p.ap_visibility === 'direct' || p.ap_visibility === 'friends')) {
-            return { status: 403, error: 'not_public' };
-          }
-        }
-        const note = await resolveRemoteNote(targetUri, { asSlug: site.slug }).catch(() => null);
-        const objUri = (note && note.object_uri) || targetUri;
-        const authorUri = note && note.actor_uri;
-        const kind = type === 'Announce' ? 'boost' : 'like';
-        await sendInteraction(site, kind, objUri, authorUri);
-        // Eén schrijfpad (shaer-9e9): tussentabel + afgeleide vlag in één keer.
-        // De note gaat mee zodat een boost de post je tijdlijn in trekt.
-        try { setReaction(site.slug, targetUri, kind, true, { flagUri: objUri, note: type === 'Announce' ? note : null }); }
-        catch { /* non-fatal: een reactie mag nooit de bezorging blokkeren */ }
-        // Een Like uit een app moet ook in ap_timeline.liked landen, want dat
-        // is wat de C2S-tijdlijn als shaer:liked teruggeeft. Zonder dit werd
-        // de reactie wel opgeslagen (setMyReaction, de webroute leest die),
-        // maar kreeg de app altijd liked:false terug: het hartje sprong bij de
-        // eerste herlaadbeurt uit, en un-liken kon niet meer -- de app bood
-        // alleen nog "Like" aan en stuurde bij elke tik een nieuwe Like.
-        // Anders dan bij een boost geen upsert: een like hoort een post niet
-        // in je tijdlijn te trekken, dus staat de post er niet in, dan is dit
-        // terecht een no-op.
-        return { status: 202, url: objUri };
-      }
-      case 'Follow': {
-        const actorUri = c2sIdOf(object);
-        if (!actorUri) return { status: 400, error: 'missing_object' };
-        // FEP-633c §5.3 outbound (shaer-p729): a ward asks its guardians first.
-        // A held request is a THIRD outcome — not sent, not failed — and it
-        // travels to the app as one, so Shaer can show "waiting" instead of a
-        // tile that already looks followed.
-        const held = await gateOutgoingFollow(site, actorUri);
-        if (held) {
-          return {
-            status: 202, url: actorUri, id: held.id,
-            state: held.status === 'denied' ? 'refused_by_guardian' : 'awaiting_guardian',
-          };
-        }
-        // The error REACHES the app (Robins melding, 31-7): swallowing it
-        // made a failed follow look exactly like a successful one.
-        const r = await followActor(site, actorUri);
-        if (r && r.error) return { status: 502, error: 'follow_failed', detail: r.error };
-        return { status: 202, url: actorUri };
-      }
-      // Shaer "in Orbit" = a real Block (FEP-c648 client side): lands in
-      // ap_blocks, shows in the Block tab, and purges the actor's cached
-      // content. Client-side filtering becomes a cache of this state.
-      case 'Block': {
-        const targetUri = c2sIdOf(object);
-        if (!targetUri) return { status: 400, error: 'missing_object' };
-        const r = await blockTarget(site, targetUri);
-        if (r && r.error) return { status: 400, error: r.error };
-        return { status: 202, url: targetUri };
-      }
-      case 'Undo': {
-        const inner = object && typeof object === 'object' ? object : null;
-        let innerType = inner && inner.type;
-        if (Array.isArray(innerType)) innerType = innerType.find((t) => typeof t === 'string');
-        const innerTarget = c2sIdOf(inner && inner.object);
-        if (innerType === 'Follow') { await unfollowActor(site, innerTarget); return { status: 202, url: innerTarget }; }
-        if (innerType === 'Block') {
-          if (!innerTarget) return { status: 400, error: 'missing_object' };
-          unblock(site, innerTarget);   // release from Orbit
-          return { status: 202, url: innerTarget };
-        }
-        if (innerType === 'Like' || innerType === 'Announce') {
-          const kind = innerType === 'Announce' ? 'unboost' : 'unlike';
-          const note = await resolveRemoteNote(innerTarget, { asSlug: site.slug }).catch(() => null);
-          const objUri = (note && note.object_uri) || innerTarget;
-          await sendInteraction(site, kind, objUri, note && note.actor_uri);
-          try { setReaction(site.slug, innerTarget, innerType === 'Announce' ? 'boost' : 'like', false, { flagUri: objUri }); }
-          catch { /* non-fatal */ }
-          return { status: 202, url: objUri };
-        }
-        return { status: 400, error: 'unsupported_undo' };
-      }
-      // Delete your OWN note (Robins verzoek, 30-7: long-press delete in de
-      // app). Scope stays narrow: this account's posts and outbound replies,
-      // nothing else. The web delete route is the model: Tombstone to the
-      // followers first, then the cascade, so nobody keeps a live copy of a
-      // post the child took back.
-      case 'Delete': {
-        const targetUri = c2sIdOf(object);
-        if (!targetUri) return { status: 400, error: 'missing_object' };
-        const pid = postIdFromNoteUrl(targetUri, base);
-        if (pid) {
-          const post = db.prepare('SELECT * FROM posts WHERE id = ?').get(pid);
-          if (post) {
-            if (post.site_id !== site.id) return { status: 403, error: 'not_your_note' };
-            if (post.status === 'published') deliverDelete(site, post).catch(() => { /* best-effort */ });
-            db.transaction(() => {
-              db.prepare('DELETE FROM comments WHERE post_id = ?').run(post.id);
-              try { db.prepare('DELETE FROM posts_fts WHERE post_id = ?').run(post.id); } catch { /* FTS optional */ }
-              db.prepare('DELETE FROM posts WHERE id = ?').run(post.id);
-            })();
-            return { status: 202, url: targetUri };
-          }
-          // Same /ap/notes/ namespace: one of our outbound replies/messages.
-          // deliverOutboxDelete checks the site itself and tombstones too.
-          if (await deliverOutboxDelete(site, pid)) return { status: 202, url: targetUri };
-        }
-        return { status: 404, error: 'not_your_note' };
-      }
-      // Update of arbitrary objects needs the post-edit pipeline; tracked
-      // separately (klonkt-demo-c2s-del). Reject clearly rather than half-doing it.
-      default:
-        return { status: 400, error: 'unsupported_type', detail: String(type || 'none') };
-    }
-  } catch (e) {
-    console.warn('[AP] C2S ingest failed:', e && e.message);
-    return { status: 500, error: 'ingest_error' };
-  }
-}
-
-// Create a top-level microblog post from a C2S Note and federate it. Minimal
-// sibling of the /posts/create route: sanitized HTML content, no title/cover.
-async function c2sCreatePost(base, site, user, object) {
-  const html = HtmlSanitizerService.sanitize(object.content || (object.source && object.source.content) || '');
-  // Media on a top-level post (shaer-j3uh/-oqxk/-df3i): same rules as
-  // deliverReply — only our OWN uploads, image/audio/video, max 4. They used
-  // to be silently dropped here, so a photo post from the app arrived naked.
-  const media = (Array.isArray(object.attachment) ? object.attachment : [])
-    .filter((a) => a && typeof a.url === 'string' && /^\/media\/[\w./-]+$/.test(a.url)
-      && /^(image|audio|video)\//.test(String(a.mediaType || '')))
-    .slice(0, 4)
-    .map((a) => {
-      const entry = { url: a.url, mediaType: String(a.mediaType), name: String(a.name || '').slice(0, 120) };
-      // The poster the upload leg made, when it did: a video's still frame
-      // (shaer-zowq, .poster.jpg) or an audio's waveform (Robins vraag 30-7,
-      // .poster.png). Rides along so the tag, the federated attachment and
-      // the apps all have something to show instead of a bare box.
-      const posterExt = entry.mediaType.startsWith('video/') ? '.poster.jpg'
-        : entry.mediaType.startsWith('audio/') ? '.poster.png' : null;
-      if (posterExt) {
-        try {
-          const mediaRoot = path.resolve(process.env.MEDIA_PATH || './storage/media');
-          const rel = entry.url.replace(/^\/media\//, '');
-          if (fs.existsSync(path.join(mediaRoot, rel + posterExt))) entry.poster = entry.url + posterExt;
-        } catch { /* no poster is fine */ }
-      }
-      return entry;
-    });
-  if (!html.trim() && !media.length) return { status: 400, error: 'empty_note' };
-  // The web reads the post's content, so the media goes IN it (we build these
-  // tags ourselves from validated paths, after the sanitizer). buildNote
-  // strips <img> back out into AS2 attachments; audio/video tags stay for the
-  // web player and federate via c2s_attachments below.
-  const esc = (t) => String(t).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
-  const mediaHtml = media.map((a) => {
-    if (a.mediaType.startsWith('image/')) return `<p><img src="${a.url}" alt="${esc(a.name)}"></p>`;
-    // data-poster: <audio> has no poster attribute, but the tile derivation
-    // reads this one to show the waveform (post-tile/post-card).
-    if (a.mediaType.startsWith('audio/')) return `<p><audio controls preload="metadata"${a.poster ? ` data-poster="${a.poster}"` : ''} src="${a.url}"></audio></p>`;
-    const poster = a.poster ? ` poster="${a.poster}"` : '';
-    return `<p><video controls playsinline preload="metadata"${poster} src="${a.url}"></video></p>`;
-  }).join('');
-  const postId = crypto.randomUUID();
-  const slug = 'n-' + postId.slice(0, 8);
-  const now = new Date().toISOString();
-  // Visibility from the note's addressing (shaer-60b): Public in `to` = loud
-  // public, Public in `cc` = quiet public (unlisted), followers-only = friends
-  // (rides the existing fan_only pipeline: followers-only AP delivery + web
-  // gating), neither = participants-only (kept local until mention addressing
-  // lands; still followers-gated on the web).
-  const vis = c2sVisibility(object);
-  const fanOnly = (vis === 'friends' || vis === 'direct') ? 1 : 0;
-  // Deliberately NO cover (Robins besluit, 30-7): the media lives in the
-  // content, and a cover next to it showed the same video twice on the post
-  // page. The tiles derive their picture from the content instead.
-  db.prepare(`INSERT INTO posts (id, site_id, slug, author_id, title, content, excerpt, status, type, language, fan_only, ap_visibility, created_at, updated_at, published_at)
-              VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
-    .run(postId, site.id, slug, user.id, '', html + mediaHtml, '', 'published', 'post', object.language || 'nl', fanOnly, vis, now, now, now);
-  if (media.length) { try { db.prepare('UPDATE posts SET c2s_attachments = ? WHERE id = ?').run(JSON.stringify(media), postId); } catch { /* column exists via ensureColumn */ } }
-  try { db.prepare('UPDATE posts SET content_rendered = ? WHERE id = ?').run(bakePostContent(html + mediaHtml), postId); } catch { /* render fallback covers it */ }
-  bakePostContentWithMentions(html + mediaHtml).then((h) => { try { db.prepare('UPDATE posts SET content_rendered = ? WHERE id = ?').run(h, postId); } catch { /* keep sync bake */ } }).catch(() => {});
-  try { db.prepare('INSERT INTO posts_fts(content, title, author, post_id) VALUES (?,?,?,?)').run(HtmlSanitizerService.toPlainText(html), '', user.username || '', postId); } catch { /* FTS non-fatal */ }
-  if (vis !== 'direct') {
-    deliverCreate(site, { id: postId, slug, title: '', content: html + mediaHtml, published_at: now, created_at: now, fan_only: fanOnly, ap_visibility: vis, c2s_attachments: media.length ? JSON.stringify(media) : null }).catch(() => { /* best-effort */ });
-  }
-  return { status: 201, id: postId, url: `${base}/ap/notes/${postId}` };
 }
 
 // The direct-note leg (ward call-for-help) lives in the guardianship module
@@ -3766,7 +2688,7 @@ export function proposeGate(site, wardUri, feature, allow) {
   return { status: 200, ok: true, allow, state: 'open', offerId, ...(progress || { federated: true }) };
 }
 
-export async function deliverReply(site, { postId, postSlug, parent, text, html, language, attachments, mentions, visibility }) {
+export async function deliverReply(site, { postId, postSlug, parent, text, html, language, attachments, mentions, visibility, emojiStory, onStored }) {
   const _mv = movedRefusal(site, 'reply'); if (_mv) return _mv;
   const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
   // Rich replies: `html` is the reply editor's HTML (sanitized here); `text` is
@@ -3799,9 +2721,12 @@ export async function deliverReply(site, { postId, postSlug, parent, text, html,
   // parent author). An ARRAY (possibly empty) = the kept conversation partners
   // exactly as the bar shows them; the mention prefix, the Mention tags (via
   // mentionTags over the content) and the delivery targets all follow it.
+  // Nooit onszelf noemen (shaer-shjv): een antwoord op je EIGEN post begon
+  // met je eigen handle, en een video-antwoord was zo niets dan
+  // "@boiert@boiert.eu" plus de video (boiert.eu/n-ab850cb7, 4-12).
   const kept = Array.isArray(mentions)
     ? mentions
-      .filter((m) => m && typeof m.uri === 'string' && /^https?:\/\//i.test(m.uri))
+      .filter((m) => m && typeof m.uri === 'string' && /^https?:\/\//i.test(m.uri) && m.uri !== me)
       .slice(0, 8)
       .map((m) => ({
         uri: m.uri,
@@ -3816,7 +2741,7 @@ export async function deliverReply(site, { postId, postSlug, parent, text, html,
   const handle = parent.actor_handle || deriveHandle(parent.actor_uri);
   const mention = kept
     ? kept.map((k) => mentionAnchor(k.uri, k.url, k.handle)).join('')
-    : (parent.actor_uri ? mentionAnchor(parent.actor_uri, parent.actor_url, handle) : '');
+    : (parent.actor_uri && parent.actor_uri !== me ? mentionAnchor(parent.actor_uri, parent.actor_url, handle) : '');
   // Who the stored reply is "to": the parent when kept, else the first kept chip.
   const parentKept = !kept || kept.some((k) => k.uri === parent.actor_uri);
   const toActorUri = parentKept ? (parent.actor_uri || null) : (kept[0] ? kept[0].uri : null);
@@ -3841,6 +2766,8 @@ export async function deliverReply(site, { postId, postSlug, parent, text, html,
     mres = await resolveMentionsInText(base, body); // link inline @mentions + collect their inboxes
     content = `<p>${mention}${linkUrls(linkHashtags(base, mres.html))}</p>`;
   }
+  // Alleen media, en niemand te noemen: dan geen lege alinea als inhoud.
+  if (content === '<p></p>') content = '';
   const replyLang = /^[a-z]{2,3}(-[A-Za-z0-9-]+)?$/.test(String(language || '')) ? language : null;
   // Dedup: skip if the exact same reply was already sent (double-submit guard).
   // Attachments count toward "the same": two media-only replies share content.
@@ -3857,6 +2784,11 @@ export async function deliverReply(site, { postId, postSlug, parent, text, html,
   // Followers-only reply (shaer detail-view): mark the row so buildNote drops
   // Public from cc. Default (undefined/'public'/'quiet') stays quiet-public.
   if (visibility === 'friends') { try { db.prepare('UPDATE ap_outbox SET visibility = ? WHERE id = ?').run('friends', id); } catch { /* ignore */ } }
+  // Een Emoji Story als antwoord (shaer-v3pc): de bron gaat mee, net als op
+  // een post. Een render die niet tussen de eigen bijlagen zit wijst nergens heen.
+  const story = normalizeEmojiStory(emojiStory);
+  if (story && story.render && !media.some((a) => a.url === story.render)) delete story.render;
+  if (story) { try { db.prepare('UPDATE ap_outbox SET emoji_story_json = ? WHERE id = ?').run(JSON.stringify(story), id); } catch { /* column via ensureColumn */ } }
   const row = iStmts().getO.get(id);
   const note = buildReplyNote(base, site, row);
   const create = {
@@ -3866,28 +2798,29 @@ export async function deliverReply(site, { postId, postSlug, parent, text, html,
   };
   const keys = getOrCreateKeys(site.slug);
   const keyId = `${me}#main-key`;
-  const inboxes = new Set();
-  // Everyone the mentions bar kept gets pinged; legacy path = the parent only.
-  const mentionTargets = kept ? kept.map((k) => k.uri) : (parent.actor_uri ? [parent.actor_uri] : []);
-  for (const uri of mentionTargets) {
-    const a = await fetchActor(uri).catch(() => null);
-    if (a) inboxes.add((a.endpoints && a.endpoints.sharedInbox) || a.inbox);
-  }
-  if (parent.threadInbox) inboxes.add(parent.threadInbox); // back-compat (single)
-  (parent.threadInboxes || []).forEach((i) => inboxes.add(i)); // whole ancestor chain
-  for (const f of fStmts().list.all(site.slug)) inboxes.add(f.shared_inbox || f.inbox);
-  mres.inboxes.forEach((i) => inboxes.add(i)); // people @mentioned inline in the reply
-  inboxes.delete(`${me}/inbox`);       // never deliver to ourselves (already in ap_outbox)
-  inboxes.delete(`${base}/ap/inbox`);  // (our own shared inbox) → avoids a self-duplicate
-  let delivered = 0;
-  for (const inbox of [...inboxes].filter(Boolean)) {
-    let ok = false;
-    try { const st = await deliver(inbox, create, keyId, keys.private_pem); ok = st >= 200 && st < 300; } catch { ok = false; }
-    if (ok) delivered++;
-    else enqueueDelivery(site.slug, inbox, create); // durable: retry a briefly-offline recipient (was silently dropped)
-  }
-  console.log('[AP] outreply', site.slug, '→', parent.actor_uri, 'delivered', delivered);
-  return { id, content, delivered };
+  return deliverStored(id, onStored, async () => {
+    const inboxes = new Set();
+    // Everyone the mentions bar kept gets pinged; legacy path = the parent only.
+    const mentionTargets = kept ? kept.map((k) => k.uri) : (parent.actor_uri ? [parent.actor_uri] : []);
+    for (const uri of mentionTargets) {
+      const a = await fetchActor(uri).catch(() => null);
+      if (a) inboxes.add((a.endpoints && a.endpoints.sharedInbox) || a.inbox);
+    }
+    if (parent.threadInbox) inboxes.add(parent.threadInbox); // back-compat (single)
+    (parent.threadInboxes || []).forEach((i) => inboxes.add(i)); // whole ancestor chain
+    for (const f of fStmts().list.all(site.slug)) inboxes.add(f.shared_inbox || f.inbox);
+    mres.inboxes.forEach((i) => inboxes.add(i)); // people @mentioned inline in the reply
+    inboxes.delete(`${me}/inbox`);       // never deliver to ourselves (already in ap_outbox)
+    inboxes.delete(`${base}/ap/inbox`);  // (our own shared inbox) → avoids a self-duplicate
+    let delivered = 0;
+    for (const inbox of [...inboxes].filter(Boolean)) {
+      // Langs de volgorde per inbox (shaer-xzab.3); wat niet meteen kan, gaat
+      // in de rij en wordt later opnieuw geprobeerd.
+      if ((await deliverNowOrQueue(site.slug, inbox, create, keyId, keys.private_pem)) === 'sent') delivered++;
+    }
+    console.log('[AP] outreply', site.slug, '→', parent.actor_uri, 'delivered', delivered);
+    return { id, content, delivered };
+  });
 }
 
 // attributedTo may be a string, an object {id}, or an ARRAY — e.g. a PeerTube Video is
@@ -3923,7 +2856,7 @@ function localNoteObject(url, forSlug) {
   const post = db.prepare("SELECT * FROM posts WHERE id = ? AND status = 'published'").get(id);
   if (post) {
     const site = db.prepare('SELECT * FROM sites WHERE id = ?').get(post.site_id);
-    if (!site) return null;
+    if (!site || papSiteSuspended(site.slug)) return null;
     const nonPublic = post.fan_only || post.ap_visibility === 'friends' || post.ap_visibility === 'direct';
     if (nonPublic && (!forSlug || forSlug !== site.slug)) return null;
     return buildNote(base, site, post);
@@ -3932,7 +2865,7 @@ function localNoteObject(url, forSlug) {
 }
 // The own actor document, same shortcut, same reason.
 function localActorObject(uri) {
-  if (!isOwnUrl(uri)) return null;
+  if (!isOwnUrl(uri) || papActorSuspended(uri)) return null;
   const m = String(uri).match(/\/ap\/users\/([^/?#]+)/);
   const site = m ? db.prepare('SELECT * FROM sites WHERE slug = ?').get(decodeURIComponent(m[1])) : null;
   return site ? buildActor((process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, ''), site) : null;
@@ -3973,6 +2906,65 @@ function collectionItems(coll) {
   return Array.isArray(arr) ? arr : [];
 }
 
+/** De Emoji Story-bron van een vreemde note, geschoond; de render alleen als http(s). */
+function storySource(o) {
+  const raw = o && o['shaer:emojiStory'];
+  if (!raw || typeof raw !== 'object') return {};
+  const story = normalizeEmojiStory({ ...raw, render: undefined });
+  if (!story) return {};
+  const render = safeUrl(typeof raw.render === 'string' ? raw.render : '');
+  return { 'shaer:emojiStory': render ? { ...story, render } : story };
+}
+
+/**
+ * Eén vreemde note in de vorm die de C2S-lezer krijgt: geschoonde HTML, de
+ * byline ingesloten in attributedTo, alleen emoji-tags. Gedeeld door de thread
+ * (antwoorden) en getObject (één note), zodat die twee niet uit elkaar lopen.
+ *
+ * `parentFallback` is voor de thread: een antwoord in de replies-collectie van
+ * X dat zelf geen inReplyTo noemt, hangt aantoonbaar onder X. Voor één losse
+ * note is er zo'n bewijs niet, en dan blijft inReplyTo leeg.
+ */
+function readerNote(o, actorUri, authorDoc, parentFallback = null) {
+  return {
+    id: o.id,
+    type: 'Note',
+    // De ingesloten actor (shaer-nmw): de byline hoort in attributedTo, waar
+    // elke AP-lezer hem zoekt, en niet in een eigen property ernaast.
+    attributedTo: actorObject(actorUri, actorInfo(authorDoc, actorUri)),
+    inReplyTo: (typeof o.inReplyTo === 'string' ? o.inReplyTo : (o.inReplyTo && o.inReplyTo.id)) || parentFallback || undefined,
+    content: HtmlSanitizerService.sanitize(String(o.content || '').slice(0, 50_000)),
+    url: safeUrl(typeof o.url === 'string' ? o.url : (o.url && o.url.href)) || undefined,
+    published: typeof o.published === 'string' ? o.published : undefined,
+    // De bron van een Emoji Story reist mee de lezer in (shaer-jm60): zonder
+    // tekende Shaer een story-antwoord in een draadje als platte regel emoji,
+    // zonder lang-drukmenu. De render alleen als http(s)-adres.
+    ...storySource(o),
+    sensitive: !!o.sensitive,
+    summary: (contentWarning(o) || '').slice(0, 500) || undefined,
+    attachment: (() => {
+      const arr = Array.isArray(o.attachment) ? o.attachment : (o.attachment ? [o.attachment] : []);
+      const out = arr.map((a) => ({ type: 'Document', mediaType: (a && a.mediaType) || undefined, url: safeUrl(a && a.url), name: (a && typeof a.name === 'string') ? a.name.slice(0, 1500) : undefined }))
+        .filter((a) => a.url);
+      const attachments = [...mixtapesFromNote(o), ...out.slice(0, 8)];
+      return attachments.length ? attachments : undefined;
+    })(),
+    // FEP-9098: de custom emoji van het antwoord (":shortcode:" -> plaatje).
+    // Zonder deze tags rendert een reply van een Mastodon-account zijn emoji
+    // als kale tekst (Barts punt, 8-8). Alleen naam + geschoond icoon-adres
+    // gaan door; de rest van de vreemde tag-array blijft achter.
+    tag: (() => {
+      const j = extractEmojiTags(o.tag);
+      if (!j) return undefined;
+      const out = JSON.parse(j)
+        .map((t) => ({ type: 'Emoji', name: t.name, icon: { type: 'Image', url: safeUrl(t.icon && (t.icon.url || (Array.isArray(t.icon) && t.icon[0] && t.icon[0].url))) } }))
+        .filter((t) => t.icon.url)
+        .slice(0, 30);
+      return out.length ? out : undefined;
+    })(),
+  };
+}
+
 /**
  * De directe antwoorden op één note, genormaliseerd voor de C2S-lezer.
  *
@@ -3985,9 +2977,15 @@ function collectionItems(coll) {
  * een blokkade is onzichtbaar, ook als getal.
  */
 export async function getThread(slug, objectUri) {
+  if (suspendedNoteUri(objectUri)) return { notes: [], found: false, sourceStatus: 404 };
   const key = `${slug}|${objectUri}`;
   const hit = threadViewCache.get(key);
-  if (hit && Date.now() - hit.at < THREAD_VIEW_TTL_MS) return hit.out;
+  if (hit && Date.now() - hit.at < THREAD_VIEW_TTL_MS && !papFeedVisibilityChanged(slug, hit.cursor)) {
+    if (!papEnabled()) return hit.out;
+    if (papActorSuspended(hit.rootActor)) return { notes: [], found: false, sourceStatus: 404 };
+    return { ...hit.out, notes: hit.out.notes.filter((note) => !papActorSuspended(actorUriOf(note.attributedTo))) };
+  }
+  const cursor = papEnabled() ? feedCursor(slug) : null;
 
   // De status waarmee de BRON antwoordde op de note zelf. 401/403/404/410 is
   // een besluit van die server (niet gedeeld, of weg); alles daarbuiten -- ook
@@ -3996,6 +2994,8 @@ export async function getThread(slug, objectUri) {
   let sourceStatus = 0;
   const get = (u) => localNoteObject(u, slug) || signedGetJson(slug, u, (st) => { sourceStatus = st; });
   const note = await get(objectUri);
+  const rootActor = actorUriOf(note?.attributedTo);
+  if (papActorSuspended(rootActor)) return { notes: [], found: false, sourceStatus: 404 };
   const repliesRef = note && note.replies;
   let coll = null;
   if (typeof repliesRef === 'string') coll = await signedGetJson(slug, repliesRef);
@@ -4044,46 +3044,41 @@ export async function getThread(slug, objectUri) {
     authors.set(uri, localActorObject(uri) || await signedGetJson(slug, uri).catch(() => null));
   }));
 
-  const notes = kept.map(({ o, actorUri }) => ({
-    id: o.id,
-    type: 'Note',
-    // De ingesloten actor (shaer-nmw): de byline hoort in attributedTo, waar
-    // elke AP-lezer hem zoekt, en niet in een eigen property ernaast.
-    attributedTo: actorObject(actorUri, actorInfo(authors.get(actorUri), actorUri)),
-    inReplyTo: (typeof o.inReplyTo === 'string' ? o.inReplyTo : (o.inReplyTo && o.inReplyTo.id)) || objectUri,
-    content: HtmlSanitizerService.sanitize(String(o.content || '').slice(0, 50_000)),
-    url: safeUrl(typeof o.url === 'string' ? o.url : (o.url && o.url.href)) || undefined,
-    published: typeof o.published === 'string' ? o.published : undefined,
-    sensitive: !!o.sensitive,
-    summary: (contentWarning(o) || '').slice(0, 500) || undefined,
-    attachment: (() => {
-      const arr = Array.isArray(o.attachment) ? o.attachment : (o.attachment ? [o.attachment] : []);
-      const out = arr.map((a) => ({ type: 'Document', mediaType: (a && a.mediaType) || undefined, url: safeUrl(a && a.url), name: (a && typeof a.name === 'string') ? a.name.slice(0, 1500) : undefined }))
-        .filter((a) => a.url);
-      return out.length ? out.slice(0, 8) : undefined;
-    })(),
-    // FEP-9098: de custom emoji van het antwoord (":shortcode:" -> plaatje).
-    // Zonder deze tags rendert een reply van een Mastodon-account zijn emoji
-    // als kale tekst (Barts punt, 8-8). Alleen naam + geschoond icoon-adres
-    // gaan door; de rest van de vreemde tag-array blijft achter.
-    tag: (() => {
-      const j = extractEmojiTags(o.tag);
-      if (!j) return undefined;
-      const out = JSON.parse(j)
-        .map((t) => ({ type: 'Emoji', name: t.name, icon: { type: 'Image', url: safeUrl(t.icon && (t.icon.url || (Array.isArray(t.icon) && t.icon[0] && t.icon[0].url))) } }))
-        .filter((t) => t.icon.url)
-        .slice(0, 30);
-      return out.length ? out : undefined;
-    })(),
-  })).sort((a, b) => String(a.published || '').localeCompare(String(b.published || '')));
+  const notes = kept.map(({ o, actorUri }) => readerNote(o, actorUri, authors.get(actorUri), objectUri))
+    .sort((a, b) => String(a.published || '').localeCompare(String(b.published || '')));
 
   const out = { notes, found: !!note, sourceStatus };
-  threadViewCache.set(key, { at: Date.now(), out });
+  threadViewCache.set(key, { at: Date.now(), out, rootActor, cursor });
   if (threadViewCache.size > THREAD_VIEW_CACHE_MAX) {
     const oldest = [...threadViewCache.entries()].sort((a, b) => a[1].at - b[1].at)[0];
     if (oldest) threadViewCache.delete(oldest[0]);
   }
-  return out;
+  if (papActorSuspended(rootActor)) return { notes: [], found: false, sourceStatus: 404 };
+  return papEnabled() ? { ...out, notes: notes.filter((note) => !papActorSuspended(actorUriOf(note.attributedTo))) } : out;
+}
+
+/**
+ * Eén note, ondertekend opgehaald, in dezelfde vorm als een thread-antwoord.
+ *
+ * De thread hierboven geeft alleen wat ONDER een post hangt. Wie een gesprek
+ * naar boven wil volgen -- een antwoord kwam binnen, de ouder nooit -- kan die
+ * ouder zonder de sleutel die hier woont niet halen bij een server in secure
+ * mode. Niets wordt bewaard, net als bij de thread.
+ *
+ * inReplyTo staat er alleen als de bron hem gaf: een verzonnen ouder is erger
+ * dan geen. Een geblokkeerde auteur maakt de note onvindbaar, met dezelfde
+ * status als een bron die nee zegt -- een blokkade hoort onzichtbaar te zijn.
+ */
+export async function getObject(slug, objectUri) {
+  if (suspendedNoteUri(objectUri)) return { note: null, found: false, sourceStatus: 404 };
+  let sourceStatus = 0;
+  const o = localNoteObject(objectUri, slug)
+    || await signedGetJson(slug, objectUri, (st) => { sourceStatus = st; });
+  if (!o || !o.id || !o.attributedTo) return { note: null, found: false, sourceStatus };
+  const actorUri = actorUriOf(o.attributedTo);
+  if (!actorUri || isBlockedAny(actorUri) || papActorSuspended(actorUri)) return { note: null, found: false, sourceStatus: 404 };
+  const author = localActorObject(actorUri) || await signedGetJson(slug, actorUri).catch(() => null);
+  return { note: readerNote(o, actorUri, author), found: true, sourceStatus };
 }
 
 /**
@@ -4107,6 +3102,20 @@ export function filterThreadToCircle(slug, notes) {
   }
   out.notes = kept;
   return out;
+}
+
+function noteExternalUrl(rawUrl, fallback) {
+  if (typeof rawUrl === 'string') return safeUrl(rawUrl) || safeUrl(fallback) || null;
+  if (Array.isArray(rawUrl)) {
+    const html = rawUrl.find((u) => u && typeof u === 'object' && (!u.mediaType || /^text\/html/i.test(u.mediaType)) && safeUrl(u.href || u.url));
+    if (html) return safeUrl(html.href || html.url);
+    const str = rawUrl.find((u) => typeof u === 'string' && safeUrl(u));
+    if (str) return safeUrl(str);
+  } else if (rawUrl && typeof rawUrl === 'object') {
+    const u = safeUrl(rawUrl.href || rawUrl.url);
+    if (u && (!rawUrl.mediaType || /^text\/html/i.test(rawUrl.mediaType))) return u;
+  }
+  return safeUrl(fallback) || null;
 }
 
 export async function resolveRemoteNote(url, opts = {}) {
@@ -4168,7 +3177,7 @@ export async function resolveRemoteNote(url, opts = {}) {
     actor_handle: ai.handle,
     actor_name: ai.name,
     actor_icon: ai.icon,
-    url: note.url || url,
+    url: noteExternalUrl(note.url, note.id || url),
     content: HtmlSanitizerService.sanitize(rawHtml),       // full, sanitized
     sensitive: !!note.sensitive,                            // remote CW → blur in the Cirkel
     cw: contentWarning(note) || '',
@@ -4181,6 +3190,7 @@ export async function resolveRemoteNote(url, opts = {}) {
     localPostId: localTgt ? localTgt.post_id : '',          // our post this belongs to (if any)
     poll: parsePoll(note),                                  // a Question → its options/counts (else null)
     preview: HtmlSanitizerService.toPlainText(note.content || '').slice(0, 240),
+    visibility: noteVisibility(note),                       // voor de Cirkel (shaer-7jkp)
   };
 }
 
@@ -4200,12 +3210,14 @@ export function listOutbox(siteSlug) {
   // waarop een verzonden antwoord bij de ontvangen antwoorden op dezelfde post
   // gaat staan (zie threadKey). Zonder die kolom viel een uitwisseling uit
   // elkaar in "Verzonden" en "Gesprekken".
-  return db.prepare('SELECT id, content, to_handle, to_actor, to_actors, post_slug, in_reply_to, attachments, language, created_at FROM ap_outbox WHERE site_slug = ? ORDER BY created_at DESC')
+  return db.prepare('SELECT id, content, to_handle, to_actor, to_actors, post_slug, in_reply_to, attachments, language, visibility, created_at FROM ap_outbox WHERE site_slug = ? ORDER BY created_at DESC')
     .all(siteSlug).map((r) => { const c = stripLeadingMentions(r.content); return { ...r, content: c, editable: outboxEditableText(c) }; });
 }
 
 // Delete one of our outbound replies: send Delete(Tombstone) to recipients + remove it.
 export async function deliverOutboxDelete(site, outboxId) {
+  const pending = initialDelivery(outboxId);
+  if (pending) await pending;
   const row = iStmts().getO.get(outboxId);
   if (!row || row.site_slug !== site.slug) return false;
   const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
@@ -4217,10 +3229,10 @@ export async function deliverOutboxDelete(site, outboxId) {
     const inboxes = new Set();
     if (row.to_actor) { const a = await fetchActor(row.to_actor).catch(() => null); if (a) inboxes.add((a.endpoints && a.endpoints.sharedInbox) || a.inbox); }
     for (const f of fStmts().list.all(site.slug)) inboxes.add(f.shared_inbox || f.inbox);
-    for (const inbox of [...inboxes].filter(Boolean)) {
-      try { const st = await deliver(inbox, del, `${me}#main-key`, keys.private_pem); if (st >= 200 && st < 300) continue; } catch { /* queue below */ }
-      enqueueDelivery(site.slug, inbox, del); // durable: a failed comment-delete now retries (was silently dropped)
-    }
+    // Langs de volgorde per inbox (shaer-xzab.3): deze Delete mag niet vóór
+    // de Create van dezelfde reactie aankomen als die nog in de rij wacht --
+    // dan stond de reactie daarna weer op die server.
+    for (const inbox of [...inboxes].filter(Boolean)) await deliverNowOrQueue(site.slug, inbox, del, `${me}#main-key`, keys.private_pem);
   }
   db.prepare('DELETE FROM ap_outbox WHERE id = ?').run(outboxId);
   return true;
@@ -4229,6 +3241,8 @@ export async function deliverOutboxDelete(site, outboxId) {
 // Edit one of our outbound replies: rewrite the stored content (mention re-added + #tags
 // re-linked) and send an Update(Note) so recipients refresh their cached copy.
 export async function deliverOutboxUpdate(site, outboxId, newText, opts = {}) {
+  const pending = initialDelivery(outboxId);
+  if (pending) await pending;
   const row = iStmts().getO.get(outboxId);
   if (!row || row.site_slug !== site.slug) return false;
   const text = String(newText || '').trim();
@@ -4239,7 +3253,7 @@ export async function deliverOutboxUpdate(site, outboxId, newText, opts = {}) {
   const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
   if (!base) return false;
   const me = actorId(base, site.slug);
-  const toActor = row.to_actor ? await fetchActor(row.to_actor).catch(() => null) : null;
+  const toActor = row.to_actor ? await fetchActor(row.to_actor, { asSlug: site.slug }).catch(() => null) : null;
   const toProfile = row.to_actor ? (actorInfo(toActor, row.to_actor).url || row.to_actor) : '';
   const _h = row.to_handle || deriveHandle(row.to_actor);
   const toHandle = _h && _h[0] === '@' ? _h : '@' + (_h || '');
@@ -4262,10 +3276,34 @@ export async function deliverOutboxUpdate(site, outboxId, newText, opts = {}) {
     mres = await resolveMentionsInText(base, escHtml(text).replace(/\r?\n/g, '<br>'));
     content = `<p>${mention}${linkUrls(linkHashtags(base, mres.html))}</p>`;
   }
-  // Language may be updated with the edit; attachments always survive untouched.
+  // Language may be updated with the edit. Attachments survive untouched,
+  // unless the edit brings its own (shaer-v3pc: a re-drawn Emoji Story has a
+  // new PNG): then the same rule as deliverReply, own /media only, max 4.
   const newLang = /^[a-z]{2,3}(-[A-Za-z0-9-]+)?$/.test(String(opts.language || '')) ? opts.language : null;
-  db.prepare('UPDATE ap_outbox SET content = ?, language = COALESCE(?, language) WHERE id = ?').run(content, newLang, outboxId);
-  const note = buildReplyNote(base, site, iStmts().getO.get(outboxId));
+  let saved = db.prepare('UPDATE ap_outbox SET content = ?, language = COALESCE(?, language) WHERE id = ? AND site_slug = ? RETURNING *')
+    .get(content, newLang, outboxId, site.slug);
+  if (!saved) return false;
+  if (Array.isArray(opts.attachments)) {
+    const media = opts.attachments
+      .filter((a) => a && typeof a.url === 'string' && /^\/media\/[\w./-]+$/.test(a.url)
+        && /^(image|audio|video)\//.test(String(a.mediaType || '')))
+      .slice(0, 4)
+      .map((a) => ({ url: a.url, mediaType: String(a.mediaType), name: String(a.name || '').slice(0, 120) }));
+    saved = db.prepare('UPDATE ap_outbox SET attachments = ? WHERE id = ? RETURNING *')
+      .get(media.length ? JSON.stringify(media) : null, outboxId) || saved;
+  }
+  // De bron van een Emoji Story: `undefined` laat hem staan, null haalt hem weg.
+  if (opts.emojiStory !== undefined) {
+    const story = normalizeEmojiStory(opts.emojiStory);
+    let media = [];
+    try { media = saved.attachments ? JSON.parse(saved.attachments) : []; } catch { /* geen media */ }
+    if (story && story.render && !media.some((a) => a && a.url === story.render)) delete story.render;
+    saved = db.prepare('UPDATE ap_outbox SET emoji_story_json = ? WHERE id = ? RETURNING *')
+      .get(story ? JSON.stringify(story) : null, outboxId) || saved;
+  }
+  const note = buildReplyNote(base, site, saved);
+  const direct = saved.visibility === 'direct';
+  if (direct && (!Array.isArray(note.to) || !note.to.length)) note.to = row.to_actor ? [row.to_actor] : [];
   note.updated = new Date().toISOString();
   const update = {
     '@context': AP_CONTEXT,
@@ -4274,621 +3312,33 @@ export async function deliverOutboxUpdate(site, outboxId, newText, opts = {}) {
   };
   const keys = getOrCreateKeys(site.slug);
   const inboxes = new Set();
-  if (toActor) inboxes.add((toActor.endpoints && toActor.endpoints.sharedInbox) || toActor.inbox);
-  for (const f of fStmts().list.all(site.slug)) inboxes.add(f.shared_inbox || f.inbox);
-  mres.inboxes.forEach((i) => inboxes.add(i)); // people @mentioned inline in the edit
-  inboxes.delete(`${me}/inbox`); inboxes.delete(`${base}/ap/inbox`);
   let delivered = 0;
+  // Een bewerkt privébericht gaat alleen naar de oorspronkelijke ontvangers.
+  for (const uri of new Set(direct ? note.to : [row.to_actor])) {
+    if (!uri || uri === me) continue;
+    if (direct && localActor(uri)) {
+      if ((await deliverToActor(site, uri, update)).delivered) delivered++;
+      continue;
+    }
+    const target = uri === row.to_actor ? toActor : await fetchActor(uri, { asSlug: site.slug }).catch(() => null);
+    if (target) inboxes.add(target.endpoints?.sharedInbox || target.inbox);
+  }
+  if (!direct) {
+    for (const f of fStmts().list.all(site.slug)) inboxes.add(f.shared_inbox || f.inbox);
+    mres.inboxes.forEach((i) => inboxes.add(i));
+  }
+  inboxes.delete(`${me}/inbox`); inboxes.delete(`${base}/ap/inbox`);
+  // Langs de volgorde per inbox (shaer-xzab.3): een bewerking die vóór de nog
+  // wachtende Create aankomt, wordt genegeerd, en daarna brengt de Create de
+  // oude tekst.
   for (const inbox of [...inboxes].filter(Boolean)) {
-    let ok = false;
-    try { const st = await deliver(inbox, update, `${me}#main-key`, keys.private_pem); ok = st >= 200 && st < 300; } catch { ok = false; }
-    if (ok) delivered++;
-    else enqueueDelivery(site.slug, inbox, update); // durable: retry the edit later (was silently dropped)
+    if ((await deliverNowOrQueue(site.slug, inbox, update, `${me}#main-key`, keys.private_pem)) === 'sent') delivered++;
   }
   console.log('[AP] outreply edit', site.slug, 'delivered', delivered);
   return { ok: true, content, delivered };
 }
 
-// ── Fediverse CLIENT: follow accounts + home timeline ─────────────
-// Resolve an @user@domain handle to its actor URL via WebFinger.
-export async function webfingerResolve(handle) {
-  const h = String(handle || '').trim().replace(/^@/, '');
-  const parts = h.split('@');
-  if (parts.length !== 2 || !parts[0] || !parts[1]) return null;
-  const acct = `${parts[0]}@${parts[1]}`;
-  try {
-    const r = await safeFetch(`https://${parts[1]}/.well-known/webfinger?resource=acct:${encodeURIComponent(acct)}`,
-      { headers: { Accept: 'application/jrd+json, application/json' } });
-    if (!r.ok) return null;
-    const jrd = await r.json();
-    const link = (jrd.links || []).find((l) => l.rel === 'self' && /activity\+json|ld\+json/.test(l.type || ''));
-    return safeUrl(link ? link.href : '') || null;
-  } catch { return null; }
-}
 
-let _insFw, _delFw, _listFw, _accFw, _accFwByActor, _oneFw, _setAB;
-function fwStmts() {
-  if (!_insFw) {
-    _insFw = db.prepare('INSERT OR REPLACE INTO ap_following (slug, actor_uri, handle, name, icon, url, inbox, follow_id, status, auto_boost, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP)');
-    _delFw = db.prepare('DELETE FROM ap_following WHERE slug = ? AND actor_uri = ?');
-    _listFw = db.prepare('SELECT * FROM ap_following WHERE slug = ? ORDER BY created_at DESC');
-    _accFw = db.prepare("UPDATE ap_following SET status = 'accepted' WHERE follow_id = ?");
-    // Terugval als de Accept ons follow-id niet teruggeeft (zie de Accept-tak
-    // in handleInbox): dan is het paar dat we WEL zeker weten (deze site, deze
-    // actor) genoeg, mits de rij nog op pending staat.
-    _accFwByActor = db.prepare("UPDATE ap_following SET status = 'accepted' WHERE slug = ? AND actor_uri = ? AND status = 'pending'");
-    _oneFw = db.prepare('SELECT * FROM ap_following WHERE slug = ? AND actor_uri = ?');
-    _setAB = db.prepare('UPDATE ap_following SET auto_boost = ? WHERE slug = ? AND actor_uri = ?');
-  }
-  return { ins: _insFw, del: _delFw, list: _listFw, acc: _accFw, accByActor: _accFwByActor, one: _oneFw, setAB: _setAB };
-}
-export function listFollowing(slug) { return fwStmts().list.all(slug); }
-
-// Toggle auto-boost ("feature") on an account we already follow.
-export function setAutoBoost(slug, actorUri, on) {
-  try { fwStmts().setAB.run(on ? 1 : 0, slug, actorUri); } catch { /* ignore */ }
-  // Featuring an account → AP-native catch-up so the Cirkel isn't empty until they next
-  // post (push doesn't backfill history-before-follow). Fire-and-forget pull, sends nothing.
-  if (on) backfillFromOutbox(slug, actorUri).catch(() => {});
-  return { ok: true };
-}
-
-let _insTl, _listTl, _delTl;
-function tlStmts() {
-  if (!_insTl) {
-    _insTl = db.prepare('INSERT OR IGNORE INTO ap_timeline (id, slug, author_uri, author_name, author_handle, author_icon, author_url, content, url, published, media_json, nsfw, cw, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP)');
-    _listTl = db.prepare('SELECT * FROM ap_timeline WHERE slug = ? ORDER BY COALESCE(published, created_at) DESC LIMIT ? OFFSET ?');
-    _delTl = db.prepare('DELETE FROM ap_timeline WHERE id = ?');
-  }
-  return { ins: _insTl, list: _listTl, del: _delTl };
-}
-/**
- * De tijdlijn, met liked/boosted uit de TUSSENTABEL (shaer-9e9).
- *
- * De rijen komen met SELECT *, dus ap_timeline.liked en .boosted liften mee --
- * en die zijn sinds fase 1 nog maar een afgeleide. De Krant tekende zijn
- * knoppen daar wel op, terwijl de toggle al uit getReaction besliste: tekenen en
- * beslissen leunden dus op verschillende bronnen. Ze waren het eens zolang de
- * migratie ze gelijk hield, maar dat was synchronisatie en geen ontwerp.
- *
- * Bewust in JS en niet als join: met SELECT * zouden twee kolommen `liked`
- * heten en hangt het van de driver af welke wint. Eén extra query per pagina
- * (dezelfde batch die de C2S-tijdlijn gebruikt) is dat niet waard.
- */
-export function getTimeline(slug, limit, offset) {
-  const rows = tlStmts().list.all(slug, limit || 50, offset || 0);
-  const reacties = getReactionsFor(slug, rows.map((r) => r.id));
-  for (const r of rows) {
-    const x = reacties.get(r.id);
-    r.liked = !!(x && x.liked);
-    r.boosted = !!(x && x.boosted);
-  }
-  return rows;
-}
-
-/**
- * The direct notes addressed to this account: a plain DM, a guardian's wave
- * (§5), a ward's 🛟 help request (§5.2.1). They live in ap_mentions and NOT in
- * the timeline, because a note addressed to named people is a message and not a
- * post (belongsInTimeline).
- *
- * A client that only reads the timeline therefore sees none of them, which is
- * exactly what happened to Shaer: Berichten showed your own replies (those come
- * from your outbox) and nothing that was said to you. The C2S inbox read serves
- * both, so the app has one door for everything that arrives.
- *
- * A public mention from someone you follow is stored in both tables; those are
- * skipped here and stay a post.
- */
-// Inbound replies on YOUR posts, for the app's message stream. They live in
-// ap_interactions (the web's comment machinery) and deliberately NOT in
-// ap_mentions (the mention store returns early for replies-to-us), so the
-// C2S read missed them entirely: a reply arrived at the other side
-// everywhere EXCEPT in the other's app (Robins melding, 30-7: "komt niet
-// binnen bij de ander").
-const REPLY_COLUMNS = `
-      i.object_uri, i.actor_uri, i.actor_name, i.actor_handle, i.actor_icon, i.actor_url,
-      i.content, i.published, i.created_at, i.parent_uri, i.post_id,
-      i.emoji_json, i.actor_emoji_json, i.media_json, i.quote_json, i.embed_json`;
-
-/** Dezelfde antwoordrijen, maar op object-uri -- voor de verschil-lezing. */
-export function replyRowsByUri(slug, uris) {
-  const list = (uris || []).filter((u) => typeof u === 'string' && u);
-  if (!list.length) return [];
-  try {
-    const holes = list.map(() => '?').join(',');
-    return db.prepare(`SELECT ${REPLY_COLUMNS} FROM ap_interactions i
-                        JOIN posts p ON p.id = i.post_id
-                        JOIN sites s ON s.id = p.site_id
-                       WHERE s.slug = ? AND i.kind = 'reply' AND i.object_uri IN (${holes})`)
-      .all(slug, ...list);
-  } catch { return []; }
-}
-
-/** Tijdlijnrijen op id, met dezelfde afgeleide liked/boosted als getTimeline. */
-export function timelineRowsByIds(slug, ids) {
-  const list = (ids || []).filter((u) => typeof u === 'string' && u);
-  if (!list.length) return [];
-  try {
-    const holes = list.map(() => '?').join(',');
-    const rows = db.prepare(`SELECT * FROM ap_timeline WHERE slug = ? AND id IN (${holes})`).all(slug, ...list);
-    const reacties = getReactionsFor(slug, rows.map((r) => r.id));
-    for (const r of rows) {
-      const x = reacties.get(r.id);
-      r.liked = !!(x && x.liked);
-      r.boosted = !!(x && x.boosted);
-    }
-    return rows;
-  } catch { return []; }
-}
-
-export function getReplyMessages(slug, limit) {
-  try {
-    return db.prepare(`
-      SELECT ${REPLY_COLUMNS}
-      FROM ap_interactions i
-      JOIN posts p ON p.id = i.post_id
-      JOIN sites s ON s.id = p.site_id
-      WHERE s.slug = ? AND i.kind = 'reply'
-      ORDER BY COALESCE(i.published, i.created_at) DESC LIMIT ?`).all(slug, limit || 60);
-  } catch { return []; }
-}
-
-/**
- * Een merk voor "is er iets veranderd aan wat de inbox-lezing zou opleveren?"
- * (shaer-n05).
- *
- * Alle VIER de poten die de inbox samenvoegt tellen mee -- tijdlijn, berichten,
- * antwoorden op je eigen posts, en wat je zelf verstuurde. Zou er een ontbreken,
- * dan blijft een wachtende client slapen terwijl er wel degelijk iets is
- * bijgekomen, en dat is erger dan niet wachten: het lijkt te werken.
- *
- * rowid en niet een tijdstempel: rowid loopt strikt op per invoeging, terwijl
- * twee dingen in dezelfde seconde kunnen aankomen en een `published` van een
- * andere server niet te vertrouwen is.
- *
- * Ondoorzichtig voor de client. Hij krijgt hem terug en geeft hem ongewijzigd
- * mee; de vorm mag veranderen zonder dat dat iets breekt.
- */
-export function feedCursor(slug) {
-  try {
-    const r = db.prepare('SELECT MAX(rev) AS n FROM ap_feed_state WHERE slug = ?').get(slug);
-    return String((r && r.n) || 0);
-  } catch { return '0'; }
-}
-
-/**
- * Wat er sinds `rev` met deze tijdlijn gebeurd is: welke berichten er nieuw zijn,
- * bewerkt, of weg.
- *
- * Nog niet gebruikt door een leespad -- de vorm van de aankomst is shaer-of7 en
- * de "bewerkt"-markering is daar nog een open beslissing. Maar de gegevens
- * ontstaan hoe dan ook bij het bijhouden van de merksteen, en dit is de enige
- * plek waar ze samen te lezen zijn.
- */
-export function feedChangesSince(slug, rev, limit = 200) {
-  try {
-    return db.prepare(`SELECT object_uri, kind, rev FROM ap_feed_state
-                        WHERE slug = ? AND rev > ? ORDER BY rev ASC LIMIT ?`)
-      .all(slug, parseInt(rev, 10) || 0, limit);
-  } catch { return []; }
-}
-
-// Zoveel clients mogen er tegelijk op EEN account staan wachten. Een client met
-// een kapotte herverbind-lus mag de instance niet vastzetten; de overtolligen
-// krijgen gewoon meteen antwoord in plaats van een fout.
-const FEED_WAIT_MAX = 4;
-const _wachters = new Map();
-
-/**
- * Wacht tot de inbox-lezing iets anders zou opleveren dan bij `since`.
- *
- * Bewust met een interne tik en niet met een gebeurtenis-emitter. Een emitter
- * moet op ELKE plek worden aangeroepen waar er iets bijkomt, en de plek die je
- * vergeet is precies de melding die nooit aankomt. Twee tot vier MAX(rowid)-
- * queries per seconde is niets, en dit kan niets missen. Prijs: hooguit een tik
- * vertraging.
- */
-export async function waitForFeedChange(slug, opts = {}) {
-  const tickMs = Math.max(50, opts.tickMs || 1000);
-  const waitMs = Math.max(0, opts.waitMs || 0);
-  const since = String(opts.since || '');
-  let cursor = feedCursor(slug);
-  // Geen sinds, al iets veranderd, of niet willen wachten: meteen antwoorden.
-  if (!since || since !== cursor || !waitMs) return { cursor, changed: !!since && since !== cursor, waited: false };
-
-  const bezet = _wachters.get(slug) || 0;
-  if (bezet >= FEED_WAIT_MAX) return { cursor, changed: false, waited: false, busy: true };
-  _wachters.set(slug, bezet + 1);
-  try {
-    const einde = Date.now() + waitMs;
-    while (Date.now() < einde) {
-      if (opts.signal && opts.signal.aborted) break;   // client hing op
-      const rest = Math.min(tickMs, einde - Date.now());
-      await new Promise((r) => setTimeout(r, rest));
-      cursor = feedCursor(slug);
-      if (cursor !== since) return { cursor, changed: true, waited: true };
-    }
-    return { cursor, changed: false, waited: true };
-  } finally {
-    const n = (_wachters.get(slug) || 1) - 1;
-    if (n > 0) _wachters.set(slug, n); else _wachters.delete(slug);
-  }
-}
-
-// ── Gesprekken: eerst wie, dan pas wat (shaer-frontend-yso) ──────────
-//
-// De oude lezing gaf de nieuwste 60 berichten over ALLE gesprekken samen. Dat
-// knipt geschiedenis weg zonder dat iemand het merkt, en het is bij DM's veel
-// erger dan bij posts: dat zijn er meer en het zijn kortere berichten, dus een
-// druk gesprek kan de 60 in zijn eentje opeten en de rest uit de lezing duwen.
-// Viel het laatste bericht van iemand erbuiten, dan verdween die persoon
-// helemaal uit Messages -- de avatarhemel plaatst mensen op de leeftijd van hun
-// laatste bericht, dus geen bericht is geen gezicht.
-//
-// Vandaar twee lezingen. Deze geeft EEN rij per tegenpartij, hoe druk iemand
-// ook is, en conversationHistory hieronder geeft het gesprek zelf met een
-// cursor. Wat de client van de hemel nodig heeft -- wie, wanneer, en waarmee --
-// zit in die ene nieuwste note.
-//
-// Een gesprek is hier hetzelfde als in de app: incoming zijn de ap_mentions
-// (die tabel IS de aan ons gerichte post), uitgaand zijn de eigen notes met
-// visibility 'direct'. Een publiek antwoord is geen gesprek en hoort niet als
-// gezicht in de hemel.
-/**
- * EEN STEMPEL IN EEN VORM, en dat is hier geen netheid maar de volgorde zelf.
- *
- * Drie vormen kwamen samen in deze unie: `2026-08-13 19:26:17` van SQLite's
- * CURRENT_TIMESTAMP, `2026-08-13T18:21:57Z` uit een object, en dezelfde met
- * milliseconden. Als TEKST vergeleken staat op plek 10 een spatie tegen een
- * T -- en een spatie is kleiner. Dus sorteerde binnen dezelfde dag alles wat
- * JIJ stuurde vóór alles wat binnenkwam, ongeacht de klok (Barts melding 14-8:
- * een bericht van 00:30 stond boven een antwoord van 20:22 de avond ervoor).
- *
- * strftime leest alle drie en geeft er een vorm voor terug, in UTC. Lukt het
- * niet, dan blijft de rauwe waarde staan -- dan is die ene rij verkeerd
- * gesorteerd in plaats van de hele lijst.
- *
- * Dit gaat ook de client aan: `new Date('2026-08-13 19:26:17')` leest in
- * JavaScript als LOKALE tijd en `...T19:26:17Z` als UTC. Dezelfde rij gaf dus
- * een leeftijd die twee uur verschilde per vorm.
- */
-const STEMPEL = (rauw) => `COALESCE(strftime('%Y-%m-%dT%H:%M:%SZ', ${rauw}), ${rauw})`;
-
-const CONVERSATION_UNION = `
-  SELECT m.actor_uri AS other, ${STEMPEL('COALESCE(m.published, m.created_at)')} AS stamp,
-         'in' AS direction, m.object_uri AS ref
-    FROM ap_mentions m
-   WHERE m.slug = @slug AND m.actor_uri IS NOT NULL AND m.actor_uri <> ''
-  UNION ALL
-  SELECT j.value AS other, ${STEMPEL('o.created_at')} AS stamp,
-         'out' AS direction, o.id AS ref
-    FROM ap_outbox o
-    JOIN json_each(COALESCE(NULLIF(o.to_actors, ''), json_array(o.to_actor))) j
-   WHERE o.site_slug = @slug AND o.visibility = 'direct'
-     AND j.value IS NOT NULL AND j.value <> ''`;
-
-/**
- * Een rij per tegenpartij: zijn nieuwste bericht, nieuwste gesprek eerst.
- *
- * Compleet van vorm -- het aantal rijen is het aantal mensen, niet het aantal
- * berichten -- dus de hemel kan niemand meer kwijtraken doordat een ander druk
- * was. Zonder limiet, en dat mag: dit schaalt met je kring.
- */
-export function conversationHeads(slug) {
-  try {
-    // Twee rijen per persoon, niet een: het nieuwste bericht (dat bepaalt waar
-    // iemand in de hemel hangt) EN het nieuwste bericht VAN HEM.
-    //
-    // Die tweede is er omdat het nieuwste bericht van jou kan zijn, en dan
-    // draagt het jouw byline. De hemel zoekt de naam en het gezicht van de
-    // ander in een bericht van de ander -- vond hij dat niet, dan viel hij
-    // terug op het staartje van de actor-uri en heette tante opeens
-    // 'hotelbreakfast'. Op het toestel gezien, 10-8.
-    //
-    // Valt het samen (het nieuwste is al van hem), dan is het een rij; dubbel
-    // sturen doen we niet.
-    return db.prepare(`
-      SELECT other, stamp, direction, ref FROM (
-        SELECT *, ROW_NUMBER() OVER (PARTITION BY other ORDER BY stamp DESC, ref DESC) AS rn
-          FROM (${CONVERSATION_UNION})
-      ) WHERE rn = 1
-      UNION
-      SELECT other, stamp, direction, ref FROM (
-        SELECT *, ROW_NUMBER() OVER (PARTITION BY other ORDER BY stamp DESC, ref DESC) AS rn
-          FROM (${CONVERSATION_UNION}) WHERE direction = 'in'
-      ) WHERE rn = 1
-      ORDER BY stamp DESC, ref DESC`).all({ slug });
-  } catch { return []; }
-}
-
-/**
- * Een gesprek, nieuwste eerst, met een cursor.
- *
- * BEIDE KANTEN ONDER EEN LIMIET. In de oude lezing werden jouw kant
- * (getSentNotes) en hun kant apart afgekapt, waardoor een gesprek eenzijdig
- * kon lijken -- alsof iemand nooit geantwoord had. Hier is de limiet er een
- * voor het gesprek als geheel.
- *
- * `before` is de cursor van het OUDSTE bericht dat je al hebt; je krijgt wat
- * daarvoor ligt. Er komt er een extra op om te weten of er nog meer is: de
- * client hoort dat te weten zonder te moeten gokken, en zonder dat weten kan
- * 'load more' niet eerlijk verschijnen.
- *
- * DE CURSOR IS SAMENGESTELD -- '<stempel>|<ref>' -- en niet alleen de stempel.
- * Twee berichten in dezelfde seconde is bij DM's geen randgeval maar een
- * gesprek, en met 'stamp < before' zou alles wat die grensseconde deelt stil
- * overgeslagen worden. Je zou het niet merken: de pagina komt gewoon, er
- * ontbreekt alleen iets in het midden.
- */
-const cursorOf = (r) => (r ? `${r.stamp}|${r.ref}` : null);
-
-export function conversationHistory(slug, other, { before = null, limit = 60 } = {}) {
-  try {
-    const n = Math.min(Math.max(parseInt(limit, 10) || 60, 1), 200);
-    const sep = String(before || '').indexOf('|');
-    const bStamp = before && sep > 0 ? String(before).slice(0, sep) : null;
-    const bRef = before && sep > 0 ? String(before).slice(sep + 1) : null;
-    const rows = db.prepare(`
-      SELECT other, stamp, direction, ref FROM (${CONVERSATION_UNION})
-       WHERE other = @other
-         AND (@bStamp IS NULL OR stamp < @bStamp OR (stamp = @bStamp AND ref < @bRef))
-       ORDER BY stamp DESC, ref DESC LIMIT @n`).all({ slug, other, bStamp, bRef, n: n + 1 });
-    const more = rows.length > n;
-    const page = more ? rows.slice(0, n) : rows;
-    return { rows: page, more, oldest: cursorOf(page[page.length - 1]) };
-  } catch { return { rows: [], more: false, oldest: null }; }
-}
-
-// De kolommen die een bericht tot kaart maken. Een constante, want de
-// gesprekslezing haalt dezelfde rows op: twee lijsten die uiteenlopen leveren
-// een kaart die op de ene plek een plaatje heeft en op de andere niet.
-const MESSAGE_COLUMNS = `
-      m.object_uri, m.note_url, m.actor_uri, m.actor_name, m.actor_handle, m.actor_icon, m.actor_url,
-      m.content, m.published, m.created_at, m.wave, m.help_request,
-      m.emoji_json, m.actor_emoji_json, m.media_json, m.quote_json, m.embed_json`;
-
-/** Dezelfde berichtrijen, maar op object-uri -- voor een gesprek. */
-export function messageRowsByUri(slug, uris) {
-  const lijst = (uris || []).filter((u) => typeof u === 'string' && u);
-  if (!lijst.length) return [];
-  try {
-    const gaten = lijst.map(() => '?').join(',');
-    return db.prepare(`SELECT ${MESSAGE_COLUMNS} FROM ap_mentions m
-                        WHERE m.slug = ? AND m.object_uri IN (${gaten})`).all(slug, ...lijst);
-  } catch { return []; }
-}
-
-/**
- * Tot waar deze lezer elk gesprek gelezen heeft (shaer-frontend-3tx).
- *
- * De markering komt uit AS2 `Read`-activiteiten, en die zijn OPTELLEND: het
- * lezen van bericht N maakt niets anders ongelezen. Daarom is achteruit gaan
- * geen regel die iemand moet onthouden maar een eigenschap van het model --
- * markRead neemt het maximum. Een 'zet mijn markering op X' zou een toestel
- * dat een week uit stond je gelezen berichten weer op ongelezen laten zetten.
- */
-export function readMarkers(slug) {
-  try {
-    return new Map(db.prepare('SELECT other, cursor FROM ap_read_markers WHERE slug = ?')
-      .all(slug).map((r) => [r.other, r.cursor]));
-  } catch { return new Map(); }
-}
-
-/**
- * Markeer een gesprek als gelezen tot en met dit bericht.
- *
- * Het object van de Read is een berichturi; welk gesprek dat is en waar het in
- * de tijd staat weet de server zelf, dus de client hoeft niets uit te rekenen
- * en kan er ook niet naast zitten.
- */
-export function markRead(slug, objectUri) {
-  try {
-    const rij = db.prepare(`SELECT other, stamp, ref FROM (${CONVERSATION_UNION})
-                             WHERE ref = @ref ORDER BY stamp DESC LIMIT 1`)
-      .get({ slug, ref: String(objectUri || '') });
-    if (!rij) return null;
-    const cursor = `${rij.stamp}|${rij.ref}`;
-    db.prepare(`INSERT INTO ap_read_markers (slug, other, cursor) VALUES (?,?,?)
-                ON CONFLICT(slug, other) DO UPDATE SET cursor = MAX(cursor, excluded.cursor), at = CURRENT_TIMESTAMP`)
-      .run(slug, rij.other, cursor);
-    return { other: rij.other, cursor };
-  } catch { return null; }
-}
-
-/**
- * Hoeveel er per gesprek nog ongelezen is, en of daar een zwaai bij zit.
- *
- * Een COUNT en geen bijgehouden getal (Barts besluit): niets om op te hogen
- * bij bezorging, niets om te verlagen bij lezen, en bij een verwijdering klopt
- * het vanzelf weer.
- *
- * Een zwaai telt apart, want dat is geen gesprek maar een zetje van een
- * guardian -- die hoort een eigen teken te krijgen en niet opgeteld te worden.
- * Eigen berichten tellen nooit mee: je hebt jezelf gelezen.
- */
-export function unreadPerConversation(slug, { messagesAllowed = true, guardians = new Set() } = {}) {
-  try {
-    // DE POORT TELT MEE. Staat messages dicht, dan toont de app die berichten
-    // niet -- en dan mag een badge ze ook niet aankondigen, want dat getal
-    // vertelt precies wat de poort verbergt. Wat er altijd door mag telt wel:
-    // het guardian-kanaal en de boei. Zelfde regel als bij de serialisatie.
-    const rijen = db.prepare(`
-      SELECT u.other AS other,
-             COUNT(*) AS n,
-             MAX(CASE WHEN m.wave = 1 THEN 1 ELSE 0 END) AS wave
-        FROM (${CONVERSATION_UNION}) u
-        LEFT JOIN ap_read_markers r ON r.slug = @slug AND r.other = u.other
-        LEFT JOIN ap_mentions m ON m.slug = @slug AND m.object_uri = u.ref
-       WHERE u.direction = 'in'
-         AND (r.cursor IS NULL OR (u.stamp || '|' || u.ref) > r.cursor)
-         AND (@open = 1 OR m.help_request = 1 OR u.other IN (SELECT value FROM json_each(@guardians)))
-       GROUP BY u.other`)
-      .all({ slug, open: messagesAllowed ? 1 : 0, guardians: JSON.stringify([...guardians]) });
-    return new Map(rijen.map((r) => [r.other, { n: r.n, wave: !!r.wave }]));
-  } catch { return new Map(); }
-}
-
-export function getDirectMessages(slug, limit) {
-  try {
-    return db.prepare(`
-      SELECT ${MESSAGE_COLUMNS}
-      FROM ap_mentions m
-      WHERE m.slug = ?
-        AND NOT EXISTS (SELECT 1 FROM ap_timeline t WHERE t.slug = m.slug AND t.id = m.object_uri)
-      ORDER BY COALESCE(m.published, m.created_at) DESC LIMIT ?`).all(slug, limit || 60);
-  } catch { return []; }
-}
-
-/**
- * A stored stamp as an ISO instant. SQLite's CURRENT_TIMESTAMP writes
- * 'YYYY-MM-DD HH:MM:SS' in UTC, which Date.parse reads as LOCAL time; on a
- * server two hours ahead that dated every message two hours early and put the
- * conversation in the wrong order. A `published` from the wire is already ISO
- * and passes through untouched.
- */
-export function isoStamp(v) {
-  if (!v) return undefined;
-  const s = String(v);
-  if (/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}$/.test(s)) return `${s.replace(' ', 'T')}Z`;
-  const t = Date.parse(s);
-  return Number.isFinite(t) ? new Date(t).toISOString() : undefined;
-}
-
-// Inbox C2S read: a timeline row's media_json ([{url, type}], written on the
-// inbound Create) → AS2 `attachment` array, so a client (Shaer) can render a
-// friend's images/audio/video natively, exactly like own outbox posts. The
-// stored `type` is the mediaType and may be ''. Malformed JSON yields
-// undefined and never blocks the item.
-export function timelineAttachments(mediaJson) {
-  try {
-    const list = mediaJson ? JSON.parse(mediaJson) : [];
-    const rows = (Array.isArray(list) ? list : [])
-      .filter((m) => m && m.url)
-      .map((m) => {
-        const a = { type: 'Document', mediaType: m.type || undefined, url: m.url };
-        if (m.poster) a.icon = { type: 'Image', url: m.poster }; // the video's still (shaer-zowq)
-        return a;
-      });
-    return rows.length ? rows : undefined;
-  } catch { return undefined; }
-}
-
-// FEP-9098 custom emojis. Inbound: keep the note's Emoji tags (as JSON) so we
-// can serve them back. `extractEmojiTags` returns the JSON to store (or null);
-// `timelineEmojis` turns the stored JSON back into an AS2 `tag` array for the
-// C2S inbox read, so a client (Shaer) can render :shortcode: as an image.
-export function extractEmojiTags(tag) {
-  const arr = Array.isArray(tag) ? tag : (tag ? [tag] : []);
-  const emojis = arr.filter((t) => t && (Array.isArray(t.type) ? t.type[0] : t.type) === 'Emoji'
-    && typeof t.name === 'string' && t.icon);
-  return emojis.length ? JSON.stringify(emojis) : null;
-}
-// ── Gate-filters voor de C2S-serialisatie (shaer-ahy.1, 8-8) ──────
-//
-// Dezelfde regel als bij de embeds: de poort zit bij de AFLEVERING. Een
-// bijlage die de client alleen verbergt is wel degelijk geleverd, dus wat
-// dicht is wordt hier nooit geserialiseerd. Puur, zodat de regels los van de
-// routes te toetsen zijn.
-
-/** Bijlagen door de beeld- en muziekpoort. Leeg wordt undefined, zoals de
- *  serialisatie dat overal doet. */
-export function gateAttachments(atts, { images = true, audio = true } = {}) {
-  if (!Array.isArray(atts)) return atts;
-  const out = atts.filter((a) => {
-    const mt = String((a && a.mediaType) || '');
-    if (!images && mt.startsWith('image/')) return false;
-    if (!audio && (mt.startsWith('audio/') || (a && a.type === 'Audio'))) return false;
-    return true;
-  });
-  return out.length ? out : undefined;
-}
-
-/** Tag-array zonder de FEP-9098 Emoji-tags, voor een dichte emoji-poort. De
- *  :shortcode: blijft als tekst staan -- dat is eerlijk: er STAAT iets, het
- *  wordt alleen niet als plaatje van een vreemde server gerenderd. */
-export function stripEmojiTags(tags) {
-  if (!Array.isArray(tags)) return tags;
-  const out = tags.filter((t) => (Array.isArray(t && t.type) ? t.type[0] : (t && t.type)) !== 'Emoji');
-  return out.length ? out : undefined;
-}
-
-export function timelineEmojis(emojiJson) {
-  try { const arr = emojiJson ? JSON.parse(emojiJson) : null; return (Array.isArray(arr) && arr.length) ? arr : undefined; }
-  catch { return undefined; }
-}
-
-// FEP-e232 object links (quotes / inline references). Inbound: keep the note's
-// Link tags whose mediaType marks an AP object (the AS2-profiled ld+json, or
-// activity+json as its equivalent) as JSON, so the C2S inbox read can serve
-// them back and a client (Shaer) can render the quote/reference. Mirrors
-// extractEmojiTags. Plain hyperlinks (text/html) and Mentions are dropped.
-export function extractObjectLinkTags(tag) {
-  const arr = Array.isArray(tag) ? tag : (tag ? [tag] : []);
-  const links = arr.filter((t) => {
-    if (!t || (Array.isArray(t.type) ? t.type[0] : t.type) !== 'Link') return false;
-    if (typeof t.href !== 'string' || !t.href) return false;
-    const mt = String(t.mediaType || '').toLowerCase();
-    return (mt.startsWith('application/ld+json') && mt.includes('activitystreams'))
-      || mt.startsWith('application/activity+json');
-  });
-  return links.length ? JSON.stringify(links) : null;
-}
-export function timelineObjectLinks(linkJson) {
-  try { const arr = linkJson ? JSON.parse(linkJson) : null; return (Array.isArray(arr) && arr.length) ? arr : undefined; }
-  catch { return undefined; }
-}
-
-// FEP-044f quote posts: a quote is usually NOT an FEP-e232 tag but an
-// object-level property. FEP-044f §"how to recognise" lists them all:
-// `quote` (the FEP property, a string or an embedded Link/object), and the
-// de-facto `quoteUrl` (as:), `quoteUri` (fedibird), `_misskey_quote` (misskey).
-// This returns the quoted object's URL from whichever is present.
-export function extractQuoteUrl(note) {
-  if (!note || typeof note !== 'object') return null;
-  const q = note.quote ?? note.quoteUrl ?? note.quoteUri ?? note['_misskey_quote'];
-  if (!q) return null;
-  if (typeof q === 'string') return q || null;
-  if (typeof q === 'object') return (typeof q.id === 'string' && q.id) || (typeof q.href === 'string' && q.href) || null;
-  return null;
-}
-
-// The note's object-link tags for storage: real FEP-e232 Link tags PLUS any
-// FEP-044f object-level quote, normalised to one FEP-e232-shaped Link (rel
-// _misskey_quote) so the client's single object-link path renders them all.
-// Deduped by href. Returns the JSON to store (or null if the note has neither).
-export function extractLinkJson(note) {
-  const links = [];
-  const fromTag = extractObjectLinkTags(note && note.tag);
-  if (fromTag) { try { links.push(...JSON.parse(fromTag)); } catch { /* ignore */ } }
-  const qUrl = extractQuoteUrl(note);
-  if (qUrl && !links.some((l) => l && l.href === qUrl)) {
-    links.push({ type: 'Link', mediaType: 'application/activity+json', href: qUrl,
-      rel: ['https://misskey-hub.net/ns#_misskey_quote'], name: qUrl });
-  }
-  return links.length ? JSON.stringify(links) : null;
-}
-
-// The URL of the quoted post, from either an object-level quote (FEP-044f) or a
-// quote-rel FEP-e232 Link tag. Used to resolve the embedded quote card.
-export function quoteHrefOf(note) {
-  const direct = extractQuoteUrl(note);
-  if (direct) return direct;
-  const arr = Array.isArray(note && note.tag) ? note.tag : (note && note.tag ? [note.tag] : []);
-  for (const t of arr) {
-    if (!t || (Array.isArray(t.type) ? t.type[0] : t.type) !== 'Link' || typeof t.href !== 'string') continue;
-    const rel = Array.isArray(t.rel) ? t.rel : (t.rel ? [t.rel] : []);
-    if (rel.some((r) => /quote/i.test(String(r)))) return t.href;
-  }
-  return null;
-}
-
-// Turn the stored quote snapshot back into the object the C2S inbox read serves
-// as `shaer:quote`, so the client can render the embedded quote card.
-export function timelineQuote(quoteJson) {
-  try { const q = quoteJson ? JSON.parse(quoteJson) : null; return (q && typeof q === 'object') ? q : undefined; }
-  catch { return undefined; }
-}
 
 // Store the author's display-name emoji map (from actorInfo().emojis) on a
 // timeline row, so the byline can render a ":shortcode:" name. No-op when the
@@ -4901,335 +3351,14 @@ function storeAuthorEmoji(id, slug, ai) {
 // A display-name emoji map (actorInfo().emojis) → JSON to store, or null.
 function emojiJsonOf(map) { return (map && Object.keys(map).length) ? JSON.stringify(map) : null; }
 
-// ── Cirkel = posts from the accounts you auto-boost ("feature an artist") ──
-let _abCount, _cirkelPosts, _cirkelMembers;
-export function autoBoostCount(slug) {
-  try { if (!_abCount) _abCount = db.prepare('SELECT COUNT(*) AS n FROM ap_following WHERE slug = ? AND auto_boost = 1'); return _abCount.get(slug).n; } catch { return 0; }
-}
-export function getCirkelPosts(slug, limit, offset) {
-  try {
-    // Cirkel = posts from featured (auto_boost) accounts + posts you boosted
-    // (t.boosted), mixed by date. One row per note in ap_timeline → no duplicates.
-    if (!_cirkelPosts) _cirkelPosts = db.prepare(`
-      SELECT t.id, t.author_uri, t.author_name, t.author_handle, t.author_icon, t.author_url,
-             t.content, t.url, t.published, t.media_json, t.nsfw, t.cw,
-             (rb.target_uri IS NOT NULL) AS boosted
-      FROM ap_timeline t
-      LEFT JOIN ap_following f ON f.slug = t.slug AND f.actor_uri = t.author_uri
-      -- Uit de tussentabel, niet uit t.boosted: die kolom is een afgeleide. De
-      -- UNIQUE(site_slug, target_uri, kind) garandeert hoogstens één match, dus
-      -- deze join kan geen rijen verdubbelen.
-      LEFT JOIN ap_my_reactions rb ON rb.site_slug = t.slug AND rb.target_uri = t.id AND rb.kind = 'boost'
-      WHERE t.slug = ? AND (f.auto_boost = 1 OR rb.target_uri IS NOT NULL)
-      ORDER BY COALESCE(t.published, t.created_at) DESC, t.rowid DESC
-      LIMIT ? OFFSET ?`);
-    return _cirkelPosts.all(slug, limit || 60, offset || 0);
-  } catch { return []; }
-}
-export function getCirkelMembers(slug) {
-  try { if (!_cirkelMembers) _cirkelMembers = db.prepare('SELECT name, url, icon FROM ap_following WHERE slug = ? AND auto_boost = 1 ORDER BY name'); return _cirkelMembers.all(slug); } catch { return []; }
-}
-// AFGELEIDE, GEEN BRON (shaer-9e9). De waarheid over "heb ik hierop gereageerd"
-// staat in ap_my_reactions; deze vlaggen worden daaruit bijgehouden door
-// setReaction en door niets anders. Roep ze niet los aan -- dan schrijf je de
-// helft, en dat is precies hoe shaer:liked maandenlang false bleef (04aca12).
-//
-// ap_timeline.boosted verdient zijn bestaan wel: hij staat in de WHERE van de
-// Cirkel-feed (getCirkelPosts) en in boostedCount, dus hij is een index en geen
-// kopie. ap_timeline.liked wordt nergens als verzameling bevraagd en kan weg
-// zodra fase 2 lang genoeg goed staat; hij is nu nog het vangnet waarmee
-// terugdraaien een code-revert blijft in plaats van dataherstel.
-let _markBoost, _unmarkBoost, _boostedCount;
-export function markBoosted(slug, noteId) {
-  try { if (!_markBoost) _markBoost = db.prepare('UPDATE ap_timeline SET boosted = 1 WHERE slug = ? AND id = ?'); _markBoost.run(slug, noteId); } catch { /* ignore */ }
-}
-export function unmarkBoosted(slug, noteId) {
-  try { if (!_unmarkBoost) _unmarkBoost = db.prepare('UPDATE ap_timeline SET boosted = 0 WHERE slug = ? AND id = ?'); _unmarkBoost.run(slug, noteId); } catch { /* ignore */ }
-}
-let _markLike, _unmarkLike;
-export function markLiked(slug, noteId) {
-  try { if (!_markLike) _markLike = db.prepare('UPDATE ap_timeline SET liked = 1 WHERE slug = ? AND id = ?'); _markLike.run(slug, noteId); } catch { /* ignore */ }
-}
-export function unmarkLiked(slug, noteId) {
-  try { if (!_unmarkLike) _unmarkLike = db.prepare('UPDATE ap_timeline SET liked = 0 WHERE slug = ? AND id = ?'); _unmarkLike.run(slug, noteId); } catch { /* ignore */ }
-}
-/**
- * Zet een reactie van JOU op een object. Dit hoort het enige schrijfpad te zijn
- * (shaer-9e9): de tussentabel ap_my_reactions is de waarheid, de vlaggen op
- * ap_timeline zijn de afgeleide. Zolang markLiked en broers los aanroepbaar
- * blijven kan een aanroeper ze vergeten, en dat is niet hypothetisch -- precies
- * dat leverde de shaer:liked-bug op (04aca12).
- *
- * `opts.note` is de opgeloste remote note bij een boost. Die is niet optioneel
- * uit netheid: een boost moet de post je tijdlijn IN trekken als je de auteur
- * niet volgt, anders heeft de vlag geen rij om op te landen en verschijnt de
- * boost nergens -- ook niet in de Cirkel.
- *
- * `opts.flagUri` bestaat omdat de twee bronnen vandaag verschillend gesleuteld
- * worden: de tussentabel op de URI die de client stuurde, de vlag op de
- * opgeloste object-URI. Meestal zijn die gelijk, maar niet gegarandeerd. Deze
- * naad houdt fase 1 gedragsbehoudend; het samentrekken van die twee sleutels is
- * werk voor fase 2, mét datamigratie.
- */
-// Reactie-migratie (shaer-9e9). Draait bij boot, EEN keer per bump, net als
-// selfHealTimeline. Bewust automatisch: klonkt-update tilt een hele vloot in een
-// stap naar nieuwe code, en een handmatig script per instance wordt vergeten --
-// terwijl het falen stil is (een reactie die niemand meer ziet geeft geen fout).
-// v2 haalt de derde bron erbij: ap_interactions.acted_* (shaer-ipb). Een bump
-// laat alle stappen opnieuw lopen, en dat mag -- ze zijn alle drie idempotent.
-const REACTIONS_MIGRATION_VERSION = 2;
 
-/**
- * Brengt alle reacties naar de tussentabel, onder de canonieke object-URI.
- *
- * Twee stappen, en ze zijn allebei nodig:
- *
- *  1. HERSLEUTELEN. De oude interact-route bewaarde de URI waarmee je binnenkwam
- *     en de bookmarklet geeft window.location.href door, dus de permalink. Sinds
- *     canonicalReactionUri wordt er op de object-URI gezocht, waardoor die rijen
- *     wees zouden zijn. De created_at reist mee: bij hersleutelen weten we
- *     wanneer je reageerde, bij aanvullen niet.
- *  2. AANVULLEN vanuit de afgeleide kolommen. Alles wat op oude code via de
- *     Krant is gegeven staat alleen daar; zonder deze stap toont het als
- *     niet-gereageerd en klikt een gebruiker opnieuw -- met een tweede Like de
- *     fediverse in als gevolg.
- *
- * Idempotent. Geeft terug wat er gebeurd is, zodat het script het kan tonen.
- */
-export function migrateReactions(opts = {}) {
-  const uit = { hersleuteld: 0, aangevuld: 0, reacties: 0, overgeslagen: false };
-  try {
-    if (!opts.force) {
-      const r = db.prepare('SELECT value FROM app_settings WHERE key = ?').get('reactions_migration_version');
-      const cur = r ? (parseInt(r.value, 10) || 0) : 0;
-      if (cur >= REACTIONS_MIGRATION_VERSION) { uit.overgeslagen = true; return uit; }
-    }
-  } catch { return uit; }   // geen app_settings → deze database is te oud om aan te raken
-
-  // Een rij die NIET op een tijdlijn-id staat maar wel op een tijdlijn-url.
-  const wees = `
-    FROM ap_my_reactions r JOIN ap_timeline t ON t.slug = r.site_slug AND t.url = r.target_uri
-     WHERE NOT EXISTS (SELECT 1 FROM ap_timeline t2 WHERE t2.slug = r.site_slug AND t2.id = r.target_uri)`;
-  const scheef = (kind, kolom) => `
-    FROM ap_timeline t
-     WHERE t.${kolom} = 1
-       AND NOT EXISTS (SELECT 1 FROM ap_my_reactions r
-                        WHERE r.site_slug = t.slug AND r.target_uri = t.id AND r.kind = '${kind}')`;
-  // 3. De derde bron: wat JIJ deed met een reactie onder je eigen post. De slug
-  //    hangt hier niet aan de rij maar aan de post; vandaar de twee joins. Een
-  //    rij zonder object_uri kan nooit een reactie dragen (fedi-react eist hem),
-  //    dus die uitsluiting verliest per constructie niets.
-  const acted = (kind, kolom) => `
-    FROM ap_interactions i
-     JOIN posts p ON p.id = i.post_id
-     JOIN sites s ON s.id = p.site_id
-     WHERE i.${kolom} = 1 AND IFNULL(i.object_uri, '') <> ''
-       AND NOT EXISTS (SELECT 1 FROM ap_my_reactions r
-                        WHERE r.site_slug = s.slug AND r.target_uri = i.object_uri AND r.kind = '${kind}')`;
-
-  if (opts.dryRun) {
-    const tel = (sql) => { try { return db.prepare(`SELECT COUNT(*) AS n ${sql}`).get().n; } catch { return 0; } };
-    uit.hersleuteld = tel(wees);
-    uit.aangevuld = tel(scheef('like', 'liked')) + tel(scheef('boost', 'boosted'));
-    uit.reacties = tel(acted('like', 'acted_like')) + tel(acted('boost', 'acted_boost'));
-    return uit;
-  }
-
-  try {
-    db.transaction(() => {
-      // 1. Hersleutelen: eerst de canonieke variant erbij, dan de permalink weg.
-      //    In die volgorde, zodat een onderbreking hooguit een dubbele rij
-      //    oplevert en nooit een verdwenen reactie.
-      uit.hersleuteld = db.prepare(`
-        INSERT OR IGNORE INTO ap_my_reactions (site_slug, target_uri, kind, created_at)
-        SELECT r.site_slug, t.id, r.kind, r.created_at ${wees}`).run().changes;
-      db.prepare(`DELETE FROM ap_my_reactions WHERE rowid IN (SELECT r.rowid ${wees})`).run();
-
-      // 2. Aanvullen vanuit de kolommen.
-      for (const [kind, kolom] of [['like', 'liked'], ['boost', 'boosted']]) {
-        uit.aangevuld += db.prepare(`
-          INSERT OR IGNORE INTO ap_my_reactions (site_slug, target_uri, kind)
-          SELECT t.slug, t.id, '${kind}' ${scheef(kind, kolom)}`).run().changes;
-      }
-
-      // 3. En vanuit acted_* op de reacties onder je eigen posts.
-      for (const [kind, kolom] of [['like', 'acted_like'], ['boost', 'acted_boost']]) {
-        uit.reacties += db.prepare(`
-          INSERT OR IGNORE INTO ap_my_reactions (site_slug, target_uri, kind)
-          SELECT s.slug, i.object_uri, '${kind}' ${acted(kind, kolom)}`).run().changes;
-      }
-    })();
-    if (uit.hersleuteld || uit.aangevuld || uit.reacties) {
-      console.log(`[AP] reaction migration v${REACTIONS_MIGRATION_VERSION}: ${uit.hersleuteld} re-keyed, ${uit.aangevuld} backfilled, ${uit.reacties} from comments`);
-    }
-    if (!opts.force) {
-      db.prepare('INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)')
-        .run('reactions_migration_version', String(REACTIONS_MIGRATION_VERSION));
-    }
-  } catch (e) {
-    // Niet fataal: de kolommen staan er nog, dus de oude waarheid is niet weg.
-    // Een volgende boot probeert het opnieuw, want de versie is niet gezet.
-    console.warn('[AP] reaction migration failed:', e.message);
-  }
-  return uit;
-}
-
-/**
- * Van wat de client stuurde naar de canonieke sleutel voor een reactie.
- *
- * Een post heeft twee URI's: zijn AP-object-id (.../ap/notes/<uuid>) en zijn
- * leesbare permalink (.../effortlesseffect). De Krant en het C2S-pad spreken de
- * eerste, de interact-pagina de tweede. Werden reacties onder allebei opgeslagen,
- * dan bestond dezelfde like twee keer -- en erger: een like uit de Krant was op
- * de interact-pagina onzichtbaar, want daar werd op de permalink gezocht.
- *
- * Dit was de naad die fase 1 bewust open liet ("samentrekken is werk voor fase
- * 2"). Robin liep er meteen tegenaan: een geboost en geliket bericht toonde geen
- * highlight. Vandaar hier, en niet later.
- *
- * De object-URI wint, want dat is waar ap_timeline op sleutelt en waar de
- * backfill op is gebaseerd. Kennen we de post niet, dan blijft de invoer staan:
- * een reactie op iets buiten je tijdlijn moet gewoon werken.
- */
-export function canonicalReactionUri(slug, uri) {
-  if (!slug || !uri) return uri;
-  try {
-    if (db.prepare('SELECT 1 FROM ap_timeline WHERE slug = ? AND id = ?').get(slug, uri)) return uri;
-    const row = db.prepare('SELECT id FROM ap_timeline WHERE slug = ? AND url = ? LIMIT 1').get(slug, uri);
-    return (row && row.id) || uri;
-  } catch { return uri; }
-}
-
-/**
- * Wat heb IK met dit object gedaan? Leest de tussentabel, de bron van waarheid
- * sinds shaer-9e9 fase 2. Vervangt getMyReactions en getTimelineReaction, die
- * dezelfde vraag beantwoordden uit twee verschillende bronnen.
- */
-export function getReaction(slug, uri) {
-  try {
-    const key = canonicalReactionUri(slug, uri);
-    const rows = (slug && key)
-      ? db.prepare('SELECT kind FROM ap_my_reactions WHERE site_slug = ? AND target_uri = ?').all(slug, key)
-      : [];
-    return { liked: rows.some((r) => r.kind === 'like'), boosted: rows.some((r) => r.kind === 'boost') };
-  } catch { return { liked: false, boosted: false }; }
-}
-
-/**
- * Dezelfde vraag voor een hele pagina in EEN query. De C2S-tijdlijn zet
- * shaer:liked op elke post; per rij vragen zou dat een N+1 maken, en dan had je
- * een consistentiebug geruild voor een traagheidsbug.
- */
-export function getReactionsFor(slug, uris) {
-  const out = new Map();
-  const list = [...new Set((uris || []).filter(Boolean))].slice(0, 500);
-  if (!slug || !list.length) return out;
-  try {
-    const rows = db.prepare(
-      `SELECT target_uri, kind FROM ap_my_reactions
-        WHERE site_slug = ? AND target_uri IN (${list.map(() => '?').join(',')})`,
-    ).all(slug, ...list);
-    for (const r of rows) {
-      const cur = out.get(r.target_uri) || { liked: false, boosted: false };
-      if (r.kind === 'like') cur.liked = true;
-      if (r.kind === 'boost') cur.boosted = true;
-      out.set(r.target_uri, cur);
-    }
-  } catch { /* leeg = niets gereageerd, en dat is een veilige uitkomst */ }
-  return out;
-}
-
-export function setReaction(slug, uri, kind, on, opts = {}) {
-  if (!slug || !uri || (kind !== 'like' && kind !== 'boost')) return;
-  // Ook hier, en niet alleen bij sendInteraction. Deze functie schrijft ALLEEN de
-  // lokale vlag; het versturen gebeurt elders. Zonder deze poort zou je op een
-  // verhuisd account een like zien staan die nooit de deur uit is gegaan, en dat
-  // is de halve toestand die erger is dan een duidelijke weigering.
-  try {
-    const s = db.prepare('SELECT moved_to FROM sites WHERE slug = ?').get(slug);
-    if (movedLock(s).locked) { console.warn('[AP] reactie geweigerd, account verhuisd:', slug, kind); return; }
-  } catch { /* geen sites-tabel = geen verhuizing */ }
-  // EEN sleutel voor beide bronnen. opts.flagUri is de opgeloste object-URI van
-  // de aanroeper (het C2S-pad kent die uit resolveRemoteNote en dat is
-  // betrouwbaarder dan onze cache); anders leiden we hem af. Vroeger kreeg de
-  // tussentabel de URI die de client stuurde en de vlag de opgeloste -- dat
-  // maakte dezelfde like onvindbaar vanaf de andere pagina.
-  const flagUri = opts.flagUri || canonicalReactionUri(slug, uri);
-  setMyReaction(slug, flagUri, kind, !!on);
-  if (kind === 'boost') {
-    if (!on) unmarkBoosted(slug, flagUri);
-    else if (opts.note) upsertBoostedNote(slug, opts.note);
-    else markBoosted(slug, flagUri);
-  } else if (on) markLiked(slug, flagUri);
-  else unmarkLiked(slug, flagUri);
-}
-
-export function getTimelineReaction(slug, noteId) {
-  try { const r = db.prepare('SELECT liked, boosted FROM ap_timeline WHERE slug = ? AND id = ?').get(slug, noteId); return { liked: !!(r && r.liked), boosted: !!(r && r.boosted) }; } catch { return { liked: false, boosted: false }; }
-}
-// Boost a REMOTE post that may not be in your timeline (you don't follow the author):
-// store it in ap_timeline (INSERT OR IGNORE → no dup for followed posts) so it shows in
-// the Cirkel with a Boost badge, then flag it boosted.
-export function upsertBoostedNote(slug, note) {
-  if (!slug || !note || !note.object_uri) return;
-  const id = note.object_uri;
-  // Prefer the full typed media (incl. video/mp4 — a Loops boost is video-only and
-  // rendered a bare text tile); fall back to the image-only list for older callers.
-  const media = (note.media && note.media !== '[]')
-    ? note.media
-    : JSON.stringify((note.images || []).map((u) => ({ url: u, type: 'image/jpeg' })));
-  try {
-    const r = tlStmts().ins.run(id, slug, note.actor_uri || '', note.actor_name || '', note.actor_handle || '',
-      note.actor_icon || '', note.actor_url || '', note.content || '', note.url || null,
-      new Date().toISOString(), media, note.sensitive ? 1 : 0, note.cw || null);
-    if (!r.changes) {
-      // Row already cached (INSERT OR IGNORE) → refresh it with the freshly
-      // resolved note. Without this a row cached without its cover (or with
-      // stale content) stayed stale forever — even boosting again didn't heal it.
-      // Keep the CACHED media when the resolve yielded none: an empty re-resolve
-      // used to clobber a good media_json (the followed copy had the video, the
-      // boost wiped it to []).
-      db.prepare(`UPDATE ap_timeline SET content = ?, media_json = CASE WHEN ? = '[]' THEN media_json ELSE ? END,
-                  nsfw = ?, cw = ?, url = COALESCE(?, url) WHERE slug = ? AND id = ?`)
-        .run(note.content || '', media, media, note.sensitive ? 1 : 0, note.cw || null, note.url || null, slug, id);
-    }
-  } catch { /* ignore */ }
-  markBoosted(slug, id);
-}
-export function boostedCount(slug) {
-  // Geboost EN in je tijdlijn, zoals voorheen: de tussentabel kan ook een boost
-  // bevatten van iets dat er (nog) niet in staat.
-  try {
-    if (!_boostedCount) _boostedCount = db.prepare(`SELECT COUNT(*) AS n FROM ap_my_reactions r
-      JOIN ap_timeline t ON t.slug = r.site_slug AND t.id = r.target_uri
-      WHERE r.site_slug = ? AND r.kind = 'boost'`);
-    return _boostedCount.get(slug).n;
-  } catch { return 0; }
-}
-
-// Resolve a Klonkt/AP actor URL from a site root: a Klonkt site's root 302s to
-// /ap/users/<slug> (content negotiation; Location may be relative). Used by
-// followActor for bare-domain follows.
-// NB: the old auto-migration of legacy Cirkels (circle_links -> AP follows) was
-// REMOVED on 2026-06-26 — it auto-sent Follows on boot, which violates "the code
-// never throws anything into the fediverse automatically" (would surprise-Follow
-// for some operators at scale). The dead circle_links table stays as harmless dead
-// data; an operator restores an old cirkel by re-following in /following (their click).
-async function resolveApActor(siteUrl) {
-  try {
-    const r = await fetch(siteUrl, { headers: { Accept: 'application/activity+json' }, redirect: 'manual' });
-    if (r.status >= 300 && r.status < 400) { const loc = r.headers.get('location'); if (loc) return new URL(loc, siteUrl).href; }
-    if (r.ok) return siteUrl;
-  } catch { /* unreachable */ }
-  return null;
-}
 
 // ── Self-heal: re-sync the fediverse cache (ap_timeline) after a DRASTIC update ──
 // Runs ONCE per SELFHEAL_VERSION bump — NOT on every boot. Re-fetches each cached
 // note and refreshes content + media (recovers covers/edits that were delivered
 // during a flux window, e.g. a fleet-wide update), and drops notes that are gone
 // (404/410). Bump SELFHEAL_VERSION only on a release that warrants a re-sync.
-const SELFHEAL_VERSION = 22; // v22: summary is pas een waarschuwing MET sensitive, en een artikel houdt zijn titel
+const SELFHEAL_VERSION = 23; // v23: een bandje blijft een bandje, ook in rijen van voor 5-12 (shaer-iwcx)
 async function fetchNoteAP(url) {
   try {
     const r = await fetch(url, { headers: { Accept: 'application/activity+json' } });
@@ -5238,9 +3367,10 @@ async function fetchNoteAP(url) {
   } catch { /* unreachable */ }
   return null;
 }
-function mediaFromNote(note) {
+function noteMedia(note) {
   const atts = (Array.isArray(note.attachment) ? note.attachment : []).map((a) => {
     const m = { url: safeUrl(a && a.url), type: (a && a.mediaType) || '' };
+    if (typeof a?.name === 'string') m.name = a.name.slice(0, 1500);
     // A federated video may carry its poster as an AS2 icon (shaer-zowq).
     const iconUrl = a && a.icon && safeUrl(typeof a.icon === 'string' ? a.icon : a.icon.url);
     if (iconUrl && /^video\//i.test(m.type)) m.poster = iconUrl;
@@ -5251,7 +3381,12 @@ function mediaFromNote(note) {
     const iu = safeUrl(typeof im === 'string' ? im : (im && im.url));
     if (iu) atts.push({ url: iu, type: (im && im.mediaType) || 'image/jpeg' });
   }
-  return JSON.stringify(atts);
+  atts.push(...mixtapesFromNote(note).map((mixtape) => ({ mixtape })));
+  return atts;
+}
+
+function mediaFromNote(note) {
+  return JSON.stringify(noteMedia(note));
 }
 
 // FEP-044f, emit side. The mirror of extractQuoteUrl (ingest): when one of our
@@ -5437,6 +3572,7 @@ export function previewObject(embedJson, { playback = false } = {}) {
 export function quoteObject(quoteJson) {
   const q = timelineQuote(quoteJson);
   if (!q) return undefined;
+  if (papActorSuspended(q.author?.url) || suspendedNoteUri(q.url)) return undefined;
   const note = { type: 'Note', id: q.url, url: q.url };
   if (q.content) note.content = q.content;
   if (q.published) note.published = q.published;
@@ -5543,66 +3679,16 @@ async function resolveCard(o) {
   return ej ? { column: 'embed_json', json: ej } : null;
 }
 
-// A generic SSRF-safe AP GET (collections / pages).
-/**
- * A signed GET as one of our local actors (friends-history, 30-7): the remote
- * server can then recognise the caller and serve what THAT caller may see,
- * exactly like the guardian's authorized fetch. The signature covers
- * (request-target) host date, the set verifyRequest checks.
- */
-/**
- * De handtekening-headers voor een GET als `slug`. Losgetrokken uit
- * signedGetJson omdat een verhuizing ook BYTES moet kunnen ophalen (FEP-1580:
- * gehoste audio zit achter dezelfde poort als de rest, en een ongetekende fetch
- * krijgt daar terecht een 403).
- */
-export function signedGetHeaders(slug, url, accept = 'application/activity+json') {
-  const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
-  if (!base || !slug) return null;
-  const me = actorId(base, slug);
-  const keys = getOrCreateKeys(slug);
-  const u = new URL(url);
-  const date = new Date().toUTCString();
-  const target = `${u.pathname}${u.search || ''}`;
-  const signingString = `(request-target): get ${target}\nhost: ${u.host}\ndate: ${date}`;
-  const signature = crypto.sign('sha256', Buffer.from(signingString), keys.private_pem).toString('base64');
-  return {
-    Accept: accept,
-    Date: date,
-    Signature: `keyId="${me}#main-key",algorithm="rsa-sha256",headers="(request-target) host date",signature="${signature}"`,
-  };
-}
-
-export async function signedGetJson(slug, url, onStatus) {
-  try {
-    const headers = signedGetHeaders(slug, url);
-    if (!headers) return apGetJson(url);
-    const r = await safeFetch(url, { headers });
-    // De status doorgeven aan wie erom vroeg: null alleen zegt "het lukte
-    // niet", en dat is te weinig om een WEIGERING van een STORING te
-    // onderscheiden. Wie geen callback meegeeft merkt hier niets van.
-    if (typeof onStatus === 'function') onStatus(r.status);
-    if (!r.ok) return null;
-    const len = Number(r.headers.get('content-length') || 0);
-    if (len > 3_000_000) return null;
-    return await r.json();
-  } catch { return null; }
-}
-
-async function apGetJson(url) {
-  try {
-    const r = await safeFetch(url, { headers: { Accept: 'application/activity+json' } });
-    if (!r.ok) return null;
-    const len = Number(r.headers.get('content-length') || 0);
-    if (len > 3_000_000) return null;
-    return await r.json();
-  } catch { return null; }
-}
 // AP-native catch-up: pull an actor's standard `outbox` collection and merge their recent
 // top-level posts into the timeline for `slug`. Push (Create delivery) cannot backfill
 // history-from-before-you-followed or a delivery that was missed while you were down;
 // reading the outbox is the spec-conform way to catch up. PULL ONLY — sends nothing.
-export async function backfillFromOutbox(slug, actorUri, limit = 20) {
+//
+// `since` (ms of een ISO-datum): alleen wat daarna gepubliceerd is. Voor het
+// inhalen na een afwezigheid (shaer-xzab.4): dan hoort niet de hele eerste
+// pagina erbij, alleen wat er sinds het wegvallen bij kwam. Een post zonder
+// datum telt dan niet mee -- van die weet je niet of hij gemist is.
+export async function backfillFromOutbox(slug, actorUri, limit = 20, { since = null } = {}) {
   try {
     if (!slug || !actorUri) return 0;
     const actor = await fetchActor(actorUri);
@@ -5626,12 +3712,16 @@ export async function backfillFromOutbox(slug, actorUri, limit = 20) {
       if (!o || !o.id) continue;
       if (o.type && o.type !== 'Note' && o.type !== 'Article' && o.type !== 'Question') continue; // skip boosts/other
       if (o.inReplyTo) continue;                                          // top-level only
+      if (since != null) {
+        const t = Date.parse(o.published || '');
+        if (!Number.isFinite(t) || t < new Date(since).getTime()) continue;
+      }
       const auth = actorUriOf(o.attributedTo);
       if (auth && auth !== actorUri) continue;                            // their OWN posts only
       const html = HtmlSanitizerService.sanitize(o.content || '');
       const poll = parsePoll(o); // a Question (poll) → carry its options/counts on backfill too
       try {
-        const r = tlStmts().ins.run(o.id, slug, actorUri, ai.name, ai.handle, ai.icon, ai.url, html, o.url || null, o.published || null, mediaFromNote(o), o.sensitive ? 1 : 0, contentWarning(o));
+        const r = tlStmts().ins.run(o.id, slug, actorUri, ai.name, ai.handle, ai.icon, ai.url, html, o.url || null, o.published || null, mediaFromNote(o), o.sensitive ? 1 : 0, contentWarning(o), noteVisibility(o));
         if (r && r.changes > 0) added++;
         // FEP-9098: keep custom-emoji tags from backfilled posts too.
         { const ej = extractEmojiTags(o.tag); if (ej) { try { db.prepare('UPDATE ap_timeline SET emoji_json = ? WHERE id = ? AND slug = ?').run(ej, o.id, slug); } catch { /* ignore */ } } }
@@ -5772,7 +3862,19 @@ export async function selfHealTimeline() {
       if (r.changes) console.log(`[AP] self-heal v21: ${r.changes} direct note(s) removed from the timeline`);
     } catch { /* table may predate the columns */ }
     let rows = [];
-    try { rows = db.prepare('SELECT id, slug, content, media_json, nsfw, cw, url, emoji_json, link_json, quote_json, author_uri, author_name, author_emoji_json, reblog_name, reblog_handle, reblog_emoji_json, embed_json FROM ap_timeline ORDER BY rowid DESC LIMIT 200').all(); } catch { /* no table */ }
+    // De nieuwste 200, plus (v23, shaer-iwcx) elke oudere rij met geluid maar
+    // zonder bandje. Sinds 7a291a3 bewaart de inname een Mixtape als geheel;
+    // wat daarvoor binnenkwam viel uiteen in losse nummers, en een bandje van
+    // augustus ligt ver buiten die 200 -- op koffieenraar.nl op plek 594. Een
+    // gewone post met geluid wordt hier ook opgehaald en blijft dan gewoon
+    // gelijk: zonder Mixtape bij de bron is er niets te herstellen. Met een dak,
+    // want elke rij is een verzoek naar een andere server.
+    try {
+      rows = db.prepare(`SELECT id, slug, content, media_json, nsfw, cw, url, emoji_json, link_json, quote_json, author_uri, author_name, author_emoji_json, reblog_name, reblog_handle, reblog_emoji_json, embed_json FROM ap_timeline
+        WHERE rowid IN (SELECT rowid FROM ap_timeline ORDER BY rowid DESC LIMIT 200)
+           OR rowid IN (SELECT rowid FROM ap_timeline WHERE media_json LIKE '%audio/%' AND media_json NOT LIKE '%"mixtape"%' ORDER BY rowid DESC LIMIT 500)
+        ORDER BY rowid DESC`).all();
+    } catch { /* no table */ }
     let healed = 0, failed = 0;
     for (const r of rows) {
       // Link previews first, and deliberately BEFORE the note re-fetch. A
@@ -5845,119 +3947,6 @@ export async function selfHealTimeline() {
 }
 
 // Follow a fediverse account by @handle (WebFinger → actor → signed Follow).
-export async function followActor(site, handle, autoBoost = false, { approved = false } = {}) {
-  const _mv = movedRefusal(site, 'follow'); if (_mv) return _mv;
-  const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
-  if (!base || !site || !site.slug) return { error: 'config' };
-  // DE POORT STAAT HIER, en niet alleen in de C2S-outbox (shaer-p729, Barts
-  // melding 8-8: de volgverzoeken van Esmee kwamen nooit bij haar guardians
-  // aan). Hij stond in `case 'Follow'` van de outbox -- dus alleen als je via
-  // Shaer volgt. Volgde het kind vanuit Klonkts eigen webinterface, dan werd er
-  // geen verzoek aangemaakt, ging er niets naar de guardians, en was er dus ook
-  // niets om te beantwoorden. Precies dezelfde deur-naast-de-poort als bij de
-  // antwoordpoort vanmiddag (shaer-r4c).
-  //
-  // Merk op wat het NIET was: niet dat een guardian elders het niet kon
-  // beantwoorden. Die weg werkt en levert een Offer af bij de externe guardian.
-  // Er kwam alleen nooit iets aan om af te leveren.
-  //
-  // `approved` is de enige doorlaat, voor performApprovedFollow: zonder dat zou
-  // een goedgekeurd verzoek opnieuw op de poort stuiten en voor eeuwig wachten.
-
-  // Accept any of: a profile/actor URL, an @user@host handle (WebFinger), or a
-  // bare site domain (site.com) — for a single-actor site (Klonkt etc.) the root
-  // resolves to its AP actor, so you can follow a site by just its domain.
-  const s = String(handle || '').trim();
-  let actorUrl;
-  if (/^https?:\/\//i.test(s)) actorUrl = safeUrl(s) || null;
-  else if (s.includes('@')) actorUrl = await webfingerResolve(s);
-  else if (/^[a-z0-9.-]+\.[a-z]{2,}/i.test(s)) actorUrl = await resolveApActor('https://' + s.replace(/^\/+|\/+$/g, ''));
-  else actorUrl = null;
-  if (!actorUrl) return { error: 'not_found' };
-  // NA het oplossen, want een kind volgt net zo goed met @naam@server of een
-  // kaal domein. Zou de poort alleen naar de ruwe invoer kijken, dan is elke
-  // handle een sluiproute -- en dat is precies de fout die we hier repareren,
-  // een maat kleiner.
-  if (!approved) {
-    const held = await gateOutgoingFollow(site, actorUrl);
-    if (held) return { held: true, id: held.id, status: held.status || 'pending' };
-  }
-  // SIGNED, as this actor: an authorized-fetch instance refuses an anonymous
-  // GET of the actor doc, which made following from a boost silently fail
-  // (Robins melding, 31-7). Signed, the other side sees who asks.
-  const actor = await signedGetJson(site.slug, actorUrl);
-  if (!actor || !actor.id || !actor.inbox) return { error: 'unreachable' };
-  const ai = actorInfo(actor, actor.id);
-  const me = actorId(base, site.slug);
-  const keys = getOrCreateKeys(site.slug);
-  const followId = `${me}#follow-${Date.now()}-${rid()}`;
-  fwStmts().ins.run(site.slug, actor.id, ai.handle, ai.name, ai.icon, ai.url, actor.inbox, followId, 'pending', autoBoost ? 1 : 0);
-  const follow = { '@context': AP_CONTEXT, id: followId, type: 'Follow', actor: me, object: actor.id };
-  // Deliver via the retry queue: a Follow that fails the first attempt (peer down,
-  // timeout, transient 5xx) is retried with backoff instead of staying stuck on
-  // 'pending' forever — the Accept can only come back once the Follow lands.
-  await deliverWithRetry(site.slug, actor.inbox, follow, `${me}#main-key`, keys.private_pem);
-  console.log('[AP] follow', site.slug, '→', actor.id);
-  // Follow + feature in one step → backfill their recent posts into the Cirkel right away.
-  if (autoBoost) backfillFromOutbox(site.slug, actor.id).catch(() => {});
-  // A ward's guardians are TOLD about a new follow (Robins verzoek, 31-7):
-  // a follow brings new content into the child's feed, and the village
-  // should know the door opened. A direct note per guardian, best-effort;
-  // FEP-633c 5.3 gates inbound follows, the outbound notice is Shaer policy
-  // for now (bead: spec-vraag).
-  try {
-    const guardians = Guardianship.listGuardians(site.slug);
-    if (guardians.length) {
-      const meRef = actorId(base, site.slug);
-      const esc = (t) => String(t).replace(/[<>&]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;' }[c]));
-      const label = esc(ai.name || ai.handle || actor.id);
-      for (const g of guardians) {
-        const note = {
-          id: `${meRef}/follow-notice/${Date.now().toString(36)}${rid()}`,
-          type: 'Note', attributedTo: meRef, to: [g.other_uri],
-          tag: [{ type: 'Mention', href: g.other_uri }],
-          content: `<p>👀 ${esc(site.title || site.slug)} is now following ${label}.</p>`,
-        };
-        deliverToActor(site, g.other_uri, { id: `${note.id}#create`, type: 'Create', actor: meRef, to: [g.other_uri], object: note })
-          .catch(() => { /* retried by the queue */ });
-      }
-      console.log('[AP] follow notice →', guardians.length, 'guardian(s) of', site.slug);
-    }
-  } catch { /* geen guardians is geen fout */ }
-  return { ok: true, name: ai.name, handle: ai.handle, actor: actor.id };
-}
-
-// Resolve a profile URL or @handle to a followable remote actor (for the
-// authorize_interaction "Follow" flow). Returns display fields + inbox, or null
-// when it isn't a reachable actor (e.g. the input was a post, not a profile).
-export async function resolveRemoteActor(input) {
-  const s = String(input || '').trim();
-  const actorUrl = /^https?:\/\//i.test(s) ? (safeUrl(s) || null) : await webfingerResolve(s);
-  if (!actorUrl) return null;
-  const actor = await fetchActor(actorUrl).catch(() => null);
-  if (!actor || !actor.id || !actor.inbox) return null;
-  const ai = actorInfo(actor, actor.id);
-  return { actor_uri: actor.id, actor_name: ai.name, actor_handle: ai.handle, actor_url: ai.url, actor_icon: ai.icon, inbox: actor.inbox };
-}
-
-export async function unfollowActor(site, actorUri) {
-  const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
-  const me = actorId(base, site.slug);
-  const keys = getOrCreateKeys(site.slug);
-  const row = fwStmts().one.get(site.slug, actorUri);
-  // Undo(Follow) MUST reference the original Follow's real id so the remote can correlate it
-  // and drop the follow. The old `${me}#follow` fallback never matched anything → the unfollow
-  // silently failed on the remote. With no stored follow id (legacy row), skip the network Undo
-  // rather than send an unmatchable one. Deliver durably via the retry queue.
-  if (row && row.inbox && row.follow_id) {
-    const undo = { '@context': AP_CONTEXT, id: `${me}/undo/${Date.now()}-${rid()}`, type: 'Undo', actor: me, object: { id: row.follow_id, type: 'Follow', actor: me, object: actorUri } };
-    deliverWithRetry(site.slug, row.inbox, undo, `${me}#main-key`, keys.private_pem);
-  } else if (row && row.inbox) {
-    console.warn('[AP] unfollow', site.slug, '→', actorUri, '— no stored follow id; removed locally only (legacy follow, remote may keep it)');
-  }
-  fwStmts().del.run(site.slug, actorUri);
-  return { ok: true };
-}
 
 /**
  * FEP-7628 (DRAFT status — the shape is Mastodon's since 2019, but the FEP can
@@ -6319,6 +4308,35 @@ export async function rejectGatedFollow(pending) {
   return { ok: true };
 }
 
+export function listOwnerFollowRequests(slug) {
+  if (Guardianship.listGuardians(slug).length) return [];
+  return Guardianship.follows.listForWard(slug).filter((request) => request.quorum === 'owner' && !papActorSuspended(request.follower_uri));
+}
+
+const claimOwnerFollowRequest = db.transaction((site, id, decision) => {
+  if (Guardianship.listGuardians(site.slug).length) return { status: 403, error: 'guardian_approval_required' };
+  const request = Guardianship.follows.getPending(id);
+  if (request?.ward_slug !== site.slug || request.quorum !== 'owner' || request.status !== 'pending' || papActorSuspended(request.follower_uri)) {
+    return { status: 404, error: 'follow_request_not_found' };
+  }
+  const owner = actorId((process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, ''), site.slug);
+  const { outcome } = Guardianship.follows.decide(id, owner, decision, [owner]);
+  return { request, outcome };
+});
+
+export async function decideOwnerFollowRequest(site, id, decision) {
+  if (typeof id !== 'string' || !id || !['approve', 'reject'].includes(decision)) {
+    return { status: 400, error: 'invalid_follow_decision' };
+  }
+  // Web en C2S claimen dezelfde aanvraag voordat federatie iets kan onderbreken.
+  const result = claimOwnerFollowRequest.immediate(site, id, decision);
+  if (result.error) return result;
+  if (result.outcome === 'approved') await acceptGatedFollow(result.request);
+  if (result.outcome === 'rejected') await rejectGatedFollow(result.request);
+  Guardianship.follows.remove(id);
+  return { status: 202 };
+}
+
 // ── Cross-instance follow-approval (FEP-633c §5.3, modelled on the guardian
 //    offer). Inbound: an Offer(Follow) forwarded by a ward to a guardian (leg
 //    2), or a guardian's Accept/Reject coming back to the ward (leg 4). ──────
@@ -6464,26 +4482,36 @@ export async function sendInteraction(site, kind, targetNoteId, authorUri) {
 }
 
 // Notifications inbox: new followers + replies/likes/boosts on this site's posts.
-export function getNotifications(slug, limit) {
+export function getNotifications(slug, limit, { unreadOnly = false } = {}) {
   // Per-source cap scales with the requested limit so Messages can page deep
   // (Load more). Bounded so a huge offset can't ask for unbounded rows.
-  const L = Math.min(1000, Math.max(80, limit || 60));
+  const markers = messageThreadReadMarkers(slug);
+  const seen = unreadOnly ? notificationsSeenAt(slug) : 0;
+  // Lees achter de nieuwste berichten door wanneer ze al per gesprek gelezen zijn.
+  const L = unreadOnly && markers.size ? 1000 : Math.min(1000, Math.max(80, limit || 60));
   const out = [];
+  function add(item) {
+    if (messageReadInThread(item, markers)) item.readInThread = true;
+    if (!unreadOnly || !item.readInThread && _msgTs(item) > seen) out.push(item);
+  }
   try {
     for (const f of db.prepare('SELECT actor_uri, created_at FROM ap_followers WHERE slug = ? ORDER BY created_at DESC LIMIT ?').all(slug, L)) {
-      out.push({ type: 'follow', handle: deriveHandle(f.actor_uri), url: f.actor_uri, created_at: f.created_at });
+      add({ type: 'follow', handle: deriveHandle(f.actor_uri), url: f.actor_uri, created_at: f.created_at });
     }
   } catch { /* ignore */ }
   try {
+    // Een lokaal bezorgd eigen antwoord kan ook als interactie terugkomen.
+    // Het staat al als verzonden bericht in de outbox.
+    const self = actorId((process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, ''), slug);
     const rows = db.prepare(`
-      SELECT i.id AS interaction_id, i.kind, i.actor_uri, i.actor_name, i.actor_handle, i.actor_url, i.actor_icon, i.content, i.created_at, i.published, i.visibility,
-             i.emoji_json, i.actor_emoji_json, i.media_json, i.quote_json, i.embed_json,
-             p.slug AS post_slug, p.title AS post_title
+      SELECT i.id AS interaction_id, i.kind, i.actor_uri, i.actor_handle, i.created_at, p.slug AS post_slug
+             ${unreadOnly ? '' : ', i.actor_name, i.actor_url, i.actor_icon, i.content, i.published, i.visibility, i.emoji_json, i.actor_emoji_json, i.media_json, i.quote_json, i.embed_json, p.title AS post_title'}
       FROM ap_interactions i LEFT JOIN posts p ON p.id = i.post_id
       WHERE p.site_id = (SELECT id FROM sites WHERE slug = ?)
-      ORDER BY i.created_at DESC LIMIT ?
-    `).all(slug, L);
-    for (const r of rows) out.push({
+        AND (i.kind <> 'reply' OR i.actor_uri <> ?)
+      ORDER BY i.created_at DESC, i.id DESC LIMIT ?
+    `).all(slug, self, L);
+    for (const r of rows) add({
       type: r.kind, name: r.actor_name, handle: r.actor_handle, url: r.actor_url, icon: r.actor_icon,
       // Waar een antwoord uit de draad heen moet: het id is de parent voor
       // deliverReply, de uri het adres voor een direct bericht.
@@ -6500,7 +4528,8 @@ export function getNotifications(slug, limit) {
     });
   } catch { /* ignore */ }
   try {
-    for (const r of db.prepare('SELECT actor_uri, actor_name, actor_handle, actor_icon, content, objects, created_at FROM ap_reports WHERE slug = ? ORDER BY created_at DESC LIMIT ?').all(slug, L)) {
+    for (const r of db.prepare(`SELECT created_at ${unreadOnly ? '' : ', actor_uri, actor_name, actor_handle, actor_icon, content, objects'}
+      FROM ap_reports WHERE slug = ? ORDER BY created_at DESC LIMIT ?`).all(slug, L)) {
       // The reported objects: our own notes resolve to post links so the owner
       // sees WHICH post the report is about; other URIs (e.g. the actor itself)
       // are skipped — the report row already names the account.
@@ -6513,14 +4542,14 @@ export function getNotifications(slug, limit) {
           if (p) about.push({ slug: p.slug, title: p.title || p.slug });
         }
       } catch { /* malformed objects json → no links */ }
-      out.push({ type: 'report', name: r.actor_name, handle: r.actor_handle, url: r.actor_uri, icon: r.actor_icon, content: r.content, objects: about, created_at: r.created_at });
+      add({ type: 'report', name: r.actor_name, handle: r.actor_handle, url: r.actor_uri, icon: r.actor_icon, content: r.content, objects: about, created_at: r.created_at });
     }
   } catch { /* ignore */ }
   try {
-    for (const r of db.prepare(`SELECT object_uri, note_url, actor_uri, actor_name, actor_handle, actor_icon, actor_url, content, wave, help_request, created_at, published,
-                                       emoji_json, actor_emoji_json, media_json, quote_json, embed_json
-                                FROM ap_mentions WHERE slug = ? ORDER BY created_at DESC LIMIT ?`).all(slug, L)) {
-      out.push({ type: 'mention', name: r.actor_name, handle: r.actor_handle, url: r.actor_url || r.actor_uri, icon: r.actor_icon, content: stripLeadingMentions(r.content), note_url: r.note_url || r.object_uri, wave: r.wave ? 1 : 0, help_request: r.help_request ? 1 : 0, actorUri: r.actor_uri, created_at: r.created_at, published: r.published,
+    for (const r of db.prepare(`SELECT id, actor_uri, actor_handle, created_at
+      ${unreadOnly ? '' : ', visibility, object_uri, note_url, actor_name, actor_icon, actor_url, content, wave, help_request, published, emoji_json, actor_emoji_json, media_json, quote_json, embed_json'}
+      FROM ap_mentions WHERE slug = ? ORDER BY created_at DESC, id DESC LIMIT ?`).all(slug, L)) {
+      add({ type: 'mention', mentionId: r.id, name: r.actor_name, handle: r.actor_handle, url: r.actor_url || r.actor_uri, icon: r.actor_icon, content: stripLeadingMentions(r.content), note_url: r.note_url || r.object_uri, objectUri: r.object_uri, visibility: r.visibility || 'public', wave: r.wave ? 1 : 0, help_request: r.help_request ? 1 : 0, actorUri: r.actor_uri, created_at: r.created_at, published: r.published,
         // Same trimmings a Krant row has, so Berichten renders the post identically.
         emoji_json: r.emoji_json, actor_emoji_json: r.actor_emoji_json, media_json: r.media_json, quote_json: r.quote_json, embed_json: r.embed_json });
     }
@@ -6540,7 +4569,7 @@ export function getNotifications(slug, limit) {
         const view = ownPollView(p);
         if (!view) continue;
         let endTime = null; try { endTime = JSON.parse(p.poll_json).endTime; } catch { /* keep null */ }
-        out.push({ type: 'poll_done', post_slug: p.slug, post_title: p.title, poll: view, created_at: endTime || null });
+        add({ type: 'poll_done', post_slug: p.slug, post_title: p.title, poll: view, created_at: endTime || null });
       }
     }
   } catch { /* ignore */ }
@@ -6552,79 +4581,55 @@ export function getNotifications(slug, limit) {
 }
 function _msgTs(x) { const t = Date.parse((x && x.created_at) || ''); return Number.isFinite(t) ? t : 0; }
 
+const bellText = (html) => String(html || '')
+  .replace(/<[^>]*>/g, ' ')
+  .replace(/&nbsp;|&#160;/gi, ' ')
+  .replace(/&amp;/g, '&')
+  .replace(/&lt;/g, '<')
+  .replace(/&gt;/g, '>')
+  .replace(/\s+/g, ' ')
+  .trim()
+  .slice(0, 96);
+
+export function getBellNotifications(slug, limit = 8) {
+  if (!slug) return [];
+  const seen = notificationsSeenAt(slug);
+  const rows = getNotifications(slug, Math.max(24, limit * 3));
+  const items = rows
+    .filter((item) => !item.wave && !item.help_request)
+    .map((item) => {
+      const isDirect = item.visibility === 'direct';
+      const isUnread = !item.readInThread && _msgTs(item) > seen;
+      const key = (isDirect || item.type === 'reply' || item.type === 'mention') ? threadKey(item) : '';
+      return {
+        type: item.type,
+        isDirect,
+        isUnread,
+        actor: item.name || item.handle || '',
+        handle: item.handle || '',
+        preview: bellText(item.content),
+        postSlug: item.post_slug || '',
+        postTitle: item.post_title || '',
+        threadKey: key || '',
+        created_at: item.created_at || '',
+        ts: _msgTs(item),
+      };
+    });
+  items.sort((a, b) => {
+    const pa = a.isUnread && a.isDirect ? 2 : (a.isUnread ? 1 : 0);
+    const pb = b.isUnread && b.isDirect ? 2 : (b.isUnread ? 1 : 0);
+    if (pb !== pa) return pb - pa;
+    return b.ts - a.ts;
+  });
+  return items.slice(0, limit);
+}
+
 // ── Blocking / defederation ───────────────────────────────────────
 // Extracted to BlocklistService (shared: Klonkt's Block tab + Shaer's "in
 // Orbit"). Thin delegations keep every existing caller working.
 export function listBlocks(slug) { return Blocklist.listBlocks(slug); }
 
 // True if an actor (or its whole domain) is blocked anywhere on this instance.
-// Vote on a remote fediverse poll (a cached Question). A ballot = a Create(Note) carrying only a
-// `name` (the chosen option) + inReplyTo the Question, addressed to the poll's author — the
-// Mastodon-standard vote. Records our choice locally + optimistically bumps the counts; the
-// author's Update(Question) refreshes the authoritative totals when it arrives.
-export async function voteOnPoll(site, questionId, choices) {
-  const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
-  if (!base || !site || !site.slug || !questionId) return { error: 'config' };
-  let row; try { row = db.prepare('SELECT author_uri, poll_json FROM ap_timeline WHERE id = ? AND slug = ? LIMIT 1').get(questionId, site.slug); } catch { /* ignore */ }
-  if (!row || !row.poll_json) return { error: 'not_found' };
-  let poll; try { poll = JSON.parse(row.poll_json); } catch { return { error: 'not_found' }; }
-  if (poll.closed) return { error: 'closed' };
-  if (poll.voted) return { error: 'already' };
-  const valid = new Set(poll.options.map((o) => o.name));
-  const picks = (Array.isArray(choices) ? choices : [choices]).map(String).filter((c) => valid.has(c));
-  if (!picks.length) return { error: 'invalid' };
-  const chosen = poll.multiple ? [...new Set(picks)] : [picks[0]];
-  const me = actorId(base, site.slug);
-  const keys = getOrCreateKeys(site.slug);
-  const authorUri = row.author_uri || null;
-  const author = authorUri ? await fetchActor(authorUri).catch(() => null) : null;
-  const inbox = author && (author.inbox || (author.endpoints && author.endpoints.sharedInbox));
-  if (!inbox) return { error: 'unreachable' };
-  for (const name of chosen) {
-    const nid = `${me}/votes/${Date.now()}-${rid()}`;
-    const note = { id: nid, type: 'Note', attributedTo: me, to: authorUri ? [authorUri] : [], name, inReplyTo: questionId, published: new Date().toISOString() };
-    const create = { '@context': AP_CONTEXT, id: `${nid}/activity`, type: 'Create', actor: me, to: note.to, object: note };
-    deliverWithRetry(site.slug, inbox, create, `${me}#main-key`, keys.private_pem);
-  }
-  // Local optimistic update (authoritative counts arrive via the author's Update(Question)).
-  poll.voted = poll.multiple ? chosen : chosen[0];
-  for (const o of poll.options) if (chosen.includes(o.name)) o.count = (o.count || 0) + 1;
-  if (poll.voters != null) poll.voters += 1;
-  try { db.prepare('UPDATE ap_timeline SET poll_json = ? WHERE id = ? AND slug = ?').run(JSON.stringify(poll), questionId, site.slug); } catch { /* ignore */ }
-  return { ok: true };
-}
-
-// Vote on ANY fediverse poll by URL (the interact page) — no timeline cache needed. Fetches
-// the Question fresh, validates the choice(s), and casts the Mastodon-standard ballot (a
-// Create(Note) with `name` + inReplyTo) straight to the poll's author. Used for polls you find
-// by URL, not just ones from accounts you follow (which go through voteOnPoll via /news).
-export async function voteOnRemotePoll(site, questionUrl, choices) {
-  const _mv = movedRefusal(site, 'poll-vote'); if (_mv) return _mv;
-  const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
-  if (!base || !site || !site.slug || !/^https?:\/\//i.test(String(questionUrl || ''))) return { error: 'config' };
-  const q = await fetchActor(questionUrl).catch(() => null); // AP GET (SSRF-guarded)
-  if (!q || q.type !== 'Question' || !q.id) return { error: 'not_found' };
-  const poll = parsePoll(q);
-  if (!poll) return { error: 'not_found' };
-  if (poll.closed) return { error: 'closed' };
-  const valid = new Set(poll.options.map((o) => o.name));
-  const picks = (Array.isArray(choices) ? choices : [choices]).map(String).filter((c) => valid.has(c));
-  if (!picks.length) return { error: 'invalid' };
-  const chosen = poll.multiple ? [...new Set(picks)] : [picks[0]];
-  const authorUri = actorUriOf(q.attributedTo);
-  const author = authorUri ? await fetchActor(authorUri).catch(() => null) : null;
-  const inbox = author && (author.inbox || (author.endpoints && author.endpoints.sharedInbox));
-  if (!inbox) return { error: 'unreachable' };
-  const me = actorId(base, site.slug);
-  const keys = getOrCreateKeys(site.slug);
-  for (const name of chosen) {
-    const nid = `${me}/votes/${Date.now()}-${rid()}`;
-    const note = { id: nid, type: 'Note', attributedTo: me, to: [authorUri], name, inReplyTo: q.id, published: new Date().toISOString() };
-    const create = { '@context': AP_CONTEXT, id: `${nid}/activity`, type: 'Create', actor: me, to: note.to, object: note };
-    deliverWithRetry(site.slug, inbox, create, `${me}#main-key`, keys.private_pem);
-  }
-  return { ok: true };
-}
 
 // Report a remote post or account to its home instance (moderation). Sends the Mastodon-standard
 // AS2 `Flag`: object = [reported account, reported status?], content = the reason, delivered to the
@@ -6641,9 +4646,14 @@ export async function sendReport(site, { objectUri, actorUri, reason }) {
     else if (!targetActor) return { error: 'not_found' };
   }
   if (!targetActor || !/^https?:\/\//i.test(targetActor)) return { error: 'not_found' };
+  const { error } = await federateReport(site, base, targetActor, noteUri, reason);
+  return error ? { error } : { ok: true };
+}
+
+async function federateReport(site, base, targetActor, noteUri, reason) {
   const actor = await fetchActor(targetActor).catch(() => null);
   const inbox = actor && (actor.inbox || (actor.endpoints && actor.endpoints.sharedInbox)); // personal inbox → their moderators
-  if (!inbox) return { error: 'unreachable' };
+  if (!inbox) return { status: 502, error: 'unreachable' };
   const me = actorId(base, site.slug);
   const keys = getOrCreateKeys(site.slug);
   const object = [targetActor];
@@ -6657,17 +4667,69 @@ export async function sendReport(site, { objectUri, actorUri, reason }) {
     object, // [account, status?] — Mastodon's Flag shape
     to: [targetActor],
   };
-  deliverWithRetry(site.slug, inbox, flag, `${me}#main-key`, keys.private_pem);
-  return { ok: true };
+  const result = await deliverNowOrQueue(site.slug, inbox, flag, `${me}#main-key`, keys.private_pem);
+  if (result === 'cancelled') return { status: 403, error: 'account_suspended' };
+  return { status: 202, id: flag.id };
+}
+
+async function reportPost(site, uri, content) {
+  const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
+  const reporter = actorId(base, site.slug);
+  const reason = (content || '').slice(0, 16000);
+  const notFound = { status: 404, error: 'report_post_not_found' };
+  const ownPost = { status: 403, error: 'cannot_report_own_post' };
+  if (!asciiOrigin(uri)) return { status: 400, error: 'invalid_report' };
+
+  // Lokale posts komen meteen in dezelfde wachtrij als een gefedereerde Flag.
+  // Gebruik de auteur uit het bericht zelf en controleer eerst de leesrechten.
+  if (isOwnUrl(uri)) {
+    const id = canonicalLocalNoteId(base, uri);
+    if (!id) return notFound;
+    const post = db.prepare("SELECT * FROM posts WHERE id = ? AND status = 'published'").get(id);
+    if (!post) return notFound;
+    if (post.site_id === site.id) return ownPost;
+    const author = db.prepare('SELECT * FROM sites WHERE id = ?').get(post.site_id);
+    if (!author || papSiteSuspended(author.slug) || noteAudience(post) === 'direct'
+      || !mayReadNote(author, post, reporter)) return notFound;
+    storeModerationReport(author.slug, reporter, { preferredUsername: site.slug, name: site.title }, reason,
+      [actorId(base, author.slug), noteId(base, id)]);
+    return { status: 202 };
+  }
+
+  // Vraag een externe post op met de rechten van de melder, ook bij vriendenposts.
+  const note = await signedGetJson(site.slug, uri);
+  const noteUri = safeUrl(note?.id);
+  const author = safeUrl(actorUriOf(note?.attributedTo));
+  if (!asciiOrigin(noteUri) || isOwnUrl(noteUri) || !asciiOrigin(author)
+    || noteVisibility(note) === 'direct') return notFound;
+  if (isOwnUrl(author)) return author === reporter ? ownPost : notFound;
+  return federateReport(site, base, author, noteUri, escHtml(plainModerationReason(reason)));
 }
 
 export function isBlockedAny(actorUri) { return Blocklist.isBlockedAny(actorUri); }
 
 // Block an actor (@handle or actor URL) or a whole domain; purges their content.
 // The handle resolver is ours; the storage/purge lives in BlocklistService.
-export async function blockTarget(site, input) { return Blocklist.blockTarget(site, input, webfingerResolve); }
+//
+// De BEZORGING hoort ook hier: BlocklistService kent de database, niet het
+// afleveren. Een Block gaat naar de inbox van wie je blokkeert, een
+// Undo(Block) bij het opheffen -- zonder retry-wachtrij, want een blokkade
+// wacht niet op een server die even plat ligt (en bij opheffen komt de ander
+// vanzelf weer langs).
+async function bezorgBlokkade(site, target, undo) {
+  const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
+  const me = actorId(base, site.slug);
+  const blok = { id: `${me}#block-${Date.now()}-${rid()}`, type: 'Block', actor: me, object: target, to: [target] };
+  const activiteit = undo
+    ? { '@context': AP_CONTEXT, id: `${me}#unblock-${Date.now()}-${rid()}`, type: 'Undo', actor: me, object: blok, to: [target] }
+    : { '@context': AP_CONTEXT, ...blok };
+  const r = await deliverToActor(site, target, activiteit);
+  console.log('[AP]', undo ? 'Undo(Block)' : 'Block', site.slug, '→', target, r && r.delivered ? 'bezorgd' : 'niet bezorgd');
+}
 
-export function unblock(site, target) { return Blocklist.unblock(site, target); }
+export async function blockTarget(site, input) { return Blocklist.blockTarget(site, input, webfingerResolve, bezorgBlokkade); }
+
+export function unblock(site, target) { return Blocklist.unblock(site, target, bezorgBlokkade); }
 
 // ── Guardianship module wiring (src/services/guardianship/) ────────
 // The module owns FEP-633c (context, relations, handshake, queues, the
@@ -6710,18 +4772,16 @@ export async function deliverToActor(site, actorUri, activity) {
     console.warn('[AP] guardianship: could not resolve an inbox for', actorUri, '(offer recorded, not sent)');
     return { delivered: false, inbox: null };
   }
-  try {
-    const st = await deliver(inbox, payload, `${me}#main-key`, keys.private_pem);
-    if (st >= 200 && st < 300) { console.log('[AP] guardianship', activity.type, 'delivered →', inbox, st); return { delivered: true, inbox }; }
-    console.warn('[AP] guardianship', activity.type, 'got', st, 'from', inbox, '→ queued for retry');
-  } catch (e) { console.warn('[AP] guardianship', activity.type, 'to', inbox, 'failed:', e.message, '→ queued for retry'); }
-  enqueueDelivery(site.slug, inbox, payload);
+  // Langs de volgorde per inbox (shaer-xzab.3), zoals elke bezorging.
+  const hoe = await deliverNowOrQueue(site.slug, inbox, payload, `${me}#main-key`, keys.private_pem);
+  if (hoe === 'sent') console.log('[AP] guardianship', activity.type, 'delivered →', inbox);
+  else console.warn('[AP] guardianship', activity.type, 'to', inbox, '→ queued for retry');
   return { delivered: true, inbox };   // queued: the retry worker gets it there
 }
 Guardianship.wireDelivery({
   actorId, fetchActor, localActor, deliverTo: deliverToActor, deriveHandle, escHtml, linkUrls, linkHashtags,
   getOutboxRow: (id) => iStmts().getO.get(id),
-  buildReplyNote, AP_CONTEXT, getOrCreateKeys, deliver, enqueueDelivery,
+  buildReplyNote, AP_CONTEXT, getOrCreateKeys, deliverNowOrQueue,
   // Rijke directe berichten: dezelfde sanitizer als deliverReply gebruikt, zodat
   // een antwoord uit Berichten door precies één poort gaat.
   sanitizeHtml: (h) => HtmlSanitizerService.sanitize(h),
@@ -6735,7 +4795,7 @@ Guardianship.wireDelivery({
  */
 function localActor(actorUri) {
   const slug = localSlugOf(actorUri);
-  if (!slug) return null;
+  if (!slug || papSiteSuspended(slug)) return null;
   const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
   const site = db.prepare('SELECT * FROM sites WHERE slug = ?').get(slug);
   if (!site) return null;
@@ -6744,6 +4804,34 @@ function localActor(actorUri) {
   const p = db.prepare('SELECT slug FROM sites WHERE is_primary = 1').get();
   try { return { ...buildActor(base, { ...site, primary_slug: p && p.slug }), local: true }; } catch { return null; }
 }
+
+// PAP bedient meerdere actors op één origin. Een lokale inbox gebruikt
+// dezelfde intake als federatieverkeer, met de eigen Actor als ondertekenaar.
+function papLocalActor(uri) {
+  const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
+  const prefix = `${base}/ap/users/`;
+  if (!base || typeof uri !== 'string' || !uri.startsWith(prefix)) return null;
+  const slug = uri.slice(prefix.length);
+  if (!/^[a-z0-9_-]+$/i.test(slug)) return null;
+  return localActor(uri);
+}
+
+function deliverPapLocal(inbox, body, keyId) {
+  const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
+  const shared = inbox === `${base}/ap/inbox`;
+  const targetUri = !shared && typeof inbox === 'string' && inbox.endsWith('/inbox') ? inbox.slice(0, -'/inbox'.length) : null;
+  if (papActorSuspended(targetUri)) return 404;
+  const target = targetUri ? papLocalActor(targetUri) : null;
+  if (!shared && !target) return null;
+  const sender = typeof keyId === 'string' ? papLocalActor(keyId.split('#')[0]) : null;
+  if (!sender || sender.publicKey.id !== keyId) return 401;
+  const origin = new URL(base);
+  return handleInbox({
+    body, headers: {}, ip: 'loopback', protocol: origin.protocol.slice(0, -1), get: () => origin.host,
+  }, target?.preferredUsername || null, sender);
+}
+
+if (papEnabled()) wireLocalTransport(papLocalActor, deliverPapLocal);
 // Which local site (if any) hosts this actor URI — used by the handshake to
 // apply the local side of a commit and to derive a ward's existing guardians.
 export function localSlugOf(actorUri) {
@@ -6901,8 +4989,46 @@ Guardianship.wireAvailability({
   },
 });
 
+// De C2S-inname zijn werktuigen geven (stap 4, shaer-drc). Onderaan, zodat
+// elke const hierboven al bestaat; een verzoek kan pas na deze evaluatie
+// binnenkomen, dus de koppeling is altijd eerder dan de eerste aanroep.
+wireC2S({
+  proposeGate, deriveHandle, resolveRemoteNote, deliverReply, markRead,
+  postIdFromNoteUrl, sendInteraction, setReaction, gateOutgoingFollow,
+  followActor, unfollowActor, blockTarget, unblock, deliverDelete,
+  deliverOutboxDelete, bakePostContent, bakePostContentWithMentions,
+  deliverCreate, decideOwnerFollowRequest, retractFollowRequest, reportPost,
+  deliverUpdate, deliverOutboxUpdate,
+});
+// En de tijdlijn-leeskant zijn ene werktuig (stap 5): liked/boosted komen
+// sinds stap 6 uit ap-reactions, maar de koppeling blijft HIER lopen -- twee
+// zustermodules die elkaar importeren zou een kring zijn.
+wireTimeline({ getReactionsFor });
+// Het reactiecluster zijn ene werktuig (stap 6): de verhuisgrendel (FEP-7628).
+wireReactions({ movedLock });
+// De volgwinkel zijn zes werktuigen (stap 7): de verhuisweigering, de
+// §5.3-poortwachter, de actorlezer, de id-staart en de twee bezorgers.
+wireFollowing({ movedRefusal, gateOutgoingFollow, actorInfo, rid, backfillFromOutbox, deliverToActor });
+// De peilingen hun vier werktuigen (stap 8): de Update-bezorging voor de
+// telling, de id-staart, de verhuisweigering en de attributedTo-lezer.
+wirePolls({ deliverUpdate, rid, movedRefusal, actorUriOf });
+// De schakelkast (stap 9): de lijst is bewust lang -- hij is de kaart van wat
+// de inbox aanraakt, en elke naam die eraf gaat is een cluster dat zelf
+// verhuisd is.
+wireInbox({
+  actorInfo, actorUriOf, backfillFromOutbox, backfillNewFollower,
+  belongsInTimeline, contentWarning, emojiJsonOf, fetchNoteAP,
+  findThreadTarget, fStmts, handleFollowApprovalInbox, handleMoveInbox,
+  isBlockedAny, isRejectedObject, iStmts, libraryOwnerSlug, localMentionSlugs,
+  localPostExists, localSlugOf, mediaFromNote, noteVisibility,
+  postIdFromNoteUrl, pushEvent, pushLang, pushPostCtx, pushPrefix,
+  resolveCard, resolveExternalEmbed, resolveQuote, rid, slugFromActorUrl,
+  storeAuthorEmoji, timelineFields, wakeGuardian, refreshActorDisplay, ACTOR_TYPES,
+});
+
 export default {
   movedLock,
+  refreshActorDisplay, refreshStaleDisplays, refreshStaleDisplaysSoon, refreshActorsOnRequest,
   // FEP-1580 bronkant. Vergeet je hem hier, dan werpt elke route die hem
   // aanroept een 500 en lijkt het alsof de poort dicht staat terwijl hij
   // ontbreekt (precies hoe movedLock zich een dag eerder verstopte).
@@ -6915,19 +5041,19 @@ export default {
   buildPlaylistCollection, playlistOpenTracks, listPlaylistsAP, playlistLinkTags,
   buildPostTrackCollection, uitgavePost,
   buildLibrary, libraryId,
-  followerCount, deliver, fetchActor, verifyRequest, handleInbox, deliverCreate, deliverDelete, deliverUpdate, deliverActorUpdate, resyncFeaturedPins,
+  followerCount, deliver, fetchActor, verifyRequest, handleInbox, deliverCreate, deliverDelete, deliverObjectDelete, deliverTrackDelete, deliverUpdate, deliverActorUpdate, resyncFeaturedPins,
   feedCursor, feedChangesSince, waitForFeedChange,
-  getInteractions, getInteractionById, setInteractionBoosted, setInteractionLiked, buildReplyNote, getOutboxNote, getSentNotes, deliverReply, resolveRemoteNote, noteAudience, mayReadNote,
+  getInteractions, getInteractionById, setInteractionBoosted, setInteractionLiked, buildReplyNote, getOutboxNote, getSentNotes, deliverReply, resolveRemoteNote, noteAudience, mayReadNote, mayReadSentNote, getSentRow, buildSentCreate,
   listOutbox, deliverOutboxDelete, deliverOutboxUpdate, deliverDirectNote,
-  webfingerResolve, followActor, resolveRemoteActor, unfollowActor, handleMoveInbox, moveAccount, listFollowing, setAutoBoost, backfillFromOutbox, getTimeline, timelineRowsByIds, contentWarning, getDirectMessages, readMarkers, markRead, unreadPerConversation, messageRowsByUri, replyRowsByUri, conversationHeads, conversationHistory, isoStamp, timelineAttachments, timelineEmojis, timelineObjectLinks, timelineQuote, timelineEmbed, applyQuoteProps, deliverToActor, sendInteraction, voteOnPoll, voteOnRemotePoll,
+  webfingerResolve, followActor, resolveRemoteActor, unfollowActor, handleMoveInbox, moveAccount, listFollowing, setAutoBoost, backfillFromOutbox, getTimeline, timelineRowsByIds, contentWarning, getDirectMessages, readMarkers, markRead, unreadPerConversation, messageRowsByUri, replyRowsByUri, conversationHeads, conversationHistory, inboxPage, inboxRandomPage, isoStamp, timelineAttachments, timelineEmojis, timelineObjectLinks, timelineQuote, timelineEmbed, applyQuoteProps, deliverToActor, sendInteraction, voteOnPoll, voteOnRemotePoll,
   acceptGatedFollow, rejectGatedFollow, isWardGuardian, outboxAudience, sendFollowDecision,
   gateOutgoingFollow, performApprovedFollow, recordGuardianEvent, listGuardianEvents, GUARDIAN_EVENT_KEEP,
   parseOwnPoll, pollTally, ownPollView, deliverPollUpdate, maybeCrawlThread, sendReport, localMentionSlugs, previewCard,
-  autoBoostCount, boostedCount, setReaction, getReaction, getReactionsFor, canonicalReactionUri, migrateReactions, upsertBoostedNote, getCirkelPosts, getCirkelMembers, selfHealTimeline,
-  getNotifications, listBlocks, isBlockedAny, blockTarget, unblock,
+  autoBoostCount, boostedCount, setReaction, getReaction, getReactionsFor, canonicalReactionUri, migrateReactions, upsertBoostedNote, getCirkelPosts, getCirkelMembers, recheckCirkelOnce, selfHealTimeline,
+  getNotifications, getBellNotifications, listBlocks, isBlockedAny, blockTarget, unblock,
   deliverWithRetry, enqueueDelivery, processDeliveryQueue, startDeliveryWorker,
-  sendMaybe304, etagFor, onGuardian, wakeGuardian, onGuardianshipEvent, proposeGate, getReplyUris, getThread, filterThreadToCircle, gateAttachments, stripEmojiTags, actorObject, previewObject, quoteObject, markNotificationsSeen, countUnseenNotifications, hasPlayableAudio,
+  sendMaybe304, etagFor, onGuardian, wakeGuardian, onGuardianshipEvent, proposeGate, getReplyUris, getThread, getObject, filterThreadToCircle, gateAttachments, stripEmojiTags, actorObject, previewObject, quoteObject, markNotificationsSeen, countUnseenNotifications, hasPlayableAudio,
   linkifyBody, bakePostContent, bakePostContentWithMentions, listFollowers, removeFollower, listConnections,
   noteVisibility, belongsInTimeline, playerUrlFor, isRejectedObject, rejectInteraction, interactionReportTarget,
-  getMessages, notificationsSeenAt, ingestOutboxActivity, c2sVisibility, actorDisplay, buildActorRef, prefersEnriched, selfAuthor, getReplyMessages, onNews, wakeNews,
+  getMessages, notificationsSeenAt, markMessageThreadRead, ingestOutboxActivity, c2sVisibility, actorDisplay, buildActorRef, prefersEnriched, selfAuthor, getReplyMessages, onNews, wakeNews,
 };

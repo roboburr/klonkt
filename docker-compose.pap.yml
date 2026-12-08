@@ -1,0 +1,23 @@
+name: klonkt-pap
+
+services:
+  klonkt-pap:
+    build: .
+    image: klonkt:latest
+    command: ["node", "src/server-pap.js"]
+    init: true
+    restart: unless-stopped
+    env_file: .env.pap
+    environment:
+      NODE_ENV: production
+      PORT: "3001"
+      HOST: "0.0.0.0"
+      # Ook npm run reset-admin moet de PAP-database kunnen vinden.
+      DATABASE_PATH: ./storage/pap/database.sqlite
+    ports:
+      - "127.0.0.1:${KLONKT_PAP_HOST_PORT:-3001}:3001"
+    volumes:
+      - klonkt-pap-data:/app/storage
+
+volumes:
+  klonkt-pap-data:

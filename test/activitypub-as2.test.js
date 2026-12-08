@@ -52,11 +52,20 @@ const AS2 = new Set([
   'shaer:queues', 'offers', 'follows', 'outgoingFollows', 'wards', 'guardians',
   // §4.2: het logboek staat NAAST de wachtrijen, want het wacht nergens op.
   'shaer:log', 'help',
+  // Eigen volgverzoeken die wachten op de eigenaar van de actor.
+  'shaer:followRequests', 'shaer:sentFollowRequests',
   // Elke OPEN hulpvraag zit in de collectie; daarom mag een app uit afwezigheid
   // concluderen dat iets niet open is (shaer-6wt).
   'shaer:openComplete',
   // ActivityPub §4.1 `endpoints` vocabulary (same category as sharedInbox), used for C2S.
   'oauthAuthorizationEndpoint', 'oauthTokenEndpoint', 'uploadMedia',
+  // FEP-c390 (shaer-jpxj): waar de eigenaar een identiteitsbewijs aanbiedt. De
+  // verklaringen zelf staan onder `attachment` en dragen hun eigen @context
+  // (did/v1, data-integrity/v1, fep/c390), dus hun termen horen niet hier.
+  'shaer:identityProofs',
+  // De deur van Playtime (shaer-ivi4): een stompje op de actor, de deur zelf
+  // draagt zijn eigen @context en staat niet in de actor.
+  'shaer:door', 'shaer:Door', 'shaer:openDoors',
   'publicKey', 'owner', 'publicKeyPem',
   'Note', 'Person', 'Create', 'Update', 'Delete', 'Tombstone', 'Announce', 'Like', 'Follow',
   'Accept', 'Reject', 'Undo', 'Add', 'Remove', 'Flag', 'Document', 'Image', 'Audio', 'Video',

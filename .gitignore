@@ -2,6 +2,7 @@
 storage/
 .env
 .env.local
+.env.pap
 .vscode/
 .idea/
 .DS_Store

@@ -1,3 +1,4 @@
+import { installLiveState, watchTable } from '../services/LiveState.js';
 import Database from 'better-sqlite3';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -21,6 +22,33 @@ db.pragma('foreign_keys = ON');
 db.pragma('busy_timeout = 5000');   // wait up to 5s for a lock instead of failing immediately
 db.pragma('synchronous = NORMAL');  // safe with WAL (no torn writes); fewer fsyncs = faster writes
 
+/**
+ * Tijdstempels in EEN spelling (shaer-a937).
+ *
+ * Deze database draagt twee vormen door elkaar: '2026-08-06 09:02:01' van
+ * CURRENT_TIMESTAMP en '2026-08-06T02:08:01.000Z' van toISOString(). SQLite
+ * vergelijkt ze als TEKST, en op positie 10 staat een 'T' (0x54) tegenover een
+ * spatie (0x20) -- dus binnen dezelfde dag wint de ISO-vorm altijd, hoe laat hij
+ * ook is. Een antwoord van 02:08 kwam zo boven een like van 09:02 te staan.
+ *
+ * `NU_ISO` is wat je SCHRIJFT, `isoSql()` is waarmee je VERGELIJKT of SORTEERT.
+ * De twee horen bij elkaar: het eerste zorgt dat er niets nieuws bijkomt, het
+ * tweede dat wat er al staat toch goed op volgorde komt.
+ *
+ * isoSql valt met COALESCE terug op de RAUWE waarde: strftime geeft NULL op iets
+ * dat het niet als tijd herkent, en zonder die terugval zou zo'n rij uit de
+ * sortering vallen -- of erger, als hij ook geSELECTeerd wordt (de cursor in de
+ * gesprekslezing) zou de client een lege stempel terugkrijgen en zijn plek
+ * kwijtraken. Waar zo'n onleesbare waarde dan LANDT is onbepaald: hij wordt als
+ * tekst vergeleken en 'geen datum' staat nu eenmaal boven '2026-...'. Dat is de
+ * juiste ruil -- data die je niet begrijpt bewaar je, je gooit hem niet weg.
+ *
+ * Ze staan HIER en niet in een dienst omdat ze over de opslag gaan: elke plek
+ * die sorteert importeert `db` toch al uit dit bestand.
+ */
+export const NU_ISO = "strftime('%Y-%m-%dT%H:%M:%SZ','now')";
+export const isoSql = (expr) => `COALESCE(strftime('%Y-%m-%dT%H:%M:%SZ', ${expr}), ${expr})`;
+
 export function initializeDatabase() {
   const tableExists = db.prepare(`
     SELECT name FROM sqlite_master WHERE type='table' AND name='users'
@@ -36,12 +64,22 @@ export function initializeDatabase() {
 
   // Additive column migrations — safe to run every boot.
   // SQLite throws if the column already exists; we swallow that.
+  ensureColumn('users', 'pap_status', "TEXT NOT NULL DEFAULT 'approved'");
+  ensureColumn('users', 'pap_moderator', 'INTEGER NOT NULL DEFAULT 0');
+  ensureColumn('users', 'pap_suspended_at', 'TEXT');
+  db.exec(`CREATE TABLE IF NOT EXISTS pap_media_owners (
+    path TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE
+  )`);
   ensureColumn('sites', 'enable_audio_player', 'INTEGER DEFAULT 1');
   // Eigenaarspoort (Robins wens, 18-8-2026): volgers niet automatisch
   // accepteren maar door de eigenaar laten beslissen, op z'n fediverse.
   // STANDAARD AAN (ook Robins wens, zelfde dag): een nieuwe of bijgewerkte
   // klonkt beschermt zijn eigenaar meteen; uitzetten is de bewuste keuze.
   ensureColumn('sites', 'approve_followers', 'INTEGER DEFAULT 1');
+  // [Add to HUB]: tot wanneer de eigenaar een Follow van de hub vooraf goedkeurt
+  // (ms sinds epoch). Zie services/hub-invite.js.
+  ensureColumn('sites', 'hub_invite_until', 'INTEGER');
   // (Verwijderd 31-7-2026: sites.guardian_only en ap_guardian_invites hoorden
   // bij de guardian-lite accounts. Bestaande installaties houden kolom en tabel
   // ongebruikt; nieuwe krijgen ze niet meer.)
@@ -214,6 +252,10 @@ export function initializeDatabase() {
   // lege ruimte. Stond eerst vast op AAN, is toen vast op UIT gezet omdat een
   // kort bericht een halve pagina leegte gaf; nu is het een keuze.
   ensureColumn('sites', 'reader_full_page', 'INTEGER DEFAULT 0');
+  // Identiteitsbewijzen (FEP-c390, shaer-jpxj): de ondertekende verklaringen,
+  // als JSON-lijst, precies zoals ze binnenkwamen -- een handtekening hangt aan
+  // elke byte van de canonieke vorm, dus herschrijven zou hem breken.
+  ensureColumn('sites', 'identity_proofs', 'TEXT');
   ensureColumn('sites', 'show_search',     'INTEGER DEFAULT 1');
   ensureColumn('sites', 'show_archive_link', 'INTEGER DEFAULT 1');
   // Gated feature (FEP-633c): may external (non-fediverse) embeds be shown to
@@ -231,6 +273,10 @@ export function initializeDatabase() {
   ensureColumn('sites', 'gate_messages', 'INTEGER');      // heel Messages (shaer-3ow)
   ensureColumn('sites', 'gate_compose', 'INTEGER');       // zelf posten, de (+) kaart (shaer-qgev)
   ensureColumn('sites', 'gate_music', 'INTEGER');         // audiobijlagen (shaer-rmz)
+  // Film had als enige soort GEEN poort (shaer-mxh2). Dat is geen gat dat je
+  // kunt laten staan: een kind met plaatjes en muziek dicht kon wel een half
+  // uur video plaatsen, en dat is de zwaarste soort van de drie.
+  ensureColumn('sites', 'gate_video', 'INTEGER');         // videobijlagen (shaer-mxh2)
   ensureColumn('sites', 'gate_quote_cards', 'INTEGER');   // ingebedde quote-kaarten (shaer-mls)
   ensureColumn('sites', 'gate_custom_emoji', 'INTEGER');  // FEP-9098 emoji-plaatjes (shaer-ytw)
   ensureColumn('sites', 'gate_account_move', 'INTEGER');  // FEP-7628 Move (shaer-tge)
@@ -256,6 +302,8 @@ export function initializeDatabase() {
   // Derden pollen op deze vlag, dus hij moet ook "er valt niets te wachten"
   // kunnen zeggen.
   ensureColumn('sites', 'migration_complete', 'INTEGER DEFAULT 1');
+  // shaer-3dwr: volgt Klonkt de deuren in de lucht van deze eigenaar? Uit tot Playtime het vraagt.
+  ensureColumn('sites', 'follow_doors', 'INTEGER DEFAULT 0');
 
   // Per-post noindex + type
   ensureColumn('posts', 'noindex', 'INTEGER DEFAULT 0');
@@ -439,6 +487,47 @@ export function initializeDatabase() {
       last_delivery_at DATETIME,
       last_error_at DATETIME,
       UNIQUE (slug, actor_uri)
+    );
+
+    -- DEURABONNEES (shaer-ivi4). Wie hoort wanneer de deur van Playtime online
+    -- komt: een Follow met de deur als object. Net als de luisteraars een eigen
+    -- tabel, zodat een postbezorging ze niet meeneemt. Hier staan alleen actor
+    -- en inbox; de deur zelf leeft in het geheugen en komt nooit in de database.
+    CREATE TABLE IF NOT EXISTS ap_door_subscribers (
+      slug TEXT NOT NULL,
+      actor_uri TEXT NOT NULL,
+      inbox TEXT,
+      shared_inbox TEXT,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE (slug, actor_uri)
+    );
+
+    -- DEUREN DIE WIJ VOLGEN (shaer-3dwr). Met follow_doors aan volgt Klonkt de
+    -- deur van iedereen in de lucht van de eigenaar. Hier staat de RELATIE
+    -- (welke deur, welke Follow, geaccepteerd of niet); of hij open staat leeft
+    -- alleen in het geheugen. status: none (geen deur), pending, accepted, rejected.
+    CREATE TABLE IF NOT EXISTS ap_door_follows (
+      slug TEXT NOT NULL,
+      friend_uri TEXT NOT NULL,
+      door_id TEXT,
+      inbox TEXT,
+      follow_id TEXT,
+      status TEXT NOT NULL DEFAULT 'none',
+      checked_at DATETIME,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE (slug, friend_uri)
+    );
+
+    -- WIE EEN SLEUTEL KOPPELDE (shaer-ivi4). Een token met alleen write:door
+    -- mag de sleutels van Playtime koppelen en weghalen, maar niet aan die van
+    -- een ander komen (de papieren sleutel uit Shaer). Hier staat per sleutel
+    -- welke client hem als eerste koppelde. De verklaring zelf blijft op de site.
+    CREATE TABLE IF NOT EXISTS identity_proof_clients (
+      slug TEXT NOT NULL,
+      subject TEXT NOT NULL,
+      client_id TEXT NOT NULL,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      PRIMARY KEY (slug, subject)
     );
 
     -- OpenWebAuth (FEP-61cf): eenmalige tokens waarmee een BEZOEKER van elders
@@ -833,6 +922,7 @@ export function initializeDatabase() {
       actor_uri TEXT, actor_name TEXT, actor_handle TEXT, actor_icon TEXT, actor_url TEXT,
       content TEXT,                 -- sanitized HTML snippet of the mentioning note
       published TEXT,
+      in_reply_to TEXT,             -- de note waarop dit een antwoord is (AS2 inReplyTo)
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
       UNIQUE(slug, object_uri)
     );
@@ -848,6 +938,59 @@ export function initializeDatabase() {
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP
     );
     CREATE INDEX IF NOT EXISTS idx_ap_reports_slug ON ap_reports(slug, created_at);
+    CREATE TABLE IF NOT EXISTS pap_moderation_actions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      report_id INTEGER NOT NULL,
+      post_id TEXT NOT NULL,
+      slug TEXT NOT NULL,
+      moderator_id TEXT NOT NULL,
+      action TEXT NOT NULL,
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX IF NOT EXISTS idx_pap_moderation_post ON pap_moderation_actions(slug, post_id, id);
+    CREATE TABLE IF NOT EXISTS pap_audit_events (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      actor_id TEXT NOT NULL,
+      actor_name TEXT,
+      action TEXT NOT NULL,
+      target_id TEXT NOT NULL,
+      target_name TEXT NOT NULL,
+      report_id INTEGER,
+      moderation_action_id INTEGER UNIQUE,
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    INSERT OR IGNORE INTO pap_audit_events (actor_id, actor_name, action, target_id, target_name,
+      report_id, moderation_action_id, created_at)
+    SELECT m.moderator_id, u.username, 'moderation.post.' || m.action, m.post_id, m.slug,
+           m.report_id, m.id, m.created_at
+      FROM pap_moderation_actions m LEFT JOIN users u ON u.id = m.moderator_id
+     WHERE NOT EXISTS (SELECT 1 FROM pap_audit_events a WHERE a.moderation_action_id = m.id)
+     ORDER BY m.created_at, m.id;
+  `);
+  // De bezorgwachtrij per SERVER en per INBOX (shaer-xzab.3). `host` zodat één
+  // mislukking naar een server al zijn rijen opschuift, in plaats van dertig
+  // rijen met elk acht seconden time-out op dezelfde dode server; de index op
+  // (inbox, id) zodat "oudste eerst per inbox" geen volle scan per rij is.
+  // Rijen van voor deze kolom krijgen hun host hier, eenmalig.
+  ensureColumn('ap_delivery', 'host', 'TEXT');
+  // Is deze rij al eens geprobeerd? Dan KAN hij aangekomen zijn, ook al gaf het
+  // een fout (een time-out nadat de ander hem verwerkte). Een Delete voor iets
+  // dat nooit de deur uitging, hoeft niet; voor iets dat misschien aankwam wel.
+  // Standaard 1: van rijen van voor deze kolom weten we het niet, en dan is
+  // "misschien aangekomen" de veilige kant. Nieuwe rijen zeggen het zelf.
+  ensureColumn('ap_delivery', 'tried', 'INTEGER DEFAULT 1');
+  try {
+    const zonder = db.prepare('SELECT id, inbox FROM ap_delivery WHERE host IS NULL').all();
+    const zet = db.prepare('UPDATE ap_delivery SET host = ? WHERE id = ?');
+    for (const r of zonder) {
+      let h = null;
+      try { h = new URL(r.inbox).host.toLowerCase(); } catch { /* onleesbaar: blijft null */ }
+      zet.run(h, r.id);
+    }
+  } catch { /* een lege of ontbrekende wachtrij is geen fout */ }
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_ap_delivery_inbox ON ap_delivery(inbox, id);
+    CREATE INDEX IF NOT EXISTS idx_ap_delivery_host ON ap_delivery(host);
   `);
   // "Feature" a followed account: its posts show in the local Cirkel. Heet in de
   // UI "Uitgelicht" / "Featured" (tl.autoboost), en zo heet de kolom ook in
@@ -859,6 +1002,10 @@ export function initializeDatabase() {
   ensureColumn('ap_timeline', 'liked', 'INTEGER DEFAULT 0'); // a feed post you liked (⭐) → toggle
   ensureColumn('ap_timeline', 'nsfw', 'INTEGER DEFAULT 0');  // remote sensitive post → blur in the Cirkel
   ensureColumn('ap_timeline', 'cw', 'TEXT');                 // remote content-warning text
+  // public|unlisted|followers|direct uit de adressering (noteVisibility), of
+  // 'onbekend' na een herkeuring die niets opleverde. NULL = nog niet bekend:
+  // een rij van voor shaer-7jkp. De Cirkel toont alleen wat zeker openbaar is.
+  ensureColumn('ap_timeline', 'visibility', 'TEXT');
   ensureColumn('ap_timeline', 'emoji_json', 'TEXT');         // FEP-9098 custom emoji Emoji tags from the inbound note, served back as `tag`
   ensureColumn('ap_timeline', 'link_json', 'TEXT');          // FEP-e232 object-link (quote/ref) tags from the inbound note, served back as `tag`
   ensureColumn('ap_timeline', 'quote_json', 'TEXT');         // FEP-044f resolved quoted-post snapshot (author + content), for the embedded quote card
@@ -965,6 +1112,8 @@ export function initializeDatabase() {
       try { db.prepare('UPDATE ap_followers SET gate_approved = 1').run(); } catch { /* table still empty on a fresh init */ }
     }
   }
+  ensureColumn('posts', 'emoji_story_json', 'TEXT'); // de bron van een Emoji Story (shaer-4tnc.3); zie services/emoji-story.js
+  ensureColumn('ap_outbox', 'emoji_story_json', 'TEXT'); // dezelfde bron op een antwoord (shaer-v3pc): een gedupliceerde story is er een
   ensureColumn('posts', 'c2s_attachments', 'TEXT'); // media a C2S Note carried (JSON [{url,mediaType,name}]); buildNote federates them
   // 30-7: C2S posts briefly got their content media copied onto the cover,
   // which showed the same video twice on the post page. Clear the covers that
@@ -973,6 +1122,36 @@ export function initializeDatabase() {
     db.prepare("UPDATE posts SET cover_video_url = NULL WHERE cover_video_url LIKE '/media/reply-media/%' AND instr(content, cover_video_url) > 0").run();
     db.prepare("UPDATE posts SET cover_image_url = NULL WHERE cover_image_url LIKE '/media/reply-media/%' AND instr(content, cover_image_url) > 0").run();
   } catch { /* posts table absent on fresh init */ }
+  // Bestaande rijen naar EEN spelling (shaer-a937). De schrijfwegen leveren
+  // sinds deze release ISO; dit haalt na wat er in SQL-notatie is blijven
+  // staan, zodat de sortering ook zonder de isoSql-wikkel klopt.
+  //
+  // Alleen rijen met een spatie op positie 11 en geen 'T': dat is precies de
+  // CURRENT_TIMESTAMP-vorm. Idempotent -- een tweede keer draaien vindt niets
+  // meer -- en het raakt een ISO-stempel nooit aan.
+  //
+  // strftime geeft NULL op iets dat het niet als tijd herkent; de WHERE laat
+  // zulke rijen met rust, want een onleesbare stempel vervangen door NULL is
+  // gegevens weggooien. Ze blijven staan zoals ze stonden.
+  {
+    const kolommen = [
+      ['ap_timeline', 'created_at'], ['ap_timeline', 'published'],
+      ['ap_mentions', 'created_at'], ['ap_mentions', 'published'],
+      ['ap_interactions', 'created_at'], ['ap_interactions', 'published'],
+      ['ap_outbox', 'created_at'],
+    ];
+    let veranderd = 0;
+    for (const [tabel, kolom] of kolommen) {
+      try {
+        const r = db.prepare(
+          `UPDATE ${tabel} SET ${kolom} = strftime('%Y-%m-%dT%H:%M:%SZ', ${kolom})
+            WHERE ${kolom} IS NOT NULL AND ${kolom} LIKE '____-__-__ %'
+              AND strftime('%Y-%m-%dT%H:%M:%SZ', ${kolom}) IS NOT NULL`).run();
+        veranderd += r.changes;
+      } catch { /* tabel bestaat nog niet op een verse installatie */ }
+    }
+    if (veranderd) console.log(`🕒 tijdstempels genormaliseerd: ${veranderd} rijen`);
+  }
   ensureColumn('ap_mentions', 'wave', 'INTEGER');  // inbound guardian wave
   // FEP-633c §2.2: object hint that the author is a ward. Register-only for now;
   // used later at reddings-boei / escalation routing.
@@ -986,12 +1165,37 @@ export function initializeDatabase() {
   ensureColumn('ap_mentions', 'media_json', 'TEXT');
   ensureColumn('ap_mentions', 'quote_json', 'TEXT');        // FEP-044f quoted post
   ensureColumn('ap_mentions', 'embed_json', 'TEXT');        // external link preview
+  // AS2 inReplyTo op een vermelding/bericht. Bestond hier niet, en daarmee ging
+  // de ouder bij het opslaan verloren: elk ANTWOORD in een gesprek kwam bij de
+  // client aan alsof het een gesprek begon (Robins melding, 26-8). Bestaande
+  // rijen blijven leeg -- die ouder is niet meer te achterhalen zonder hem
+  // opnieuw op te halen, en een verzonnen ouder is erger dan geen.
+  ensureColumn('ap_mentions', 'in_reply_to', 'TEXT');
+  ensureColumn('ap_mentions', 'visibility', 'TEXT');
+  // Zachte groepen (shaer-mbji, src/services/conversation-key.js). Een gesprek
+  // is de SET deelnemers; die werd bij een binnenkomende note nergens bewaard,
+  // dus een bericht van Anna aan jou en Ben wist niet meer dat Ben erbij was.
+  //
+  // `conv` is de sleutel, één keer berekend bij het schrijven: elke lezing
+  // hoeft hem dan alleen te lezen, en een sleutel die bij elke query opnieuw
+  // uit JSON gebouwd wordt is een plek om het verschillend te doen. NULL op
+  // oude rijen, en dan valt de lezing terug op wat hij altijd deed.
+  ensureColumn('ap_mentions', 'conv', 'TEXT');
+  ensureColumn('ap_mentions', 'participants', 'TEXT');  // JSON: de anderen, zonder mij
+  ensureColumn('ap_mentions', 'context', 'TEXT');       // FEP-7888
+  ensureColumn('ap_outbox', 'conv', 'TEXT');
+  ensureColumn('ap_outbox', 'context', 'TEXT');
   ensureColumn('ap_interactions', 'media_json', 'TEXT');
   ensureColumn('ap_interactions', 'quote_json', 'TEXT');
   ensureColumn('ap_interactions', 'embed_json', 'TEXT');
   ensureColumn('ap_followers', 'name', 'TEXT');    // cached display name (shaer-aa3)
   ensureColumn('ap_followers', 'handle', 'TEXT');  // @user@host
   ensureColumn('ap_followers', 'icon', 'TEXT');    // avatar URL
+  // Wanneer naam en avatar voor het laatst uit het actor-document kwamen
+  // (shaer-xc4g). NULL = nooit na de Follow: zo'n rij komt als eerste aan de
+  // beurt bij refreshStaleDisplays.
+  ensureColumn('ap_followers', 'display_at', 'DATETIME');
+  ensureColumn('ap_following', 'display_at', 'DATETIME');
   feedStateTriggers();
 }
 
@@ -1039,6 +1243,14 @@ function feedStateTriggers() {
         cursor TEXT NOT NULL,
         at DATETIME DEFAULT CURRENT_TIMESTAMP,
         PRIMARY KEY (slug, other)
+      );
+      -- Berichten op het web groepeert ook per post en sorteert op ontvangsttijd.
+      CREATE TABLE IF NOT EXISTS ap_thread_read_markers (
+        slug TEXT NOT NULL,
+        thread_key TEXT NOT NULL,
+        seen_at INTEGER NOT NULL,
+        seen_id INTEGER NOT NULL,
+        PRIMARY KEY (slug, thread_key)
       );
       CREATE TABLE IF NOT EXISTS ap_feed_state (
         slug TEXT NOT NULL,
@@ -1099,6 +1311,21 @@ function feedStateTriggers() {
     // Niet fataal: zonder deze tabel valt het wachten terug op "altijd de tijd
     // volmaken", en dat is traag maar niet stuk.
     console.error('❌ feed-state triggers:', e.message);
+  }
+  installLiveState(db);
+  if (process.env.KLONKT_MODE === 'pap') {
+    for (const table of ['pap_audit_events', 'ap_reports', 'users', 'sites', 'posts', 'app_settings']) {
+      watchTable(db, 'pap_' + table, table, () => "'pap-admin'");
+    }
+    watchTable(db, 'account_site', 'sites', r => "'account:' || " + r + '.owner_id', r => r + '.owner_id IS NOT NULL');
+    for (const [table, slug] of [['ap_pending_follows', 'ward_slug'], ['ap_pending_outgoing_follows', 'ward_slug'], ['ap_followers', 'slug'], ['ap_following', 'slug']]) {
+      const owner = r => `(SELECT owner_id FROM sites WHERE slug = ${r}.${slug})`;
+      watchTable(db, 'account_' + table, table, r => "'account:' || " + owner(r), r => owner(r) + ' IS NOT NULL');
+    }
+    const postReport = r => `EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(${r}.objects) THEN ${r}.objects ELSE '[]' END)
+      WHERE type = 'text' AND value LIKE '%/ap/notes/%')`;
+    watchTable(db, 'mod_reports', 'ap_reports', () => "'pap-mod'", postReport);
+    watchTable(db, 'mod_actions', 'pap_moderation_actions', () => "'pap-mod'");
   }
 }
 

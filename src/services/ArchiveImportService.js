@@ -22,10 +22,11 @@ import path from 'path';
 import zlib from 'zlib';
 import crypto from 'crypto';
 import { randomUUID } from 'crypto';
-import db from '../config/database.js';
+import db, { NU_ISO } from '../config/database.js';
 import { MEDIA_ROOT, AUDIO_ROOT } from '../config/paths.js';
 import { FORMAT_VERSION, parseFollowingCsv } from './ArchiveExportService.js';
 import * as Migration from './MigrationService.js';
+import { normalizeEmojiStory } from './emoji-story.js';
 
 const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
 // De tijdstempel gaat er ONGEWIJZIGD in. Omzetten naar SQL-notatie kostte de
@@ -406,13 +407,19 @@ export function importArchive(files, opts = {}) {
   const insPost = db.prepare(`INSERT OR REPLACE INTO posts
     (id, site_id, slug, author_id, title, content, excerpt, status, cover_image_url, cover_alt, cover_video_url,
      pinned, type, tags, published_at, created_at, updated_at, noindex, publish_at, fan_only, nsfw, language,
-     content_warning, poll_json, quote_uri, quote_actor, ap_visibility, paid, paid_min_cents, view_count, c2s_attachments, origin_server)
+     content_warning, poll_json, quote_uri, quote_actor, ap_visibility, paid, paid_min_cents, view_count, c2s_attachments, emoji_story_json, origin_server)
     VALUES (@id, @site_id, @slug, @author_id, @title, @content, @excerpt, @status, @cover_image_url, @cover_alt, @cover_video_url,
      @pinned, @type, @tags, @published_at, @created_at, @updated_at, @noindex, @publish_at, @fan_only, @nsfw, @language,
-     @content_warning, @poll_json, @quote_uri, @quote_actor, @ap_visibility, @paid, @paid_min_cents, @view_count, @c2s_attachments, 'import')`);
+     @content_warning, @poll_json, @quote_uri, @quote_actor, @ap_visibility, @paid, @paid_min_cents, @view_count, @c2s_attachments, @emoji_story_json, 'import')`);
   const insReply = db.prepare(`INSERT OR IGNORE INTO ap_interactions
-    (kind, post_id, object_uri, actor_uri, actor_name, actor_handle, content, published, parent_uri, created_at)
-    VALUES ('reply', ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`);
+    (kind, post_id, object_uri, actor_uri, actor_name, actor_handle, content, published, parent_uri, visibility, created_at)
+    VALUES ('reply', ?, ?, ?, ?, ?, ?, ?, ?, ?, ${NU_ISO})`);
+  // De zichtbaarheid van een antwoord (shaer-7jkp). Een oud archief draagt
+  // hem niet; dan weten we het niet, en wat we niet weten tonen we niet --
+  // Barts keuze. 'onbekend' houdt het antwoord bewaard maar uit het openbare
+  // draadje, net als een vriendenantwoord.
+  const ZICHT = new Set(['public', 'unlisted', 'followers', 'direct']);
+  const zichtVan = (it) => (ZICHT.has(it['shaer:visibility']) ? it['shaer:visibility'] : 'onbekend');
 
   db.transaction(() => {
     for (const s of [...schrijf, ...trackWerk, ...playlistWerk]) {
@@ -423,7 +430,7 @@ export function importArchive(files, opts = {}) {
       }
       if (s.soort === 'reply') {
         insReply.run(s.postId, s.it.id || '', s.it.attributedTo || '', s.it['shaer:actorName'] || null,
-          s.it['shaer:actorHandle'] || null, s.it.content || '', s.it.published || null, s.it.inReplyTo || null);
+          s.it['shaer:actorHandle'] || null, s.it.content || '', s.it.published || null, s.it.inReplyTo || null, zichtVan(s.it));
         continue;
       }
       if (s.soort === 'track') {
@@ -477,6 +484,15 @@ export function importArchive(files, opts = {}) {
           poster: poster ? padVan(poster) : undefined,
         };
       }).filter((a) => a.url);
+      // Een Emoji Story (shaer-4tnc.3): zijn `render` wees naar een pad op de
+      // oude server, en dat pad kan hier anders zijn. Opzoeken tussen de
+      // bijlagen; niet te vinden is geen render.
+      const verhaal = normalizeEmojiStory(o['shaer:emojiStory']);
+      if (verhaal && verhaal.render) {
+        const r = bijlagen.find((a) => String(a['shaer:originalUrl'] || '').endsWith(verhaal.render));
+        const nieuw = r ? padVan(r) : null;
+        if (nieuw) verhaal.render = nieuw; else delete verhaal.render;
+      }
       insPost.run({
         id: s.id, site_id: site.id, slug: o['shaer:slug'] || s.id, author_id: site.owner_id,
         title: o.name || null, content: o.content || '', excerpt: o['shaer:excerpt'] || null,
@@ -484,6 +500,7 @@ export function importArchive(files, opts = {}) {
         cover_image_url: padVan(metRol('cover')), cover_alt: o['shaer:coverAlt'] || null,
         cover_video_url: padVan(metRol('coverVideo')),
         c2s_attachments: c2s.length ? JSON.stringify(c2s) : null,
+        emoji_story_json: verhaal ? JSON.stringify(verhaal) : null,
         pinned: o['shaer:pinned'] ? 1 : 0, type: o['shaer:type'] || 'post',
         tags: Array.isArray(o.tag) ? o.tag.filter((t) => t && t.type === 'Hashtag').map((t) => String(t.name).replace(/^#/, '')).join(', ') : null,
         published_at: tijd(o.published), created_at: tijd(o.published), updated_at: tijd(o.updated || o.published),
@@ -494,7 +511,7 @@ export function importArchive(files, opts = {}) {
         poll_json: opties ? JSON.stringify({ multiple: Array.isArray(o.anyOf), options: opties.map((x) => ({ name: x.name })), endTime: o.endTime || null, closed: !!o.closed }) : null,
         quote_uri: o.quoteUrl || null, quote_actor: o['shaer:quoteActor'] || null,
         ap_visibility: o['shaer:apVisibility'] || null,
-        paid: o['shaer:paid'] ? 1 : 0, paid_min_cents: o['shaer:paidMinCents'] || null,
+        paid: o['shaer:paid'] ? 1 : 0, paid_min_cents: o['shaer:paidMinCents'] ?? null,
         view_count: o['shaer:viewCount'] || 0,
       });
       // De per-post audio-tak is weg. Tracks komen sinds v2 uit tracks.json,

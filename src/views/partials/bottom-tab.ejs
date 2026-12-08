@@ -3,7 +3,7 @@
 //
 // Tabs:
 //   logged-out:  Home · Zoek · Inloggen        (3 tabs)
-//   logged-in:   Home · Zoek · [Plus] · Profiel
+//   logged-in:   Home · Zoek · [Plus] · Connect · Profiel
 //   The Plus tab is a FAB-style center action (accent bg, slightly raised).
 //   It only appears for users with create-post permission.
 
@@ -25,6 +25,7 @@ let _active = null;
 if (_p === '/' || _p === '') _active = 'home';
 else if (_p.indexOf('/search') === 0 || _p.indexOf('/tag/') === 0 || _p.indexOf('/type/') === 0) _active = 'search';
 else if (_p === '/posts/new' || /^\/posts\/[^/]+\/edit$/.test(_p)) _active = 'create';
+else if (locals.dashboard || _p.indexOf('/news/preview') === 0 || _p.indexOf('/hub') === 0 || _p.indexOf('/connect') === 0 || _p.indexOf('/messages') === 0 || _p.indexOf('/blocking') === 0) _active = 'connect';
 else if (_p.indexOf('/account') === 0 || (_ownProfile && _p.indexOf(_ownProfile) === 0)) _active = 'profile';
 else if (_p.indexOf('/auth/login') === 0) _active = 'login';
 %>
@@ -47,7 +48,8 @@ else if (_p.indexOf('/auth/login') === 0) _active = 'login';
     <span class="bottom-tab-label"><%= t('tab.home') %></span>
   </a>
 
-  <!-- Zoek -->
+  <!-- Zoek (niet in de wardmodus: daar is zoeken dicht voor een bezoeker) -->
+  <% if (!(typeof wardProfile !== 'undefined' && wardProfile)) { %>
   <button type="button" class="bottom-tab-item<%= _active === 'search' ? ' is-active' : '' %>"
           id="bottom-tab-search-toggle" aria-label="<%= t('nav.search') %>">
     <svg class="bottom-tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -56,6 +58,7 @@ else if (_p.indexOf('/auth/login') === 0) _active = 'login';
     </svg>
     <span class="bottom-tab-label"><%= t('tab.search') %></span>
   </button>
+  <% } %>
 
   <!-- Plus (FAB-style, only when user can post) -->
   <% if (_canPost) { %>
@@ -72,6 +75,22 @@ else if (_p.indexOf('/auth/login') === 0) _active = 'login';
     </a>
   <% } %>
 
+  <% if (user && locals.canManageFedi && locals.apEnabled) {
+       const _fediTabHref = _siteUrlBase + '/news/preview'; %>
+    <a class="bottom-tab-item bottom-tab-connect<%= _active === 'connect' ? ' is-active' : '' %>"
+       href="<%= _fediTabHref %>"
+       hx-get="<%= _fediTabHref %>?partial=1" hx-target="#pcms-main" hx-swap="innerHTML"
+       hx-push-url="<%= _fediTabHref %>" hx-indicator="#pcms-loading"
+       aria-label="<%= t('tl.tab_connect') %>"<% if (_active === 'connect') { %> aria-current="page"<% } %>>
+      <svg class="bottom-tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/>
+        <circle cx="9" cy="7" r="4"/>
+        <path d="M22 21v-2a4 4 0 0 0-3-3.87"/>
+        <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
+      </svg>
+      <span class="bottom-tab-label"><%= t('tl.tab_connect') %></span>
+    </a>
+  <% } %>
 
   <!-- Profiel / Inloggen -->
   <% if (user) { %>
@@ -119,6 +138,8 @@ else if (_p.indexOf('/auth/login') === 0) _active = 'login';
   bottom: 0;
   left: 0;
   right: 0;
+  transform: translate3d(0, 0, 0);
+  will-change: transform;
   /* z-index 1050: above mini-player (1000), below open sheet (1100).
      This makes the FAB (Schrijven knop) overlay the mini-player when
      they overlap visually. */

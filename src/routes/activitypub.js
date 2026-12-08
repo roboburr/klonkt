@@ -13,12 +13,16 @@
  */
 import express from 'express';
 import { readFileSync } from 'fs';
-import db from '../config/database.js';
-import AP from '../services/ActivityPubService.js';
+import db, { isoSql } from '../config/database.js';
+import AP, { listOwnerFollowRequests, listSentFollowRequests } from '../services/ActivityPubService.js';
 import { apReadLimiter, apInboxLimiter } from '../middleware/rate-limit.js';
 import { apEnabled } from '../services/SettingsService.js';
 import OAuth from '../services/OAuthService.js';
 import * as Guardianship from '../services/guardianship/index.js';
+import * as ConversationKey from '../services/conversation-key.js';
+import * as IdentityProof from '../services/IdentityProof.js';
+import Door from '../services/door.js';
+import DoorWatch from '../services/door-watch.js';
 import * as Migration from '../services/MigrationService.js';
 import { getPrimarySite } from '../middleware/site.js';
 import multer from 'multer';
@@ -26,6 +30,10 @@ import path from 'path';
 import fs from 'fs';
 import { randomUUID } from 'crypto';
 import { mediaDir } from '../config/paths.js';
+import { papEnabled } from '../config/features.js';
+import { enrollmentEnabled, papActorSuspended, papActorVisible, papFeedVisibilityChanged, papNoteSuspended, papSiteSuspended, papSiteVisible } from '../services/PapAccounts.js';
+import { starterFeed, starterCursor } from '../services/PapStarterFeed.js';
+import { recordPapMediaOwner } from '../services/PapStorage.js';
 
 const router = express.Router();
 
@@ -58,12 +66,36 @@ router.use((req, res, next) => { if (!apEnabled()) return next('router'); next()
 // en hield hem leeg: vandaar een Too many requests die niet overging. De
 // kijkbuis die dit vond: een lege /ap-teller naast remaining: 0.
 router.use(['/ap', '/.well-known', '/nodeinfo'], apReadLimiter);
+
+// De scopepoort (shaer-4jb1). Een token dat we kennen maar dat dit verzoek niet
+// dekt, krijgt hier al een FEP-c180-antwoord, zodat een app hoort WAAROM, in
+// plaats van een kale 403 die op een dood token lijkt.
+function invalidBearer(res) {
+  return res.set('Cache-Control', 'no-store')
+    .set('WWW-Authenticate', 'Bearer error="invalid_token"')
+    .status(401).json({ error: 'invalid_token' });
+}
+
+router.use('/ap/users/:slug', (req, res, next) => {
+  const authorization = req.headers.authorization;
+  const t = OAuth.inspectBearer(authorization);
+  if (t?.pap_suspended_at) return res.set('Cache-Control', 'no-store').status(403).json({ error: 'account_suspended' });
+  if (papSiteSuspended(req.params.slug)) return res.set('Cache-Control', 'no-store').sendStatus(404);
+  if (!t) return /^Bearer(?:\s|$)/i.test(authorization || '') ? invalidBearer(res) : next();
+  const need = OAuth.needFor(req);
+  const pendingOutbox = req.method === 'POST' && /^\/outbox\/?$/i.test(req.path);
+  if (papEnabled() && (t.pap_status === 'rejected' || (!pendingOutbox && need?.startsWith('write') && t.pap_status !== 'approved'))) {
+    return res.status(403).json({ error: t.pap_status === 'rejected' ? 'account_rejected' : 'account_pending' });
+  }
+  if (!need || OAuth.scopeAllows(t.scope, need)) return next();
+  return OAuth.clientNotAuthorized(res, { clientId: t.client_id, need });
+});
 let _ver = '1.0.0';
 try { _ver = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url))).version || _ver; } catch { /* keep default */ }
 
 const baseUrl = (req) => (process.env.PUBLIC_BASE_URL || `${req.protocol}://${req.get('host')}`).replace(/\/+$/, '');
 const hostOf = (req) => { try { return new URL(baseUrl(req)).host; } catch { return req.get('host'); } };
-const publicSite = (slug) => db.prepare('SELECT * FROM sites WHERE slug = ? AND (is_public IS NULL OR is_public = 1)').get(slug);
+const publicSite = (slug) => db.prepare(`SELECT * FROM sites s WHERE slug = ? AND (is_public IS NULL OR is_public = 1) AND ${papSiteVisible('s.slug')}`).get(slug);
 // The primary site, via the one source of truth in middleware/site.js — which
 // falls back to the oldest site when nothing carries the is_primary flag. This
 // route used to keep its own is_primary-only copy, so a fresh instance whose
@@ -151,6 +183,7 @@ function isEigenWortel(resource, req) {
 }
 
 router.get('/.well-known/webfinger', (req, res) => {
+  if (papEnabled()) res.set('Cache-Control', 'no-store');
   if (isEigenWortel(req.query.resource, req)) {
     res.type('application/jrd+json; charset=utf-8');
     res.set('Cache-Control', 'public, max-age=300');
@@ -162,6 +195,40 @@ router.get('/.well-known/webfinger', (req, res) => {
         // is, niet waar hij binnen mag -- dat besluit valt bij de poort.
         { rel: 'http://purl.org/openwebauth/v1', href: baseUrl(req) + '/owa/token' },
       ],
+    }));
+  }
+  // ── Een did:key: welk account zegt dat het deze sleutel is? ──────
+  //
+  // FEP-c390 zet het bewijs op de actor en zegt niets over vinden. Wie een
+  // papieren sleutel vasthoudt (shaer-jpxj) en wil weten bij welk account hij
+  // hoort -- bij een verhuizing, of om iemand na te lopen -- vraagt het hier:
+  // RFC 7033 laat elke URI als resource toe, dus dit is gewoon WebFinger.
+  //
+  // Alleen wat NU klopt: elke verklaring wordt opnieuw nagelopen tegen de
+  // actor waar ze op staat, en alleen openbare sites tellen, net als bij acct:.
+  // Twee accounts met dezelfde sleutel zijn mogelijk en horen er dan allebei
+  // te staan: dat is precies het oude en het nieuwe account na een verhuizing.
+  // De vrager leert niets dat niet al op die actors staat.
+  const did = String(req.query.resource || '').trim();
+  if (IdentityProof.publicKeyFromDidKey(did)) {
+    const base = baseUrl(req);
+    // De LIKE voorselecteert alleen; base58 bevat geen % of _.
+    const actors = db.prepare(`SELECT * FROM sites s WHERE identity_proofs LIKE ? AND (is_public IS NULL OR is_public = 1)
+      AND ${papSiteVisible('s.slug')} ORDER BY slug`)
+      .all(`%${did}%`)
+      .filter((site) => {
+        const me = AP.actorId(base, site.slug);
+        return readProofs(site).some((b) => b && b.subject === did && IdentityProof.checkStatement(b, me).ok);
+      })
+      .map((site) => AP.actorId(base, site.slug));
+    if (!actors.length) return res.status(404).end();
+    res.type('application/jrd+json; charset=utf-8');
+    // Korter dan bij acct:: wie een sleutel net weghaalde, hoort dat snel terug te zien.
+    res.set('Cache-Control', papEnabled() ? 'public, no-cache' : 'public, max-age=60');
+    return res.send(JSON.stringify({
+      subject: did,
+      aliases: actors,
+      links: actors.map((href) => ({ rel: 'self', type: 'application/activity+json', href })),
     }));
   }
   const user = webfingerGebruiker(req.query.resource);
@@ -179,15 +246,15 @@ router.get('/.well-known/webfinger', (req, res) => {
   }
   if (!site) return res.status(404).end();
   res.type('application/jrd+json; charset=utf-8');
-  res.set('Cache-Control', 'public, max-age=300');
+  res.set('Cache-Control', papEnabled() ? 'public, no-cache' : 'public, max-age=300');
   const actorUri = AP.actorId(baseUrl(req), site.slug);
   const profileUrl = baseUrl(req) + (site.slug === primarySlug() ? '/' : `/user/${encodeURIComponent(site.slug)}`);
   res.send(JSON.stringify({
     subject: `acct:${site.slug}@${hostOf(req)}`,
-    aliases: [actorUri, profileUrl],
+    aliases: papEnabled() ? [actorUri] : [actorUri, profileUrl],
     links: [
       { rel: 'self', type: 'application/activity+json', href: actorUri },
-      { rel: 'http://webfinger.net/rel/profile-page', type: 'text/html', href: profileUrl },
+      ...(papEnabled() ? [] : [{ rel: 'http://webfinger.net/rel/profile-page', type: 'text/html', href: profileUrl }]),
       // FEP-61cf: hier stuurt een doelsite deze gebruiker heen om zich te
       // bewijzen. Zonder deze regel valt zo'n site terug op /magic geraden --
       // wat toevallig klopt, maar raden is geen afspraak.
@@ -200,7 +267,7 @@ router.get('/.well-known/webfinger', (req, res) => {
 router.get('/ap/users/:slug', (req, res) => {
   const site = publicSite(req.params.slug);
   if (!site) return res.status(404).end();
-  if (!AP.apWants(req)) {
+  if (!papEnabled() && !AP.apWants(req)) {
     // A browser hit the AP actor URL → send them to the human profile.
     const human = site.slug === primarySlug() ? '/' : `/user/${encodeURIComponent(site.slug)}`;
     return res.redirect(302, baseUrl(req) + human);
@@ -222,12 +289,13 @@ router.get('/ap/users/:slug/outbox', async (req, res) => {
   //    even the public set: a block is a closed door, and a signed fetch is
   //    the caller knocking with their name on it;
   //  - everyone else gets the public collection, exactly as before.
-  const bearer = OAuth.verifyBearer(req.headers.authorization);
+  const bearer = OAuth.verifyBearer(req.headers.authorization, OAuth.needFor(req));
   let verifiedActor = null;
   if (!bearer && req.headers['signature']) {
     const verified = await AP.verifyRequest(req).catch(() => null);
     verifiedActor = verified && verified.id;
   }
+  if (papSiteSuspended(site.slug)) return res.set('Cache-Control', 'no-store').sendStatus(404);
   const audience = AP.outboxAudience(req.params.slug, {
     bearerSlug: bearer ? bearer.site.slug : null,
     verifiedActor,
@@ -244,8 +312,16 @@ router.get('/ap/users/:slug/outbox', async (req, res) => {
   // De tracks gaan mee voor iedereen die de deur door mag; de blocked-tak
   // hierboven levert bewust een outbox ZONDER posts en zonder tracks.
   const nr = paginaNr(req);
-  const { posts, tracks, totaal } = AP.outboxSlice(site.id, {
+  // Wie de maker IS, krijgt ook de posts voor alleen de mensen erin
+  // (shaer-ypug): de eigen app, en de instantie waar het account naartoe
+  // verhuisde -- FEP-1580 behandelt die als ons. Een volger of guardian niet.
+  // En wie ondertekend vraagt, krijgt de DM's die aan HEM gericht waren.
+  const metDirect = !!(bearer && bearer.site.slug === req.params.slug)
+    || (verifiedActor ? AP.isMoveTarget(site.slug, verifiedActor) : false);
+  const { posts, tracks, dms, totaal } = AP.outboxSlice(site.id, {
     fanOnly: audience === 'friend',
+    metDirect,
+    dmVoor: verifiedActor || null,
     offset: (Math.max(1, nr || 1) - 1) * AP.PAGINA_GROOTTE,
     limit: AP.PAGINA_GROOTTE,
   });
@@ -255,7 +331,7 @@ router.get('/ap/users/:slug/outbox', async (req, res) => {
   // daar aan als tekstlink, en is bovendien onherstelbaar afgeknot: het
   // bakken plakt hooguit vier titels aan.
   const rauweInhoud = verifiedActor ? AP.isMoveTarget(site.slug, verifiedActor) : false;
-  const ob = AP.buildOutbox(baseUrl(req), site, posts, tracks, { page: nr, totalItems: totaal, alGesneden: true, rauweInhoud });
+  const ob = AP.buildOutbox(baseUrl(req), site, posts, tracks, { page: nr, totalItems: totaal, alGesneden: true, rauweInhoud, dms });
   if (audience === 'friend') {
     // The owner's app builds its feed from this leg, and every note here is
     // by the site itself, so give it a byline too (avatar + name): de
@@ -290,7 +366,7 @@ router.get('/ap/users/:slug/outbox', async (req, res) => {
       }
     }
   }
-  AP.sendAP(res, ob, audience === 'friend' ? 'private, no-store' : undefined);
+  AP.sendAP(res, ob, (audience === 'friend' || (dms && dms.length)) ? 'private, no-store' : undefined);
 });
 
 // ── Follow-QR (Robins verzoek, 31-7) ──────────────────────────────
@@ -302,6 +378,7 @@ router.get('/ap/users/:slug/outbox', async (req, res) => {
 // Public on purpose: it encodes only the public handle, and the app's plain
 // image loaders carry no bearer.
 router.get('/ap/users/:slug/follow-qr.png', async (req, res) => {
+  if (papEnabled()) return res.sendStatus(404);
   const site = db.prepare('SELECT slug FROM sites WHERE slug = ?').get(req.params.slug);
   if (!site) return res.status(404).end();
   try {
@@ -319,6 +396,7 @@ router.get('/ap/users/:slug/follow-qr.png', async (req, res) => {
 // The interstitial the QR opens: one big button into Shaer, and the handle
 // in plain sight for whoever has no Shaer (yet).
 router.get('/ap/users/:slug/follow', (req, res) => {
+  if (papEnabled()) return res.sendStatus(404);
   const site = db.prepare('SELECT slug, title FROM sites WHERE slug = ?').get(req.params.slug);
   if (!site) return res.status(404).end();
   const host = new URL(baseUrl(req)).host;
@@ -364,7 +442,7 @@ function authorInfoFrom(r, prefix, gates) {
 function timelineItem(t, { p, reactions }) {
   const authorInfo = (r, prefix) => authorInfoFrom(r, prefix, p);
   const {
-    embedsAllowed, playbackAllowed, imagesAllowed, musicAllowed, quotesAllowed, emojiAllowed,
+    embedsAllowed, playbackAllowed, imagesAllowed, musicAllowed, videoAllowed, quotesAllowed, emojiAllowed,
   } = p;
   const reacties = reactions || new Map();
     const auteur = authorInfo(t, 'author_');
@@ -391,7 +469,7 @@ function timelineItem(t, { p, reactions }) {
       summary: t.cw || undefined,
       // Friends' media travels along (media_json → AS2 attachment), so the
       // client renders their images/audio like own outbox posts.
-      attachment: AP.gateAttachments(AP.timelineAttachments(t.media_json), { images: imagesAllowed, audio: musicAllowed }),
+      attachment: AP.gateAttachments(AP.timelineAttachments(t.media_json), { images: imagesAllowed, audio: musicAllowed, video: videoAllowed }),
       // The note's preserved tags, so the client can render them: FEP-9098
       // Emoji tags (:shortcode: → image) and FEP-e232 Link tags (quotes /
       // inline object references). Combined into one `tag` array; omitted
@@ -435,7 +513,7 @@ function replyItem(m, { base, me, myHandle, p }) {
       published: AP.isoStamp(m.published || m.created_at),
       to: [me],
       tag: [{ type: 'Mention', href: me, name: myHandle }, ...(AP.timelineEmojis(m.emoji_json) || [])],
-      attachment: AP.timelineAttachments(m.media_json),
+      attachment: AP.gateAttachments(AP.timelineAttachments(m.media_json), { images: p.imagesAllowed, audio: p.musicAllowed, video: p.videoAllowed }),
       quote: p.quotesAllowed ? AP.quoteObject(m.quote_json) : undefined,
       preview: p.embedsAllowed ? AP.previewObject(m.embed_json, { playback: p.playbackAllowed }) : undefined,
     },
@@ -466,6 +544,7 @@ function capabilitiesOf(p, gate) {
       'shaer:messages': p.messagesAllowed,
       'shaer:images': p.imagesAllowed,
       'shaer:music': p.musicAllowed,
+      'shaer:video': p.videoAllowed,
       'shaer:quoteCards': p.quotesAllowed,
       'shaer:customEmoji': p.emojiAllowed,
       'shaer:externalThreads': p.threadsAllowed,
@@ -494,6 +573,7 @@ function gatesFor(site) {
     playbackAllowed: embeds && Guardianship.externalPlaybackAllowed(site.external_playback, isWard),
     imagesAllowed: gate('gate_images'),
     musicAllowed: gate('gate_music'),
+    videoAllowed: gate('gate_video'),
     quotesAllowed: gate('gate_quote_cards'),
     emojiAllowed: emoji,
     messagesAllowed: gate('gate_messages'),
@@ -542,6 +622,12 @@ function messageItem(m, { base, me, myHandle, p }) {
       }) : undefined),
       content: AP.stripLeadingMentions(m.content),
       url: m.note_url || undefined,
+      // Waar dit een antwoord op is (Robins melding, 26-8). Zonder dit veld
+      // kwam elk antwoord binnen als het begin van een gesprek: de client kan
+      // een keten alleen teruglopen langs inReplyTo. De andere twee legs
+      // (replyItem uit ap_interactions, sentItem via buildNote) droegen hem
+      // al -- deze was de enige die hem niet eens opsloeg.
+      inReplyTo: m.in_reply_to || undefined,
       published: AP.isoStamp(m.published || m.created_at),
       // Addressed to us and to nobody we know of: the other recipients of a
       // note to several people are not ours to see, so we serve what we know.
@@ -550,7 +636,7 @@ function messageItem(m, { base, me, myHandle, p }) {
       // groups the note into a conversation. No FEP-e232 link tags here: a
       // mention row keeps the resolved quote, not the raw tags.
       tag: [{ type: 'Mention', href: me, name: myHandle }, ...(p.emojiAllowed ? (AP.timelineEmojis(m.emoji_json) || []) : [])],
-      attachment: AP.gateAttachments(AP.timelineAttachments(m.media_json), { images: p.imagesAllowed, audio: p.musicAllowed }),
+      attachment: AP.gateAttachments(AP.timelineAttachments(m.media_json), { images: p.imagesAllowed, audio: p.musicAllowed, video: p.videoAllowed }),
       // FEP-633c: what kind of message this is. The wave is a gentle nudge from
       // a guardian; the help request is the buoy. Both render differently.
       'shaer:wave': m.wave ? true : undefined,
@@ -617,13 +703,24 @@ function conversationItems(req, auth, refs) {
       if (n) pairs.push({ head: r, item: sentItem(n, { me, mine }) });
     }
   }
+  // WELK GESPREK, EN MET WIE (shaer-mbji). De client kon dat afleiden uit de
+  // adressering van de note -- maar een binnenkomer draagt die niet mee in zijn
+  // kaart, dus een bericht van Anna aan jou en Ben las als iets van Anna alleen.
+  // De server weet het: de sleutel staat in de kop. Twee termen, zodat een
+  // client die alleen de deelnemers wil niet een sleutel hoeft te ontleden.
+  for (const { head, item } of pairs) {
+    const obj = item && item.object;
+    if (!obj || !head.other) continue;
+    obj['shaer:conversation'] = head.other;
+    obj['shaer:participants'] = ConversationKey.participantsOfKey(head.other);
+  }
   return pairs;
 }
 
 router.get('/ap/users/:slug/conversations', (req, res) => {
-  const auth = OAuth.verifyBearer(req.headers.authorization);
+  const auth = OAuth.verifyBearer(req.headers.authorization, OAuth.needFor(req));
   if (!auth || auth.site.slug !== req.params.slug) return res.status(403).end();
-  const heads = AP.conversationHeads(auth.site.slug);
+  const heads = AP.conversationHeads(auth.site.slug).filter(({ other }) => !papActorSuspended(other));
   const pairs = conversationItems(req, auth, heads);
   const items = pairs.map((x) => x.item);
   // Ongelezen per gesprek (shaer-frontend-3tx): een COUNT, geen bijgehouden
@@ -662,10 +759,19 @@ router.get('/ap/users/:slug/conversations', (req, res) => {
 });
 
 router.get('/ap/users/:slug/messages', (req, res) => {
-  const auth = OAuth.verifyBearer(req.headers.authorization);
+  const auth = OAuth.verifyBearer(req.headers.authorization, OAuth.needFor(req));
   if (!auth || auth.site.slug !== req.params.slug) return res.status(403).end();
-  const other = String(req.query.with || '');
-  if (!/^https?:\/\//i.test(other)) return res.status(400).json({ error: 'with must be an actor URI' });
+  // EÉN OF MEER `with` (shaer-mbji). Eén is het gesprek met die persoon, zoals
+  // altijd; meer is de zachte groep van precies die mensen. De sleutel komt
+  // uit dezelfde functie als bij het schrijven, dus {Anna, Ben} en {Ben, Anna}
+  // vragen hetzelfde gesprek op.
+  const withs = [].concat(req.query.with || []).map(String);
+  if (!withs.length || !withs.every((u) => /^https?:\/\//i.test(u))) {
+    return res.status(400).json({ error: 'with must be one or more actor URIs' });
+  }
+  const other = ConversationKey.conversationKey(withs);
+  if (!other) return res.status(400).json({ error: 'with must be one or more actor URIs' });
+  if (papActorSuspended(other)) return res.set('Cache-Control', 'no-store').sendStatus(404);
   const page = AP.conversationHistory(auth.site.slug, other, {
     before: req.query.before ? String(req.query.before) : null,
     limit: req.query.limit,
@@ -675,7 +781,11 @@ router.get('/ap/users/:slug/messages', (req, res) => {
   // pagina er ook 30 te zijn. Zonder dit wordt hij stilletjes de standaard, en
   // dan klopt het ritme van een 'load more' niet meer met wat de gebruiker ziet.
   const size = req.query.limit ? `&limit=${encodeURIComponent(String(req.query.limit))}` : '';
-  const self = `${baseUrl(req)}/ap/users/${encodeURIComponent(auth.site.slug)}/messages?with=${encodeURIComponent(other)}`;
+  // Elke deelnemer een eigen `with`, zodat de next-link hetzelfde gesprek
+  // opvraagt. De sleutel zelf er kaal in zetten zou bij een groep een spatie in
+  // de URL leggen, en wie die als één adres leest vraagt iets anders op.
+  const withQuery = ConversationKey.participantsOfKey(other).map((u) => `with=${encodeURIComponent(u)}`).join('&');
+  const self = `${baseUrl(req)}/ap/users/${encodeURIComponent(auth.site.slug)}/messages?${withQuery}`;
   AP.sendAP(res, {
     '@context': AP.AP_CONTEXT,
     id: req.query.before ? `${self}${size}&before=${encodeURIComponent(String(req.query.before))}` : `${self}${size}`,
@@ -706,7 +816,7 @@ router.get('/ap/users/:slug/messages', (req, res) => {
 // want ze bepalen wat de rest te zien krijgt. Geen nieuwe collectie: deze
 // bestond al en staat al op de actor, alleen de toegang verbreedt.
 router.get('/ap/users/:slug/blocked', async (req, res) => {
-  const auth = OAuth.verifyBearer(req.headers.authorization);
+  const auth = OAuth.verifyBearer(req.headers.authorization, OAuth.needFor(req));
   let slug = (auth && auth.site.slug === req.params.slug) ? auth.site.slug : null;
   if (!slug && req.headers['signature']) {
     const verified = await AP.verifyRequest(req).catch(() => null);
@@ -726,13 +836,40 @@ router.get('/ap/users/:slug/blocked', async (req, res) => {
   }, 'private, no-store');
 });
 
+// ── Eigen volgverzoeken (alleen voor de eigenaar) ──────────
+router.get('/ap/users/:slug/follow-requests', (req, res) => {
+  const auth = OAuth.verifyBearer(req.headers.authorization, OAuth.needFor(req));
+  if (!auth || auth.site.slug !== req.params.slug || auth.site.owner_id !== auth.user.id) return res.sendStatus(403);
+  const actor = AP.actorId(baseUrl(req), auth.site.slug);
+  const items = listOwnerFollowRequests(auth.site.slug).map((request) => ({
+    id: request.id, type: 'Follow', actor: request.follower_uri, object: actor,
+    'shaer:followerName': request.follower_name || undefined,
+    'shaer:followerHandle': request.follower_handle || undefined,
+    'shaer:followerIcon': request.follower_icon || undefined,
+  }));
+  AP.sendAP(res, AP.pagedCollection(`${actor}/follow-requests`, items, { page: paginaNr(req) }), 'private, no-store');
+});
+
+router.get('/ap/users/:slug/sent-follow-requests', (req, res) => {
+  const auth = OAuth.verifyBearer(req.headers.authorization, OAuth.needFor(req));
+  if (!auth || auth.site.slug !== req.params.slug || auth.site.owner_id !== auth.user.id) return res.sendStatus(403);
+  const actor = AP.actorId(baseUrl(req), auth.site.slug);
+  const items = listSentFollowRequests(auth.site.slug).map((request) => ({
+    id: request.follow_id, type: 'Follow', actor, object: request.actor_uri,
+    'shaer:targetName': request.name || undefined,
+    'shaer:targetHandle': request.handle || undefined,
+    'shaer:targetIcon': request.icon || undefined,
+  }));
+  AP.sendAP(res, AP.pagedCollection(`${actor}/sent-follow-requests`, items, { page: paginaNr(req) }), 'private, no-store');
+});
+
 // ── Guardian queues (owner only, FEP-633c, shaer:queues) ──────────
 // The dashboard collections the Shaer clients read: pending adoption offers,
 // gated follows (empty in Klonkt for now) and the guardian's wards. Same
 // contract as the Shaer test daemon.
 function queueRoute(name, build) {
   router.get(`/ap/users/:slug/queues/${name}`, (req, res) => {
-    const auth = OAuth.verifyBearer(req.headers.authorization);
+    const auth = OAuth.verifyBearer(req.headers.authorization, OAuth.needFor(req));
     if (!auth || auth.site.slug !== req.params.slug) return res.status(403).end();
     const base = baseUrl(req);
     const me = `${base}/ap/users/${auth.site.slug}`;
@@ -759,7 +896,7 @@ queueRoute('guardians', (id, slug) => Guardianship.guardiansCollection(id, slug)
 // bearer. Het bestaat omdat een weigering anders alleen te merken viel doordat
 // er iets uit een lijst verdween, en "het is weg" is geen reden.
 router.get('/ap/users/:slug/log', (req, res) => {
-  const auth = OAuth.verifyBearer(req.headers.authorization);
+  const auth = OAuth.verifyBearer(req.headers.authorization, OAuth.needFor(req));
   if (!auth || auth.site.slug !== req.params.slug) return res.status(403).end();
   const me = `${baseUrl(req)}/ap/users/${auth.site.slug}`;
   AP.sendAP(res, {
@@ -777,8 +914,8 @@ queueRoute('help', (id, slug) => Guardianship.helpCollection(id, slug));
 // scoped to this site) reads recent inbound posts (the timeline: accounts
 // they follow) as Create(Note) items, so an app (Shaer) can build a unified
 // feed. Anyone else gets 403; the inbox stays write-only for the public.
-router.get('/ap/users/:slug/inbox', async (req, res) => {
-  const auth = OAuth.verifyBearer(req.headers.authorization);
+router.get('/ap/users/:slug/inbox', async (req, res, next) => {
+  const auth = OAuth.verifyBearer(req.headers.authorization, OAuth.needFor(req));
   if (!auth || auth.site.slug !== req.params.slug) return res.status(403).end();
   const base = baseUrl(req);
   // Wachten is een UITBREIDING van deze lezing, geen tweede endpoint (shaer-n05).
@@ -791,13 +928,24 @@ router.get('/ap/users/:slug/inbox', async (req, res) => {
   // de kaartvorm die uit de pas kan lopen, en scheelt het de client een tweede
   // ronde.
   const wachtS = Math.min(Math.max(parseInt(req.query.wait, 10) || 0, 0), 50);
-  if (req.query.since && wachtS > 0) {
+  if (papEnabled() && auth.user.pap_status === 'pending') {
+    const gates = gatesFor(auth.site);
+    try {
+      const caps = capabilitiesOf(gates, (col) => Guardianship.wardGateAllowed(auth.site[col], gates.isWard));
+      const result = await starterFeed(req, res, base, auth, gates, caps, wachtS);
+      if (result !== 'approved') return;
+    } catch (error) { return next(error); }
+  }
+  const fromStarter = papEnabled() && starterCursor(req.query.since);
+  if (!fromStarter && req.query.since && wachtS > 0) {
     const afbreken = new AbortController();
     res.on('close', () => afbreken.abort());   // client hing op: niet doorgaan met wachten
     const uit = await AP.waitForFeedChange(auth.site.slug, {
       since: String(req.query.since), waitMs: wachtS * 1000, signal: afbreken.signal,
     });
     if (res.writableEnded || afbreken.signal.aborted) return undefined;
+    if (!OAuth.inspectBearer(req.headers.authorization)) return invalidBearer(res);
+    if (papSiteSuspended(auth.site.slug)) return res.set('Cache-Control', 'no-store').status(403).json({ error: 'account_suspended' });
     // Niets veranderd? Dan een LEEG antwoord (Barts punt): de hele collectie
     // terugsturen terwijl er niets gebeurd is, is elke 25 seconden een tijdlijn
     // over de mobiele verbinding voor niets. Met 304 kost stilte niets en kost
@@ -822,7 +970,7 @@ router.get('/ap/users/:slug/inbox', async (req, res) => {
   // kopie krijgen die kan gaan afwijken.
   const P = gatesFor(auth.site);
   const {
-    embedsAllowed, playbackAllowed, imagesAllowed, musicAllowed, quotesAllowed,
+    embedsAllowed, playbackAllowed, imagesAllowed, musicAllowed, videoAllowed, quotesAllowed,
     emojiAllowed, messagesAllowed, composeAllowed, repliesAllowed, threadsAllowed,
     followingAllowed, gateAuthor,
   } = P;
@@ -853,7 +1001,7 @@ router.get('/ap/users/:slug/inbox', async (req, res) => {
   //
   // Het antwoord is een OrderedCollectionPage met partOf, want dat is wat het
   // IS -- een deel, geen collectie. Een generieke lezer ziet dat verschil ook.
-  if (req.query.changes && req.query.since) {
+  if (!fromStarter && req.query.changes && req.query.since && !papFeedVisibilityChanged(auth.site.slug, req.query.since)) {
     const veranderd = AP.feedChangesSince(auth.site.slug, String(req.query.since));
     const levend = veranderd.filter((c) => c.kind !== 'deleted').map((c) => c.object_uri);
     const tl = new Map(AP.timelineRowsByIds(auth.site.slug, levend).map((r) => [r.id, r]));
@@ -896,6 +1044,64 @@ router.get('/ap/users/:slug/inbox', async (req, res) => {
       // caps met rust laat.
       'shaer:capabilities': capabilitiesOf(P, gate),
       'shaer:cursor': AP.feedCursor(auth.site.slug),
+    }, 'private, no-store');
+  }
+  // ── Ouder dan wat je hebt (shaer-ewrt) ──────────────────────────
+  //
+  // De volle lezing hieronder is vier poten van de nieuwste zestig, en wat
+  // daaronder lag was nergens te vragen: een 'load more' had geen adres. Dit is
+  // dat adres, met een samengestelde cursor zoals bij /messages, en het antwoord
+  // is een OrderedCollectionPage met partOf -- een deel, en dat zegt het ook.
+  //
+  // De pagina's volgen elkaar via `next`; de client bouwt er geen na.
+  const inboxId = `${base}/ap/users/${auth.site.slug}/inbox`;
+  const size = req.query.limit ? `&limit=${encodeURIComponent(String(req.query.limit))}` : '';
+  const ouderLink = (pagina) => (pagina.more && pagina.oldest
+    ? `${inboxId}?before=${encodeURIComponent(pagina.oldest)}${size}` : undefined);
+  // ?random=1 is dezelfde pagina, maar vanaf een willekeurige plek in je
+  // geschiedenis: met inbox-zero aan is 'ouder' alles wat je al doorgenomen
+  // hebt, en dan is een greep eruit zinniger dan een rij ervan. De pagina
+  // noemt zichzelf naar waar hij werkelijk begint, en `next` loopt vanaf daar
+  // gewoon door naar beneden.
+  if (req.query.before || req.query.random) {
+    const pagina = req.query.random
+      ? AP.inboxRandomPage(auth.site.slug, { limit: req.query.limit })
+      : AP.inboxPage(auth.site.slug, { before: String(req.query.before), limit: req.query.limit });
+    const vanaf = req.query.random ? pagina.start : String(req.query.before);
+    const ids = (leg) => pagina.rows.filter((r) => r.leg === leg).map((r) => r.ref);
+    const tl = new Map(AP.timelineRowsByIds(auth.site.slug, ids('timeline')).map((r) => [r.id, r]));
+    const mn = new Map(AP.messageRowsByUri(auth.site.slug, ids('message')).map((r) => [r.object_uri, r]));
+    const rp = new Map(AP.replyRowsByUri(auth.site.slug, ids('reply')).map((r) => [r.object_uri, r]));
+    const reacties = AP.getReactionsFor(auth.site.slug, [...tl.keys()]);
+    const ctx = { base, me, myHandle, p: P };
+    const mine = AP.selfAuthor(base, auth.site);
+    const items = [];
+    for (const r of pagina.rows) {
+      if (r.leg === 'timeline') {
+        const t = tl.get(r.ref);
+        if (t) items.push(timelineItem(t, { p: P, reactions: reacties }));
+      } else if (r.leg === 'message') {
+        // Dezelfde poort als de volle lezing: een dichte berichtenpoort houdt
+        // vreemden buiten, nooit de hulpvraag en nooit de guardians.
+        const m = mn.get(r.ref);
+        if (m && (messagesAllowed || m.help_request || guardianUris.has(m.actor_uri))) items.push(messageItem(m, ctx));
+      } else if (r.leg === 'reply') {
+        const m = rp.get(r.ref);
+        if (m) items.push(replyItem(m, ctx));
+      } else {
+        const n = AP.getOutboxNote(base, r.ref);
+        if (n) items.push(sentItem(n, { me, mine }));
+      }
+    }
+    return AP.sendAP(res, {
+      '@context': AP.AP_CONTEXT,
+      id: vanaf ? `${inboxId}?before=${encodeURIComponent(vanaf)}${size}` : `${inboxId}?random=1${size}`,
+      type: 'OrderedCollectionPage',
+      partOf: inboxId,
+      orderedItems: items,
+      // Ontbreekt next, dan is de inbox op. De client hoort dat te weten zonder
+      // te gokken, anders kan zijn knop niet eerlijk verdwijnen.
+      next: ouderLink(pagina),
     }, 'private, no-store');
   }
   const rows = AP.getTimeline(auth.site.slug, 60);
@@ -954,6 +1160,18 @@ router.get('/ap/users/:slug/inbox', async (req, res) => {
     'shaer:cursor': AP.feedCursor(auth.site.slug),
     totalItems: items.length,
     orderedItems: items,
+    // Waar het oudere begint (shaer-ewrt). Een `next` op de wortel en geen
+    // `first`, en dat is een afweging: de items hierboven ZIJN de eerste
+    // pagina, en een `first` ernaast laat een lezer die de paginaweg voorrang
+    // geeft -- de onze, op iOS en op Android -- bij elke verversing de hele
+    // inbox opnieuw in pagina's binnenhalen. `next` volgt niemand vanzelf; hij
+    // is er voor wie erom vraagt.
+    //
+    // De cursor komt uit dezelfde unie als de pagina's, over de nieuwste zestig
+    // van alle poten samen. Die zitten hier allemaal tussen, dus de volgende
+    // pagina sluit aan zonder gat; wat de wortel per poot dieper had komt daar
+    // hooguit nog een keer langs.
+    next: ouderLink(AP.inboxPage(auth.site.slug, { limit: req.query.limit || 60 })),
   });
   return undefined;
 });
@@ -966,28 +1184,211 @@ router.get('/ap/users/:slug/inbox', async (req, res) => {
 const AP_MEDIA_DIR = mediaDir('REPLY_MEDIA_PATH', 'reply-media');
 fs.mkdirSync(AP_MEDIA_DIR, { recursive: true });
 const AP_MEDIA_EXT = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif', '.mp3', '.m4a', '.ogg', '.opus', '.flac', '.wav', '.mp4', '.webm', '.mov']);
+
+// Wat een bijlage mag wegen, PER SOORT (Barts 600 MB, 22-9).
+//
+// Eén plafond voor alles kan hier niet meer. 32 MB was voor een foto en een
+// spraakmemo royaal en voor bewegend beeld niets: een half uur 720p op een
+// bitrate die op een scherm goed oogt (~1,5 Mbit/s) is ruim 350 MB, dus het
+// plafond moet daar overheen. Datzelfde getal voor een JPEG laten gelden zou
+// een half-gigabyte-foto toelaten, en dat is geen limiet meer.
+//
+// Multer kent de soort nog NIET als het zijn limiet zet -- fileFilter draait
+// op de naam, niet op de inhoud -- dus daar staat het hoogste getal en de
+// soort-controle volgt in de handler, zodra req.file.mimetype er is.
+const MAX_VIDEO_BYTES = 600 * 1024 * 1024;
+const MAX_AUDIO_BYTES = 64 * 1024 * 1024;
+const MAX_PICTURE_BYTES = 16 * 1024 * 1024;
+const maxBytesFor = (mime) => (mime.startsWith('video/') ? MAX_VIDEO_BYTES
+  : mime.startsWith('audio/') ? MAX_AUDIO_BYTES : MAX_PICTURE_BYTES);
+
 const apMediaUpload = multer({
   storage: multer.diskStorage({
     destination: (req, file, cb) => cb(null, AP_MEDIA_DIR),
     filename: (req, file, cb) => cb(null, `${randomUUID()}${path.extname(file.originalname || '').toLowerCase()}`),
   }),
-  limits: { fileSize: 32 * 1024 * 1024 },
+  limits: { fileSize: MAX_VIDEO_BYTES },
   fileFilter: (req, file, cb) => {
     const ext = path.extname(file.originalname || '').toLowerCase();
     if (!AP_MEDIA_EXT.has(ext)) return cb(new Error('Media must be an image, audio or video file'));
     cb(null, true);
   },
 });
-router.post('/ap/users/:slug/uploadMedia', (req, res) => {
-  const auth = OAuth.verifyBearer(req.headers.authorization);
+// ── Identiteitsbewijzen (FEP-c390, shaer-jpxj) ────────────────────
+//
+// De eigenaar biedt een verklaring aan die met een sleutel van ELDERS is
+// ondertekend: "did:key:... is ook deze actor". Deze server ondertekent niets;
+// hij controleert (IdentityProof.checkStatement) en publiceert onder
+// `attachment` op de actor, waar iedereen hem zelf kan nalopen.
+//
+// Eén per did:key: een nieuwe verklaring met dezelfde sleutel vervangt de
+// vorige, want een verhuizing of een vernieuwde datum is dezelfde bewering.
+// Een handvol is genoeg; meer is geen identiteit meer maar een verzameling.
+const MAX_IDENTITY_PROOFS = 3;
+function readProofs(site) {
+  try { const a = JSON.parse(site.identity_proofs || '[]'); return Array.isArray(a) ? a : []; } catch { return []; }
+}
+function writeProofs(site, list, { announce = true } = {}) {
+  db.prepare('UPDATE sites SET identity_proofs = ? WHERE id = ?').run(list.length ? JSON.stringify(list) : null, site.id);
+  // De volgers horen dat de actor veranderde; anders blijft hun kopie de oude.
+  // Behalve als alleen het bewijs van een sleutel die er al stond vernieuwd
+  // is: Playtime koppelt bij elke aanmelding opnieuw, en dan zou elke
+  // aanmelding een Update naar alle volgers sturen voor dezelfde bewering.
+  if (!announce) return;
+  const vers = db.prepare('SELECT * FROM sites WHERE id = ?').get(site.id);
+  if (vers) AP.deliverActorUpdate(vers).catch((e) => console.warn('[c390] actor-update:', e && e.message));
+}
+// Wie koppelde deze sleutel? Een write:door-token komt alleen aan zijn eigen.
+const proofClient = (slug, subject) => {
+  const r = db.prepare('SELECT client_id FROM identity_proof_clients WHERE slug = ? AND subject = ?').get(slug, subject);
+  return r ? r.client_id : null;
+};
+const vollePen = (auth) => OAuth.grantsOf(auth.scope).has('write');
+router.post('/ap/users/:slug/identityProofs', express.json({ limit: '16kb', type: ['application/json', 'application/activity+json', 'application/ld+json'] }), (req, res) => {
+  const auth = OAuth.verifyBearer(req.headers.authorization, OAuth.needFor(req));
+  if (!auth || auth.site.slug !== req.params.slug) return res.status(403).end();
+  const base = baseUrl(req);
+  const me = AP.actorId(base, auth.site.slug);
+  const stmt = req.body;
+  const uitslag = IdentityProof.checkStatement(stmt, me);
+  if (!uitslag.ok) return res.status(422).json({ error: uitslag.error });
+  const site = db.prepare('SELECT * FROM sites WHERE id = ?').get(auth.site.id);
+  const alles = readProofs(site);
+  const stondEr = alles.some((b) => b && b.subject === uitslag.subject);
+  // write:door vernieuwt zijn eigen sleutel, en koppelt nieuwe; die van een
+  // andere client (de papieren sleutel uit Shaer) laat hij met rust.
+  if (!vollePen(auth) && stondEr && proofClient(auth.site.slug, uitslag.subject) !== auth.client_id) {
+    return OAuth.clientNotAuthorized(res, { clientId: auth.client_id, need: 'write' });
+  }
+  const rest = alles.filter((b) => b && b.subject !== uitslag.subject);
+  if (rest.length >= MAX_IDENTITY_PROOFS) return res.status(409).json({ error: 'too_many_identity_proofs', max: MAX_IDENTITY_PROOFS });
+  writeProofs(site, [...rest, stmt], { announce: !stondEr });
+  db.prepare('INSERT OR IGNORE INTO identity_proof_clients (slug, subject, client_id) VALUES (?,?,?)').run(auth.site.slug, uitslag.subject, auth.client_id);
+  res.status(201).json({ subject: uitslag.subject, alsoKnownAs: me });
+});
+router.delete('/ap/users/:slug/identityProofs', (req, res) => {
+  const auth = OAuth.verifyBearer(req.headers.authorization, OAuth.needFor(req));
+  if (!auth || auth.site.slug !== req.params.slug) return res.status(403).end();
+  const subject = String(req.query.subject || '');
+  if (!IdentityProof.publicKeyFromDidKey(subject)) return res.status(400).json({ error: 'subject must be an Ed25519 did:key' });
+  const site = db.prepare('SELECT * FROM sites WHERE id = ?').get(auth.site.id);
+  const voor = readProofs(site);
+  const na = voor.filter((b) => b && b.subject !== subject);
+  if (na.length === voor.length) return res.status(404).json({ error: 'no_such_identity_proof' });
+  if (!vollePen(auth) && proofClient(auth.site.slug, subject) !== auth.client_id) {
+    return OAuth.clientNotAuthorized(res, { clientId: auth.client_id, need: 'write' });
+  }
+  writeProofs(site, na);
+  db.prepare('DELETE FROM identity_proof_clients WHERE slug = ? AND subject = ?').run(auth.site.slug, subject);
+  res.status(204).end();
+});
+
+// ── De deur van Playtime (shaer-ivi4) ────────────────────────────────
+//
+// GET is openbaar zolang hij open staat (Bart, 15-11: geen lezerscontrole, geen
+// authorized fetch), en nooit uit een cache: het adres verandert met het
+// netwerk. PUT en DELETE alleen met een token van de eigenaar dat write:door
+// heeft -- c2s heeft dat ook, een write:door-token heeft verder niets.
+router.get('/ap/users/:slug/door', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const d = Door.get(req.params.slug);
+  if (!d) return res.status(404).json({ error: 'door_closed' });
+  res.type('application/activity+json').send(d.body);
+});
+router.put('/ap/users/:slug/door', express.json({ limit: '16kb', type: ['application/json', 'application/activity+json', 'application/ld+json'] }), (req, res) => {
+  const auth = OAuth.verifyBearer(req.headers.authorization, 'write:door');
+  if (!auth || auth.site.slug !== req.params.slug) return res.status(403).end();
+  const mag = Door.allowWrite(auth.site.slug);
+  if (!mag.ok) { res.set('Retry-After', String(mag.retryAfter)); return res.status(429).json({ error: 'too_many_door_writes', max_per_hour: Door.DOOR_WRITES_PER_HOUR }); }
+  const base = baseUrl(req);
+  const url = Door.doorUrl(base, auth.site.slug);
+  const site = db.prepare('SELECT * FROM sites WHERE id = ?').get(auth.site.id);
+  const uitslag = Door.checkDoor(req.body, { url, actor: AP.actorId(base, auth.site.slug), keys: Door.linkedKeys(site) });
+  if (!uitslag.ok) return res.status(422).json({ error: uitslag.error });
+  // Dezelfde JSON terug als er kwam. Niet per se dezelfde bytes (witruimte),
+  // maar de handtekening is over de JCS-vorm, dus die klopt bij elke lezer.
+  const { cameOnline } = Door.set(auth.site.slug, JSON.stringify(req.body));
+  if (cameOnline) Door.announce(base, auth.site.slug, true);
+  res.set('Cache-Control', 'no-store');
+  res.status(cameOnline ? 201 : 200).json({ id: url, open: true });
+});
+router.delete('/ap/users/:slug/door', (req, res) => {
+  const auth = OAuth.verifyBearer(req.headers.authorization, 'write:door');
+  if (!auth || auth.site.slug !== req.params.slug) return res.status(403).end();
+  // Dichtdoen telt mee voor de grens, maar wordt nooit geweigerd: een eigenaar
+  // die sluit moet altijd dicht kunnen.
+  Door.allowWrite(auth.site.slug);
+  if (!Door.close(auth.site.slug)) return res.status(404).json({ error: 'door_closed' });
+  Door.announce(baseUrl(req), auth.site.slug, false);
+  res.status(204).end();
+});
+
+// ── De open deuren in je lucht (shaer-3dwr) ──────────────────────────
+//
+// Eigenaar-only, met `read`. `since` (de shaer:cursor van je vorige antwoord)
+// en `wait` (tot 50 s) werken zoals bij de inbox: het antwoord blijft hangen tot
+// er een deur open of dicht gaat, en is 304 als er niets veranderde. PUT met
+// {"shaer:followDoors": true|false} zet het volgen aan of uit (write:door).
+router.get('/ap/users/:slug/openDoors', async (req, res) => {
+  const auth = OAuth.verifyBearer(req.headers.authorization, OAuth.needFor(req));
+  if (!auth || auth.site.slug !== req.params.slug) return res.status(403).end();
+  res.set('Cache-Control', 'no-store');
+  const wachtS = Math.min(Math.max(parseInt(req.query.wait, 10) || 0, 0), 50);
+  if (req.query.since && wachtS > 0) {
+    const afbreken = new AbortController();
+    res.on('close', () => afbreken.abort());
+    const uit = await DoorWatch.waitForChange(auth.site.slug, { since: String(req.query.since), waitMs: wachtS * 1000, signal: afbreken.signal });
+    if (res.writableEnded || afbreken.signal.aborted) return undefined;
+    if (!uit.changed) return res.status(304).end();
+  }
+  AP.sendAP(res, DoorWatch.buildCollection(baseUrl(req), auth.site.slug));
+});
+router.put('/ap/users/:slug/openDoors', express.json({ limit: '4kb', type: ['application/json', 'application/activity+json', 'application/ld+json'] }), async (req, res) => {
+  const auth = OAuth.verifyBearer(req.headers.authorization, OAuth.needFor(req));
+  if (!auth || auth.site.slug !== req.params.slug) return res.status(403).end();
+  const aan = req.body && req.body['shaer:followDoors'];
+  if (typeof aan !== 'boolean') return res.status(400).json({ error: 'shaer:followDoors must be true or false' });
+  const base = baseUrl(req);
+  // Aanzetten haalt een deel van de lucht op; daar wacht het antwoord niet op.
+  DoorWatch.setFollowing(base, auth.site.slug, aan).catch((e) => console.warn('[door-watch] aan/uit:', e && e.message));
+  res.set('Cache-Control', 'no-store');
+  AP.sendAP(res, DoorWatch.buildCollection(base, auth.site.slug));
+});
+
+router.post('/ap/users/:slug/uploadMedia', (req, res, next) => {
+  const auth = OAuth.verifyBearer(req.headers.authorization, OAuth.needFor(req));
   if (!auth || auth.site.slug !== req.params.slug) return res.status(403).end();
   apMediaUpload.single('file')(req, res, (err) => {
-    if (err) return res.status(400).json({ error: err.message });
+    // Te groot is 413 en geen 400: een client die zijn eigen grens niet kent
+    // moet aan de STATUS kunnen zien dat dit over de maat ging en niet over de
+    // vorm, en `limit` geeft hem het getal in plaats van een gok.
+    if (err) {
+      if (err.code === 'LIMIT_FILE_SIZE') return res.status(413).json({ error: 'File too large', limit: MAX_VIDEO_BYTES });
+      return res.status(400).json({ error: err.message });
+    }
     if (!req.file) return res.status(400).json({ error: 'No file' });
     const mime = String(req.file.mimetype || '');
     if (!/^(image|audio|video)\//.test(mime)) {
       try { fs.unlinkSync(req.file.path); } catch { /* best effort */ }
       return res.status(400).json({ error: 'Media must be an image, audio or video file' });
+    }
+    // De soort-grens, nu de soort bekend is. Het bestand staat al op schijf --
+    // multer schrijft tijdens het ontvangen -- dus opruimen hoort erbij.
+    const maxBytes = maxBytesFor(mime);
+    if (req.file.size > maxBytes) {
+      try { fs.unlinkSync(req.file.path); } catch { /* best effort */ }
+      return res.status(413).json({ error: 'File too large', limit: maxBytes });
+    }
+    if (papEnabled()) {
+      if (papSiteSuspended(auth.site.slug)) {
+        try { fs.unlinkSync(req.file.path); } catch { /* best effort */ }
+        return res.status(403).json({ error: 'account_suspended' });
+      }
+      try { recordPapMediaOwner('reply-media/' + req.file.filename, auth.user.id); }
+      catch (error) {
+        try { fs.unlinkSync(req.file.path); } catch { /* best effort */ }
+        return next(error);
+      }
     }
     // A video gets a poster frame next to it (shaer-zowq), best-effort and
     // out of band: ffmpeg pulls one frame at 1s into <name>.poster.jpg. On a
@@ -1052,23 +1453,38 @@ function wantsEnriched(req, res) {
 }
 
 router.get('/ap/users/:slug/followers', (req, res) => {
-  const auth = OAuth.verifyBearer(req.headers.authorization);
+  const auth = OAuth.verifyBearer(req.headers.authorization, OAuth.needFor(req));
   const owner = auth && auth.site.slug === req.params.slug;
   const site = owner ? auth.site : publicSite(req.params.slug);
   if (!site) return res.status(404).end();
   if (owner) {
-    const uris = db.prepare('SELECT actor_uri FROM ap_followers WHERE slug = ? ORDER BY created_at').all(site.slug).map((r) => r.actor_uri);
+    const uris = db.prepare(`SELECT actor_uri FROM ap_followers f WHERE slug = ? AND ${papActorVisible('f.actor_uri')} ORDER BY created_at`).all(site.slug).map((r) => r.actor_uri);
     // Default = bare references; enrich only when the client asks (FEP-9876).
-    const items = wantsEnriched(req, res) ? uris.map((u) => AP.buildActorRef(site.slug, u)) : uris;
-    return AP.sendAP(res, AP.buildFollowers(baseUrl(req), site, items.length, items, { page: paginaNr(req) }));
+    const enrich = wantsEnriched(req, res);
+    const items = enrich ? uris.map((u) => AP.buildActorRef(site.slug, u)) : uris;
+    // Wie naam en avatar vraagt, krijgt wat er staat -- en daarna worden oude
+    // rijen op de achtergrond ververst (shaer-xc4g), hooguit eens per uur.
+    if (enrich) AP.refreshStaleDisplaysSoon(site.slug);
+    return AP.sendAP(res, AP.buildFollowers(baseUrl(req), site, items.length, items, { page: paginaNr(req) }), 'private, no-store');
   }
-  const n = db.prepare('SELECT COUNT(*) n FROM ap_followers WHERE slug = ?').get(site.slug).n;
+  const n = db.prepare(`SELECT COUNT(*) n FROM ap_followers f WHERE slug = ? AND ${papActorVisible('f.actor_uri')}`).get(site.slug).n;
   AP.sendAP(res, AP.buildFollowers(baseUrl(req), site, n, null, { page: paginaNr(req) }));
+});
+
+// ── Gezichten verversen op verzoek van de app (shaer-9r7f) ─────────
+// { "actors": ["https://..."] } -- de mensen die in de app alleen een initiaal
+// tonen. 202 met hoeveel er gevraagd en overgeslagen zijn; het ophalen loopt
+// erachter (refreshActorsOnRequest begrenst het).
+router.post('/ap/users/:slug/actors/refresh', express.json({ limit: '64kb', type: ['application/json', 'application/activity+json', 'application/ld+json'] }), (req, res) => {
+  const auth = OAuth.verifyBearer(req.headers.authorization, OAuth.needFor(req));
+  if (!auth || auth.site.slug !== req.params.slug) return res.status(401).end();
+  const { gevraagd, overgeslagen } = AP.refreshActorsOnRequest(auth.site.slug, req.body && req.body.actors);
+  res.status(202).json({ requested: gevraagd, skipped: overgeslagen });
 });
 
 // ── Following (count-only public, full for the owner) ─────────────
 router.get('/ap/users/:slug/following', (req, res) => {
-  const auth = OAuth.verifyBearer(req.headers.authorization);
+  const auth = OAuth.verifyBearer(req.headers.authorization, OAuth.needFor(req));
   const owner = auth && auth.site.slug === req.params.slug;
   const site = owner ? auth.site : publicSite(req.params.slug);
   if (!site) return res.status(404).end();
@@ -1076,13 +1492,14 @@ router.get('/ap/users/:slug/following', (req, res) => {
     const enrich = wantsEnriched(req, res);   // FEP-9876 opt-in
     let items = [];
     try {
-      const uris = db.prepare("SELECT actor_uri FROM ap_following WHERE slug = ? AND status = 'accepted' ORDER BY created_at").all(site.slug).map((r) => r.actor_uri);
+      const uris = db.prepare(`SELECT actor_uri FROM ap_following f WHERE slug = ? AND status = 'accepted' AND ${papActorVisible('f.actor_uri')} ORDER BY created_at`).all(site.slug).map((r) => r.actor_uri);
       items = enrich ? uris.map((u) => AP.buildActorRef(site.slug, u)) : uris;
+      if (enrich) AP.refreshStaleDisplaysSoon(site.slug);   // shaer-xc4g
     } catch { /* table may not exist */ }
-    return AP.sendAP(res, AP.buildFollowing(baseUrl(req), site, items.length, items, { page: paginaNr(req) }));
+    return AP.sendAP(res, AP.buildFollowing(baseUrl(req), site, items.length, items, { page: paginaNr(req) }), 'private, no-store');
   }
   let n = 0;
-  try { n = db.prepare("SELECT COUNT(*) n FROM ap_following WHERE slug = ? AND status = 'accepted'").get(site.slug).n; } catch { /* table may not exist */ }
+  try { n = db.prepare(`SELECT COUNT(*) n FROM ap_following f WHERE slug = ? AND status = 'accepted' AND ${papActorVisible('f.actor_uri')}`).get(site.slug).n; } catch { /* table may not exist */ }
   AP.sendAP(res, AP.buildFollowing(baseUrl(req), site, n, null, { page: paginaNr(req) }));
 });
 
@@ -1094,7 +1511,7 @@ router.get('/ap/users/:slug/following', (req, res) => {
  * antwoorden op dezelfde vraag lopen vroeg of laat uiteen.
  */
 async function magAlles(req, slug) {
-  const auth = OAuth.verifyBearer(req.headers.authorization);
+  const auth = OAuth.verifyBearer(req.headers.authorization, OAuth.needFor(req));
   if (auth && auth.site.slug === slug) return true;
   if (!req.headers['signature']) return false;
   const v = await AP.verifyRequest(req).catch(() => null);
@@ -1115,7 +1532,7 @@ router.get('/ap/users/:slug/migration', async (req, res) => {
   const site = publicSite(req.params.slug);
   if (!site) return res.status(404).end();
   let alles = false;
-  const auth = OAuth.verifyBearer(req.headers.authorization);
+  const auth = OAuth.verifyBearer(req.headers.authorization, OAuth.needFor(req));
   if (auth && auth.site.slug === site.slug) alles = true;
   else if (req.headers['signature']) {
     const v = await AP.verifyRequest(req).catch(() => null);
@@ -1146,11 +1563,30 @@ router.get('/ap/users/:slug/featured', (req, res) => {
   // NB: Mastodon DISPLAYS the featured collection in REVERSE (pins shown
   // last-processed-first). So we emit it reversed (lowest pin priority first,
   // rank 1 last) → Mastodon flips it back to pin-rank ascending on the profile.
+  // fan_only, ap_visibility, paid en excerpt MOETEN mee, om dezelfde reden als
+  // in outboxSlice en backfillNewFollower (shaer-6oth, en Barts melding van
+  // 15-8). buildNote beslist op deze velden, en een ontbrekende kolom is daar
+  // `undefined` -- wat stilletjes het ruimste gedrag oplevert:
+  //
+  //   zonder `paid`    slaat buildNote zijn redactie over en gaat de VOLLEDIGE
+  //                    tekst van een betaalde post mee. Deze collectie is
+  //                    publiek en onbetekend opvraagbaar, dus dat is de post
+  //                    gewoon te lezen. `excerpt` hoort erbij, anders valt de
+  //                    teaser terug op de eerste alinea van precies de tekst
+  //                    die verborgen moet blijven.
+  //   zonder ap_vis    krijgt een quiet/unlisted post `to: as:Public` in plaats
+  //                    van zijn volgers -- luider dan de schrijver koos.
+  //
+  // Het filter erbij: fan_only stond er al, ap_visibility ontbrak. Een post die
+  // niet publiek bedoeld is hoort niet in een publieke collectie, ook niet als
+  // hij vastgezet is.
   const posts = db.prepare(
-    `SELECT id, slug, title, content, cover_image_url, cover_video_url, nsfw, content_warning, c2s_attachments, published_at, created_at
+    `SELECT id, slug, title, content, cover_image_url, cover_video_url, nsfw, content_warning, c2s_attachments, emoji_story_json, published_at, created_at,
+            fan_only, ap_visibility, paid, paid_min_cents, excerpt
      FROM posts WHERE site_id = ? AND status = 'published' AND (fan_only IS NULL OR fan_only = 0)
+       AND IFNULL(ap_visibility, 'public') IN ('public', 'quiet')
        AND pinned IS NOT NULL AND pinned > 0
-     ORDER BY pinned DESC, COALESCE(published_at, created_at) ASC LIMIT 20`
+     ORDER BY pinned DESC, ${isoSql('COALESCE(published_at, created_at)')} ASC LIMIT 20`
   ).all(site.id);
   AP.sendAP(res, AP.buildFeatured(baseUrl(req), site, posts, { page: paginaNr(req) }));
 });
@@ -1250,6 +1686,8 @@ router.get('/ap/users/:slug/playlists/:id', async (req, res) => {
 
 // ── Note ──────────────────────────────────────────────────────────
 router.get('/ap/notes/:id', async (req, res) => {
+  if (papEnabled()) res.set('Cache-Control', 'no-store');
+  if (papNoteSuspended(req.params.id)) return res.status(404).end();
   // No fan_only filter in the SELECT anymore: a friends-only post is not
   // absent, it is GATED. The old route hid it from EVERYONE, also from the
   // follower whose friendship earns it — so the signed resolution the reply
@@ -1257,6 +1695,15 @@ router.get('/ap/notes/:id', async (req, res) => {
   // to a friends-only post (Shaer's default!) died in
   // cannot_resolve_inReplyTo. Strangers still get the exact same 404, so a
   // note's existence stays as private as before.
+  // EEN GEBLOKKEERDE KRIJGT DE DEUR DICHT (Robin, 21-8), net als bij de outbox:
+  // wie ondertekend aanklopt, klopt met zijn naam erop, en een blokkade is een
+  // gesloten deur. Dezelfde 404 als een vreemde, zodat het bestaan van een note
+  // niets extra's verraadt. Onbetekende verzoeken kunnen we niet thuisbrengen
+  // en houden de publieke weergave -- daarvoor is de Block-bezorging.
+  if (req.headers['signature']) {
+    const wie = await AP.verifyRequest(req).catch(() => null);
+    if (wie && wie.id && AP.isBlockedAny(wie.id)) return res.status(404).end();
+  }
   const post = db.prepare(
     "SELECT * FROM posts WHERE id = ? AND status = 'published'"
   ).get(req.params.id);
@@ -1267,7 +1714,8 @@ router.get('/ap/notes/:id', async (req, res) => {
     // default-export entry manifested while building this). Any error here
     // reads as "not authorized", never as silence.
     try {
-      if (AP.noteAudience(post) === 'direct') return res.status(404).end();
+      // Ook 'direct' loopt nu door mayReadNote: die laat alleen de
+      // verhuisbestemming door (shaer-ypug), en verder niemand.
       const gsite = db.prepare('SELECT * FROM sites WHERE id = ?').get(post.site_id);
       const actor = await AP.verifyRequest(req).catch(() => null);
       if (!actor || !AP.mayReadNote(gsite, post, actor.id)) return res.status(404).end();
@@ -1275,9 +1723,24 @@ router.get('/ap/notes/:id', async (req, res) => {
   }
   if (!post) {
     // Could be one of OUR outbound replies (ap_outbox), not a post.
+    // Deze gaf elke rij aan iedereen, ook ongetekend -- een DM of een
+    // 🛟-hulpvraag was te lezen voor wie het id had (shaer-ypug). Nu dezelfde
+    // poort als de note zelf adresseert; wie er niet bij mag krijgt dezelfde
+    // 404 als bij een id dat niet bestaat, en ook geen doorverwijzing naar de
+    // ouder.
+    const rij = AP.getSentRow(req.params.id);
+    if (!rij || papSiteSuspended(rij.site_slug)) return res.status(404).end();
+    if (rij.visibility === 'direct' || rij.visibility === 'friends') {
+      try {
+        const eigen = OAuth.verifyBearer(req.headers.authorization, OAuth.needFor(req));
+        const vanMij = !!(eigen && eigen.site && eigen.site.slug === rij.site_slug);
+        const wie = vanMij ? null : await AP.verifyRequest(req).catch(() => null);
+        if (!vanMij && !AP.mayReadSentNote(rij, wie && wie.id)) return res.status(404).end();
+      } catch { return res.status(404).end(); }
+    }
     const note = AP.getOutboxNote(baseUrl(req), req.params.id);
     if (!note) return res.status(404).end();
-    if (!AP.apWants(req)) {
+    if (!papEnabled() && !AP.apWants(req)) {
       // A browser hit a reply's AP URL → send them to the source it replies to
       // (where the post + its reactions live), falling back to the site home.
       const src = (typeof note.inReplyTo === 'string' && /^https?:\/\//i.test(note.inReplyTo))
@@ -1287,9 +1750,9 @@ router.get('/ap/notes/:id', async (req, res) => {
     return AP.sendAP(res, { '@context': AP.AP_CONTEXT, ...note });
   }
   const site = db.prepare('SELECT * FROM sites WHERE id = ?').get(post.site_id);
-  if (!site) return res.status(404).end();
+  if (!site || papSiteSuspended(site.slug)) return res.status(404).end();
   const note = AP.buildNote(baseUrl(req), site, post);
-  if (!AP.apWants(req)) {
+  if (!papEnabled() && !AP.apWants(req)) {
     // A browser hit a post's AP note URL → send them to the human post page
     // (which shows the post + its "from the fediverse" reactions).
     return res.redirect(302, note.url || (baseUrl(req) + '/'));
@@ -1306,7 +1769,7 @@ router.get('/ap/notes/:id', async (req, res) => {
 // langs de eigen poort van de lezer -- een ward zonder open embeds-poort
 // krijgt in de composer geen kaart die zijn feed hem ook niet zou tonen.
 router.get('/ap/users/:slug/card', async (req, res) => {
-  const auth = OAuth.verifyBearer(req.headers.authorization);
+  const auth = OAuth.verifyBearer(req.headers.authorization, OAuth.needFor(req));
   if (!auth || auth.site.slug !== req.params.slug) return res.status(403).end();
   const uit = await AP.previewCard(String(req.query.url || ''));
   const isWard = (() => { try { return Guardianship.listGuardians(auth.site.slug).length > 0; } catch { return false; } })();
@@ -1318,6 +1781,23 @@ router.get('/ap/users/:slug/card', async (req, res) => {
     preview: embedsAllowed ? AP.previewObject(uit.embedJson, { playback }) : undefined,
   }, 'private, no-store');
 });
+
+// De poorten op één vreemde note, voor de thread en voor de losse note:
+// beeld, muziek, video en emoji, per verzoek en buiten elke cache om. De
+// emoji-poort knipt in de byline zelf: FEP-9098 zit in de tag van de
+// ingesloten actor, niet meer in een eigen emoji-kaart ernaast.
+function readerGates(site, isWard) {
+  const gate = (col) => Guardianship.wardGateAllowed(site[col], isWard);
+  const images = gate('gate_images'), audio = gate('gate_music'), video = gate('gate_video');
+  const emoji = gate('gate_custom_emoji');
+  return (n) => ({
+    ...n,
+    attachment: AP.gateAttachments(n.attachment, { images, audio, video }),
+    tag: emoji ? n.tag : AP.stripEmojiTags(n.tag),
+    attributedTo: (!emoji && n.attributedTo && typeof n.attributedTo === 'object')
+      ? { ...n.attributedTo, tag: undefined } : n.attributedTo,
+  });
+}
 
 // ── De thread onder een post (shaer-tqz): ophalen, niet bewaren ────
 //
@@ -1331,7 +1811,7 @@ router.get('/ap/users/:slug/card', async (req, res) => {
 // er buiten viel. De telling staat er zodat de UI eerlijk kan zijn -- OF hij
 // getoond wordt is onderdeel van datzelfde besluit.
 router.get('/ap/users/:slug/thread', async (req, res) => {
-  const auth = OAuth.verifyBearer(req.headers.authorization);
+  const auth = OAuth.verifyBearer(req.headers.authorization, OAuth.needFor(req));
   if (!auth || auth.site.slug !== req.params.slug) return res.status(403).end();
   const objectUri = String(req.query.object || '');
   if (!/^https:\/\//i.test(objectUri)) return res.status(400).json({ error: 'object must be an https URI' });
@@ -1354,18 +1834,8 @@ router.get('/ap/users/:slug/thread', async (req, res) => {
   // buiten valt wordt geteld. Beeld, muziek en emoji gaan door dezelfde
   // poorten als de tijdlijn -- per verzoek, buiten de threadcache om.
   const threadsOpen = Guardianship.wardGateAllowed(auth.site.external_threads, isWard);
-  const gate2 = (col) => Guardianship.wardGateAllowed(auth.site[col], isWard);
   const kring = threadsOpen ? { notes: uit.notes, hidden: 0 } : AP.filterThreadToCircle(auth.site.slug, uit.notes);
-  const imagesOk = gate2('gate_images'), musicOk = gate2('gate_music'), emojiOk = gate2('gate_custom_emoji');
-  uit.notes = kring.notes.map((n) => ({
-    ...n,
-    attachment: AP.gateAttachments(n.attachment, { images: imagesOk, audio: musicOk }),
-    tag: emojiOk ? n.tag : AP.stripEmojiTags(n.tag),
-    // De emoji-poort knipt in de byline zelf: FEP-9098 zit in de tag van de
-    // ingesloten actor, niet meer in een eigen emoji-kaart ernaast.
-    attributedTo: (!emojiOk && n.attributedTo && typeof n.attributedTo === 'object')
-      ? { ...n.attributedTo, tag: undefined } : n.attributedTo,
-  }));
+  uit.notes = kring.notes.map(readerGates(auth.site, isWard));
   uit.hidden = kring.hidden;
   // Liked/boosted per antwoord, BUITEN de cache om: de genormaliseerde notes
   // mogen twee minuten oud zijn, maar of JIJ iets geliked hebt hoort van nu te
@@ -1388,8 +1858,36 @@ router.get('/ap/users/:slug/thread', async (req, res) => {
   }, 'private, no-store');
 });
 
+// ── Eén note, voor wie een gesprek naar boven volgt ────────────────
+//
+// De thread hierboven geeft wat onder een post hangt; dit geeft de post zelf.
+// Een lezer die een antwoord kreeg en de ouder niet, kan die ouder bij een
+// server in secure mode alleen ondertekend halen, en de sleutel staat hier.
+// Bearer-only en niets bewaren, net als de thread. Dezelfde weigering-of-
+// storing en dezelfde poorten; voor een ward met een dichte kring is een note
+// van buiten de kring er niet, en dat wordt gezegd in plaats van verzwegen.
+router.get('/ap/users/:slug/object', async (req, res) => {
+  const auth = OAuth.verifyBearer(req.headers.authorization, OAuth.needFor(req));
+  if (!auth || auth.site.slug !== req.params.slug) return res.status(403).end();
+  const objectUri = String(req.query.uri || '');
+  if (!/^https:\/\//i.test(objectUri)) return res.status(400).json({ error: 'uri must be an https URI' });
+  const uit = await AP.getObject(auth.site.slug, objectUri);
+  if (!uit.found) {
+    const geweigerd = [401, 403, 404, 410].includes(uit.sourceStatus);
+    return res.status(geweigerd ? 404 : 502)
+      .json({ error: geweigerd ? 'not shared by source' : 'source unreachable', sourceStatus: uit.sourceStatus || undefined });
+  }
+  const isWard = (() => { try { return Guardianship.listGuardians(auth.site.slug).length > 0; } catch { return false; } })();
+  const threadsOpen = Guardianship.wardGateAllowed(auth.site.external_threads, isWard);
+  if (!threadsOpen && !AP.filterThreadToCircle(auth.site.slug, [uit.note]).notes.length) {
+    return res.status(404).json({ error: 'outside the circle', 'shaer:hidden': 1 });
+  }
+  AP.sendAP(res, { '@context': AP.AP_CONTEXT, ...readerGates(auth.site, isWard)(uit.note) }, 'private, no-store');
+});
+
 router.get('/ap/notes/:id/replies', (req, res) => {
   const base = baseUrl(req);
+  if (papNoteSuspended(req.params.id)) return res.set('Cache-Control', 'no-store').sendStatus(404);
   const items = AP.getReplyUris(base, req.params.id);
   AP.sendAP(res, AP.pagedCollection(`${base}/ap/notes/${req.params.id}/replies`, items));
 });
@@ -1403,8 +1901,8 @@ router.get('/.well-known/nodeinfo', (req, res) => {
 router.get('/nodeinfo/2.1', (req, res) => {
   let users = 0; let posts = 0;
   // "users" = public AP actors (sites), not the admin/member account rows.
-  try { users = db.prepare('SELECT COUNT(*) c FROM sites WHERE (is_public IS NULL OR is_public = 1)').get().c; } catch { /* */ }
-  try { posts = db.prepare("SELECT COUNT(*) c FROM posts WHERE status = 'published'").get().c; } catch { /* */ }
+  try { users = db.prepare(`SELECT COUNT(*) c FROM sites s WHERE (is_public IS NULL OR is_public = 1) AND ${papSiteVisible('s.slug')}`).get().c; } catch { /* */ }
+  try { posts = db.prepare(`SELECT COUNT(*) c FROM posts p JOIN sites s ON s.id = p.site_id WHERE p.status = 'published' AND ${papSiteVisible('s.slug')}`).get().c; } catch { /* */ }
   res.type('application/json; charset=utf-8');
   res.set('Cache-Control', 'public, max-age=600');
   res.send(JSON.stringify({
@@ -1412,9 +1910,9 @@ router.get('/nodeinfo/2.1', (req, res) => {
     software: { name: 'klonkt', version: _ver, repository: 'https://github.com/roboburr/klonkt' },
     protocols: ['activitypub'],
     services: { inbound: [], outbound: [] },
-    openRegistrations: false,
+    openRegistrations: enrollmentEnabled(),
     usage: { users: { total: users }, localPosts: posts },
-    metadata: { nodeName: 'Klonkt' },
+    metadata: { nodeName: papEnabled() ? 'Klonkt-PAP' : 'Klonkt' },
   }));
 });
 
@@ -1445,7 +1943,7 @@ router.post(['/ap/users/:slug/inbox', '/ap/inbox'], apInboxLimiter, apJson, asyn
 // consent), so it must match the slug in the URL. (Declared after apJson, which
 // this shares with the inbox handler.)
 router.post('/ap/users/:slug/outbox', apInboxLimiter, apJson, async (req, res) => {
-  const auth = OAuth.verifyBearer(req.headers.authorization);
+  const auth = OAuth.verifyBearer(req.headers.authorization, OAuth.needFor(req), { pendingOutbox: true });
   if (!auth) { res.set('WWW-Authenticate', 'Bearer'); return res.status(401).json({ error: 'invalid_token' }); }
   if (auth.site.slug !== req.params.slug) return res.status(403).json({ error: 'wrong_site', detail: 'token is scoped to a different site' });
   if (auth.user.readonly) return res.status(403).json({ error: 'read_only_account' });

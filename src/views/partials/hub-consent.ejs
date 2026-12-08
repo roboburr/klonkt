@@ -1,0 +1,17 @@
+<button type="button" class="btn conn-hub-button" data-hub-consent aria-haspopup="dialog">
+  <img src="/assets/img/klonkt-hub.svg?v=2" width="30" height="30" alt="">
+  <span><%= t('tl.hub_submit') %></span>
+</button>
+<dialog id="connect-hub-consent" class="conn-hub-dialog" aria-labelledby="connect-hub-title">
+  <header>
+    <img src="/assets/img/klonkt-hub.svg?v=2" width="52" height="52" alt="">
+    <h2 id="connect-hub-title"><%= t('tl.hub_title') %></h2>
+  </header>
+  <p><%= t(hub.ward ? 'tl.hub_consent_ward' : 'tl.hub_consent') %></p>
+  <div class="conn-hub-actions">
+    <form method="dialog"><button class="btn" autofocus><%= t('fedi.cancel') %></button></form>
+    <form method="post" action="<%= moreBase %>/connect/add-to-hub?dashboard=1" target="_blank" rel="noopener" data-hub-approve>
+      <button type="submit" class="btn btn-primary"><%= t('tl.hub_confirm') %></button>
+    </form>
+  </div>
+</dialog>

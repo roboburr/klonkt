@@ -22,6 +22,12 @@
 import * as Guardianship from './guardianship/index.js';
 
 export const PUBLIC = 'https://www.w3.org/ns/activitystreams#Public';
+
+// Een volledige handle krijgt een @ vooraan en een genormaliseerde domeinnaam.
+export function normalizeAccountHandle(input) {
+  const m = /^@?([a-z0-9_.-]+)@([a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,})$/i.exec(String(input || '').trim());
+  return m ? `@${m[1]}@${m[2].toLowerCase()}` : null;
+}
 // Full JSON-LD context for every AP object we emit: AS2 core + security (publicKey) + the
 // extension terms we actually use (Mastodon/toot + schema.org), each with a term definition
 // so a strict JSON-LD processor resolves them instead of dropping them → valid AS2/JSON-LD.
@@ -144,6 +150,15 @@ export const safeUrl = (u) => { const s = String(u == null ? '' : u).trim(); ret
 export function actorId(base, slug) { return `${base}/ap/users/${encodeURIComponent(slug)}`; }
 export function noteId(base, postId) { return `${base}/ap/notes/${encodeURIComponent(postId)}`; }
 
+export function canonicalLocalNoteId(base, uri) {
+  if (!base || typeof uri !== 'string') return null;
+  try {
+    const url = new URL(uri);
+    const id = decodeURIComponent(/^\/ap\/notes\/([^/]+)$/.exec(url.pathname)?.[1] || '');
+    return id && url.href === new URL(noteId(base, id)).href ? id : null;
+  } catch { return null; }
+}
+
 /**
  * mediaType raden uit een bestandsnaam. Stond twee keer functie-lokaal in dit
  * bestand, met een commentaar dat ze "dezelfde afleiding" waren -- en dat was
@@ -182,6 +197,35 @@ export function normalizeTags(t) {
  * bevatten en CamelCase is daar de toegankelijkheidsnorm; de slug en de href
  * blijven kleingeschreven ("livemusic").
  */
+/**
+ * De sleutel waarop een tag gevonden wordt (shaer-m5s6): wat tagParts als slug
+ * maakt, dus zonder hoofdletters, spaties en leestekens. 'Live Music',
+ * '#LiveMusic' en 'livemusic' zijn dezelfde tag -- de links zijn kleingeschreven,
+ * de editor bewaart zoals getypt, en die twee moeten elkaar vinden.
+ */
+export function tagKey(raw) {
+  const p = tagParts(String(raw || '').replace(/^#+/, ''));
+  return p ? p.slug : '';
+}
+
+/**
+ * De #hashtags in een tekst, zoals ze GESCHREVEN zijn, ontdubbeld op hun
+ * sleutel. Dezelfde regel als linkHashtags: een # na het begin, witruimte, '>'
+ * of een openend haakje -- niet in een url of een attribuut.
+ */
+export function hashtagsIn(text) {
+  const uit = [], gezien = new Set();
+  const re = /(^|[\s>([{])#([\p{L}\p{M}\p{N}_]+)/gu;
+  let m;
+  while ((m = re.exec(String(text || '')))) {
+    const k = tagKey(m[2]);
+    if (!k || gezien.has(k)) continue;
+    gezien.add(k);
+    uit.push(m[2]);
+  }
+  return uit;
+}
+
 export function tagParts(raw) {
   const words = String(raw || '').trim().split(/[\s_]+/).map((w) => w.replace(/[^\p{L}\p{M}\p{N}]/gu, '')).filter(Boolean);
   if (!words.length) return null;
