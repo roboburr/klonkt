@@ -3,7 +3,11 @@ import { hubUrl } from './hub-invite.js';
 import HtmlSanitizerService from './HtmlSanitizerService.js';
 
 const cache = new Map();
+const imageCache = new Map();
 const itemLookup = new Map();
+const IMAGE_CACHE_TTL_MS = 30 * 60 * 1000;
+const ENRICH_TIMEOUT_MS = 1500;
+const ENRICH_CONCURRENCY = 6;
 
 function webUrl(value) {
   try {
@@ -11,6 +15,215 @@ function webUrl(value) {
     if (url.protocol === 'https:' && !url.username && !url.password) return url.href;
   } catch { /* Geen webadres. */ }
   return null;
+}
+
+function resolveWebUrl(value, base) {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  const direct = webUrl(trimmed);
+  if (direct) return direct;
+  if (!base) return null;
+  try {
+    return webUrl(new URL(trimmed, base).href);
+  } catch {
+    return null;
+  }
+}
+
+function imageCompareKey(url) {
+  try {
+    const u = new URL(url);
+    const p = u.pathname.replace(/^\/media\/thumb\/\d+\//, '/media/');
+    return u.origin + p + u.search;
+  } catch {
+    return url;
+  }
+}
+
+const unescapeAttr = (s) => String(s || '')
+  .replace(/&quot;/g, '"')
+  .replace(/&#39;|&apos;/g, "'")
+  .replace(/&lt;/g, '<')
+  .replace(/&gt;/g, '>')
+  .replace(/&amp;/g, '&');
+
+const escAttr = (s) => String(s || '')
+  .replace(/&/g, '&amp;')
+  .replace(/"/g, '&quot;')
+  .replace(/</g, '&lt;')
+  .replace(/>/g, '&gt;');
+
+function attrOf(tag, name) {
+  const m = tag.match(new RegExp(`\\b${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i'));
+  return m ? unescapeAttr(m[1] ?? m[2] ?? m[3] ?? '') : '';
+}
+
+function appendUniqueImage(list, seenKeys, rawUrl, name = '', baseUrl = null) {
+  const url = resolveWebUrl(rawUrl, baseUrl);
+  if (!url) return;
+  const key = imageCompareKey(url);
+  if (seenKeys.has(key)) return;
+  seenKeys.add(key);
+  list.push({ url, ...(name ? { name: text(name, 300) } : {}) });
+}
+
+function collectImages(item, baseUrl) {
+  const images = [];
+  const seenKeys = new Set();
+  appendUniqueImage(images, seenKeys, item.image, text(item.image_alt || item.imageAlt), baseUrl);
+  for (const source of [item.images, item.attachments, item.attachment, item.media]) {
+    if (!Array.isArray(source)) continue;
+    for (const entry of source.slice(0, 24)) {
+      if (typeof entry === 'string') {
+        appendUniqueImage(images, seenKeys, entry, '', baseUrl);
+      } else if (entry && typeof entry === 'object') {
+        const type = String(entry.type || '');
+        const mt = String(entry.mediaType || entry.mimeType || '');
+        if ((type && type !== 'Image') && (!mt || !/^image\//i.test(mt))) continue;
+        if (!type && mt && !/^image\//i.test(mt)) continue;
+        appendUniqueImage(images, seenKeys, entry.url || entry.href, entry.name || entry.alt || '', baseUrl);
+      }
+    }
+  }
+  return images;
+}
+
+function normalizeContentImages(html, baseUrl, coverKeys) {
+  if (!html || !/<img\b/i.test(html)) return html;
+  return html.replace(/<img\b[^>]*>/gi, (tag) => {
+    const src = attrOf(tag, 'src');
+    const resolved = resolveWebUrl(src, baseUrl);
+    if (!resolved) return '';
+    if (coverKeys.has(imageCompareKey(resolved))) return '';
+    return tag.replace(/\bsrc\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/i, `src="${escAttr(resolved)}"`);
+  });
+}
+
+function findDivEnd(html, openTagEnd) {
+  const tagRe = /<\/?div\b[^>]*>/gi;
+  tagRe.lastIndex = openTagEnd;
+  let depth = 1;
+  let match;
+  while ((match = tagRe.exec(html)) !== null) {
+    if (match[0].startsWith('</')) depth -= 1;
+    else depth += 1;
+    if (depth === 0) return match.index;
+  }
+  return -1;
+}
+
+function extractDivBlock(html, className) {
+  const openRe = new RegExp(`<div\\b[^>]*\\bclass\\s*=\\s*(?:"[^"]*\\b${className}\\b[^"]*"|'[^']*\\b${className}\\b[^']*')[^>]*>`, 'i');
+  const m = openRe.exec(html);
+  if (!m) return '';
+  const start = m.index + m[0].length;
+  const end = findDivEnd(html, start);
+  return end === -1 ? '' : html.slice(start, end);
+}
+
+function stripNonContentContainers(html) {
+  const skipRe = /<div\b[^>]*\bclass\s*=\s*(?:"[^"]*\b(?:post-album|post-audio-track|tl-quote|folio-embed|pcms-embed)\b[^"]*"|'[^']*\b(?:post-album|post-audio-track|tl-quote|folio-embed|pcms-embed)\b[^']*')[^>]*>/i;
+  let out = html;
+  while (true) {
+    const m = skipRe.exec(out);
+    if (!m) break;
+    const end = findDivEnd(out, m.index + m[0].length);
+    if (end === -1) break;
+    const closeLen = out.slice(end).match(/^<\/div\s*>/i)?.[0].length || 6;
+    out = out.slice(0, m.index) + out.slice(end + closeLen);
+  }
+  return out;
+}
+
+function extractPostContentImages(html, baseUrl) {
+  const body = extractDivBlock(html, 'post-content');
+  if (!body) return [];
+  const cleanBody = stripNonContentContainers(body);
+  const out = [];
+  const seen = new Set();
+  for (const m of cleanBody.matchAll(/<img\b[^>]*>/gi)) {
+    const tag = m[0];
+    const cls = attrOf(tag, 'class');
+    if (/\b(?:emoji|pat-sitelogo|post-album-cover-img|tl-quote-avatar|avatar)\b/i.test(cls)) continue;
+    if (/\bdata-ios-mp4\b/i.test(tag)) continue;
+    const src = attrOf(tag, 'src');
+    const alt = attrOf(tag, 'alt');
+    appendUniqueImage(out, seen, src, alt, baseUrl);
+  }
+  return out;
+}
+
+function extractApImages(obj, baseUrl) {
+  const atts = Array.isArray(obj?.attachment) ? obj.attachment : (obj?.attachment ? [obj.attachment] : []);
+  const out = [];
+  const seen = new Set();
+  for (const a of atts) {
+    if (!a || typeof a !== 'object') continue;
+    const mt = String(a.mediaType || '');
+    if (a.type !== 'Image' && !/^image\//i.test(mt)) continue;
+    appendUniqueImage(out, seen, a.url || a.href, a.name || '', baseUrl);
+  }
+  return out;
+}
+
+async function fetchPostImages(targetUrl) {
+  const existing = imageCache.get(targetUrl);
+  if (existing && existing.until > Date.now()) return existing.promise;
+  if (imageCache.size >= 500) imageCache.delete(imageCache.keys().next().value);
+  const entry = { until: Date.now() + 60000 };
+  entry.promise = (async () => {
+    try {
+      const response = await safeFetch(targetUrl, {
+        headers: { Accept: 'text/html,application/xhtml+xml,application/activity+json;q=0.9' },
+        signal: AbortSignal.timeout(ENRICH_TIMEOUT_MS),
+      }, 1);
+      if (!response?.ok) return [];
+      const ct = (response.headers.get('Content-Type') || '').toLowerCase();
+      if (ct.includes('json')) {
+        const data = await response.json();
+        entry.until = Date.now() + IMAGE_CACHE_TTL_MS;
+        return extractApImages(data, targetUrl);
+      }
+      if (!ct || ct.includes('html')) {
+        const html = (await response.text()).slice(0, 250000);
+        entry.until = Date.now() + IMAGE_CACHE_TTL_MS;
+        return extractPostContentImages(html, targetUrl);
+      }
+    } catch { /* Geen extra beelden beschikbaar. */ }
+    return [];
+  })();
+  imageCache.set(targetUrl, entry);
+  return entry.promise;
+}
+
+async function enrichPostImages(items) {
+  const targets = items.filter((item) => item && item.images.length <= 1 && !/<img\b/i.test(item.content || '') && (item.url || item.id));
+  if (!targets.length) return items;
+  let cursor = 0;
+  const worker = async () => {
+    while (cursor < targets.length) {
+      const item = targets[cursor++];
+      const extra = await fetchPostImages(item.url || item.id);
+      if (!extra.length) continue;
+      const seen = new Set(item.images.map((img) => imageCompareKey(img.url)));
+      let added = false;
+      for (const img of extra) {
+        const key = imageCompareKey(img.url);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        item.images.push(img);
+        added = true;
+      }
+      if (added && !item.image && item.images[0]) item.image = item.images[0].url;
+      if (added && item.id) {
+        const stored = itemLookup.get(lookupKey(item.id, item.mixtape));
+        if (stored) stored.images = item.images;
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(ENRICH_CONCURRENCY, targets.length) }, worker));
+  return items;
 }
 
 const text = (value, limit = 300) => typeof value === 'string' ? value.slice(0, limit) : '';
@@ -74,13 +287,18 @@ function mediaItem(item) {
   }) : [];
   const embed = normalizeEmbed(item.embed);
   const mixtape = item.mixtape === true;
+  const pageUrl = webUrl(item.url) || id;
+  const images = collectImages(item, pageUrl);
+  const coverKeys = new Set(images.map((img) => imageCompareKey(img.url)));
+  const sanitized = HtmlSanitizerService.sanitize(text(item.content, 15000), { media: false, images: true });
+  const content = normalizeContentImages(sanitized, pageUrl, coverKeys);
   const mapped = {
-    id, title, tracks, embed, image: webUrl(item.image),
-    url: webUrl(item.url) || id, date: text(item.date, 80), album: text(item.album),
+    id, title, tracks, embed, image: images[0]?.url || null, images,
+    url: pageUrl, date: text(item.date, 80), album: text(item.album),
     playCount: Number(item.play_count) || 0,
     warning: text(item.warning), sensitive: item.sensitive === true, mixtape,
     author: { name: text(item.author?.name), url: webUrl(item.author?.url), icon: webUrl(item.author?.icon) },
-    content: HtmlSanitizerService.sanitize(text(item.content, 15000), { media: false }),
+    content,
   };
   rememberItem(id, {
     ...mapped,
@@ -115,9 +333,12 @@ export function hubNews(before = '') {
   return cached(JSON.stringify(['outbox', base, before]), async () => {
     const data = await fetchJson(url.href);
     if (!Array.isArray(data?.items)) return null;
+    const items = await enrichPostImages(
+      data.items.slice(0, 20).filter(item => item && typeof item === 'object').map(mediaItem),
+    );
     return {
       before: text(data.before, 160),
-      items: data.items.slice(0, 20).filter(item => item && typeof item === 'object').map(mediaItem),
+      items,
     };
   });
 }
@@ -170,14 +391,15 @@ export function hubChannel(actor, before = '') {
       verified: !!data.verified,
       url: webUrl(channelPath),
     };
+    const rawItems = data.items.slice(0, 20).filter(item => item && typeof item === 'object').map(item => {
+      const mapped = mediaItem(item);
+      if (!mapped.author.name) mapped.author = { name: channel.name, url: channel.actor, icon: channel.icon };
+      return mapped;
+    });
     return {
       channel,
       before: text(data.before, 160),
-      items: data.items.slice(0, 20).filter(item => item && typeof item === 'object').map(item => {
-        const mapped = mediaItem(item);
-        if (!mapped.author.name) mapped.author = { name: channel.name, url: channel.actor, icon: channel.icon };
-        return mapped;
-      }),
+      items: await enrichPostImages(rawItems),
     };
   });
 }

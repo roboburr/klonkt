@@ -2252,7 +2252,7 @@ router.post('/news/boost', requireSiteManager, async (req, res) => {
             actor_icon: hubItem.author?.icon || '',
             url: hubItem.url || note,
             content: titleHtml + (hubItem.content || ''),
-            images: hubItem.image ? [hubItem.image] : [],
+            images: hubItem.images?.length ? hubItem.images.map((img) => img.url) : (hubItem.image ? [hubItem.image] : []),
             sensitive: !!hubItem.sensitive,
             cw: hubItem.warning || '',
             visibility: 'public',

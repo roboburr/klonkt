@@ -50,7 +50,7 @@
       <% if (item.title) { %><h2 class="fd-hub-title"><%= item.title %></h2><% } %>
       <%- include('note-body', { nb: {
             content: item.content || '',
-            media_json: JSON.stringify(item.image ? [{ url: item.image }] : []),
+            media_json: JSON.stringify(item.images?.length ? item.images : (item.image ? [{ url: item.image }] : [])),
             nsfw: item.sensitive || !!item.warning, cw: item.warning,
           }, wrapTimelineImages: true }) %>
       <% if (queueAttr && !item.mixtape && item.tracks.length > 1) { %>

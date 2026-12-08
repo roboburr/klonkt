@@ -105,6 +105,21 @@ test('de losse Hub-pagina toont Klonkts-kanalen, Hub-nieuws, recente plays en é
         },
       });
     }
+    if (u === 'https://katwijk.test/posts/winpoint') {
+      return new Response(
+        '<!doctype html><html><body>'
+        + '<figure class="post-cover"><img src="/media/cover.png"></figure>'
+        + '<div class="post-content">'
+        + '<div><img src="/media/post-images/shot1.png" alt="Start">'
+        + '<div><img src="/media/post-images/shot2.png" alt="Settings">'
+        + '<img src="/media/cover.png"><img class="emoji" src="/emoji/1.png"></div></div>'
+        + '<div class="post-album"><img class="post-album-cover-img" src="/ignored-album.png"></div>'
+        + '</div>'
+        + '<img class="post-related-img" src="/related.png">'
+        + '</body></html>',
+        { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' } },
+      );
+    }
     if (u === 'https://hub.test/played') {
       playedBodies.push(String(opts?.body || ''));
       return new Response(null, { status: 204 });
@@ -151,7 +166,7 @@ test('de losse Hub-pagina toont Klonkts-kanalen, Hub-nieuws, recente plays en é
       before: '42',
       items: [{
         id: friend + '/plaat', title: 'Een Hub-plaat', image: 'https://katwijk.test/hoes.webp',
-        content: '<p>Een beschrijving</p><audio src="https://katwijk.test/verborgen.mp3" autoplay></audio>',
+        content: '<p>Een beschrijving</p><img src="/extra-in-content.png" alt="Extra"><img src="https://katwijk.test/hoes.webp"><audio src="https://katwijk.test/verborgen.mp3" autoplay></audio>',
         author: { name: 'Radio Katwijk', url: friend },
         tracks: [{ url: 'https://katwijk.test/plaat.mp3', title: 'De track', type: 'audio/mpeg' }],
       }, {
@@ -179,6 +194,12 @@ test('de losse Hub-pagina toont Klonkts-kanalen, Hub-nieuws, recente plays en é
         id: friend + '/apple', title: 'Apple-tip',
         author: { name: 'Radio Katwijk', url: friend },
         embed: { kind: 'am', url: 'https://music.apple.com/nl/album/test/1' },
+      }, {
+        id: friend + '/winpoint', url: 'https://katwijk.test/posts/winpoint', title: 'WinPoint',
+        image: 'https://katwijk.test/media/cover.png',
+        content: '<p>WinPoint beschrijving</p>',
+        author: { name: 'Radio Katwijk', url: friend },
+        embed: { kind: 'yt', ref: 'dQw4w9WgXcQ' },
       }],
     });
   });
@@ -243,6 +264,12 @@ test('de losse Hub-pagina toont Klonkts-kanalen, Hub-nieuws, recente plays en é
   assert.match(html, /id="hub-player-slot"[^>]*hidden/);
   assert.match(html, /id="fd-hub-player-sync"[\s\S]*id="hub-recent-plays"[\s\S]*Recent gespeeld op de hub[\s\S]*class="btn hub-recent-play"[^>]*><svg width="16" height="16"[\s\S]*Laatst gedraaid[\s\S]*class="hub-media-badge">Audio<\/span>[\s\S]*7&times;/);
   assert.doesNotMatch(html, /data-hub-player-frame|verborgen\.mp3/);
+  assert.match(plaat, /<img[^>]+src="https:\/\/katwijk\.test\/extra-in-content\.png"[^>]*alt="Extra"/);
+  const wpSlice = html.slice(html.indexOf('data-hub-post="https://katwijk.test/ap/users/radio/winpoint"'));
+  assert.match(wpSlice, /https:\/\/katwijk\.test\/media\/cover\.png/);
+  assert.match(wpSlice, /https:\/\/katwijk\.test\/media\/post-images\/shot1\.png/);
+  assert.match(wpSlice, /https:\/\/katwijk\.test\/media\/post-images\/shot2\.png/);
+  assert.doesNotMatch(wpSlice, /ignored-album\.png|related\.png|emoji\/1\.png/);
   assert.match(html, /\/hub\?[^"]*hubBefore=42/);
 
   // De audio-proxy haalt alleen bekende Hub-tracks op voor de sitebeheerder.
