@@ -1587,7 +1587,7 @@
     '.post-audio-track .pat-play, .post-album-tracks .pat-row, .post-album-cover-btn, .post-album-playall, .tape-btn--play';
   document.body.addEventListener('click', (e) => {
     const btn = e.target.closest(PLAY_SELECTOR);
-    if (!btn) return;
+    if (!btn || btn.closest('[data-hub-queue]') || btn.hasAttribute('data-hub-play')) return;
     e.preventDefault();
     e.stopPropagation();
     // The post you're playing FROM = the current page (embeds live in post content).

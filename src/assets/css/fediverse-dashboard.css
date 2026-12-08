@@ -358,6 +358,19 @@ html:has(.fd-message-reply[open]) { overflow: hidden; }
 /* Een Hub-bericht is een Krant-kaart (tl-item, shaer-zemu); alleen de titel en
    de afspeellijst zijn van de Hub zelf. */
 .fd-hub-title { margin: 0 0 .4rem; font-size: 1.15rem; line-height: 1.25; }
+.fd-hub-album { margin: .85rem 0 .25rem; }
+.fd-hub-album .post-album-cover-btn { width: auto; height: auto; }
+.fd-hub-track { margin: .85rem 0 .25rem; }
+.fd-hub-track .pat-play > svg,
+.fd-hub-mixtape .pat-play > svg { position: static; width: 20px; height: 20px; opacity: 1; }
+.fd-hub-tape-play {
+  flex: 0 0 auto; width: 44px; height: 44px; border-radius: 50%; border: 0;
+  background: var(--accent); color: #fff; padding: 0; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center;
+  transition: transform 100ms ease;
+}
+.fd-hub-tape-play:hover { transform: scale(1.06); }
+.fd-hub-tape-play:active { transform: scale(0.96); }
 .fd-hub-tracklist { margin-block: .6rem 0; padding-inline-start: 1.45rem; }
 .fd-hub-tracklist li { margin-block: .25rem; }
 .fd-hub-play { text-align: start; white-space: normal; gap: .45rem; }

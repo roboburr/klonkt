@@ -165,6 +165,14 @@ test('de losse Hub-pagina toont Klonkts-kanalen, Hub-nieuws, recente plays en é
         author: { name: 'Radio Katwijk', url: friend },
         tracks: [{ url: 'https://katwijk.test/clip.mp4', title: 'Clipje', type: 'video/mp4' }],
       }, {
+        id: friend + '/album', title: 'Een album', album: 'Dubbelplaat',
+        author: { name: 'Radio Katwijk', url: friend },
+        image: 'https://katwijk.test/hoes.webp',
+        tracks: [
+          { url: 'https://katwijk.test/a1.mp3', title: 'Kant A', type: 'audio/mpeg' },
+          { url: 'https://katwijk.test/a2.mp3', title: 'Kant B', type: 'audio/mpeg' },
+        ],
+      }, {
         id: friend + '/apple', title: 'Apple-tip',
         author: { name: 'Radio Katwijk', url: friend },
         embed: { kind: 'am', url: 'https://music.apple.com/nl/album/test/1' },
@@ -224,6 +232,9 @@ test('de losse Hub-pagina toont Klonkts-kanalen, Hub-nieuws, recente plays en é
   assert.match(html, /class="hub-media-badge">Mixtape<\/span>/);
   assert.match(html, /class="hub-media-badge">Video<\/span>/);
   assert.match(html, /class="hub-media-badge">Apple Music<\/span>/);
+  assert.match(html, /class="post-audio-track fd-hub-track"[\s\S]*class="pat-play"[^>]*data-hub-play="0"[\s\S]*De track/);
+  assert.match(html, /class="post-album fd-hub-album"[\s\S]*Dubbelplaat[\s\S]*class="post-album-tracks post-album-tracks-compact"[\s\S]*class="pat-row" data-hub-play="0"[\s\S]*<span class="pat-num">1<\/span>[\s\S]*Kant A[\s\S]*class="pat-row" data-hub-play="1"[\s\S]*<span class="pat-num">2<\/span>[\s\S]*Kant B/);
+  assert.match(html, /class="post-album fd-hub-album fd-hub-mixtape"[\s\S]*class="pat-play fd-hub-tape-play"/);
   assert.match(html, /href="#speler">Mediaspeler<\/a>/);
   assert.match(html, /id="hub-player-slot"[^>]*hidden/);
   assert.match(html, /id="fd-hub-player-sync"[\s\S]*id="hub-recent-plays"[\s\S]*Recent gespeeld op de hub[\s\S]*class="btn hub-recent-play"[^>]*><svg width="16" height="16"[\s\S]*Laatst gedraaid[\s\S]*class="hub-media-badge">Audio<\/span>[\s\S]*7&times;/);

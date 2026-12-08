@@ -50,20 +50,80 @@
             media_json: JSON.stringify(item.image ? [{ url: item.image }] : []),
             nsfw: item.sensitive || !!item.warning, cw: item.warning,
           }, wrapTimelineImages: true }) %>
-      <% if (queueAttr && item.tracks.length) { %>
-        <ol class="fd-hub-tracklist">
-          <% for (const track of item.tracks) { %>
-            <li>
-              <% if (!item.mixtape || track === item.tracks[0]) { %>
-                <button class="btn fd-hub-play" type="button" data-hub-play="<%= track.index %>"><span aria-hidden="true">▶</span>
-                  <%= item.mixtape ? t('tl.hub_play_tape') : track.title || t('tl.hub_play') %>
+      <% if (queueAttr && !item.mixtape && item.tracks.length > 1) { %>
+        <div class="post-album fd-hub-album">
+          <div class="post-album-header">
+            <button type="button" class="post-album-cover-btn" data-hub-play="<%= item.tracks[0].index %>" aria-label="<%= t('tl.hub_play') %> <%= item.album || item.title || '' %>">
+              <% if (item.image) { %>
+                <span class="post-album-cover" style="background-image:url('<%= thumb(item.image, 256) %>')"></span>
+              <% } else { %>
+                <span class="post-album-cover post-album-cover-empty">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 17V5l12-2v12"/><circle cx="6" cy="17" r="3" fill="currentColor"/><circle cx="18" cy="15" r="3" fill="currentColor"/></svg>
+                </span>
+              <% } %>
+              <span class="post-album-cover-play" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 4l12 8-12 8z" fill="currentColor"/></svg></span>
+            </button>
+            <div class="post-album-info">
+              <p class="post-album-label"><%= badge || 'Album' %></p>
+              <h3 class="post-album-title"><%= item.album || item.title || item.author.name || 'Album' %></h3>
+              <% if (item.author.name) { %><p class="post-album-artist"><%= item.author.name %></p><% } %>
+              <p class="post-album-meta"><%= t('tl.hub_tracks_many', { n: item.tracks.length }) %></p>
+            </div>
+          </div>
+          <ol class="post-album-tracks post-album-tracks-compact" data-album-kind="album">
+            <% item.tracks.forEach((track, i) => { %>
+              <li class="post-album-track-compact">
+                <button type="button" class="pat-row" data-hub-play="<%= track.index %>" aria-label="<%= t('tl.hub_play') %> <%= track.title || '' %>">
+                  <span class="pat-num"><%= i + 1 %></span>
+                  <span class="pat-meta">
+                    <span class="pat-title"><%= track.title || ('Track ' + (i + 1)) %></span>
+                    <% if (track.artist && track.artist !== item.author.name) { %><span class="pat-artist"><%= track.artist %></span><% } %>
+                  </span>
                 </button>
-              <% } else { %><%= track.title %><% } %>
-            </li>
-          <% } %>
-        </ol>
-      <% } else if (queueAttr && item.embed) { %>
-        <button class="btn fd-hub-play" type="button" data-hub-play="0"><span aria-hidden="true">▶</span> <%= t('tl.hub_play') %></button>
+              </li>
+            <% }); %>
+          </ol>
+        </div>
+      <% } else if (queueAttr && item.mixtape && item.tracks.length) { %>
+        <div class="post-album fd-hub-album fd-hub-mixtape">
+          <div class="post-album-header">
+            <button type="button" class="pat-play fd-hub-tape-play" data-hub-play="<%= item.tracks[0].index %>" aria-label="<%= t('tl.hub_play_tape') %>">
+              <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 4l12 8-12 8z"/></svg>
+            </button>
+            <div class="post-album-info">
+              <p class="post-album-label"><%= badge || t('tl.hub_type_mixtape') %></p>
+              <h3 class="post-album-title"><%= item.album || item.title || t('tl.hub_play_tape') %></h3>
+              <% if (item.author.name || item.tracks.length) { %>
+                <p class="post-album-meta"><%= item.author.name %><% if (item.author.name && item.tracks.length) { %> &middot; <% } %><% if (item.tracks.length) { %><%= t('tl.hub_tracks_many', { n: item.tracks.length }) %><% } %></p>
+              <% } %>
+            </div>
+          </div>
+          <ol class="post-album-tracks post-album-tracks-compact" data-album-kind="mixtape">
+            <% item.tracks.forEach((track, i) => { %>
+              <li class="post-album-track-compact post-album-track-compact--static">
+                <div class="pat-row pat-static">
+                  <span class="pat-num"><%= i + 1 %></span>
+                  <span class="pat-meta"><span class="pat-title"><%= track.title || ('Track ' + (i + 1)) %></span></span>
+                </div>
+              </li>
+            <% }); %>
+          </ol>
+        </div>
+      <% } else if (queueAttr && (item.tracks.length || item.embed)) {
+        const single = item.tracks[0] || {};
+        const singleIdx = Number.isInteger(single.index) ? single.index : 0;
+        const singleTitle = single.title || item.title || badge || t('tl.hub_play');
+        const singleArtist = single.artist || item.author.name || ''; %>
+        <div class="post-audio-track fd-hub-track">
+          <button type="button" class="pat-play" data-hub-play="<%= singleIdx %>" aria-label="<%= t('tl.hub_play') %> <%= singleTitle %>">
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 4l12 8-12 8z"/></svg>
+          </button>
+          <div class="pat-info">
+            <div class="pat-title"><%= singleTitle %></div>
+            <% if (singleArtist) { %><div class="pat-artist"><%= singleArtist %></div><% } %>
+          </div>
+          <% if (badge) { %><span class="hub-media-badge"><%= badge %></span><% } %>
+        </div>
       <% } %>
       <%- include('tl-actions', { note: item.id, author: item.author.url, liked: item.liked, boosted: item.boosted, url: item.url, mutate: !!(item.id && canMutate) }) %>
     </li>
