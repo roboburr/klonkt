@@ -26,9 +26,15 @@
  */
 
 const TIK_MS = 200;
+// Alleen echte ingesloten post-mixtapes met tracklijst; speler-spiegels
+// (#hub-sync-tape en #audio-sheet-tape) hebben geen data-pcms-album en worden
+// door hun eigen speler-updates bijgewerkt. Zonder dit filter overschreef
+// tape.js elke 200ms hun is-playing en tape-pack radii.
+const TAPE_SELECTOR = '.post-tape[data-pcms-album]';
 let tikker = null;
 let gebonden = null;   // de container waarop de klikafhandelaar hangt
 let activeWindTape = null;
+let navGebonden = false;
 
 function fmtTime(s) {
   if (!Number.isFinite(s) || s < 0) return '0:00';
@@ -55,9 +61,16 @@ function bandUrls(tape) {
 function huidigeIndex(tape) {
   const p = speler();
   if (!p) return -1;
+  if (p.isTape && !p.isTape()) return -1;
   const nu = p.currentTrack();
   if (!nu || !nu.url) return -1;
-  return bandUrls(tape).indexOf(nu.url);
+  const urls = bandUrls(tape);
+  const st = p.getState ? p.getState() : null;
+  if (st && Array.isArray(st.queue) && st.queue.length) {
+    if (st.queue.length !== urls.length || !urls.every((u, idx) => st.queue[idx]?.url === u)) return -1;
+    return st.currentIndex >= 0 && st.currentIndex < urls.length ? st.currentIndex : urls.indexOf(nu.url);
+  }
+  return urls.indexOf(nu.url);
 }
 
 function tekenBand(tape) {
@@ -69,9 +82,10 @@ function tekenBand(tape) {
   tape.classList.toggle('is-loaded', i >= 0);
   // Spoelt de SPELER (bijvoorbeeld via zijn eigen knoppen onderin), dan hoort
   // deze cassette dat ook te laten zien.
-  const windt = i >= 0 && !!p && p.isWinding && p.isWinding();
-  if (!windt) tape.classList.remove('is-winding', 'is-winding-back');
-  else tape.classList.add('is-winding');
+  const windDir = (i >= 0 && p && p.windDirection) ? Number(p.windDirection()) || 0 : 0;
+  const windt = i >= 0 && !!p && ((p.isWinding && p.isWinding()) || windDir !== 0);
+  tape.classList.toggle('is-winding', windt);
+  tape.classList.toggle('is-winding-back', windt && windDir < 0);
 
   const knop = tape.querySelector('[data-tape-play]');
   if (knop) {
@@ -114,8 +128,22 @@ function tekenBand(tape) {
   }
 }
 
+function opruimen() {
+  if (tikker) { clearInterval(tikker); tikker = null; }
+  stopWinden(null);
+  if (gebonden) {
+    gebonden.removeEventListener('click', opKlik, true);
+    gebonden.removeEventListener('pointerdown', opPointerDown, true);
+    gebonden.removeEventListener('pointerup', opPointerUp, true);
+    gebonden.removeEventListener('pointercancel', opPointerUp, true);
+    gebonden = null;
+  }
+}
+
 function tekenAlles() {
-  for (const tape of document.querySelectorAll('.post-tape')) tekenBand(tape);
+  const tapes = document.querySelectorAll(TAPE_SELECTOR);
+  if (!tapes.length) { opruimen(); return; }
+  for (const tape of tapes) tekenBand(tape);
 }
 
 /**
@@ -153,7 +181,7 @@ function startWinden(tape, richting) {
 function opPointerDown(e) {
   const knop = e.target.closest && e.target.closest('[data-tape-go]');
   if (!knop) return;
-  const tape = knop.closest('.post-tape');
+  const tape = knop.closest(TAPE_SELECTOR);
   if (!tape) return;
   startWinden(tape, knop.dataset.tapeGo === 'fwd' ? 1 : -1);
 }
@@ -163,7 +191,7 @@ function opPointerUp() {
 }
 
 function opKlik(e) {
-  const tape = e.target.closest && e.target.closest('.post-tape');
+  const tape = e.target.closest && e.target.closest(TAPE_SELECTOR);
   if (!tape) return;
   const p = speler();
 
@@ -210,20 +238,18 @@ function opKlik(e) {
 }
 
 export function init() {
-  const tapes = document.querySelectorAll('.post-tape');
+  if (!navGebonden && document.body) {
+    navGebonden = true;
+    document.body.addEventListener('pcmsNav', () => {
+      if (!document.querySelector(TAPE_SELECTOR)) opruimen();
+    });
+  }
+  const tapes = document.querySelectorAll(TAPE_SELECTOR);
 
   // Altijd eerst opruimen, ook als er niets staat. Zonder dat blijft de tikker
   // lopen na een paginawissel naar een pagina zonder bandje -- dezelfde fout
   // die in de leesweergave een keer de hele site heeft vastgezet.
-  if (tikker) { clearInterval(tikker); tikker = null; }
-  stopWinden(null);
-  if (gebonden) {
-    gebonden.removeEventListener('click', opKlik, true);
-    gebonden.removeEventListener('pointerdown', opPointerDown, true);
-    gebonden.removeEventListener('pointerup', opPointerUp, true);
-    gebonden.removeEventListener('pointercancel', opPointerUp, true);
-    gebonden = null;
-  }
+  opruimen();
   if (!tapes.length) return;
 
   // Vangen in de CAPTURE-fase, want de speler luistert zelf op document in de

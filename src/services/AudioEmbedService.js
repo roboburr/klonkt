@@ -772,18 +772,22 @@ ${isAdmin ? `  <div class="post-album-actions" role="group" aria-label="Mixtape 
           <line x1="186" y1="126" x2="186" y2="138"/>
         </g>
       </g>
-      <!-- de twee spoelen met 6 tandjes -->
-      <g class="tape-reel tape-reel--left" style="transform-origin:118px 132px">
-        <circle class="tape-hub-ring" cx="118" cy="132" r="16.5"/>
-        <circle class="tape-hub" cx="118" cy="132" r="13.5"/>
-        ${[0, 60, 120, 180, 240, 300].map((a) => `<rect class="tape-tooth" x="115.6" y="118.5" width="4.8" height="8" rx="1" transform="rotate(${a} 118 132)"/>`).join('')}
-        <circle class="tape-hub-core" cx="118" cy="132" r="5"/>
+      <!-- de twee spoelen met 6 tandjes (gecentreerd op 0,0 in translate-groep zodat draaias altijd exact midden blijft) -->
+      <g transform="translate(118 132)">
+        <g class="tape-reel tape-reel--left">
+          <circle class="tape-hub-ring" cx="0" cy="0" r="16.5"/>
+          <circle class="tape-hub" cx="0" cy="0" r="13.5"/>
+          ${[0, 60, 120, 180, 240, 300].map((a) => `<rect class="tape-tooth" x="-2.4" y="-13.5" width="4.8" height="8" rx="1" transform="rotate(${a})"/>`).join('')}
+          <circle class="tape-hub-core" cx="0" cy="0" r="5"/>
+        </g>
       </g>
-      <g class="tape-reel tape-reel--right" style="transform-origin:222px 132px">
-        <circle class="tape-hub-ring" cx="222" cy="132" r="16.5"/>
-        <circle class="tape-hub" cx="222" cy="132" r="13.5"/>
-        ${[0, 60, 120, 180, 240, 300].map((a) => `<rect class="tape-tooth" x="219.6" y="118.5" width="4.8" height="8" rx="1" transform="rotate(${a} 222 132)"/>`).join('')}
-        <circle class="tape-hub-core" cx="222" cy="132" r="5"/>
+      <g transform="translate(222 132)">
+        <g class="tape-reel tape-reel--right">
+          <circle class="tape-hub-ring" cx="0" cy="0" r="16.5"/>
+          <circle class="tape-hub" cx="0" cy="0" r="13.5"/>
+          ${[0, 60, 120, 180, 240, 300].map((a) => `<rect class="tape-tooth" x="-2.4" y="-13.5" width="4.8" height="8" rx="1" transform="rotate(${a})"/>`).join('')}
+          <circle class="tape-hub-core" cx="0" cy="0" r="5"/>
+        </g>
       </g>
       <!-- glasglans over het venster -->
       <rect x="74" y="102" width="192" height="60" rx="8" fill="url(#tapeglass-${domId})" pointer-events="none"/>

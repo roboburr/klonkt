@@ -231,7 +231,12 @@ function wireHubSyncPlayer(layout) {
     if (card) card.classList.toggle('is-audio-large', !!curTrack && !showSlot);
 
     if (!curTrack) {
-      if (tapeEl) { tapeEl.hidden = true; tapeEl.classList.remove('is-playing', 'is-winding'); }
+      if (tapeEl) {
+        tapeEl.hidden = true;
+        tapeEl.classList.remove('is-playing', 'is-winding', 'is-winding-back');
+        if (tapePackL) tapePackL.setAttribute('r', '33');
+        if (tapePackR) tapePackR.setAttribute('r', '19');
+      }
       if (coverEl) { coverEl.style.backgroundImage = ''; coverEl.hidden = true; }
       if (titleEl) titleEl.textContent = emptyTitle;
       if (artistEl) artistEl.textContent = '';
@@ -259,6 +264,9 @@ function wireHubSyncPlayer(layout) {
         const ratio = st.dur > 0 ? Math.max(0, Math.min(1, st.cur / st.dur)) : 0;
         if (tapePackL) tapePackL.setAttribute('r', (33 - ratio * 14).toFixed(1));
         if (tapePackR) tapePackR.setAttribute('r', (19 + ratio * 14).toFixed(1));
+      } else {
+        if (tapePackL) tapePackL.setAttribute('r', '33');
+        if (tapePackR) tapePackR.setAttribute('r', '19');
       }
     }
 

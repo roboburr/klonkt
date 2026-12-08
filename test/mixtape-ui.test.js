@@ -331,3 +331,39 @@ test('bandmodus zonder bekende duren en zonder volle keten: geen verzonnen totaa
   assert.deepEqual(p.displayTimes(), { cur: 10, dur: 100 },
     'een som met gaten is een verzonnen getal; dan telt hij wat er wel zeker is');
 });
+
+test('tape.js raakt alleen post-mixtapes met data-pcms-album en niet speler-spiegels', () => {
+  const mod = fs.readFileSync('src/assets/js/mod/tape.js', 'utf8');
+  assert.match(mod, /TAPE_SELECTOR = '\.post-tape\[data-pcms-album\]'/,
+    'speler-cassettes (#hub-sync-tape / #audio-sheet-tape) mogen niet elke 200ms door tape.js worden gereset');
+  assert.doesNotMatch(mod, /querySelectorAll\('\.post-tape'\)/,
+    'brede .post-tape selector overschrijft #hub-sync-tape en #audio-sheet-tape');
+  assert.match(mod, /if \(p\.isTape && !p\.isTape\(\)\) return -1;/,
+    'buiten bandmodus hoort een post-cassette nooit mee te draaien');
+});
+
+test('cassettespoelen draaien rond (0,0) in translate-groepen zonder fragiele inline transform-origin', () => {
+  for (const file of [
+    'src/services/AudioEmbedService.js',
+    'src/views/partials/hub-player-pane.ejs',
+    'src/assets/js/audio-player.js',
+  ]) {
+    const src = fs.readFileSync(file, 'utf8');
+    assert.match(src, /<g transform="translate\(118 132\)">\s*<g class="tape-reel tape-reel--left">/, `${file}: linkerspoel gecentreerd`);
+    assert.match(src, /<g transform="translate\(222 132\)">\s*<g class="tape-reel tape-reel--right">/, `${file}: rechterspoel gecentreerd`);
+    assert.doesNotMatch(src, /tape-reel[^>]*transform-origin:/, `${file}: geen inline px transform-origin op spoel`);
+  }
+  const css = fs.readFileSync('src/assets/css/style.css', 'utf8');
+  assert.match(css, /\.tape-reel\s*\{[^}]*transform-origin:\s*0 0;/s);
+  assert.match(css, /\.post-tape\.is-playing \.tape-reel\s*\{\s*animation-play-state:\s*running;\s*\}/);
+});
+
+test('nummerwissel ruimt oude keten, spoeler en audio direct op voor het laden', () => {
+  const speler = fs.readFileSync('src/assets/js/audio-player.js', 'utf8');
+  const loadFn = functie(speler, 'loadTrack');
+  const cleanIdx = loadFn.indexOf('teardownChain()');
+  const emitIdx = loadFn.indexOf('emitUpdate()');
+  assert.ok(cleanIdx > 0 && cleanIdx < emitIdx,
+    'teardownChain() hoort voor emitUpdate() te draaien zodat oude voortgang de nieuwe cassette niet vervuilt');
+  assert.match(loadFn, /stopWind\(true\)/, 'actief spoelen stopt direct bij nummerwissel');
+});

@@ -101,15 +101,19 @@
                   <rect class="tape-ribbon" x="118" y="156" width="104" height="3.2" rx="1"/>
                   <g class="tape-scale"><line x1="154" y1="126" x2="154" y2="138"/><line x1="162" y1="129" x2="162" y2="135"/><line x1="170" y1="124" x2="170" y2="140"/><line x1="178" y1="129" x2="178" y2="135"/><line x1="186" y1="126" x2="186" y2="138"/></g>
                 </g>
-                <g class="tape-reel tape-reel--left" style="transform-origin:118px 132px">
-                  <circle class="tape-hub-ring" cx="118" cy="132" r="16.5"/><circle class="tape-hub" cx="118" cy="132" r="13.5"/>
-                  <rect class="tape-tooth" x="115.6" y="118.5" width="4.8" height="8" rx="1" transform="rotate(0 118 132)"/><rect class="tape-tooth" x="115.6" y="118.5" width="4.8" height="8" rx="1" transform="rotate(60 118 132)"/><rect class="tape-tooth" x="115.6" y="118.5" width="4.8" height="8" rx="1" transform="rotate(120 118 132)"/><rect class="tape-tooth" x="115.6" y="118.5" width="4.8" height="8" rx="1" transform="rotate(180 118 132)"/><rect class="tape-tooth" x="115.6" y="118.5" width="4.8" height="8" rx="1" transform="rotate(240 118 132)"/><rect class="tape-tooth" x="115.6" y="118.5" width="4.8" height="8" rx="1" transform="rotate(300 118 132)"/>
-                  <circle class="tape-hub-core" cx="118" cy="132" r="5"/>
+                <g transform="translate(118 132)">
+                  <g class="tape-reel tape-reel--left">
+                    <circle class="tape-hub-ring" cx="0" cy="0" r="16.5"/><circle class="tape-hub" cx="0" cy="0" r="13.5"/>
+                    <rect class="tape-tooth" x="-2.4" y="-13.5" width="4.8" height="8" rx="1" transform="rotate(0)"/><rect class="tape-tooth" x="-2.4" y="-13.5" width="4.8" height="8" rx="1" transform="rotate(60)"/><rect class="tape-tooth" x="-2.4" y="-13.5" width="4.8" height="8" rx="1" transform="rotate(120)"/><rect class="tape-tooth" x="-2.4" y="-13.5" width="4.8" height="8" rx="1" transform="rotate(180)"/><rect class="tape-tooth" x="-2.4" y="-13.5" width="4.8" height="8" rx="1" transform="rotate(240)"/><rect class="tape-tooth" x="-2.4" y="-13.5" width="4.8" height="8" rx="1" transform="rotate(300)"/>
+                    <circle class="tape-hub-core" cx="0" cy="0" r="5"/>
+                  </g>
                 </g>
-                <g class="tape-reel tape-reel--right" style="transform-origin:222px 132px">
-                  <circle class="tape-hub-ring" cx="222" cy="132" r="16.5"/><circle class="tape-hub" cx="222" cy="132" r="13.5"/>
-                  <rect class="tape-tooth" x="219.6" y="118.5" width="4.8" height="8" rx="1" transform="rotate(0 222 132)"/><rect class="tape-tooth" x="219.6" y="118.5" width="4.8" height="8" rx="1" transform="rotate(60 222 132)"/><rect class="tape-tooth" x="219.6" y="118.5" width="4.8" height="8" rx="1" transform="rotate(120 222 132)"/><rect class="tape-tooth" x="219.6" y="118.5" width="4.8" height="8" rx="1" transform="rotate(180 222 132)"/><rect class="tape-tooth" x="219.6" y="118.5" width="4.8" height="8" rx="1" transform="rotate(240 222 132)"/><rect class="tape-tooth" x="219.6" y="118.5" width="4.8" height="8" rx="1" transform="rotate(300 222 132)"/>
-                  <circle class="tape-hub-core" cx="222" cy="132" r="5"/>
+                <g transform="translate(222 132)">
+                  <g class="tape-reel tape-reel--right">
+                    <circle class="tape-hub-ring" cx="0" cy="0" r="16.5"/><circle class="tape-hub" cx="0" cy="0" r="13.5"/>
+                    <rect class="tape-tooth" x="-2.4" y="-13.5" width="4.8" height="8" rx="1" transform="rotate(0)"/><rect class="tape-tooth" x="-2.4" y="-13.5" width="4.8" height="8" rx="1" transform="rotate(60)"/><rect class="tape-tooth" x="-2.4" y="-13.5" width="4.8" height="8" rx="1" transform="rotate(120)"/><rect class="tape-tooth" x="-2.4" y="-13.5" width="4.8" height="8" rx="1" transform="rotate(180)"/><rect class="tape-tooth" x="-2.4" y="-13.5" width="4.8" height="8" rx="1" transform="rotate(240)"/><rect class="tape-tooth" x="-2.4" y="-13.5" width="4.8" height="8" rx="1" transform="rotate(300)"/>
+                    <circle class="tape-hub-core" cx="0" cy="0" r="5"/>
+                  </g>
                 </g>
                 <rect x="74" y="102" width="192" height="60" rx="8" fill="url(#tapeglass-sheet)" pointer-events="none"/>
                 <polygon class="tape-bridge" points="80,213 94,176 246,176 260,213"/>
@@ -1054,6 +1058,9 @@
         const ratio = dt.dur > 0 ? Math.max(0, Math.min(1, dt.cur / dt.dur)) : 0;
         if (sheetTapePackL) sheetTapePackL.setAttribute('r', (33 - ratio * 14).toFixed(1));
         if (sheetTapePackR) sheetTapePackR.setAttribute('r', (19 + ratio * 14).toFixed(1));
+      } else {
+        if (sheetTapePackL) sheetTapePackL.setAttribute('r', '33');
+        if (sheetTapePackR) sheetTapePackR.setAttribute('r', '19');
       }
     }
   }
@@ -1221,6 +1228,21 @@
     }
     currentIndex = index;
     const t = queue[index];
+    if (!metaOnly) {
+      stopWind(true);
+      teardownChain();
+      isPlaying = false;
+      root.classList.remove('is-playing');
+      try { audio.pause(); audio.removeAttribute('src'); audio.load(); } catch (e) {}
+      if (currentObjectUrl) {
+        try { URL.revokeObjectURL(currentObjectUrl); } catch (e) {}
+        currentObjectUrl = null;
+      }
+      seekFill.style.width = '0%';
+      sheetSeekFill.style.width = '0%';
+      currentEl.textContent = '0:00';
+      sheetCurrent.textContent = '0:00';
+    }
     destroyActiveEmbed();
     const em = trackEmbed(t);
     if (!t.url && !(em && em.provider)) {
@@ -1239,8 +1261,6 @@
 
     if (em && em.provider) {
       dropPreload();
-      teardownChain();
-      try { audio.pause(); audio.removeAttribute('src'); audio.load(); } catch (e) {}
       mediaRegistry().setActive(registrySelf);
       if (autoplay) startEmbedTrack(t, mySeq);
       return;
@@ -1284,6 +1304,7 @@
   function isMobileView() { return playerTier() === 'phone'; }
 
   function setQueue(tracks, startIdx, opts) {
+    pendingSeek = 0;
     queue = Array.isArray(tracks) ? tracks.slice() : [];
     albumName = (opts && opts.albumName) || '';
     tapeMode = !!(opts && opts.asTape);
@@ -1403,6 +1424,7 @@
     // OP EEN BANDJE KIES JE NIET. De lijst blijft staan -- je mag zien wat
     // erop staat -- maar zonder klik en zonder de opmaak die belooft dat het
     // kan. Dat is hetzelfde onderscheid als bij de cassette in de post.
+    sheetQueue.hidden = queue.length < 2;
     sheetQueueList.classList.toggle('is-tape', tapeMode);
     if (tapeMode) return;
     sheetQueueList.querySelectorAll('.audio-sheet-queue-item').forEach((li) => {
@@ -1413,7 +1435,6 @@
         }
       });
     });
-    sheetQueue.hidden = queue.length < 2;
   }
 
   function escapeHtml(s) {
@@ -1511,6 +1532,7 @@
   audio.addEventListener('pause', () => { isPlaying = false; root.classList.remove('is-playing'); if ('mediaSession' in navigator) { try { navigator.mediaSession.playbackState = 'paused'; } catch (e) {} } emitUpdate(); });
   audio.addEventListener('ended', next);
   audio.addEventListener('error', (e) => {
+    if (!audio.getAttribute('src')) return;
     const code = audio.error ? audio.error.code : '?';
     console.error('[pcms-audio] playback error', code, audio.src, e);
     if (useMse() && ms) {
@@ -2109,8 +2131,8 @@
   const WIND_STAP_MS = 120;
   let winder = null;
 
-  function stopWind() {
-    if (winder) { clearInterval(winder.timer); winder = null; emitUpdate(); }
+  function stopWind(silent) {
+    if (winder) { clearInterval(winder.timer); winder = null; if (!silent) emitUpdate(); }
   }
 
   function startWind(richting) {

@@ -5152,13 +5152,32 @@ body:not(.has-audio-player) #pcms-audio-player.is-hidden {
 .tape-slot { fill: color-mix(in srgb, var(--ink) 94%, #000); }
 .tape-slot--capstan { fill: color-mix(in srgb, var(--ink) 98%, #000); }
 
-/* Draaien van de spoelen + snelle spoelstand. */
-.post-tape.is-playing .tape-reel { animation: tape-spin 3s linear infinite; }
-.post-tape.is-playing .tape-reel--right { animation-duration: 2.3s; }
-.post-tape.is-winding .tape-reel { animation: tape-spin .42s linear infinite; }
+/* Draaien van de spoelen + snelle spoelstand.
+   Elke spoel zit in een translate-groep rond (0,0), dus transform-origin: 0 0
+   blijft exact het middelpunt. Met paused/running blijven spoelen op hun hoek
+   staan i.p.v. terug te springen naar 0deg bij pauzeren of wisselen. */
+.tape-reel {
+    transform-box: view-box;
+    transform-origin: 0 0;
+    animation-name: tape-spin;
+    animation-duration: 3s;
+    animation-timing-function: linear;
+    animation-iteration-count: infinite;
+    animation-play-state: paused;
+}
+.tape-reel--right { animation-duration: 2.3s; }
+.post-tape.is-playing .tape-reel { animation-play-state: running; }
+.post-tape.is-winding .tape-reel {
+    animation-duration: .42s;
+    animation-play-state: running;
+}
 .post-tape.is-winding-back .tape-reel { animation-direction: reverse; }
-@keyframes tape-spin { to { transform: rotate(360deg); } }
+@keyframes tape-spin {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+}
 @media (prefers-reduced-motion: reduce) {
+    .tape-reel,
     .post-tape.is-playing .tape-reel,
     .post-tape.is-winding .tape-reel { animation: none; }
 }
