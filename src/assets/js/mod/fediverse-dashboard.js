@@ -398,12 +398,199 @@ function wireSections(layout) {
   sync();
 }
 
+  const syncBtn = () => {};
+  void syncBtn;
+}
+
+function wireHubStatusLightbox(layout) {
+  const dialog = document.getElementById('hub-status-dialog');
+  if (!dialog) return;
+  const statusUrl = dialog.dataset.hubStatusUrl || '/hub/status';
+  const joinUrl = dialog.dataset.hubJoinUrl || '/hub/join';
+  const hubBaseUrl = dialog.dataset.hubBaseUrl || '/hub';
+  let strings = {};
+  try { strings = JSON.parse(dialog.dataset.hubStrings || '{}'); } catch {}
+
+  const hero = dialog.querySelector('[data-hub-hero]');
+  const heroTitle = dialog.querySelector('[data-hub-hero-title]');
+  const heroDesc = dialog.querySelector('[data-hub-hero-desc]');
+  const noteEl = dialog.querySelector('[data-hub-note]');
+  const channelCard = dialog.querySelector('[data-hub-channel-card]');
+  const channelName = dialog.querySelector('[data-hub-channel-name]');
+  const channelVerified = dialog.querySelector('[data-hub-channel-verified]');
+  const channelTracks = dialog.querySelector('[data-hub-channel-tracks]');
+  const joinBtn = dialog.querySelector('[data-hub-join-btn]');
+  const refreshBtn = dialog.querySelector('[data-hub-refresh-btn]');
+  const viewChannelBtn = dialog.querySelector('[data-hub-view-channel]');
+  const extLink = dialog.querySelector('[data-hub-ext-link]');
+
+  let pollTimer = null;
+  let currentChannelActor = '';
+
+  function stopPolling() {
+    if (pollTimer) { clearTimeout(pollTimer); pollTimer = null; }
+  }
+
+  function stepState(state) {
+    if (state === 'live') return { s1: 'done', s2: 'done', s3: 'done' };
+    if (state === 'syncing') return { s1: 'done', s2: 'active', s3: 'active' };
+    if (state === 'checking' || state === 'pending_guardian') return { s1: 'done', s2: 'active', s3: 'pending' };
+    return { s1: 'active', s2: 'pending', s3: 'pending' };
+  }
+
+  function syncSidebarButton(snap) {
+    const btn = layout.querySelector('[data-hub-status-open]');
+    if (!btn || !snap) return;
+    btn.classList.toggle('is-live', snap.state === 'live' || snap.state === 'syncing');
+    btn.classList.toggle('is-checking', snap.state === 'checking' || snap.state === 'pending_guardian');
+    const lbl = btn.querySelector('.conn-hub-flashy-label');
+    if (lbl) {
+      if (snap.state === 'live' || snap.state === 'syncing') lbl.textContent = strings.onBtn || lbl.textContent;
+      else lbl.textContent = strings.addBtn || lbl.textContent;
+    }
+  }
+
+  function applyStatus(snap, message) {
+    if (!snap || !dialog.isConnected) return;
+    const state = snap.state || 'idle';
+    dialog.dataset.hubState = state;
+    if (hero) hero.className = 'hub-status-hero is-' + state;
+    const copy = strings.states?.[state] || strings.states?.idle || {};
+    if (heroTitle && copy.title) heroTitle.textContent = copy.title;
+    if (heroDesc && copy.desc) heroDesc.textContent = copy.desc;
+
+    if (noteEl) {
+      noteEl.textContent = message || '';
+      noteEl.hidden = !message;
+    }
+
+    const steps = stepState(state);
+    [1, 2, 3].forEach((n) => {
+      const el = dialog.querySelector(`[data-hub-step="${n}"]`);
+      if (!el) return;
+      const st = steps['s' + n];
+      el.classList.toggle('is-done', st === 'done');
+      el.classList.toggle('is-active', st === 'active');
+    });
+
+    currentChannelActor = snap.channel?.actor || snap.actorUrl || '';
+    if (channelCard && snap.channel) {
+      channelCard.hidden = false;
+      if (channelName) channelName.textContent = snap.channel.name || snap.handle || '';
+      if (channelVerified) channelVerified.hidden = !snap.channel.verified;
+      if (channelTracks) {
+        const count = Number(snap.channel.trackCount) || 0;
+        const tpl = count === 1 ? (strings.tracksOne || '{n} track') : (strings.tracksMany || '{n} tracks');
+        channelTracks.textContent = tpl.replace('{n}', String(count));
+        channelTracks.hidden = count <= 0;
+      }
+    } else if (channelCard) {
+      channelCard.hidden = true;
+    }
+
+    if (joinBtn) {
+      joinBtn.hidden = state !== 'idle';
+      joinBtn.disabled = false;
+      const sp = joinBtn.querySelector('span');
+      if (sp && strings.addBtn) sp.textContent = strings.addBtn;
+    }
+    if (refreshBtn) {
+      refreshBtn.hidden = state === 'idle';
+      refreshBtn.disabled = false;
+      refreshBtn.classList.remove('is-spinning');
+    }
+    if (viewChannelBtn) {
+      viewChannelBtn.hidden = !snap.channel;
+    }
+    if (extLink) {
+      extLink.hidden = state === 'idle';
+      extLink.href = (snap.onHub || snap.channel) ? (snap.channelFormUrl || snap.addFormUrl || '#') : (snap.addFormUrl || '#');
+    }
+
+    syncSidebarButton(snap);
+    stopPolling();
+    if (dialog.open && (state === 'checking' || state === 'syncing')) {
+      pollTimer = setTimeout(() => fetchStatus(false), 4000);
+    }
+  }
+
+  async function fetchStatus(showSpinner) {
+    if (showSpinner && refreshBtn) {
+      refreshBtn.disabled = true;
+      refreshBtn.classList.add('is-spinning');
+    }
+    try {
+      const r = await fetch(statusUrl, { credentials: 'same-origin' });
+      if (r.ok) applyStatus(await r.json());
+    } catch {
+      if (refreshBtn) {
+        refreshBtn.disabled = false;
+        refreshBtn.classList.remove('is-spinning');
+      }
+    }
+  }
+
+  layout.addEventListener('click', (event) => {
+    const opener = event.target.closest('[data-hub-status-open]');
+    if (!opener) return;
+    if (!dialog.open) dialog.showModal();
+    fetchStatus(false);
+  });
+
+  dialog.addEventListener('click', async (event) => {
+    if (event.target === dialog || event.target.closest('[data-hub-status-close]')) {
+      dialog.close();
+      return;
+    }
+    if (event.target.closest('[data-hub-refresh-btn]')) {
+      fetchStatus(true);
+      return;
+    }
+    if (event.target.closest('[data-hub-view-channel]')) {
+      dialog.close();
+      if (currentChannelActor && window.htmx) {
+        const targetUrl = `${hubBaseUrl}?actor=${encodeURIComponent(currentChannelActor)}`;
+        window.htmx.ajax('GET', targetUrl, {
+          target: '#reader-feed',
+          swap: 'outerHTML scroll:#hub-feed:top show:#hub-feed:top',
+        });
+      }
+      return;
+    }
+    const jb = event.target.closest('[data-hub-join-btn]');
+    if (!jb) return;
+    jb.disabled = true;
+    const sp = jb.querySelector('span');
+    if (sp && strings.submitting) sp.textContent = strings.submitting;
+    applyStatus({ state: 'checking' }, '');
+    try {
+      const r = await fetch(joinUrl, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { Accept: 'application/json' },
+      });
+      if (r.ok) {
+        const data = await r.json();
+        applyStatus(data.status || { state: 'checking' }, data.hubMessage || '');
+        if (!data.submitted && extLink) extLink.hidden = false;
+      } else {
+        fetchStatus(false);
+      }
+    } catch {
+      fetchStatus(false);
+    }
+  });
+
+  dialog.addEventListener('close', stopPolling);
+}
+
 export function init() {
   const layout = document.querySelector('.fd-layout');
   if (!layout || wired.has(layout)) return;
   wired.add(layout);
   wireColumns(layout);
   wireSections(layout);
+  if (layout.hasAttribute('data-fd-hub-page')) wireHubStatusLightbox(layout);
   const stylesheet = layout.previousElementSibling;
   if (stylesheet?.matches('link[rel="stylesheet"]') && !stylesheet.sheet) {
     stylesheet.addEventListener('load', refreshWidths, { once: true });

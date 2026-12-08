@@ -109,6 +109,9 @@ test('de losse Hub-pagina toont Klonkts-kanalen, Hub-nieuws, recente plays en é
       playedBodies.push(String(opts?.body || ''));
       return new Response(null, { status: 204 });
     }
+    if (u === 'https://hub.test/submit') {
+      return new Response('<p>Je kanaal is aangemeld en wordt gecontroleerd.</p>', { status: 200 });
+    }
     if (!u.startsWith('https://hub.test/api/')) return fetchLocal(url, opts);
     calls.push(u);
     if (u.startsWith('https://hub.test/api/channels')) {
@@ -203,7 +206,8 @@ test('de losse Hub-pagina toont Klonkts-kanalen, Hub-nieuws, recente plays en é
   assert.match(html, /class="fd-jumps fd-jumps--hub"/);
   assert.match(html, /href="#hub-feed"[\s\S]*href="#hub-channels"[\s\S]*href="#speler"/);
   assert.match(html, /class="fd-layout fd-layout--hub" data-fd-start="hub-feed" data-fd-hub-page/);
-  assert.match(html, /id="fd-hub-channels"[\s\S]*Alle klonkts[\s\S]*Radio Katwijk[\s\S]*3 tracks/);
+  assert.match(html, /id="fd-hub-channels"[\s\S]*Alle klonkts[\s\S]*class="btn conn-hub-flashy"[^>]*data-hub-status-open[^>]*>[\s\S]*Klonkt op de Hub zetten[\s\S]*Radio Katwijk[\s\S]*3 tracks/);
+  assert.match(html, /id="hub-status-dialog" class="hub-status-dialog"/);
   assert.doesNotMatch(html, /submit-form|add-channel|domain/);
   assert.match(html, /data-hub-consent aria-haspopup="dialog"/);
   assert.match(html, /id="connect-hub-consent"[^>]+aria-labelledby="connect-hub-title"/);
@@ -307,6 +311,27 @@ test('de losse Hub-pagina toont Klonkts-kanalen, Hub-nieuws, recente plays en é
   assert.ok(calls.includes('https://hub.test/api/outbox?before=42'));
   const fediHtml = await (await get('/news/preview')).text();
   assert.doesNotMatch(fediHtml, /data-fd-hub-feed|data-fd-hub-link|id="fd-hub-player"/);
+
+  // Hub-status en aanmeldlightbox: idle -> join (checking) -> live.
+  const initStatus = await (await get('/hub/status')).json();
+  assert.equal(initStatus.state, 'idle');
+  assert.equal(initStatus.onHub, false);
+  const joinRes = await fetch(base + '/hub/join', {
+    method: 'POST',
+    headers: { 'Test-Account': 'owner' },
+  });
+  assert.equal(joinRes.status, 200);
+  const joined = await joinRes.json();
+  assert.equal(joined.ok, true);
+  assert.equal(joined.submitted, true);
+  assert.equal(joined.status.state, 'checking');
+  assert.match(joined.hubMessage, /aangemeld en wordt gecontroleerd/);
+  assert.ok(db.prepare("SELECT hub_invite_until FROM sites WHERE slug='owner'").get().hub_invite_until > Date.now());
+  db.prepare('INSERT OR REPLACE INTO ap_followers (slug, actor_uri) VALUES (?, ?)').run('owner', hubActor);
+  const syncingStatus = await (await get('/hub/status')).json();
+  assert.equal(syncingStatus.state, 'syncing');
+  assert.equal(syncingStatus.onHub, true);
+  db.prepare('DELETE FROM ap_followers WHERE slug = ? AND actor_uri = ?').run('owner', hubActor);
 
   db.prepare("INSERT INTO ap_followers (slug, actor_uri) VALUES ('owner', ?)").run(hubActor);
   const connected = await (await get(hub)).text();

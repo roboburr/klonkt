@@ -5,11 +5,26 @@
     <% if (hubChannelsData) { %>
       <small class="fd-handle"><%= t(hubChannelsData.total === 1 ? 'tl.hub_channel_count_one' : 'tl.hub_channel_count', { n: hubChannelsData.total }) %></small>
     <% } %>
-    <div class="fd-connect-actions">
+    <div class="fd-connect-actions fd-hub-connect-actions">
       <a class="btn" href="<%= allChannelsUrl %>"
          hx-get="<%= allChannelsUrl %>" hx-target="#reader-feed" hx-sync="#reader-feed:replace"
          hx-swap="outerHTML scroll:#hub-feed:top show:#hub-feed:top"
          data-fd-hub-actor=""<% if (!actor) { %> aria-current="true"<% } %>><%= t('tl.hub_all_channels') %></a>
+      <% if (locals.hub && canMutate && !movedTo) { %>
+        <button type="button"
+                class="btn conn-hub-flashy<%= hub.onHub ? ' is-live' : (hub.checking ? ' is-checking' : '') %>"
+                data-hub-status-open
+                aria-haspopup="dialog">
+          <span class="conn-hub-flashy-icon" aria-hidden="true">
+            <% if (hub.onHub) { %>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+            <% } else { %>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l2.1 5.9L20 10l-5.9 2.1L12 18l-2.1-5.9L4 10l5.9-2.1z"/></svg>
+            <% } %>
+          </span>
+          <span class="conn-hub-flashy-label"><%= hub.onHub ? t('tl.hub_on_btn') : t('tl.hub_add_btn') %></span>
+        </button>
+      <% } %>
     </div>
   </div>
   <form class="fd-search search-bar-form fd-hub-channel-search" role="search" method="get" action="<%= hubUrl %>"

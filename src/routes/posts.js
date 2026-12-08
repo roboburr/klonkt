@@ -27,7 +27,7 @@ import { deletePost } from '../services/PostDeletion.js';
 import { normalizeAccountHandle, safeUrl } from '../services/ap-core.js';
 import * as Guardianship from '../services/guardianship/index.js';
 import * as HubInvite from '../services/hub-invite.js';
-import { hubNews, hubChannels, hubChannel, hubRecentPlays, invalidateHubRecentPlays, resolveHubTrack, resolveHubPlayRef } from '../services/HubCatalog.js';
+import { hubNews, hubChannels, hubChannel, hubRecentPlays, invalidateHubRecentPlays, lookupHubChannel, resolveHubTrack, resolveHubPlayRef } from '../services/HubCatalog.js';
 import { safeFetch } from '../services/ap-transport.js';
 import { premiumUnlocked } from '../services/PatreonService.js';
 import { requiredCents as paidRequiredCents, patreonUrl as paidPatronUrl } from '../services/PaidPatreonService.js';
@@ -1597,6 +1597,7 @@ router.get('/hub', requireSiteManager, async (req, res) => {
   const postUrl = hubFeedUrl();
   const common = {
     dashboard: true, hubPage: true, privatePage: true,
+    hub: hubConnectData(site),
     actor, q, hubOffset, hubSeed, hubUrl, hubFeedUrl, moreBase, hubPlaybackAllowed: allowed,
     hubMediaBadge: (item, trFn) => hubMediaBadge(item, trFn || res.locals.t),
     hubQueueJson: (item) => hubQueueJson(item, { allowed, moreBase, hubBefore, actor, postUrl }),
@@ -1824,7 +1825,78 @@ function connectDisplay(person) {
 }
 
 function hubConnectData(site, ward = isWardSite(site)) {
-  return site ? { url: HubInvite.hubUrl(), onHub: HubInvite.onHub(site.slug), ward } : null;
+  if (!site) return null;
+  const pub = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
+  const actorUrl = ActivityPubService.actorId(pub, site.slug);
+  const handle = ActivityPubService.deriveHandle(actorUrl).replace(/^@/, '');
+  const onHub = HubInvite.onHub(site.slug);
+  const pendingFollow = !onHub && Guardianship.follows.listForWard(site.slug)
+    .some((f) => f.status === 'pending' && HubInvite.isHubActor(f.follower_uri));
+  const inviteExpires = !onHub ? HubInvite.inviteExpiresAt(site.slug) : 0;
+  const invited = inviteExpires > 0;
+  return {
+    url: HubInvite.hubUrl(),
+    onHub,
+    ward,
+    handle,
+    actorUrl,
+    invited,
+    inviteExpires,
+    pendingFollow,
+    checking: !onHub && (invited || pendingFollow),
+  };
+}
+
+async function prepareHubJoin(site) {
+  const pub = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
+  const actorUrl = ActivityPubService.actorId(pub, site.slug);
+  const handle = ActivityPubService.deriveHandle(actorUrl).replace(/^@/, '');
+  const hub = HubInvite.hubUrl();
+  const isWard = Guardianship.listGuardians(site.slug).length > 0;
+
+  if (!isWard) {
+    const wacht = Guardianship.follows.listForWard(site.slug)
+      .find((f) => f.status === 'pending' && HubInvite.isHubActor(f.follower_uri));
+    if (wacht) {
+      await ActivityPubService.acceptGatedFollow(wacht);
+      Guardianship.follows.remove(wacht.id);
+      return { mode: 'accepted', handle, actorUrl, hub, isWard };
+    }
+  }
+  HubInvite.invite(site.id);
+  return { mode: 'invited', handle, actorUrl, hub, isWard };
+}
+
+async function hubStatusSnapshot(site, { fresh = false } = {}) {
+  const base = hubConnectData(site);
+  if (!base) return null;
+  const movedTo = ActivityPubService.movedLock(site).movedTo || null;
+  let channel = null;
+  if (!movedTo) {
+    channel = await lookupHubChannel(base.actorUrl, base.handle.split('@')[1] || '', { fresh });
+  }
+  let state = 'idle';
+  if (movedTo) state = 'moved';
+  else if (base.onHub && channel) state = 'live';
+  else if (base.onHub) state = 'syncing';
+  else if (base.pendingFollow && base.ward) state = 'pending_guardian';
+  else if (base.invited || base.pendingFollow) state = 'checking';
+
+  return {
+    ...base,
+    movedTo,
+    state,
+    channel: channel ? {
+      actor: channel.actor,
+      name: channel.name,
+      handle: channel.handle,
+      verified: !!channel.verified,
+      trackCount: Number(channel.track_count) || 0,
+      detached: !!channel.detached,
+    } : null,
+    addFormUrl: `${base.url}/?add=${encodeURIComponent(base.handle)}`,
+    channelFormUrl: `${base.url}/?klonkt=${encodeURIComponent(base.handle)}`,
+  };
 }
 
 function connectPageData(site, moreBase, dashboard = false) {
@@ -1913,22 +1985,60 @@ router.post('/connect/add-to-hub', requireSiteManager, async (req, res) => {
   if (ActivityPubService.movedLock(site).movedTo) {
     return connectResult(req, res, 'error=' + encodeURIComponent('Dit account is verhuisd'));
   }
-  const pub = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
-  const handle = ActivityPubService.deriveHandle(ActivityPubService.actorId(pub, site.slug)).replace(/^@/, '');
-  const hub = HubInvite.hubUrl();
-  const isWard = Guardianship.listGuardians(site.slug).length > 0;
+  const { mode, handle, hub } = await prepareHubJoin(site);
+  if (mode === 'accepted') {
+    return res.redirect(303, `${hub}/?klonkt=${encodeURIComponent(handle)}`);
+  }
+  return res.redirect(303, `${hub}/?add=${encodeURIComponent(handle)}`);
+});
 
-  if (!isWard) {
-    const wacht = Guardianship.follows.listForWard(site.slug)
-      .find((f) => f.status === 'pending' && HubInvite.isHubActor(f.follower_uri));
-    if (wacht) {
-      await ActivityPubService.acceptGatedFollow(wacht);
-      Guardianship.follows.remove(wacht.id);
-      return res.redirect(303, `${hub}/?klonkt=${encodeURIComponent(handle)}`);
+router.get('/hub/status', requireSiteManager, async (req, res) => {
+  const site = res.locals.site;
+  if (!site) return res.sendStatus(404);
+  res.set('Cache-Control', 'private, no-store');
+  const snap = await hubStatusSnapshot(site, { fresh: true });
+  return res.json(snap);
+});
+
+router.post('/hub/join', requireSiteManager, async (req, res) => {
+  const site = res.locals.site;
+  if (!site) return res.sendStatus(404);
+  if (isViewer(req.session?.user)) return res.sendStatus(403);
+  if (ActivityPubService.movedLock(site).movedTo) {
+    return res.status(400).json({ ok: false, error: 'moved' });
+  }
+  const { mode, handle, hub } = await prepareHubJoin(site);
+  let submitted = mode === 'accepted';
+  let hubMessage = '';
+  if (mode === 'invited') {
+    try {
+      const r = await safeFetch(`${hub}/submit`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          'HX-Request': 'true',
+          Accept: 'text/html, application/json',
+        },
+        body: new URLSearchParams({ domain: handle }).toString(),
+        signal: AbortSignal.timeout(8000),
+      }, 0);
+      submitted = r.ok;
+      if (r.ok) {
+        const body = await r.text().catch(() => '');
+        hubMessage = body.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 220);
+      }
+    } catch {
+      submitted = false;
     }
   }
-  HubInvite.invite(site.id);
-  return res.redirect(303, `${hub}/?add=${encodeURIComponent(handle)}`);
+  const status = await hubStatusSnapshot(site, { fresh: true });
+  return res.json({
+    ok: true,
+    submitted,
+    hubMessage,
+    fallbackUrl: `${hub}/?add=${encodeURIComponent(handle)}`,
+    status,
+  });
 });
 
 router.post('/sent-follow-requests/retract', requireSiteManager, async (req, res, next) => {

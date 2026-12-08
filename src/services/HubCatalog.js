@@ -123,13 +123,15 @@ export function hubNews(before = '') {
   });
 }
 
-export function hubChannels({ offset = 0, seed = '', q = '' } = {}) {
+export function hubChannels({ offset = 0, seed = '', q = '', fresh = false } = {}) {
   const base = hubUrl();
   const url = new URL(base + '/api/channels');
   if (offset > 0) url.searchParams.set('offset', String(offset));
   if (seed) url.searchParams.set('seed', seed);
   if (q) url.searchParams.set('q', q);
-  return cached(JSON.stringify(['channels', base, offset, seed, q]), async () => {
+  const key = JSON.stringify(['channels', base, offset, seed, q]);
+  if (fresh) cache.delete(key);
+  return cached(key, async () => {
     const data = await fetchJson(url.href);
     if (!Array.isArray(data?.channels)) return null;
     return {
@@ -178,6 +180,17 @@ export function hubChannel(actor, before = '') {
       }),
     };
   });
+}
+
+export async function lookupHubChannel(actorUrl, query = '', { fresh = false } = {}) {
+  const target = webUrl(actorUrl);
+  if (!target) return null;
+  let host = query;
+  if (!host) {
+    try { host = new URL(target).hostname; } catch { host = ''; }
+  }
+  const data = await hubChannels({ q: host, fresh });
+  return data?.channels?.find((c) => c.actor === target) || null;
 }
 
 export function invalidateHubRecentPlays() {

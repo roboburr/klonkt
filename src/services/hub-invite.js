@@ -42,11 +42,16 @@ export function invite(siteId) {
   db.prepare('UPDATE sites SET hub_invite_until = ? WHERE id = ?').run(Date.now() + GELDIG_MS, siteId);
 }
 
+/** Tot wanneer staat een recente Hub-uitnodiging open (0 = geen). */
+export function inviteExpiresAt(slug) {
+  const r = db.prepare('SELECT hub_invite_until FROM sites WHERE slug = ?').get(slug);
+  return (r && r.hub_invite_until && r.hub_invite_until > Date.now()) ? r.hub_invite_until : 0;
+}
+
 /** Heeft de eigenaar van `slug` de hub uitgenodigd, en is dat nog geldig? */
 export function isInvited(slug, actorUri) {
   if (!isHubActor(actorUri)) return false;
-  const r = db.prepare('SELECT hub_invite_until FROM sites WHERE slug = ?').get(slug);
-  return !!(r && r.hub_invite_until && r.hub_invite_until > Date.now());
+  return inviteExpiresAt(slug) > 0;
 }
 
 /** Volgt de hub deze klonkt al? Dan hoort er geen knop maar een bevestiging. */
