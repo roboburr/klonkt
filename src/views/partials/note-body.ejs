@@ -42,14 +42,15 @@
       <% }); %>
     </div>
 <% } %>
-<% if (_wrapImages) { %>
+<% var _renderContent = (typeof noteContentHtml === 'function') ? noteContentHtml : emojiHtml;
+   if (_wrapImages) { %>
   <div class="fd-story-body">
     <% renderImages(); %>
 <% } %>
 <% if (_nsfwText) { %>
-  <div class="tl-content nsfw-media"><span class="nsfw-veil"><%- include('../partials/nsfw-veil', { cw: nb.cw }) %></span><%- emojiHtml(nb.content, nb.emoji_json) %></div>
+  <div class="tl-content nsfw-media"><span class="nsfw-veil"><%- include('../partials/nsfw-veil', { cw: nb.cw }) %></span><%- _renderContent(nb.content, nb.emoji_json) %></div>
 <% } else { %>
-  <div class="tl-content"><%- emojiHtml(nb.content, nb.emoji_json) %></div>
+  <div class="tl-content"><%- _renderContent(nb.content, nb.emoji_json) %></div>
 <% } %>
 <% if (_wrapImages) { %></div><% } %>
 <% if (_quote) { %><%- include('../partials/quote-card', { q: _quote }) %><% } %>

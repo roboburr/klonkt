@@ -20,7 +20,7 @@ import PermissionsService from '../services/PermissionsService.js';
 import { isViewer } from './auth.js';
 import { getSetting, apEnabled } from '../services/SettingsService.js';
 import { isPremium as isPremiumInstance, premiumEnabled, premiumUnlocked } from '../services/PatreonService.js';
-import { emojiHtml, emojiName, parseQuote } from '../services/NoteRender.js';
+import { emojiHtml, noteContentHtml, emojiName, parseQuote } from '../services/NoteRender.js';
 import ActivityPubService, { hasUnreadDirectMessages } from '../services/ActivityPubService.js';
 import { imgProxyUrl } from '../services/ThumbnailService.js';
 import { audioEnabled as audioFeatureEnabled, papEnabled } from '../config/features.js';
@@ -60,6 +60,7 @@ export function renderNoteBody(nb, lang) {
       nb,
       t: (key, vars) => i18nT(_l, key, vars),
       emojiHtml,
+      noteContentHtml,
       emojiName,
       noteQuote: parseQuote,
       thumb: (url, w) => (typeof url === 'string' && /^https?:\/\//i.test(url) ? imgProxyUrl(url, w || 480) : url),
@@ -189,7 +190,7 @@ export async function renderPage(req, res, viewName, data = {}) {
   const canManageFedi = !isPap && !_isViewer && PermissionsService.canAdminSite(_u, _site);
   const federationEnabled = apEnabled();
   const assetVersion = buildRevision?.slice(0, 12) || '';
-  const fediverseCssVersion = assetVersion || '20';
+  const fediverseCssVersion = assetVersion || '21';
 
   // Interface language: session choice (this session) → logged-in user's own preference
   // (users.lang) → admin-set default (Admin → Settings) → env → browser → nl.
@@ -242,6 +243,7 @@ export async function renderPage(req, res, viewName, data = {}) {
     // Render the Shaer-native bits server-side so the web timeline matches the
     // apps: FEP-9098 custom emojis in content/names, and the FEP-044f quote.
     emojiHtml,   // (html, emoji_json) → HTML with :shortcode: as <img>
+    noteContentHtml, // emojiHtml + single-line bare-URL formatting for note bodies
     emojiName,   // (text, emoji_json) → escaped name with :shortcode: as <img>
     noteQuote: parseQuote,   // (quote_json) → the resolved quoted-post object or null
     // Rewrite a local /media/<file> cover to its on-demand downscaled thumbnail

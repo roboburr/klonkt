@@ -170,6 +170,11 @@ img.emoji { height: 1.3em; width: auto; margin: 0 .05em; vertical-align: -0.2em;
 .tl-content { line-height: 1.55; overflow-wrap: anywhere; }
 .tl-content p { margin: .4rem 0; } .tl-content p:first-child { margin-top: 0; } .tl-content p:last-child { margin-bottom: 0; }
 .tl-content a { color: var(--accent, #06c); }
+.tl-content a.tl-bare-url {
+  display: inline-block; max-width: 100%; overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom;
+}
+.tl-content p:has(> a.tl-bare-url:only-child) { overflow: hidden; }
 .tl-content img { max-width: 100%; height: auto; border-radius: 10px; background: #fff; }
 
 /* FEP-044f embedded quote card (mirror of the Shaer QuoteCard). Also carries

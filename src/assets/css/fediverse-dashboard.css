@@ -223,6 +223,7 @@ html:has(.fd-message-reply[open]) { overflow: hidden; }
   /* Het masker van ingeklapte tekst mag geen klikken op de foto opvangen. */
   .fd-story-body > .tl-media { position: relative; z-index: 1; float: left; width: min(60%, 24rem); margin: 0 1rem .5rem 0; }
   .tl-item:nth-child(even) .fd-story-body > .tl-media { float: right; margin: 0 0 .5rem 1rem; }
+  #hub-feed .fd-story-body > .tl-media { width: min(46%, 15rem); }
   .fd-story-body .tl-media-img img { max-height: 24rem; object-fit: contain; }
   #krant .tl-media:has(> :nth-child(2)),
   #hub-feed .tl-media:has(> :nth-child(2)) { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); align-items: start; }
@@ -287,6 +288,7 @@ html:has(.fd-message-reply[open]) { overflow: hidden; }
   .fd-search button, .fd-unread button, .fd-layout .msg-chip { min-height: 44px; }
   .fd-connect-actions a { min-block-size: 44px; }
   .fd-story-body { display: flex; flex-direction: column; align-items: flex-start; }
+  .fd-story-body > .tl-content { width: 100%; max-width: 100%; }
   .fd-story-body > .tl-media { order: 1; width: 100%; }
 }
 

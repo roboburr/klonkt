@@ -1,7 +1,7 @@
 // NoteRender: web-side FEP-9098 emoji + FEP-044f quote rendering (mirrors Shaer).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { emojiMap, emojiHtml, emojiName, parseQuote, escapeHtml } from '../src/services/NoteRender.js';
+import { emojiMap, emojiHtml, emojiName, parseQuote, escapeHtml, noteContentHtml } from '../src/services/NoteRender.js';
 
 test('emojiMap normalises both the tag-array and the map form', () => {
   const fromTags = emojiMap(JSON.stringify([{ type: 'Emoji', name: ':wave:', icon: { url: 'https://s/w.png' } }]));
@@ -45,4 +45,14 @@ test('parseQuote returns the object only with a url', () => {
   assert.equal(parseQuote(JSON.stringify({ author: { name: 'A' } })), null);   // no url
   assert.equal(parseQuote(null), null);
   assert.equal(parseQuote('nope'), null);
+});
+
+test('noteContentHtml formats long bare URLs as single-line ellipsis links without altering normal links', () => {
+  const yt = 'https://www.youtube.com/watch?v=sK3oyv8zZo0&amp;list=OLAK5uy_ke0grZtdIcIhPWXjCIS3iykmFlWRKcj3g';
+  const html = `<p><a href="${yt}" rel="nofollow noopener">${yt}</a></p><p><a href="https://soundfabrics.nl/payflow">listen on soundfabrics</a></p>`;
+  const out = noteContentHtml(html, null);
+  assert.match(out, /class="tl-bare-url"/);
+  assert.match(out, />youtube\.com\/watch\?v=sK3oyv8zZo0&amp;list=OLAK5uy_ke0grZtdIcIhPWXjCIS3iykmFlWRKcj3g<\/a>/);
+  assert.ok(out.includes('>listen on soundfabrics</a>'));
+  assert.ok(!out.includes('<a href="https://soundfabrics.nl/payflow" class="tl-bare-url"'));
 });

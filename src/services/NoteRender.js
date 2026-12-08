@@ -85,6 +85,38 @@ export function emojiName(text, json) {
   return substitute(esc, map);
 }
 
+// Format bare URL anchors (<a href="https://...">https://...</a>) so long URLs
+// strip redundant scheme/www and stay on a single ellipsis-truncated line
+// instead of breaking awkwardly across floated media.
+export function formatBareLinks(html) {
+  if (!html || typeof html !== 'string' || !html.includes('<a')) return html || '';
+  return html.replace(/<a\b([^>]*)>([^<]+)<\/a>/gi, (match, attrs, inner) => {
+    const trimmed = inner.trim();
+    if (!/^https?:\/\/\S+$/i.test(trimmed)) return match;
+    const display = trimmed.replace(/^https?:\/\/(?:www\.)?/i, '');
+    let nextAttrs = attrs;
+    if (/\bclass\s*=\s*"([^"]*)"/i.test(nextAttrs)) {
+      nextAttrs = nextAttrs.replace(/\bclass\s*=\s*"([^"]*)"/i, (_, cls) => (
+        /\btl-bare-url\b/.test(cls) ? `class="${cls}"` : `class="${cls ? cls + ' ' : ''}tl-bare-url"`
+      ));
+    } else if (/\bclass\s*=\s*'([^']*)'/i.test(nextAttrs)) {
+      nextAttrs = nextAttrs.replace(/\bclass\s*=\s*'([^']*)'/i, (_, cls) => (
+        /\btl-bare-url\b/.test(cls) ? `class='${cls}'` : `class='${cls ? cls + ' ' : ''}tl-bare-url'`
+      ));
+    } else {
+      nextAttrs += ' class="tl-bare-url"';
+    }
+    if (!/\btitle\s*=/i.test(nextAttrs)) {
+      nextAttrs += ` title="${trimmed.replace(/"/g, '&quot;')}"`;
+    }
+    return `<a${nextAttrs}>${display}</a>`;
+  });
+}
+
+export function noteContentHtml(html, json) {
+  return formatBareLinks(emojiHtml(html, json));
+}
+
 // The resolved quoted-post snapshot Klonkt stored (quote_json), or null.
 export function parseQuote(json) {
   try {
@@ -93,4 +125,4 @@ export function parseQuote(json) {
   } catch { return null; }
 }
 
-export default { escapeHtml, emojiMap, emojiHtml, emojiName, parseQuote };
+export default { escapeHtml, emojiMap, emojiHtml, formatBareLinks, noteContentHtml, emojiName, parseQuote };

@@ -154,6 +154,7 @@ test('de losse Hub-pagina toont Klonkts-kanalen, Hub-nieuws, recente plays en é
       }, {
         id: 'https://anders.test/notes/video', title: 'Een post van een tweede kanaal',
         author: { name: 'Filmstudio', url: 'https://anders.test/users/film' },
+        content: '<p><a href="https://www.youtube.com/watch?v=sK3oyv8zZo0&amp;list=OLAK5uy_ke0grZtdIcIhPWXjCIS3iykmFlWRKcj3g" rel="nofollow noopener">https://www.youtube.com/watch?v=sK3oyv8zZo0&amp;list=OLAK5uy_ke0grZtdIcIhPWXjCIS3iykmFlWRKcj3g</a></p>',
         embed: { kind: 'vimeo', ref: '42' },
       }, {
         id: friend + '/bandje', title: 'Een bandje', mixtape: true,
@@ -219,6 +220,7 @@ test('de losse Hub-pagina toont Klonkts-kanalen, Hub-nieuws, recente plays en é
   assert.match(html, /Een post van een tweede kanaal/);
   assert.match(html, /data-hub-post="https:\/\/anders\.test\/notes\/video"[^>]+data-hub-queue="[^"]*vimeo/);
   assert.match(html, /class="hub-media-badge">Vimeo · Video<\/span>/);
+  assert.match(html, /class="tl-bare-url"[^>]*>youtube\.com\/watch\?v=sK3oyv8zZo0/);
   assert.match(html, /class="hub-media-badge">Mixtape<\/span>/);
   assert.match(html, /class="hub-media-badge">Video<\/span>/);
   assert.match(html, /class="hub-media-badge">Apple Music<\/span>/);
