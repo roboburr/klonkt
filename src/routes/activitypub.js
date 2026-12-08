@@ -1885,11 +1885,22 @@ router.get('/ap/users/:slug/object', async (req, res) => {
   AP.sendAP(res, { '@context': AP.AP_CONTEXT, ...readerGates(auth.site, isWard)(uit.note) }, 'private, no-store');
 });
 
-router.get('/ap/notes/:id/replies', (req, res) => {
+router.get('/ap/notes/:id/replies', async (req, res) => {
   const base = baseUrl(req);
   if (papNoteSuspended(req.params.id)) return res.set('Cache-Control', 'no-store').sendStatus(404);
-  const items = AP.getReplyUris(base, req.params.id);
-  AP.sendAP(res, AP.pagedCollection(`${base}/ap/notes/${req.params.id}/replies`, items));
+  // Wie ondertekend vraagt, krijgt ook de friends-only antwoorden die hij los
+  // mag lezen (shaer-sajc) -- zo ziet een volger in de thread wat hij in zijn
+  // inbox al kreeg. Een geblokkeerde vrager telt als ongetekend: de publieke
+  // lijst, zoals altijd. De .catch is geen sier: Express 4 vangt geen
+  // afgewezen async-route, en dan hangt het verzoek in plaats van te falen.
+  let viewer = null;
+  if (req.headers['signature']) {
+    const wie = await AP.verifyRequest(req).catch(() => null);
+    if (wie && wie.id && !AP.isBlockedAny(wie.id)) viewer = wie.id;
+  }
+  const items = AP.getReplyUris(base, req.params.id, { viewer });
+  // Een lijst per vrager mag geen gedeelde cache in.
+  AP.sendAP(res, AP.pagedCollection(`${base}/ap/notes/${req.params.id}/replies`, items), viewer ? 'private, no-store' : undefined);
 });
 
 // ── NodeInfo ── standard instance metadata so fediverse tools recognise Klonkt.

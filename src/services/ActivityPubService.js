@@ -957,7 +957,16 @@ export function buildNote(base, site, post, opts = {}) {
 
 // Alleen openbare links in de replies-collectie. Ook een privéantwoord dat
 // in Berichten onder deze post staat, hoort daar niet in.
-export function getReplyUris(base, postId) {
+//
+// Met één uitzondering (Barts besluit, 8-12, shaer-sajc): wie ondertekend
+// vraagt (`viewer`, een geverifieerde actor-uri) en een friends-only antwoord
+// van HIER ook los mag lezen, ziet het ook in de lijst. Dezelfde poort als
+// /ap/notes/:id (mayReadSentNote), dus de lijst belooft nooit iets dat de note
+// zelf weigert -- en andersom valt er niets stil weg. De schrijver telt mee:
+// die volgt zichzelf niet, maar zijn eigen antwoord hoort er wel bij.
+// Inkomende friends-only antwoorden van andere servers blijven buiten: of de
+// vrager die mag zien, weet alleen hun eigen server.
+export function getReplyUris(base, postId, { viewer = null } = {}) {
   const out = [];
   try {
     const incoming = db.prepare(`SELECT object_uri FROM ap_interactions i
@@ -965,11 +974,15 @@ export function getReplyUris(base, postId) {
         AND COALESCE(visibility, 'public') NOT IN ('direct', 'followers', 'onbekend')
         AND ${papActorVisible('i.actor_uri')}
       ORDER BY created_at`).all(postId);
-    const sent = db.prepare(`SELECT id FROM ap_outbox o WHERE post_id = ?
-      AND COALESCE(visibility, 'public') NOT IN ('direct', 'friends')
+    const sent = db.prepare(`SELECT id, site_slug, visibility, to_actor FROM ap_outbox o WHERE post_id = ?
+      AND COALESCE(visibility, 'public') != 'direct'
       AND ${papSiteVisible('o.site_slug')} ORDER BY rowid`).all(postId);
     for (const r of incoming) out.push(r.object_uri);
-    for (const r of sent) out.push(noteId(base, r.id));
+    for (const r of sent) {
+      if (r.visibility === 'friends'
+        && !(viewer && (viewer === actorId(base, r.site_slug) || mayReadSentNote(r, viewer)))) continue;
+      out.push(noteId(base, r.id));
+    }
   } catch { /* non-fatal */ }
   return out;
 }
