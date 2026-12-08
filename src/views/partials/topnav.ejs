@@ -301,8 +301,7 @@ const _canPost     = !_papManagement && user && (typeof canMutate === 'undefined
   color: var(--accent);
   box-shadow: 0 2px 10px color-mix(in srgb, var(--accent) 18%, transparent);
 }
-.masthead-brand .site-title,
-.masthead-brand .nav-link-admin {
+.masthead-brand .site-title {
   display: inline-block;
   vertical-align: middle;
 }
@@ -353,11 +352,15 @@ const _canPost     = !_papManagement && user && (typeof canMutate === 'undefined
 }
 
 /* ── Admin "back" link styling (inherited from v9 patterns) ── */
+.masthead-brand .nav-link-admin,
 .nav-link-admin {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   height: 38px;
+  line-height: 1;
   box-sizing: border-box;
+  vertical-align: middle;
   background: var(--accent);
   color: #fff !important;
   padding: 0 .92rem;
