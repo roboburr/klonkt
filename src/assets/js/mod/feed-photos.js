@@ -2,7 +2,7 @@
 const wired = new WeakSet();
 
 export function init() {
-  const feed = document.getElementById('krant');
+  const feed = document.getElementById('krant') || document.getElementById('hub-feed');
   const dialog = document.getElementById('fd-lightbox');
   if (!feed || !dialog?.showModal || wired.has(dialog)) return;
   wired.add(dialog);
@@ -16,9 +16,10 @@ export function init() {
 
   function show(index) {
     current = (index + photos.length) % photos.length;
-    const link = photos[current];
-    image.alt = link.querySelector('img')?.alt || '';
-    image.src = link.href;
+    const item = photos[current];
+    const imgEl = item.matches('img') ? item : item.querySelector('img');
+    image.alt = imgEl?.alt || '';
+    image.src = item.href || imgEl?.currentSrc || imgEl?.src || '';
     count.textContent = (current + 1) + ' / ' + photos.length;
     count.hidden = photos.length === 1;
     for (const button of buttons) button.hidden = count.hidden;
@@ -26,17 +27,24 @@ export function init() {
 
   feed.addEventListener('click', (event) => {
     const link = event.target.closest('a.tl-media-img, a.tl-quote-media');
-    if (!link || event.defaultPrevented) return;
-    if (link.closest('.nsfw-media:not(.is-shown)')) {
+    const inlineImg = !link ? event.target.closest('.tl-content img:not(.emoji)') : null;
+    const target = link || inlineImg;
+    if (!target || event.defaultPrevented) return;
+    if (target.closest('.nsfw-media:not(.is-shown)')) {
       event.preventDefault();
       return;
     }
     if (event.button !== 0 || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
     event.preventDefault();
-    opener = link;
-    const gallery = link.closest('.tl-media');
-    photos = gallery ? Array.from(gallery.querySelectorAll('a.tl-media-img')) : [link];
-    show(photos.indexOf(link));
+    opener = target;
+    if (link) {
+      const gallery = link.closest('.tl-media');
+      photos = gallery ? Array.from(gallery.querySelectorAll('a.tl-media-img')) : [link];
+    } else {
+      const box = inlineImg.closest('.tl-content');
+      photos = box ? Array.from(box.querySelectorAll('img:not(.emoji)')) : [inlineImg];
+    }
+    show(Math.max(0, photos.indexOf(target)));
     dialog.showModal();
   });
 
