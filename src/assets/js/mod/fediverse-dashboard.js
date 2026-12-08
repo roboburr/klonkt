@@ -235,6 +235,9 @@ function wireHubSyncPlayer(layout) {
     if (tapeEl) {
       tapeEl.hidden = !isTape;
       tapeEl.classList.toggle('is-playing', isTape && !!st.isPlaying);
+      const windingNow = isTape && !!window.pcmsAudioPlayer?.isWinding?.();
+      tapeEl.classList.toggle('is-winding', windingNow);
+      if (!windingNow) tapeEl.classList.remove('is-winding-back');
       if (isTape) {
         if (tapeTitleEl) tapeTitleEl.textContent = st.albumName || curTrack.title || 'Mixtape';
         if (tapeArtistEl) tapeArtistEl.textContent = curTrack.title || curTrack.artist || '';
@@ -305,6 +308,29 @@ function wireHubSyncPlayer(layout) {
       });
     } catch { /* Ongeldige queue-metadata negeren. */ }
   });
+
+  let windActive = false;
+  const stopHubWind = () => {
+    if (!windActive) return;
+    windActive = false;
+    window.pcmsAudioPlayer?.stopWind?.();
+    if (tapeEl) tapeEl.classList.remove('is-winding', 'is-winding-back');
+  };
+  syncRoot.addEventListener('pointerdown', event => {
+    const ctrl = event.target.closest('[data-hub-ctrl="prev"], [data-hub-ctrl="next"]');
+    const p = window.pcmsAudioPlayer;
+    if (!ctrl || !p || !p.isTape?.() || event.button !== 0) return;
+    const dir = ctrl.dataset.hubCtrl === 'next' ? 1 : -1;
+    windActive = true;
+    p.startWind?.(dir);
+    if (tapeEl) {
+      tapeEl.classList.add('is-winding');
+      tapeEl.classList.toggle('is-winding-back', dir < 0);
+    }
+  });
+  window.addEventListener('pointerup', stopHubWind);
+  window.addEventListener('pointercancel', stopHubWind);
+  window.addEventListener('blur', stopHubWind);
 
   syncRoot.addEventListener('click', event => {
     const ctrl = event.target.closest('[data-hub-ctrl]');
