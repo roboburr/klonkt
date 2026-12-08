@@ -1697,11 +1697,26 @@
     el.classList.add('pat-flash');
     setTimeout(() => el.classList.remove('pat-flash'), 1600);
   }
+  function resolveTrackPostUrl(t) {
+    if (!t) return '';
+    if (t.hubPlay?.post && (!t.postUrl || !/[?&]post=/.test(t.postUrl))) {
+      const p = new URLSearchParams();
+      if (t.hubPlay.actor) p.set('actor', t.hubPlay.actor);
+      p.set('post', t.hubPlay.post);
+      return '/hub?' + p.toString();
+    }
+    return t.postUrl || '';
+  }
   function goToPost(url, trackId, isHub) {
     const hash = (!isHub && trackId) ? ('#track-' + trackId) : '';
     if (window.htmx && url.charAt(0) === '/') {
       try {
-        const p = window.htmx.ajax('GET', url, { target: '#pcms-main', swap: 'innerHTML' });
+        const readerFeed = isHub ? document.getElementById('reader-feed') : null;
+        const hubSection = isHub ? document.getElementById('hub-feed') : null;
+        const swapReaderOnly = !!(readerFeed && (!hubSection || !hubSection.hasAttribute('data-fd-inactive')));
+        const p = swapReaderOnly
+          ? window.htmx.ajax('GET', url, { target: '#reader-feed', swap: 'outerHTML scroll:#hub-feed:top show:#hub-feed:top' })
+          : window.htmx.ajax('GET', url, { target: '#pcms-main', swap: 'innerHTML' });
         history.pushState({}, '', url + hash);
         const go = () => {
           syncStagePosition();
@@ -1719,10 +1734,11 @@
     // Tablet + phone have a full-player → open it (same as mobile behaviour).
     const jumpToPost = !hasFullPlayer();
     if (jumpToPost && t) {
-      // 1) Track played from a post or the Hub → return right to that view.
-      if (t.postUrl) {
-        const isHub = /^\/hub(?:$|[/?#])/.test(t.postUrl) || !!t.hubPlay;
-        goToPost(t.postUrl, t.id, isHub);
+      // 1) Track played from a post or the Hub → return right to that single post.
+      const targetUrl = resolveTrackPostUrl(t);
+      if (targetUrl) {
+        const isHub = /^\/hub(?:$|[/?#])/.test(targetUrl) || !!t.hubPlay;
+        goToPost(targetUrl, t.id, isHub);
         return;
       }
       // 2) Site-wide track (no postUrl) → look up the post via the track id.
@@ -1736,6 +1752,17 @@
     }
     openSheet();
   });
+  if (sheetTitle) {
+    sheetTitle.style.cursor = 'pointer';
+    sheetTitle.addEventListener('click', () => {
+      const t = queue[currentIndex];
+      const targetUrl = resolveTrackPostUrl(t);
+      if (!targetUrl) return;
+      const isHub = /^\/hub(?:$|[/?#])/.test(targetUrl) || !!t.hubPlay;
+      closeSheet();
+      goToPost(targetUrl, t.id, isHub);
+    });
+  }
   sheetClose.addEventListener('click', () => closeSheet());
   sheetBackdrop.addEventListener('click', () => closeSheet());
   document.addEventListener('keydown', (e) => {
@@ -1753,8 +1780,9 @@
   stageClose.addEventListener('click', () => close());
   stageExpand.addEventListener('click', () => {
     const t = queue[currentIndex];
+    const targetUrl = resolveTrackPostUrl(t);
     if (hasFullPlayer()) openSheet();
-    else if (t?.postUrl) goToPost(t.postUrl, t.id, /^\/hub(?:$|[/?#])/.test(t.postUrl) || !!t.hubPlay);
+    else if (targetUrl) goToPost(targetUrl, t.id, /^\/hub(?:$|[/?#])/.test(targetUrl) || !!t.hubPlay);
   });
 
   // Fallback for mutual exclusion. For YouTube/SoundCloud/Spotify embeds the

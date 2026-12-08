@@ -25,12 +25,23 @@
         <% if (selectedChannel.handle) { %><small class="fd-handle">@<%= selectedChannel.handle.replace(/^@/, '') %></small><% } %>
       </div>
     </div>
-    <% const allKlonktsHref = hubFeedUrl({ actor: '', hubBefore: '' }); %>
+  <% } %>
+  <% const _isFocusedPost = !!(locals.focusedPost || locals.hubPost);
+     const _focusedUserActor = selectedChannel?.actor || locals.focusedPost?.author?.url || actor || '';
+     if (selectedChannel || _isFocusedPost) {
+       const allKlonktsHref = hubFeedUrl({ actor: '', post: '', hubBefore: '' });
+       const userKlonktsHref = _focusedUserActor ? hubFeedUrl({ actor: _focusedUserActor, post: '', hubBefore: '' }) : ''; %>
     <div class="fd-hub-back-wrap">
       <a class="fd-hub-back-btn" href="<%= allKlonktsHref %>"
          hx-get="<%= allKlonktsHref %>" hx-target="#reader-feed" hx-sync="#reader-feed:replace"
          hx-swap="outerHTML scroll:#hub-feed:top show:#hub-feed:top"
          data-fd-hub-actor="">&larr; <%= t('tl.hub_back_all_channels') %></a>
+      <% if (_isFocusedPost && userKlonktsHref) { %>
+        <a class="fd-hub-back-btn fd-hub-back-btn--user" href="<%= userKlonktsHref %>"
+           hx-get="<%= userKlonktsHref %>" hx-target="#reader-feed" hx-sync="#reader-feed:replace"
+           hx-swap="outerHTML scroll:#hub-feed:top show:#hub-feed:top"
+           data-fd-hub-actor="<%= _focusedUserActor %>">&larr; <%= t('tl.hub_back_user') %></a>
+      <% } %>
     </div>
   <% } %>
   <% if (!hubNews) { %><p role="status"><%= t('tl.hub_unavailable') %></p><% } else if (!hubNews.items.length) { %><p><%= t('tl.hub_empty') %></p><% } %>

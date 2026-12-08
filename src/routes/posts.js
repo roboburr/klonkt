@@ -27,7 +27,7 @@ import { deletePost } from '../services/PostDeletion.js';
 import { normalizeAccountHandle, safeUrl } from '../services/ap-core.js';
 import * as Guardianship from '../services/guardianship/index.js';
 import * as HubInvite from '../services/hub-invite.js';
-import { hubNews, hubChannels, hubChannel, hubRecentPlays, invalidateHubRecentPlays, lookupHubChannel, lookupHubItem, resolveHubTrack, resolveHubPlayRef, enrichTimelineImages } from '../services/HubCatalog.js';
+import { hubNews, hubChannels, hubChannel, hubRecentPlays, invalidateHubRecentPlays, lookupHubChannel, lookupHubItem, hubPostItem, resolveHubTrack, resolveHubPlayRef, enrichTimelineImages } from '../services/HubCatalog.js';
 import { escapeHtml } from '../services/NoteRender.js';
 import { safeFetch } from '../services/ap-transport.js';
 import { premiumUnlocked } from '../services/PatreonService.js';
@@ -1562,12 +1562,29 @@ function hubQueueJson(item, { allowed, moreBase, hubBefore, actor, postUrl }) {
   return '';
 }
 
-async function loadHubFeed(site, { actor, hubBefore }) {
+async function loadHubFeed(site, { actor, hubBefore, hubPost = '' }) {
+  if (hubPost) {
+    const found = await hubPostItem(hubPost, actor, hubBefore);
+    const item = found?.item || null;
+    const mine = item && site ? ActivityPubService.getReactionsFor(site.slug, [item.id]) : new Map();
+    const hydrated = item ? { ...item, ...mine.get(item.id) } : null;
+    return {
+      hub: hubConnectData(site),
+      hubBefore: '',
+      hubPost,
+      focusedPost: hydrated,
+      selectedChannel: found?.channel || null,
+      hubNews: { before: null, items: hydrated ? [hydrated] : [] },
+      hubPlaybackAllowed: playbackAllowedFor(site),
+    };
+  }
   const data = actor ? await hubChannel(actor, hubBefore) : await hubNews(hubBefore);
   const mine = data && site ? ActivityPubService.getReactionsFor(site.slug, data.items.map(item => item.id)) : new Map();
   return {
     hub: hubConnectData(site),
     hubBefore,
+    hubPost: '',
+    focusedPost: null,
     selectedChannel: data?.channel || null,
     hubNews: data && { ...data, items: data.items.map(item => ({ ...item, ...mine.get(item.id) })) },
     hubPlaybackAllowed: playbackAllowedFor(site),
@@ -1578,6 +1595,7 @@ const hubTargets = { 'fd-hub-channels': 'channels', 'reader-feed': 'feed' };
 router.get('/hub', requireSiteManager, async (req, res) => {
   const site = res.locals.site;
   const actor = typeof req.query.actor === 'string' ? req.query.actor.trim().slice(0, 2048) : '';
+  const hubPost = typeof req.query.post === 'string' ? req.query.post.trim().slice(0, 2048) : '';
   const hubBefore = typeof req.query.hubBefore === 'string' && /^[\w-]{1,160}$/.test(req.query.hubBefore) ? req.query.hubBefore : '';
   const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 120) : '';
   const rawOffset = Number(req.query.hubOffset);
@@ -1595,13 +1613,17 @@ router.get('/hub', requireSiteManager, async (req, res) => {
   const target = req.get('HX-Target');
   const pane = req.get('HX-Request') === 'true' && Object.hasOwn(hubTargets, target) ? hubTargets[target] : '';
   const allowed = playbackAllowedFor(site);
-  const postUrl = hubFeedUrl();
   const common = {
     dashboard: true, hubPage: true, privatePage: true,
     hub: hubConnectData(site),
-    actor, q, hubOffset, hubSeed, hubUrl, hubFeedUrl, moreBase, hubPlaybackAllowed: allowed,
+    actor, hubPost, q, hubOffset, hubSeed, hubUrl, hubFeedUrl, moreBase, hubPlaybackAllowed: allowed,
     hubMediaBadge: (item, trFn) => hubMediaBadge(item, trFn || res.locals.t),
-    hubQueueJson: (item) => hubQueueJson(item, { allowed, moreBase, hubBefore, actor, postUrl }),
+    hubQueueJson: (item) => hubQueueJson(item, {
+      allowed, moreBase, hubBefore, actor,
+      postUrl: item?.id
+        ? hubFeedUrl({ post: item.id, actor: item.author?.url || actor || '', hubBefore: '' })
+        : hubFeedUrl(),
+    }),
     movedTo: ActivityPubService.movedLock(site).movedTo || res.locals.movedTo || null,
   };
   res.set('X-Robots-Tag', 'noindex, nofollow');
@@ -1610,7 +1632,7 @@ router.get('/hub', requireSiteManager, async (req, res) => {
     if (common.hubChannelsData?.seed && !common.hubSeed) common.hubSeed = common.hubChannelsData.seed;
   }
   if (!pane || pane === 'feed') {
-    Object.assign(common, await loadHubFeed(site, { actor, hubBefore }));
+    Object.assign(common, await loadHubFeed(site, { actor, hubBefore, hubPost }));
   }
   if (!pane) {
     common.hubRecent = await hubRecentPlays();
@@ -1686,7 +1708,13 @@ router.get('/hub/recent', requireSiteManager, async (req, res) => {
     hubUrl,
     hubRecent,
     hubMediaBadge: (item, trFn) => hubMediaBadge(item, trFn || res.locals.t),
-    hubQueueJson: (item) => hubQueueJson(item, { allowed, moreBase, hubBefore: '', actor: '', postUrl: hubUrl }),
+    hubQueueJson: (item) => {
+      const p = new URLSearchParams();
+      if (item?.author?.url) p.set('actor', item.author.url);
+      if (item?.id) p.set('post', item.id);
+      const itemPostUrl = hubUrl + (p.size ? '?' + p : '');
+      return hubQueueJson(item, { allowed, moreBase, hubBefore: '', actor: item?.author?.url || '', postUrl: itemPostUrl });
+    },
   });
 });
 

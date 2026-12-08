@@ -483,7 +483,13 @@ export function hubChannel(actor, before = '') {
     };
     const rawItems = data.items.slice(0, 20).filter(item => item && typeof item === 'object').map(item => {
       const mapped = mediaItem(item);
-      if (!mapped.author.name) mapped.author = { name: channel.name, url: channel.actor, icon: channel.icon };
+      if (!mapped.author.name) {
+        mapped.author = { name: channel.name, url: channel.actor, icon: channel.icon };
+        if (mapped.id) {
+          const stored = itemLookup.get(lookupKey(mapped.id, mapped.mixtape));
+          if (stored && !stored.author?.name) stored.author = mapped.author;
+        }
+      }
       return mapped;
     });
     return {
@@ -548,6 +554,26 @@ export function lookupHubItem(postId) {
   const id = webUrl(postId);
   if (!id) return null;
   return findEntry(id)[0] || null;
+}
+
+export async function hubPostItem(postId, actor = '', before = '') {
+  const id = webUrl(postId);
+  if (!id) return null;
+  const entries = await lookupEntries(id, before, actor);
+  let item = entries[0] || null;
+  if (!item && actor) {
+    await hubNews(before);
+    item = findEntry(id)[0] || null;
+  }
+  if (!item) return null;
+  await enrichPostImages([item]);
+  let channel = null;
+  const channelActor = webUrl(actor) || webUrl(item.author?.url);
+  if (channelActor) {
+    const chData = await hubChannel(channelActor, '');
+    channel = chData?.channel || null;
+  }
+  return { item, channel };
 }
 
 export async function resolveHubTrack(postId, index, before = '', actor = '') {
