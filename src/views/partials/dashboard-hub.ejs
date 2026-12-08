@@ -121,11 +121,11 @@
           </div>
           <ol class="post-album-tracks post-album-tracks-compact" data-album-kind="mixtape">
             <% item.tracks.forEach((track, i) => { %>
-              <li class="post-album-track-compact post-album-track-compact--static">
-                <div class="pat-row pat-static">
+              <li class="post-album-track-compact">
+                <button type="button" class="pat-row" data-hub-play="<%= track.index %>" aria-label="<%= t('tl.hub_play') %> <%= track.title || '' %>">
                   <span class="pat-num"><%= i + 1 %></span>
                   <span class="pat-meta"><span class="pat-title"><%= track.title || ('Track ' + (i + 1)) %></span></span>
-                </div>
+                </button>
               </li>
             <% }); %>
           </ol>

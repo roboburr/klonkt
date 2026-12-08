@@ -115,7 +115,9 @@ function tekenBand(tape) {
     const st = p.getState();
     const cur = Number(st?.cur) || 0;
     const dur = Number(st?.dur) || totalAttr;
-    ratio = dur > 0 ? Math.max(0, Math.min(1, cur / dur)) : 0;
+    ratio = typeof st?.tapeRatio === 'number'
+      ? Math.max(0, Math.min(1, st.tapeRatio))
+      : (dur > 0 ? Math.max(0, Math.min(1, cur / dur)) : 0);
     if (counterEl) counterEl.textContent = dur > 0 ? `${fmtTime(cur)} / ${fmtTime(dur)}` : fmtTime(cur);
   } else if (counterEl) {
     counterEl.textContent = totalAttr > 0 ? `0:00 / ${fmtTime(totalAttr)}` : '0:00';
@@ -218,6 +220,19 @@ function opKlik(e) {
     }
     tape.classList.remove('is-playing', 'is-winding', 'is-winding-back');
     tekenAlles();
+    return;
+  }
+
+  const trackBtn = e.target.closest('[data-tape-track]');
+  if (trackBtn && p) {
+    const idx = parseInt(trackBtn.dataset.tapeTrack, 10);
+    if (!isNaN(idx) && huidigeIndex(tape) >= 0 && p.jumpTo) {
+      e.preventDefault();
+      e.stopPropagation();
+      p.jumpTo(idx);
+      tekenBand(tape);
+      setTimeout(() => tekenBand(tape), 60);
+    }
     return;
   }
 

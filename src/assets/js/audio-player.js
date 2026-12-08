@@ -667,6 +667,50 @@
     return trackTijd();
   }
 
+  /**
+   * Verhouding (0..1) over de hele mixtape voor de twee bandpakketten in de
+   * cassette-graphic. Gebruikt de exacte totaaltijd wanneer alle duren of de
+   * hele MSE-keten bekend zijn; bij ontbrekende duren (bijv. na direct klikken
+   * op nummer k van N in een Fediverse-mixtape) wegen bekende duren met hun
+   * eigen lengte en onbekende met het gemiddelde (of gewicht 1), zodat de twee
+   * rollende bandjes direct op de juiste plek in de mixtape staan.
+   */
+  function tapeRatio(dt) {
+    if (!queue.length) return 0;
+    const fullChain = useMse() && chain.length
+      && chain[0].qIndex === 0
+      && chain[chain.length - 1].qIndex === queue.length - 1;
+    const knownTotal = bandDuur();
+    if (fullChain || knownTotal) {
+      const times = dt || displayTimes();
+      return times.dur > 0 ? Math.max(0, Math.min(1, times.cur / times.dur)) : 0;
+    }
+    const tt = trackTijd();
+    const curTrackDur = (Number(queue[currentIndex]?.duration) > 0)
+      ? Number(queue[currentIndex].duration)
+      : (isFinite(tt.dur) && tt.dur > 0 ? tt.dur : 0);
+    const curTrackPos = Math.max(0, Number(tt.cur) || 0);
+    let knownSum = 0;
+    let knownCount = 0;
+    for (let i = 0; i < queue.length; i++) {
+      const d = (i === currentIndex && curTrackDur > 0) ? curTrackDur : (Number(queue[i]?.duration) || 0);
+      if (d > 0) { knownSum += d; knownCount++; }
+    }
+    const fallbackW = knownCount > 0 ? (knownSum / knownCount) : 1;
+    let totalW = 0;
+    let beforeW = 0;
+    for (let i = 0; i < queue.length; i++) {
+      const w = (i === currentIndex && curTrackDur > 0)
+        ? curTrackDur
+        : ((Number(queue[i]?.duration) > 0) ? Number(queue[i].duration) : fallbackW);
+      if (i < currentIndex) beforeW += w;
+      totalW += w;
+    }
+    if (totalW <= 0) return 0;
+    const within = curTrackDur > 0 ? Math.min(curTrackPos, curTrackDur) : 0;
+    return Math.max(0, Math.min(1, (beforeW + within) / totalW));
+  }
+
   // metaOnly: show the track in the UI but DON'T download its bytes yet.
   // Used by the site pre-seed so opening a page doesn't auto-download audio;
   // the blob is fetched lazily on the first play().
@@ -1055,7 +1099,7 @@
         if (sheetTapeTitle) sheetTapeTitle.textContent = clipText(albumName || curT.title || 'Mixtape', 54);
         if (sheetTapeArtist) sheetTapeArtist.textContent = clipText(curT.title || curT.artist || '', 60);
         if (sheetTapeSide) sheetTapeSide.textContent = dt.dur > 0 ? `SIDE A · ${formatTime(dt.dur)}` : 'SIDE A';
-        const ratio = dt.dur > 0 ? Math.max(0, Math.min(1, dt.cur / dt.dur)) : 0;
+        const ratio = tapeRatio(dt);
         if (sheetTapePackL) sheetTapePackL.setAttribute('r', (33 - ratio * 14).toFixed(1));
         if (sheetTapePackR) sheetTapePackR.setAttribute('r', (19 + ratio * 14).toFixed(1));
       } else {
@@ -1085,6 +1129,7 @@
         isPlaying: playingNow,
         albumName,
         tapeMode,
+        tapeRatio: tapeMode ? tapeRatio(dt) : 0,
         windDir: winder ? winder.richting : 0,
         isEmbed: em.isEmbed,
         isVideo: em.isVideo,
@@ -1238,10 +1283,14 @@
         try { URL.revokeObjectURL(currentObjectUrl); } catch (e) {}
         currentObjectUrl = null;
       }
-      seekFill.style.width = '0%';
-      sheetSeekFill.style.width = '0%';
-      currentEl.textContent = '0:00';
-      sheetCurrent.textContent = '0:00';
+      const dtInit = displayTimes();
+      const initPct = (tapeMode ? tapeRatio(dtInit) : 0) * 100;
+      seekFill.style.width = initPct + '%';
+      sheetSeekFill.style.width = initPct + '%';
+      currentEl.textContent = formatTime(dtInit.cur);
+      sheetCurrent.textContent = formatTime(dtInit.cur);
+      totalEl.textContent = dtInit.dur > 0 ? formatTime(dtInit.dur) : '0:00';
+      sheetTotal.textContent = dtInit.dur > 0 ? formatTime(dtInit.dur) : '0:00';
     }
     destroyActiveEmbed();
     const em = trackEmbed(t);
@@ -1421,17 +1470,14 @@
                   + (t.artist ? `<span class="aqi-artist">${escapeHtml(clipText(t.artist, 48))}</span>` : '');
       sheetQueueList.appendChild(li);
     });
-    // OP EEN BANDJE KIES JE NIET. De lijst blijft staan -- je mag zien wat
-    // erop staat -- maar zonder klik en zonder de opmaak die belooft dat het
-    // kan. Dat is hetzelfde onderscheid als bij de cassette in de post.
     sheetQueue.hidden = queue.length < 2;
     sheetQueueList.classList.toggle('is-tape', tapeMode);
-    if (tapeMode) return;
     sheetQueueList.querySelectorAll('.audio-sheet-queue-item').forEach((li) => {
       li.addEventListener('click', () => {
         const idx = parseInt(li.dataset.idx, 10);
-        if (!isNaN(idx) && idx !== currentIndex) {
-          loadTrack(idx, true);
+        if (!isNaN(idx)) {
+          if (idx !== currentIndex) jumpTo(idx);
+          else if (!livePlaying()) play();
         }
       });
     });
@@ -1586,8 +1632,16 @@
       bridgeMseGapOrAdvance();
     }
     const dt = displayTimes();
-    if (!dt.dur || isNaN(dt.dur) || !isFinite(dt.dur)) return;
-    const pct = (dt.cur / dt.dur) * 100;
+    if (!dt.dur || isNaN(dt.dur) || !isFinite(dt.dur)) {
+      if (tapeMode) {
+        const pct = tapeRatio(dt) * 100;
+        seekFill.style.width = pct + '%';
+        sheetSeekFill.style.width = pct + '%';
+        emitUpdate();
+      }
+      return;
+    }
+    const pct = (tapeMode ? tapeRatio(dt) : (dt.cur / dt.dur)) * 100;
     seekFill.style.width = pct + '%';
     sheetSeekFill.style.width = pct + '%';
     currentEl.textContent  = formatTime(dt.cur);
@@ -1970,7 +2024,7 @@
   // Precies daar liep de cassetteknop op vast (21-8): de opmaak klopte, de
   // gegevens klopten, en er gebeurde niets.
   const PLAY_SELECTOR =
-    '.post-audio-track .pat-play, .post-album-tracks .pat-row, .post-album-cover-btn, .post-album-playall, .tape-btn--play';
+    '.post-audio-track .pat-play, .post-album-tracks .pat-row, .post-album-cover-btn, .post-album-playall, .tape-btn--play, .tape-track-btn';
   document.body.addEventListener('click', (e) => {
     const btn = e.target.closest(PLAY_SELECTOR);
     if (!btn || btn.closest('[data-hub-queue]') || btn.hasAttribute('data-hub-play')) return;
@@ -1994,17 +2048,30 @@
       try {
         const tracks = JSON.parse(album.dataset.pcmsAlbum);
         tracks.forEach((t) => { t.postUrl = postUrl; });
-        // Start at the clicked track if we know its URL, else start at 0
+        // Start at the clicked track if we know its index or URL, else start at 0
         // (cover-btn and playall both want to start from the beginning).
-        const startIdx = trackUrl ? tracks.findIndex(t => t.url === trackUrl) : 0;
-        // Een mixtape gaat als EEN object de speler in: de titel van het bandje
-        // op de speler, de teller over de hele band, en spoelen in seconden.
-        // De soort staat al op het blok (data-pcms-album-kind), dus hier is het
-        // een doorgeefje en geen tweede plek die iets afleidt.
-        setQueue(tracks, startIdx >= 0 ? startIdx : 0, {
-          albumName: album.dataset.pcmsAlbumTitle || '',
-          asTape: album.dataset.pcmsAlbumKind === 'mixtape',
-        });
+        const explicitIdx = btn.dataset.tapeTrack != null ? parseInt(btn.dataset.tapeTrack, 10) : NaN;
+        const startIdx = Number.isInteger(explicitIdx) && explicitIdx >= 0 && explicitIdx < tracks.length
+          ? explicitIdx
+          : (trackUrl ? tracks.findIndex(t => t.url === trackUrl) : 0);
+        const resolvedIdx = startIdx >= 0 ? startIdx : 0;
+        const isMixtape = album.dataset.pcmsAlbumKind === 'mixtape';
+        // Als deze mixtape al actief is, spring dan direct naar het gekozen nummer
+        // (gapless binnen de MSE-keten wanneer die er al in zit).
+        if (isMixtape && tapeMode && queue.length === tracks.length
+            && tracks.every((t, idx) => queue[idx]?.url === t.url)) {
+          jumpTo(resolvedIdx);
+          if (hasFullPlayer()) openSheet();
+        } else {
+          // Een mixtape gaat als EEN object de speler in: de titel van het bandje
+          // op de speler, de teller over de hele band, en spoelen in seconden.
+          // De soort staat al op het blok (data-pcms-album-kind), dus hier is het
+          // een doorgeefje en geen tweede plek die iets afleidt.
+          setQueue(tracks, resolvedIdx, {
+            albumName: album.dataset.pcmsAlbumTitle || '',
+            asTape: album.dataset.pcmsAlbumKind === 'mixtape',
+          });
+        }
       } catch(err) { console.error('[pcms-audio] bad album JSON', err, album.dataset.pcmsAlbum); }
     } else if (trackData) {
       try {
@@ -2162,6 +2229,41 @@
   /** Waar staat de teller, over het hele bandje. */
   function tapeTijden() { return displayTimes(); }
 
+  function jumpTo(idx) {
+    const i = Number(idx);
+    if (!Number.isInteger(i) || i < 0 || i >= queue.length) return;
+    if (tapeMode && useMse() && chain.length) {
+      const seg = chain.find((s) => s.qIndex === i);
+      if (seg) {
+        stopWind(true);
+        try { audio.currentTime = seg.start; } catch (e) {}
+        currentIndex = i;
+        const t = queue[i];
+        if (t) {
+          updateTrackChrome(t, { fromBoundary: true });
+          reportHubPlay(t);
+        }
+        const dt = displayTimes();
+        const pct = tapeRatio(dt) * 100;
+        seekFill.style.width = pct + '%';
+        sheetSeekFill.style.width = pct + '%';
+        currentEl.textContent = formatTime(dt.cur);
+        sheetCurrent.textContent = formatTime(dt.cur);
+        if (dt.dur > 0) {
+          totalEl.textContent = formatTime(dt.dur);
+          sheetTotal.textContent = formatTime(dt.dur);
+        }
+        if (audio.paused) play();
+        updatePositionState();
+        savePlayerState();
+        emitUpdate();
+        return;
+      }
+    }
+    pendingSeek = 0;
+    loadTrack(i, true);
+  }
+
   function getState() {
     const dt = activeEmbed ? { cur: embedCur, dur: embedDur } : displayTimes();
     const em = currentEmbedMeta();
@@ -2171,6 +2273,7 @@
       isPlaying: livePlaying(),
       albumName,
       tapeMode,
+      tapeRatio: tapeMode ? tapeRatio(dt) : 0,
       windDir: winder ? winder.richting : 0,
       isEmbed: em.isEmbed,
       isVideo: em.isVideo,
@@ -2181,11 +2284,7 @@
 
   window.pcmsAudioPlayer = {
     setQueue, play, pause, next, prev, close, openSheet, closeSheet, seekBy, seekToRatio, tapeTijden,
-    startWind, stopWind, getState, syncStage: syncStagePosition,
-    jumpTo: (idx) => {
-      const i = Number(idx);
-      if (Number.isInteger(i) && i >= 0 && i < queue.length) loadTrack(i, true);
-    },
+    startWind, stopWind, getState, syncStage: syncStagePosition, jumpTo,
     isTape: () => tapeMode,
     isWinding: () => !!winder,
     windDirection: () => (winder ? winder.richting : 0),

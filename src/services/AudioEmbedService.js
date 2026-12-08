@@ -705,15 +705,14 @@ ${trackItems}
    * twee dingen tegelijk laten afspelen.
    */
   static renderTape({ domId, id, titleH, artistH, coverH, metaLine, firstUrl, albumJson, tracks, isAdmin }) {
-    // De nummers als tekst, niet als knoppen. Bewust geen data-pcms-track-url:
-    // een aanklikbaar nummer is precies wat een bandje niet heeft.
     const totalSec = tracks.reduce((s, t) => s + (t.duration > 0 ? t.duration : 0), 0);
     const fmtDur = (sec) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
     const totalLabel = totalSec > 0 ? fmtDur(totalSec) : '';
     const lijst = tracks.map((t, i) => {
       const tTitle = this.escape(t.title || ('Track ' + (i + 1)));
+      const tUrl = this.escape(t.url || '');
       const dur = t.duration > 0 ? fmtDur(t.duration) : '—:—';
-      return `      <li class="tape-track" data-tape-index="${i}"><span class="tape-track-eq" aria-hidden="true"><i></i><i></i><i></i></span><span class="tape-track-title">${tTitle}</span><span class="tape-track-dur">${dur}</span></li>`;
+      return `      <li class="tape-track" data-tape-index="${i}"><button type="button" class="tape-track-btn" data-tape-track="${i}" data-pcms-album-id="${domId}" data-pcms-track-url="${tUrl}" aria-label="Speel ${tTitle}"><span class="tape-track-eq" aria-hidden="true"><i></i><i></i><i></i></span><span class="tape-track-title">${tTitle}</span><span class="tape-track-dur">${dur}</span></button></li>`;
     }).join('\n');
 
     const spoel = (richting, label, pad) => `    <button type="button" class="tape-btn tape-btn--${richting}" data-tape-go="${richting}" aria-label="${label}" title="${label}">

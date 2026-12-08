@@ -917,8 +917,6 @@ html:has(.fd-message-reply[open]) { overflow: hidden; }
 }
 .hub-sync-queue li:hover { background: var(--paper-2); }
 .hub-sync-queue li.is-current { background: color-mix(in srgb, var(--accent) 14%, var(--paper)); font-weight: 650; }
-.hub-sync-queue.is-tape li { cursor: default; }
-.hub-sync-queue.is-tape li:hover { background: transparent; }
 .hub-recent-list { list-style: none; margin: 0; padding: 0; display: grid; gap: .32rem; }
 .hub-recent-item {
   display: flex; align-items: center; gap: .45rem; padding: .38rem .5rem;

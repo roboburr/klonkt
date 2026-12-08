@@ -261,7 +261,9 @@ function wireHubSyncPlayer(layout) {
         if (tapeTitleEl) tapeTitleEl.textContent = clipMediaLabel(st.albumName || curTrack.title || 'Mixtape', 54);
         if (tapeArtistEl) tapeArtistEl.textContent = clipMediaLabel(curTrack.title || curTrack.artist || '', 60);
         if (tapeSideEl) tapeSideEl.textContent = st.dur > 0 ? `SIDE A · ${fmtTime(st.dur)}` : 'SIDE A';
-        const ratio = st.dur > 0 ? Math.max(0, Math.min(1, st.cur / st.dur)) : 0;
+        const ratio = typeof st.tapeRatio === 'number'
+          ? Math.max(0, Math.min(1, st.tapeRatio))
+          : (st.dur > 0 ? Math.max(0, Math.min(1, st.cur / st.dur)) : 0);
         if (tapePackL) tapePackL.setAttribute('r', (33 - ratio * 14).toFixed(1));
         if (tapePackR) tapePackR.setAttribute('r', (19 + ratio * 14).toFixed(1));
       } else {
@@ -299,7 +301,10 @@ function wireHubSyncPlayer(layout) {
       if (prevBtn) prevBtn.innerHTML = st.tapeMode ? ICONS.rew : ICONS.prev;
       if (nextBtn) nextBtn.innerHTML = st.tapeMode ? ICONS.ff : ICONS.next;
       if (timeEl) timeEl.textContent = `${fmtTime(st.cur)} / ${fmtTime(st.dur)}`;
-      if (seekFill) seekFill.style.width = (st.dur > 0 ? Math.max(0, Math.min(100, (st.cur / st.dur) * 100)) : 0) + '%';
+      const fillRatio = (st.tapeMode && typeof st.tapeRatio === 'number')
+        ? Math.max(0, Math.min(1, st.tapeRatio))
+        : (st.dur > 0 ? Math.max(0, Math.min(1, st.cur / st.dur)) : 0);
+      if (seekFill) seekFill.style.width = (fillRatio * 100) + '%';
     }
 
     if (queueWrap && queueList) {
@@ -335,10 +340,18 @@ function wireHubSyncPlayer(layout) {
       if (!Array.isArray(data.tracks) || !data.tracks.length) return;
       const playIndex = Number(button.dataset.hubPlay);
       const startIdx = Math.max(0, data.tracks.findIndex(t => t.index === playIndex));
-      window.pcmsAudioPlayer.setQueue(data.tracks, startIdx, {
-        albumName: data.albumName || '',
-        asTape: !!data.asTape,
-      });
+      const curState = window.pcmsAudioPlayer.getState?.();
+      const sameTape = !!data.asTape && !!curState?.tapeMode
+        && Array.isArray(curState.queue) && curState.queue.length === data.tracks.length
+        && data.tracks.every((t, idx) => curState.queue[idx]?.url === t.url);
+      if (sameTape && window.pcmsAudioPlayer.jumpTo) {
+        window.pcmsAudioPlayer.jumpTo(startIdx);
+      } else {
+        window.pcmsAudioPlayer.setQueue(data.tracks, startIdx, {
+          albumName: data.albumName || '',
+          asTape: !!data.asTape,
+        });
+      }
     } catch { /* Ongeldige queue-metadata negeren. */ }
   });
 
@@ -411,7 +424,7 @@ function wireHubSyncPlayer(layout) {
       return;
     }
     const li = event.target.closest('#hub-sync-queue li[data-idx]');
-    if (li && p && !p.isTape()) {
+    if (li && p) {
       p.jumpTo(Number(li.dataset.idx));
     }
   });

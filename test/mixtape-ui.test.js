@@ -114,12 +114,11 @@ test('het bandje is een cassette, geen albumlijst', async () => {
   assert.match(html, /data-tape-go="back"/, 'terugspoelen');
   assert.match(html, /data-tape-go="fwd"/, 'vooruitspoelen');
 
-  // DE KERN VAN HET IDEE: de nummers staan er als inhoud, niet als knoppen.
-  // Zodra een track een speel-url draagt kun je erop prikken, en dan is het
-  // geen bandje meer maar een lijst met een cassetteplaatje erboven.
+  // Nummers op de mixtape zijn direct kiesbaar met een knop per track.
   const lijst = html.slice(html.indexOf('<ol class="tape-tracks"'));
-  assert.doesNotMatch(lijst, /data-pcms-track-url/, 'een aanklikbaar nummer hoort hier niet');
-  assert.doesNotMatch(lijst, /<button/, 'en een knop ook niet');
+  assert.match(lijst, /<button[^>]*class="tape-track-btn"[^>]*data-tape-track="0"/, 'nummer 1 is aanklikbaar');
+  assert.match(lijst, /<button[^>]*class="tape-track-btn"[^>]*data-tape-track="1"/, 'nummer 2 is aanklikbaar');
+  assert.match(lijst, /data-pcms-track-url="\/b\.mp3"/, 'track-url staat op de knop');
 
   // De afspeelknop leunt wel op de bestaande speler, anders bouwen we een
   // tweede speler naast de site-speler.
@@ -140,6 +139,8 @@ test('de cassetteknop staat in de selectorlijst van de speler', () => {
   assert.ok(m, 'PLAY_SELECTOR moet te vinden zijn -- is hij hernoemd, dan dekt deze test niets meer');
   assert.match(m[1], /\.tape-btn--play/,
     'zonder deze klasse doet de afspeelknop van het bandje niets');
+  assert.match(m[1], /\.tape-track-btn/,
+    'zonder deze klasse doet het klikken op een los mixtape-nummer niets');
 });
 
 test('een bandje gaat als EEN object de speler in', () => {
@@ -212,9 +213,10 @@ test('aan het eind van de band gaat de stream dicht', () => {
 test('de speler-UI schakelt mee in bandmodus (shaer-tmyn)', () => {
   const speler = fs.readFileSync('src/assets/js/audio-player.js', 'utf8');
 
-  // 1. De tracklijst blijft staan maar is geen keuzelijst meer.
-  assert.match(speler, /sheetQueueList\.classList\.toggle\('is-tape', tapeMode\);\s*\n\s*if \(tapeMode\) return;/,
-    'zonder deze return kun je op een cassette alsnog naar nummer zeven springen');
+  // 1. De tracklijst in het spelerblad blijft ook in bandmodus aanklikbaar.
+  assert.match(speler, /sheetQueueList\.classList\.toggle\('is-tape', tapeMode\);/);
+  assert.doesNotMatch(speler, /sheetQueueList\.classList\.toggle\('is-tape', tapeMode\);\s*\n\s*if \(tapeMode\) return;/,
+    'ook op een mixtape kun je direct een nummer in de lijst kiezen');
 
   // 2. Vorige/volgende worden terugspoelen/vooruitspoelen, op EEN plek geregeld.
   assert.match(speler, /function zetKnopStanden\(\)/);
@@ -263,7 +265,7 @@ function functie(bron, naam) {
 }
 
 const spelerBron = fs.readFileSync('src/assets/js/audio-player.js', 'utf8');
-const bandFuncties = ['trackTijd', 'bandDuur', 'bandOffset', 'bandPositie', 'displayTimes', 'seekToRatio']
+const bandFuncties = ['trackTijd', 'bandDuur', 'bandOffset', 'bandPositie', 'displayTimes', 'tapeRatio', 'seekToRatio']
   .map((n) => functie(spelerBron, n)).join('\n');
 
 // Een speler met precies de staat die deze functies lezen. `geladen` zegt of
@@ -280,7 +282,7 @@ function speler({ tapeMode = true, mse = true, chain = [], queue, currentIndex =
     const loadTrack = (index, spelen) => { uit.geladen = { index, spelen, pendingSeek }; };
     const currentSegment = () => chain.find((c) => c.qIndex === currentIndex) || null;
     ${bandFuncties}
-    return { seekToRatio, displayTimes };
+    return { seekToRatio, displayTimes, tapeRatio };
   `);
   return Object.assign(uit, maak(uit, { tapeMode, mse, chain, queue, currentIndex }));
 }
@@ -366,4 +368,31 @@ test('nummerwissel ruimt oude keten, spoeler en audio direct op voor het laden',
   assert.ok(cleanIdx > 0 && cleanIdx < emitIdx,
     'teardownChain() hoort voor emitUpdate() te draaien zodat oude voortgang de nieuwe cassette niet vervuilt');
   assert.match(loadFn, /stopWind\(true\)/, 'actief spoelen stopt direct bij nummerwissel');
+});
+
+test('tapeRatio plaatst de twee bandjes op de juiste plek bij directe trackkeuze (met en zonder duren)', () => {
+  // Met bekende duren: nummer 3 van 4 (offset 200/400 = 0.5), halverwege nummer 3 (+50 = 250/400 = 0.625).
+  const vier = [{ duration: 100 }, { duration: 100 }, { duration: 100 }, { duration: 100 }];
+  const pBekendStart = speler({ queue: vier, currentIndex: 2, chain: [], currentTime: 0 });
+  assert.equal(pBekendStart.tapeRatio(), 0.5);
+  const pBekendMidden = speler({ queue: vier, currentIndex: 2, chain: [{ qIndex: 2, start: 0, end: 100 }], currentTime: 50 });
+  assert.equal(pBekendMidden.tapeRatio(), 0.625);
+
+  // Zonder duren in metadata (bijv. Fediverse-mixtape): direct op nummer 4 van 4 klikken geeft 0.75 (niet 0.0!).
+  const onbekend = [{}, {}, {}, {}];
+  const pLaden = speler({ queue: onbekend, currentIndex: 3, chain: [], currentTime: 0 });
+  assert.equal(pLaden.tapeRatio(), 0.75, 'direct bij het kiezen van nummer 4/4 hoort de band op 75% te staan');
+  const pHalverwege = speler({ queue: onbekend, currentIndex: 3, chain: [{ qIndex: 3, start: 0, end: 200 }], currentTime: 100 });
+  assert.equal(pHalverwege.tapeRatio(), 0.875, 'halverwege nummer 4/4 hoort de band op 87.5% te staan');
+  const pTerug = speler({ queue: onbekend, currentIndex: 0, chain: [{ qIndex: 0, start: 0, end: 200 }], currentTime: 0 });
+  assert.equal(pTerug.tapeRatio(), 0, 'terug op nummer 1/4 begint de band weer op 0%');
+});
+
+test('mixtape-nummers zijn ook in Hub-, Fediverse-feed en zijbalk-wachtrij kiesbaar', () => {
+  const hubEjs = fs.readFileSync('src/views/partials/dashboard-hub.ejs', 'utf8');
+  const tlEjs = fs.readFileSync('src/views/partials/tl-item.ejs', 'utf8');
+  assert.doesNotMatch(hubEjs, /pat-static/, 'Hub mixtape-nummers horen klikbare knoppen te zijn');
+  assert.doesNotMatch(tlEjs, /pat-static/, 'Fediverse mixtape-nummers horen klikbare knoppen te zijn');
+  const fdJs = fs.readFileSync('src/assets/js/mod/fediverse-dashboard.js', 'utf8');
+  assert.doesNotMatch(fdJs, /if \(li && p && !p\.isTape\(\)\)/, 'zijbalk-wachtrij mag ook in bandmodus springen');
 });
