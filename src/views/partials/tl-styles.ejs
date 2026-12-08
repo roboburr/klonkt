@@ -4,7 +4,7 @@
   #reader-feed, en daarmee een stijlblok dat daarbinnen stond.
 -%>
 <style>
-  .tl-post-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem .75rem; margin-block-end: .4rem;
+  .tl-post-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem .65rem; margin-block-end: .25rem;
     font-family: var(--font-ui); color: var(--ink-soft); overflow-wrap: anywhere; }
   .tl-boost-by { display: inline-flex; align-items: center; gap: .35rem; min-inline-size: 0; font-size: .8rem; }
   .tl-boost-by svg { color: #16a34a; flex: 0 0 auto; }
@@ -12,23 +12,23 @@
   .tl-reply-by { display: inline-flex; align-items: center; gap: .3rem; font-size: .78rem; font-weight: 600; color: var(--accent, #06c); }
   .tl-reply-by svg { flex: 0 0 auto; }
   .tl-time { margin-inline-start: auto; max-inline-size: 100%; text-align: end; font-size: .78rem; }
-  .tl-wrap { max-width: 640px; margin: 1rem auto 3rem; padding: 0 1rem; }
+  .tl-wrap { max-width: 700px; margin: .5rem auto 1.75rem; padding: 0 .75rem; }
   .tl-title { margin: 0 0 .15rem; font-size: clamp(1.5rem, 4vw, 1.8rem); }
-  .tl-lead { color: var(--ink-soft, #888); margin: 0 0 1.5rem; }
-  .tl-empty { text-align: center; color: var(--ink-soft, #888); margin: 3rem auto; }
-  .tl-empty svg { width: 44px; height: 44px; color: color-mix(in srgb, var(--accent, #888) 60%, transparent); margin: 0 auto .75rem; display: block; }
+  .tl-lead { color: var(--ink-soft, #888); margin: 0 0 .9rem; }
+  .tl-empty { text-align: center; color: var(--ink-soft, #888); margin: 2rem auto; }
+  .tl-empty svg { width: 44px; height: 44px; color: color-mix(in srgb, var(--accent, #888) 60%, transparent); margin: 0 auto .65rem; display: block; }
 
-  .tl-feed { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 1rem; }
-  .tl-item { padding: 1.1rem 1.15rem; border-radius: 16px;
+  .tl-feed { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: .65rem; }
+  .tl-item { padding: .75rem .85rem; border-radius: 12px;
     border: 1px solid color-mix(in srgb, var(--ink, #000) 8%, transparent);
     background: color-mix(in srgb, var(--ink, #000) 2.5%, transparent);
     transition: border-color .15s ease, box-shadow .15s ease; }
   .tl-item:hover { border-color: color-mix(in srgb, var(--accent, #888) 32%, transparent);
     box-shadow: 0 2px 14px color-mix(in srgb, var(--ink, #000) 6%, transparent); }
 
-  .tl-head { display: flex; align-items: center; gap: .65rem; margin: 0 0 .65rem; }
-  .tl-avatar { flex: 0 0 44px; width: 44px; height: 44px; border-radius: 50%; overflow: hidden;
-    display: inline-flex; align-items: center; justify-content: center; font-weight: 700; font-size: 1.1rem;
+  .tl-head { display: flex; align-items: center; gap: .5rem; margin: 0 0 .45rem; }
+  .tl-avatar { flex: 0 0 38px; width: 38px; height: 38px; border-radius: 50%; overflow: hidden;
+    display: inline-flex; align-items: center; justify-content: center; font-weight: 700; font-size: 1rem;
     background: color-mix(in srgb, var(--accent, #888) 22%, transparent); color: var(--accent, #555);
     box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent, #888) 18%, transparent); }
   .tl-avatar img { width: 100%; height: 100%; object-fit: cover; background: #fff; }
@@ -49,9 +49,9 @@
     font-size: .85rem; cursor: pointer; }
   .tl-readmore:hover { text-decoration: underline; }
 
-  .tl-poll { margin: .75rem 0 0; display: flex; flex-direction: column; gap: 8px; }
-  .tl-poll-form { display: flex; flex-direction: column; gap: 8px; }
-  .tl-poll-choice { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--line, rgba(128,128,128,.3)); border-radius: 10px; cursor: pointer; }
+  .tl-poll { margin: .5rem 0 0; display: flex; flex-direction: column; gap: 6px; }
+  .tl-poll-form { display: flex; flex-direction: column; gap: 6px; }
+  .tl-poll-choice { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--line, rgba(128,128,128,.3)); border-radius: 9px; cursor: pointer; }
   .tl-poll-choice:hover { border-color: var(--accent); }
   .tl-poll-choice input { accent-color: var(--accent); }
   .tl-poll-btn { align-self: flex-start; margin-top: 2px; }
@@ -62,7 +62,7 @@
   .tl-poll-pct { position: relative; z-index: 1; font-variant-numeric: tabular-nums; font-weight: 500; }
   .tl-poll-foot { font-size: .82rem; color: var(--ink-soft, #888); }
 
-  .tl-embed { margin: .75rem 0 0; border-radius: 12px; overflow: hidden; background: var(--paper-2, #111); }
+  .tl-embed { margin: .5rem 0 0; border-radius: 10px; overflow: hidden; background: var(--paper-2, #111); }
   .tl-embed-frame { width: 100%; border: 0; display: block; aspect-ratio: 16 / 9; }
   .tl-embed-spotify { aspect-ratio: auto; height: 152px; }
   .tl-embed-sc { aspect-ratio: auto; height: 166px; }
@@ -74,7 +74,7 @@
 
 
   /* Uniform circular action buttons with coloured icons (no emoji). */
-  .tl-actions { display: flex; gap: .5rem; margin-top: .9rem; align-items: center; }
+  .tl-actions { display: flex; gap: .4rem; margin-top: .55rem; align-items: center; }
   /* Verhuisd account: liken, boosten en reageren worden door de service toch
      geweigerd, dus toon dat ook. Blokkeren blijft aanklikbaar (veiligheidsklep). */
   .tl-act[disabled] { opacity: .35; cursor: not-allowed; }

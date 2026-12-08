@@ -235,13 +235,18 @@ const _showHeaderFollow = !_papManagement && !_isAdmin && !_isSpecial && site &&
   /* Override v9's flex-end → space-between so brand is on the left */
   justify-content: space-between !important;
   align-items: center;
-  gap: 1rem;
-  min-height: 54px;
+  gap: .75rem;
+  min-height: 44px;
+}
+body.on-fedi-desktop .masthead .container {
+  max-width: none;
+  width: calc(100% - clamp(10px, 1.2vw, 20px));
+  padding-inline: 0;
 }
 .top-nav-desktop {
   display: inline-flex;
   align-items: center;
-  gap: .4rem;
+  gap: .35rem;
 }
 .top-nav-desktop .nav-btn,
 .top-nav-desktop .nav-link,
@@ -251,10 +256,10 @@ const _showHeaderFollow = !_papManagement && !_isAdmin && !_isSpecial && site &&
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: 38px;
-  min-height: 38px;
+  height: 36px;
+  min-height: 36px;
   box-sizing: border-box;
-  border-radius: 11px;
+  border-radius: 10px;
   border: 1px solid color-mix(in srgb, var(--rule) 85%, transparent);
   background: color-mix(in srgb, var(--paper-2) 65%, transparent);
   color: var(--ink);
@@ -269,8 +274,8 @@ const _showHeaderFollow = !_papManagement && !_isAdmin && !_isSpecial && site &&
 .top-nav-desktop .nav-btn:not(.lang-toggle),
 .top-nav-desktop .nav-bell-toggle,
 .top-nav-desktop .user-toggle {
-  width: 38px;
-  min-width: 38px;
+  width: 36px;
+  min-width: 36px;
   padding: 0;
 }
 .top-nav-desktop .nav-link,
@@ -389,7 +394,7 @@ const _showHeaderFollow = !_papManagement && !_isAdmin && !_isSpecial && site &&
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: 38px;
+  height: 36px;
   line-height: 1;
   box-sizing: border-box;
   vertical-align: middle;

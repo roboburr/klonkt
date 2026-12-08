@@ -449,9 +449,9 @@ body:not(.admin)::before {
 
 h1, h2, h3, h4 { font-family: var(--font-display); font-weight: 450; line-height: 1.15; letter-spacing: -0.015em; margin: 0; text-wrap: balance; font-variation-settings: "opsz" 144, "SOFT" 50; }
 h1 { font-size: clamp(2rem, 4vw + 1rem, 3.5rem); letter-spacing: -0.022em; }
-h2 { font-size: clamp(1.5rem, 2vw + 1rem, 2.25rem); margin: 1.5rem 0 .4rem; }
-h3 { font-size: 1.375rem; margin: 1.25rem 0 .3rem; }
-p { margin: 0 0 .85em; text-wrap: pretty; hyphens: auto; }
+h2 { font-size: clamp(1.5rem, 2vw + 1rem, 2.25rem); margin: 1.1rem 0 .35rem; }
+h3 { font-size: 1.375rem; margin: .9rem 0 .25rem; }
+p { margin: 0 0 .7em; text-wrap: pretty; hyphens: auto; }
 a { color: var(--ink); text-decoration: underline; text-decoration-color: var(--rule-2); text-underline-offset: 3px; transition: color var(--transition), text-decoration-color var(--transition); }
 a:hover { color: var(--accent); text-decoration-color: var(--accent); }
 /* Knop-ankers houden hun eigen tekstkleur bij hover. Zonder dit overschrijft de
@@ -461,48 +461,44 @@ a.btn:hover, a.epk-btn:hover { color: var(--ink); }
 a.btn-primary:hover, a.btn-danger:hover, a.btn-success:hover, a.button:hover,
 a.epk-btn-primary:hover, a.dls-btn:hover, a.sh-tix:hover, a.dl-go:hover { color: #fff; text-decoration-color: currentColor; }
 a:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 2px; text-decoration: none; }
-blockquote { margin: 2em 0; padding: .25em 0 .25em 1.25em; border-left: 2px solid var(--accent); font-family: var(--font-display); font-style: italic; font-size: 1.15em; color: var(--ink-soft); }
+blockquote { margin: 1.15em 0; padding: .2em 0 .2em 1rem; border-left: 2px solid var(--accent); font-family: var(--font-display); font-style: italic; font-size: 1.15em; color: var(--ink-soft); }
 code { font-family: var(--font-mono); font-size: .9em; padding: .15em .4em; background: var(--paper-2); border: 1px solid var(--rule); border-radius: 4px; }
-pre { font-family: var(--font-mono); font-size: .85rem; padding: 1.25em 1.5em; background: var(--paper-2); border: 1px solid var(--rule); border-radius: var(--radius); overflow-x: auto; line-height: 1.5; }
+pre { font-family: var(--font-mono); font-size: .85rem; padding: .9em 1.1em; background: var(--paper-2); border: 1px solid var(--rule); border-radius: var(--radius); overflow-x: auto; line-height: 1.5; }
 pre code { padding: 0; background: none; border: none; }
-hr { border: 0; border-top: 1px solid var(--rule); margin: 3em auto; max-width: 4rem; }
+hr { border: 0; border-top: 1px solid var(--rule); margin: 1.75em auto; max-width: 4rem; }
 
 /* Container — schaalt mee met schermgrootte.
-   42rem default (optimale leesbreedte voor tekst),
-   breder op HD/2.5K/4K waar je meer ademruimte hebt.
-   Grid-view heeft z'n eigen bredere variant (zie .feed-grid). */
-/* Container max-width schaalt per schermformaat.
-   42rem is optimale leesbreedte voor tekst. Op grotere schermen
-   ademruimte geven zonder uitwaaieren. Grid apart geregeld. */
-.container { max-width: 42rem; margin-inline: auto; padding-inline: clamp(1.25rem, 4vw, 2rem); }
+   48rem default (optimale leesbreedte zonder overbodige lege zijkanten),
+   breder op HD/2.5K/4K waar je meer ruimte hebt. Grid apart geregeld. */
+.container { max-width: 48rem; margin-inline: auto; padding-inline: clamp(.75rem, 2.4vw, 1.25rem); }
 
 /* Post-/leesbreedte. Globaal + hogere specificity (.container.post-page) zodat 'ie
-   de responsive .container-breakpoints (56/72rem) overal overrult — posts én de
-   downloads-pagina krijgen zo exact dezelfde 720px-breedte. */
-.container.post-page { max-width: 720px; margin: 0.5rem auto 2rem; padding: 0 1rem; }
+   de responsive .container-breakpoints overal overrult — posts én de
+   downloads-pagina krijgen zo exact dezelfde 780px-breedte. */
+.container.post-page { max-width: 780px; margin: 0.25rem auto 1.25rem; padding: 0 .85rem; }
 
 /* Laptop / Full HD — 1440px viewport of groter */
 @media (min-width: 1440px) {
-    .container { max-width: 56rem; }
+    .container { max-width: 62rem; }
 }
 /* Desktop / QHD 2.5K — 1920px viewport of groter */
 @media (min-width: 1920px) {
-    .container { max-width: 72rem; }
+    .container { max-width: 76rem; }
 }
 /* 4K UHD — 2560px viewport of groter */
 @media (min-width: 2560px) {
-    .container { max-width: 88rem; }
+    .container { max-width: 92rem; }
 }
 
 /* Grid-view tiles: Instagram-feel. Max-width schaalt met gekozen kolommen zodat
-   tegels niet te groot of te klein worden. */
+   tegels goed de breedte benutten zonder overbodige witruimte. */
 @media (min-width: 1200px) {
-    body[data-grid-cols="4"] .feed-grid.container { max-width: 80rem; }
-    body[data-grid-cols="3"] .feed-grid.container { max-width: 64rem; }
-    body[data-grid-cols="2"] .feed-grid.container { max-width: 48rem; }
+    body[data-grid-cols="4"] .feed-grid.container { max-width: 88rem; }
+    body[data-grid-cols="3"] .feed-grid.container { max-width: 70rem; }
+    body[data-grid-cols="2"] .feed-grid.container { max-width: 54rem; }
 }
 @media (min-width: 1920px) {
-    body[data-grid-cols="4"] .feed-grid.container { max-width: 96rem; }
+    body[data-grid-cols="4"] .feed-grid.container { max-width: 104rem; }
 }
 
 .icon { width: 1.125em; height: 1.125em; flex-shrink: 0; vertical-align: -0.15em; stroke: currentColor; fill: none; display: inline-block; }
@@ -552,13 +548,13 @@ main { padding-top: 2rem; }
 .page { padding-block: 2rem 3rem; }
 page-container { display: block; font-size: 1.125rem; line-height: 1.75; }
 page-container h1 { font-size: clamp(2rem, 5vw + 1rem, 3.75rem); margin-bottom: 1rem; letter-spacing: -0.025em; }
-page-container img, page-container iframe, page-container video { max-width: 100%; height: auto; display: block; margin: 2rem auto; border-radius: var(--radius); }
-page-container audio { width: 100%; margin: 1.5rem 0; }
-page-container figure { margin: 2rem 0; }
-page-container figcaption { font-family: var(--font-ui); font-size: .85rem; color: var(--ink-muted); text-align: center; margin-top: .5rem; }
+page-container img, page-container iframe, page-container video { max-width: 100%; height: auto; display: block; margin: 1.1rem auto; border-radius: var(--radius); }
+page-container audio { width: 100%; margin: .9rem 0; }
+page-container figure { margin: 1.1rem 0; }
+page-container figcaption { font-family: var(--font-ui); font-size: .85rem; color: var(--ink-muted); text-align: center; margin-top: .35rem; }
 page-container[contenteditable="true"] { outline: 2px dashed var(--accent); outline-offset: .5rem; border-radius: var(--radius); }
 
-.empty { text-align: center; padding: 4rem 1rem; }
+.empty { text-align: center; padding: 2.25rem 1rem; }
 /* Moved account (FEP-7628 slice 3): the signpost above the feed. Loud on
    purpose — a visitor must not read a stale timeline thinking it is current. */
 .moved-banner {
@@ -583,7 +579,7 @@ page-container[contenteditable="true"] { outline: 2px dashed var(--accent); outl
 .empty p { color: var(--ink-muted); }
 
 /* Embeds */
-.pcms-embed, .folio-embed { margin: 2rem 0; }
+.pcms-embed, .folio-embed { margin: 1rem 0; }
 .pcms-embed iframe, .pcms-embed video, .pcms-embed audio,
 .folio-embed iframe, .folio-embed video, .folio-embed audio { width: 100%; display: block; border: 0; border-radius: var(--radius); }
 
@@ -752,12 +748,12 @@ a.pagination-item.is-pinned:hover {
     font-size: .85rem;
     letter-spacing: .05em;
     text-transform: uppercase;
-    margin: 0 0 1.5rem;
+    margin: 0 0 .85rem;
 }
 
 /* Post-images in content (resize + align) */
 .post-image {
-    margin: 1.5rem 0;
+    margin: .9rem 0;
 }
 .post-image img {
     display: block;
@@ -791,7 +787,7 @@ a.pagination-item.is-pinned:hover {
     max-width: 100%;
     height: auto;
     border-radius: 6px;
-    margin: 1.4em auto;
+    margin: .85em auto;
 }
 
 /* Video in de post-tekst (C2S-uploads uit Shaer): dezelfde maatvoering als
@@ -808,17 +804,17 @@ a.pagination-item.is-pinned:hover {
     object-fit: contain;
     background: #000;
     border-radius: 6px;
-    margin: 1.4em auto;
+    margin: .85em auto;
 }
-.post-content audio, .tl-content audio { width: 100%; display: block; margin: 1em auto; }
+.post-content audio, .tl-content audio { width: 100%; display: block; margin: .65em auto; }
 
-/* Mini-player + bottom-tab clearance: applied to .pcms-main so the footer
-   is NOT pushed below the viewport bottom. The bars are position:fixed so
-   they overlap whatever they sit on top of; the padding ensures the last
-   content row isn't covered. Footer naturally follows main and now sits
-   exactly at viewport-bottom on short pages (sticky footer flex). */
-.pcms-main { padding-bottom: 5.5rem; }
-body.has-audio-player .pcms-main { padding-bottom: 5.5rem; }
+/* Mini-player + bottom-tab clearance: alleen volle ruimte reserveren wanneer een
+   vaste onderbalk daadwerkelijk zichtbaar is. */
+.pcms-main { padding-bottom: 1.5rem; }
+body.has-audio-player .pcms-main { padding-bottom: 4.5rem; }
+@media (max-width: 767px) {
+  body.has-bottom-tab .pcms-main { padding-bottom: 4.5rem; }
+}
 
 /* Mobiel toetsenbord open (body.kb-open, gezet via visualViewport in shell.ejs):
    verberg de vaste onderbalken — anders zweven de bottom-tab + mini-speler boven
@@ -1839,7 +1835,7 @@ body.audio-is-loading .audio-sheet-play::after {
 /* ============================================================
    SPECIAL PAGES (archief, tag, type, zoek)
    ============================================================ */
-.special-page .post-header { margin-bottom: 2rem; }
+.special-page .post-header { margin-bottom: 1.1rem; }
 .special-eyebrow {
     font-size: .72rem;
     color: var(--ink-muted);
@@ -1852,12 +1848,12 @@ body.audio-is-loading .audio-sheet-play::after {
 .archive-years {
     display: flex;
     flex-direction: column;
-    gap: 2rem;
+    gap: 1.25rem;
 }
 .archive-year h2 {
     font-family: var(--font-display);
-    font-size: 1.75rem;
-    margin: 0 0 .75rem;
+    font-size: 1.55rem;
+    margin: 0 0 .5rem;
 }
 .archive-year h2 a {
     color: var(--ink);
@@ -1894,7 +1890,7 @@ body.audio-is-loading .audio-sheet-play::after {
 .archive-month-list {
     display: flex;
     flex-direction: column;
-    gap: 2rem;
+    gap: 1.25rem;
 }
 .archive-month h2 {
     font-family: var(--font-display);
@@ -1954,17 +1950,17 @@ body.audio-is-loading .audio-sheet-play::after {
     padding: 0; margin: 0;
     display: flex;
     flex-direction: column;
-    gap: 1.5rem;
+    gap: .9rem;
 }
 .post-list-item {
     display: grid;
-    grid-template-columns: 120px 1fr;
-    gap: 1.25rem;
-    padding-bottom: 1.5rem;
+    grid-template-columns: 108px 1fr;
+    gap: .85rem;
+    padding-bottom: .9rem;
     border-bottom: 1px solid var(--rule);
 }
 .post-list-item:last-child { border-bottom: none; }
-.post-list-item:has(> .post-list-cover + .post-list-body) { grid-template-columns: 120px 1fr; }
+.post-list-item:has(> .post-list-cover + .post-list-body) { grid-template-columns: 108px 1fr; }
 .post-list-item:not(:has(.post-list-cover)) { grid-template-columns: 1fr; }
 .post-list-cover {
     display: block;
@@ -2014,7 +2010,7 @@ body.audio-is-loading .audio-sheet-play::after {
 .search-form {
     display: flex;
     gap: .5rem;
-    margin-bottom: 2rem;
+    margin-bottom: 1.1rem;
 }
 .search-form input[type=search] {
     flex: 1;
@@ -2089,8 +2085,8 @@ body.search-open { overflow: hidden; }
    RELATED POSTS (onder elke post-view)
    ============================================================ */
 .related-posts {
-    margin-top: 2.5rem;
-    padding-top: 2rem;
+    margin-top: 1.5rem;
+    padding-top: 1.15rem;
     border-top: 1px solid var(--rule);
 }
 .related-title {
@@ -2099,14 +2095,14 @@ body.search-open { overflow: hidden; }
     color: var(--ink-muted);
     text-transform: uppercase;
     letter-spacing: .12em;
-    margin: 0 0 1rem;
+    margin: 0 0 .7rem;
 }
 .related-grid {
     list-style: none;
     padding: 0; margin: 0;
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-    gap: 1rem;
+    gap: .7rem;
 }
 .related-grid a {
     display: flex;
@@ -2340,10 +2336,7 @@ body.search-open { overflow: hidden; }
 .view-switcher-wrap {
     border-bottom: 1px solid var(--rule);
     background: var(--paper);
-    /* Bottom margin gives breathing room between the switcher bar and the
-       first post. margin-top staat in shared-styles.ejs (de winnende inline
-       <style>) — symmetrisch op 1.5rem. */
-    margin-bottom: 1.5rem;
+    margin-bottom: .75rem;
 }
 .view-switcher {
     display: flex;
@@ -2501,15 +2494,9 @@ html:has(body.on-home[data-feed-view="reader"]),
        zijn werk aan de grens -- dat hangt aan scroll-snap-align en niet aan de
        hoogte -- dus de streep lijnt nog altijd uit met de bovenkant van het
        volgende bericht. */
-    max-width: 46rem;
+    max-width: 50rem;
     margin: 0 auto;
-    /* De onderrand loopt achter de vaste tabbalk door; deze padding houdt de
-       TEKST erboven. De BOVENmarge is verdubbeld (Robin, 20-8: 2rem -> 4rem):
-       na een snap staat de scheidingslijn op de bovenrand, en de tekst
-       daaronder krijgt meer lucht. MOET GELIJK BLIJVEN aan scroll-margin-top
-       op .read-anker hieronder -- lopen die uit elkaar, dan landt de lijn niet
-       meer precies op de bovenrand. */
-    padding: 4rem 1.2rem 4rem;
+    padding: 1.75rem 1rem 2rem;
     box-sizing: border-box;
 }
 /* ONDERIN GEBEURT ER NIETS (Robin, 20-8: "enkel de bovenkant mag snappen, niet
@@ -2534,14 +2521,7 @@ html:has(body.on-home[data-feed-view="reader"]),
     display: block;
     height: 0;
     scroll-snap-align: start;
-    /* Het anker staat BINNEN de padding van het artikel, dus een padding-top
-       onder de streep. Zonder deze correctie landt de snap net zoveel te laag
-       en staat de scheidingslijn boven beeld -- gemeten: 733 waar 700 hoort.
-       scroll-margin verschuift alleen het SNAPPUNT en niet de opmaak, dus het
-       anker blijft waar het staat en de uitlijning klopt met de lijn.
-       GELIJK aan de padding-top van .read-post hierboven; die ging 20-8 van
-       2rem naar 4rem, dus deze ook. */
-    scroll-margin-top: 4rem;
+    scroll-margin-top: 1.75rem;
 }
 /* HET LAATSTE BERICHT SNAPT OOK (Robin, 20-8). Dat kon eerst niet: zijn
    bovenkant was onbereikbaar -- er zat te weinig pagina onder om hem naar de
@@ -2688,10 +2668,8 @@ body.is-paged .feed-reader .read-anker { scroll-snap-align: none; }
    de vouw duwen -- dan begint elk bericht met een plaat waar je langs moet
    scrollen om te zien wat het IS. */
 .feed-reader .read-cover {
-    /* Volle kolombreedte: de afbeelding erin neemt die breedte, dus de figure
-       hoeft niet meer om het beeld te krimpen. */
     width: 100%;
-    margin: 0 0 1.2rem;
+    margin: 0 0 .85rem;
     border-radius: 10px;
     overflow: hidden;
 }
@@ -2733,7 +2711,7 @@ body.is-paged .feed-reader .read-anker { scroll-snap-align: none; }
 .feed-reader .read-title a:focus-visible { text-decoration: underline; }
 .feed-reader .read-when { font-size: .85rem; opacity: .6; margin: 0; }
 
-.feed-reader .read-foot { margin-top: 2rem; }
+.feed-reader .read-foot { margin-top: 1.15rem; }
 .feed-reader .read-open {
     display: inline-block; font-size: .9rem; opacity: .75;
     text-decoration: none; border-bottom: 1px solid currentColor; padding-bottom: 1px;
@@ -2797,7 +2775,7 @@ body.has-audio-player .read-top { bottom: calc(env(safe-area-inset-bottom, 0) + 
 
 /* -------- GRID VIEW TILES (Instagram-stijl) -------- */
 .feed-grid {
-    padding: 1rem 0 2rem;
+    padding: .35rem 0 1.1rem;
 }
 .grid-tiles {
     display: grid;
@@ -2999,7 +2977,7 @@ video.grid-tile-img,
     .grid-tiles { grid-template-columns: repeat(3, 1fr); }
 }
 @media (min-width: 900px) {
-    .grid-tiles { grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .grid-tiles { grid-template-columns: repeat(3, 1fr); gap: 5px; }
 }
 
 /* -------- POST-TYPE SPECIFIEKE LAYOUTS -------- */
@@ -3252,64 +3230,67 @@ body[data-grid-cols="4"] .grid-cols-btn[data-cols="4"] {
    ============================================================ */
 
 /* Masthead: compacter */
-.masthead { padding: calc(.55rem + var(--ios-safe-top, 0px)) 0 .55rem; }
-.masthead-inner { gap: 1rem; }
-.site-title { font-size: 1.25rem; }
-.nav-link, .nav-btn { padding: .4rem .7rem; min-height: 2rem; font-size: .82rem; }
+.masthead { padding: calc(.3rem + var(--ios-safe-top, 0px)) 0 .3rem; }
+.masthead-inner { gap: .75rem; }
+.site-title { font-size: 1.2rem; }
+.nav-link, .nav-btn { padding: .35rem .65rem; min-height: 2rem; font-size: .82rem; }
 
 /* Main content padding */
-main { padding-top: 1rem; }
-.page { padding-block: 1rem 1.75rem; }
+main { padding-top: .5rem; }
+.page { padding-block: .65rem 1.25rem; }
 
 /* View switcher-bar strakker */
-.view-switcher { padding: .4rem 0; gap: .3rem; }
-.view-switch-btn { padding: .4rem .85rem; min-height: 38px; font-size: .8rem; }
-.grid-cols-btn { min-width: 32px; height: 28px; padding: 0 .5rem; font-size: .8rem; }
+.view-switcher { padding: .2rem; gap: .25rem; }
+.view-switch-btn { padding: .3rem .75rem; min-height: 32px; font-size: .8rem; }
+.grid-cols-btn { min-width: 30px; height: 28px; padding: 0 .45rem; font-size: .8rem; }
 
 /* Post header spacing terug */
-.post-header { margin: 0 0 1.25rem; }
-.post-title { margin-bottom: .35rem; }
+.post-header { margin: 0 0 .85rem; }
+.post-title { margin-bottom: .3rem; }
 .post-meta { font-size: .78rem; }
-.post-tags { margin-top: .6rem; gap: .3rem; }
+.post-tags { margin-top: .45rem; gap: .28rem; }
 .post-tag { font-size: .7rem; padding: .15rem .55rem; }
 
 /* Article footer + pagination compacter */
-.article-footer { padding-top: 1.25rem; margin-top: 1.5rem; }
-.pagination { padding-block: 1.25rem 2rem; margin-top: 1.5rem; }
-.pagination-item { padding: .75rem .95rem; min-height: 4rem; }
+.article-footer { padding-top: .85rem; margin-top: 1rem; }
+.pagination { padding-block: .85rem 1.25rem; margin-top: 1rem; gap: .65rem; }
+.pagination-item { padding: .6rem .8rem; min-height: 3.5rem; }
 .pagination-title { font-size: .95rem; }
 
 /* Site footer compacter */
-.site-footer { padding: 1.25rem 0 calc(1.25rem + env(safe-area-inset-bottom, 0px)); margin-top: 2rem; font-size: .78rem; }
-.site-footer-inner { gap: .75rem; }
+.site-footer { padding: .8rem 0 calc(.8rem + env(safe-area-inset-bottom, 0px)); margin-top: 1.25rem; font-size: .78rem; }
+.site-footer-inner { gap: .6rem; }
 
-/* Profiel-header: full mode iets minder riant (compact mode blijft hetzelfde) */
-.profile-header { padding: 1rem 0; }
-.profile-photo { width: 72px; height: 72px; }
-.profile-photo-fallback { font-size: 1.8rem; }
-.profile-name { font-size: 1.2rem; }
-.profile-bio { font-size: .85rem; margin-top: .15rem; }
-.profile-links { margin-top: .5rem; gap: .4rem; }
+/* Profiel-header: compacter, minder loze verticale ruimte */
+.profile-header { padding: .65rem 0; }
+.profile-photo { width: 64px; height: 64px; }
+.profile-photo-fallback { font-size: 1.6rem; }
+.profile-name { font-size: 1.15rem; }
+.profile-bio { font-size: .85rem; margin-top: .1rem; }
+.profile-links { margin-top: .35rem; gap: .35rem; }
 .profile-links a,
 .profile-links .profile-fedi-link { width: 32px; height: 32px; }
+.on-post .profile-header,
+.on-special .profile-header { padding: .35rem 0; }
 
 @media (min-width: 768px) {
-    .profile-header { padding: 1.35rem 0; }
-    .profile-photo { width: 92px; height: 92px; }
-    .profile-photo-fallback { font-size: 2.4rem; }
-    .profile-name { font-size: 1.4rem; }
-    .profile-bio { font-size: .95rem; }
-    .profile-header-inner { gap: 1.1rem; }
-    /* Compact-mode op desktop blijft klein zoals we hadden afgesproken */
+    .profile-header { padding: .85rem 0; }
+    .profile-photo { width: 80px; height: 80px; }
+    .profile-photo-fallback { font-size: 2.1rem; }
+    .profile-name { font-size: 1.35rem; }
+    .profile-bio { font-size: .92rem; }
+    .profile-header-inner { gap: .9rem; }
+    .on-post .profile-header,
+    .on-special .profile-header { padding: .35rem 0; }
     .on-post .profile-photo,
-    .on-special .profile-photo { width: 42px; height: 42px; }
+    .on-special .profile-photo { width: 38px; height: 38px; }
 }
 
 /* Grid-tegels iets strakker gaten */
 .grid-tiles { gap: 3px; }
 
 /* Post-cover margin */
-.post-cover { margin: 0 0 1rem; }
+.post-cover { margin: 0 0 .75rem; }
 
 /* Audio player wat lichter */
 #pcms-audio-bar { padding: .55rem 1rem; }
@@ -3498,12 +3479,12 @@ body:not(.has-audio-player) #pcms-audio-player.is-hidden {
 .post-audio-track {
     display: flex;
     align-items: center;
-    gap: .75rem;
-    padding: .65rem .85rem;
+    gap: .65rem;
+    padding: .5rem .7rem;
     background: var(--paper-2, color-mix(in srgb, var(--ink) 4%, transparent));
     border: 1px solid var(--rule, rgba(0,0,0,.08));
     border-radius: 10px;
-    margin: .75rem 0;
+    margin: .5rem 0;
     transition: background .15s, border-color .15s;
 }
 .post-audio-track:hover {
@@ -3619,9 +3600,9 @@ body:not(.has-audio-player) #pcms-audio-player.is-hidden {
 .post-album {
     position: relative;
     border: 1px solid var(--rule, rgba(0,0,0,.1));
-    border-radius: 14px;
+    border-radius: 12px;
     overflow: hidden;
-    margin: 1.25rem 0;
+    margin: .85rem 0;
     background: var(--paper-2, color-mix(in srgb, var(--ink) 3%, transparent));
 }
 .post-album-header {
@@ -4458,12 +4439,12 @@ body:not(.has-audio-player) #pcms-audio-player.is-hidden {
 .post-audio-external {
     display: flex;
     align-items: center;
-    gap: .75rem;
-    padding: .65rem .85rem;
+    gap: .65rem;
+    padding: .5rem .7rem;
     background: var(--paper-2, color-mix(in srgb, var(--ink) 4%, transparent));
     border: 1px solid var(--rule, rgba(0,0,0,.08));
     border-radius: 10px;
-    margin: .75rem 0;
+    margin: .5rem 0;
     text-decoration: none;
     color: var(--ink);
     transition: background .15s, border-color .15s;
@@ -4972,7 +4953,7 @@ body:not(.has-audio-player) #pcms-audio-player.is-hidden {
 }
 
 /* === Fediverse interactions — inherits the native .comment styling === */
-.post-fediverse .fedi-stats { display: flex; gap: .45rem; margin: .35rem 0 1.5rem; align-items: center; }
+.post-fediverse .fedi-stats { display: flex; gap: .4rem; margin: .25rem 0 .85rem; align-items: center; }
 .post-fediverse .fedi-stat {
   display: inline-flex; align-items: center; gap: .4rem;
   padding: .32rem .7rem; border-radius: 999px; font-size: .85rem; line-height: 1;
@@ -4994,7 +4975,7 @@ body:not(.has-audio-player) #pcms-audio-player.is-hidden {
 .post-fediverse details[open] .fedi-reply-toggle { margin-bottom: .5rem; }
 
 /* Reply-via-fediverse CTA on post pages */
-.post-fediverse-cta { margin: 1.75rem 0; }
+.post-fediverse-cta { margin: 1rem 0; }
 .fedi-remote-reply-btn { display: inline-flex; align-items: center; gap: .45rem; }
 .post-fediverse-cta .fedi-remote-reply-btn {
   border: 1px solid color-mix(in srgb, var(--accent, #888) 55%, transparent);
@@ -5076,9 +5057,9 @@ body:not(.has-audio-player) #pcms-audio-player.is-hidden {
     position: relative;
     max-width: 520px;
     border: 1px solid color-mix(in srgb, var(--ink) 12%, var(--rule, rgba(0,0,0,.1)));
-    border-radius: 18px;
+    border-radius: 16px;
     overflow: hidden;
-    margin: 1.5rem auto;
+    margin: .9rem auto;
     background: linear-gradient(180deg,
       color-mix(in srgb, var(--paper-2, #f5f5f5) 90%, var(--paper, #fff)) 0%,
       var(--paper, #fff) 100%);
@@ -5089,7 +5070,7 @@ body:not(.has-audio-player) #pcms-audio-player.is-hidden {
 
 .tape-shell {
     position: relative;
-    padding: 1rem 1rem .45rem;
+    padding: .65rem .75rem .3rem;
 }
 .tape-stage {
     position: relative;
@@ -5272,8 +5253,8 @@ body:not(.has-audio-player) #pcms-audio-player.is-hidden {
 .tape-deck {
     display: flex;
     flex-direction: column;
-    gap: .7rem;
-    padding: .65rem 1rem .85rem;
+    gap: .5rem;
+    padding: .5rem .75rem .65rem;
     border-top: 1px solid color-mix(in srgb, var(--rule, rgba(0,0,0,.1)) 75%, transparent);
     background: color-mix(in srgb, var(--paper-2, #f5f5f5) 55%, var(--paper, #fff));
 }
@@ -5403,11 +5384,11 @@ body:not(.has-audio-player) #pcms-audio-player.is-hidden {
 /* J-card tracklist: strak, leesbaar, maar geen knoppenrij. */
 .tape-tracks {
     margin: 0;
-    padding: .65rem .85rem .9rem;
+    padding: .45rem .65rem .6rem;
     list-style: none;
     counter-reset: tape;
     display: grid;
-    gap: .15rem;
+    gap: .1rem;
     border-top: 1px dashed color-mix(in srgb, var(--rule, rgba(0,0,0,.12)) 90%, transparent);
     font-family: var(--font-ui, system-ui), sans-serif;
 }

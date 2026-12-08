@@ -12,10 +12,8 @@
   margin-top: 0;
 }
 .view-switcher-wrap .container {
-  display: flex; align-items: center; justify-content: center; gap: 0.75rem;
-  /* Symmetric padding → equal space above and below the pill (≈8px),
-     centred between the two dividing lines. */
-  padding: 0.5rem 1rem;
+  display: flex; align-items: center; justify-content: center; gap: 0.55rem;
+  padding: 0.32rem 0.75rem;
   max-width: 1200px; margin: 0 auto;
   flex-wrap: wrap;
 }
@@ -119,7 +117,7 @@ body.on-post[data-grid-cols="4"] .grid-cols-btn[data-cols="4"] {
    .feed-grid already has its own top spacing from grid-tile padding. */
 .view-switcher-wrap + #pcms-main .feed-timeline,
 .view-switcher-wrap + #pcms-main .container:first-child {
-  margin-top: 1.5rem;
+  margin-top: .75rem;
 }
 
 /* Feed layout switching is in the v9 style.css (style.css):
@@ -179,7 +177,7 @@ img.emoji { height: 1.3em; width: auto; margin: 0 .05em; vertical-align: -0.2em;
 
 /* FEP-044f embedded quote card (mirror of the Shaer QuoteCard). Also carries
    an external link preview: same card, different origin. */
-.tl-quote { margin: .75rem 0 0; padding: .6rem .7rem; border-radius: 12px;
+.tl-quote { margin: .5rem 0 0; padding: .45rem .55rem; border-radius: 10px;
   border: 1px solid color-mix(in srgb, var(--ink, #000) 12%, transparent);
   background: color-mix(in srgb, var(--ink, #000) 3.5%, transparent); }
 .tl-quote-head { display: flex; align-items: center; gap: .4rem; margin: 0 0 .35rem; min-width: 0; }
@@ -194,8 +192,8 @@ img.emoji { height: 1.3em; width: auto; margin: 0 .05em; vertical-align: -0.2em;
 .tl-quote-media img { max-width: 100%; height: auto; border-radius: 8px; }
 
 /* Always show the FULL image at its natural ratio — never cropped, no letterbox. */
-.tl-media { display: flex; flex-direction: column; gap: .4rem; margin: .75rem 0 0; }
-.tl-media-img { display: block; border-radius: 12px; overflow: hidden;
+.tl-media { display: flex; flex-direction: column; gap: .3rem; margin: .5rem 0 0; }
+.tl-media-img { display: block; border-radius: 10px; overflow: hidden;
   background-image: linear-gradient(135deg,
     color-mix(in srgb, var(--accent, #888) 22%, var(--paper-2, var(--paper))) 0%,
     color-mix(in srgb, var(--accent, #888) 6%, var(--paper-2, var(--paper))) 100%); }
@@ -203,7 +201,7 @@ img.emoji { height: 1.3em; width: auto; margin: 0 .05em; vertical-align: -0.2em;
 .tl-media-img img.is-loading { opacity: 0; }
 /* Reserve placeholder space while the (natural-aspect) feed image loads. */
 .tl-media-img:has(img.is-loading) { min-height: 220px; }
-.tl-media-video, .tl-media-audio { width: 100%; margin: .75rem 0 0; border-radius: 12px; display: block; }
+.tl-media-video, .tl-media-audio { width: 100%; margin: .5rem 0 0; border-radius: 10px; display: block; }
 .tl-media-video { max-height: 480px; background: #000; }
 
 /* In Berichten a post sits inside a notification row, so it starts tighter and
@@ -213,7 +211,7 @@ img.emoji { height: 1.3em; width: auto; margin: 0 .05em; vertical-align: -0.2em;
 .msg-note .tl-media-img:has(img.is-loading) { min-height: 120px; }
 .msg-note .tl-media-video { max-height: 320px; }
 
-.load-more-wrap { display: flex; justify-content: center; margin: 1.5rem 0 2rem; }
+.load-more-wrap { display: flex; justify-content: center; margin: .9rem 0 1.1rem; }
 .load-more-btn {
   display: inline-flex; align-items: center; justify-content: center; gap: .45rem;
   padding: .62rem 1.55rem; min-height: 42px; border-radius: 999px;
