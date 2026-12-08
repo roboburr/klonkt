@@ -283,9 +283,12 @@ export function upsertBoostedNote(slug, note) {
   const media = (note.media && note.media !== '[]')
     ? note.media
     : JSON.stringify((note.images || []).map((u) => ({ url: u, type: 'image/jpeg' })));
+  const rowUrl = (typeof note.url === 'string' && /^https?:\/\//i.test(note.url))
+    ? note.url
+    : (typeof id === 'string' && /^https?:\/\//i.test(id) ? id : null);
   try {
     const r = tlStmts().ins.run(id, slug, note.actor_uri || '', note.actor_name || '', note.actor_handle || '',
-      note.actor_icon || '', note.actor_url || '', note.content || '', note.url || null,
+      note.actor_icon || '', note.actor_url || '', note.content || '', rowUrl,
       new Date().toISOString(), media, note.sensitive ? 1 : 0, note.cw || null, note.visibility || null);
     if (!r.changes) {
       // Row already cached (INSERT OR IGNORE) → refresh it with the freshly
@@ -296,7 +299,7 @@ export function upsertBoostedNote(slug, note) {
       // boost wiped it to []).
       db.prepare(`UPDATE ap_timeline SET content = ?, media_json = CASE WHEN ? = '[]' THEN media_json ELSE ? END,
                   nsfw = ?, cw = ?, url = COALESCE(?, url), visibility = COALESCE(?, visibility) WHERE slug = ? AND id = ?`)
-        .run(note.content || '', media, media, note.sensitive ? 1 : 0, note.cw || null, note.url || null, note.visibility || null, slug, id);
+        .run(note.content || '', media, media, note.sensitive ? 1 : 0, note.cw || null, rowUrl, note.visibility || null, slug, id);
     }
   } catch { /* ignore */ }
   markBoosted(slug, id);

@@ -337,6 +337,18 @@ test('de losse Hub-pagina toont Klonkts-kanalen, Hub-nieuws, recente plays en é
   const connected = await (await get(hub)).text();
   assert.doesNotMatch(connected, /id="connect-hub-consent"/);
   db.prepare("DELETE FROM ap_followers WHERE slug='owner' AND actor_uri=?").run(hubActor);
+
+  // Boost op een niet-gevolgde Hub-post zet hem via HubCatalog-fallback meteen in Cirkel.
+  const hubBoostRes = await fetch(base + '/news/boost', {
+    method: 'POST',
+    headers: { 'Test-Account': 'owner', 'X-Requested-With': 'fetch', 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ note: friend + '/plaat', author: friend }),
+  });
+  assert.equal(hubBoostRes.status, 200);
+  assert.deepEqual(await hubBoostRes.json(), { ok: true, on: true });
+  assert.ok(ap.getCirkelPosts('owner', 20, 0).some((r) => r.id === friend + '/plaat' && r.boosted === 1));
+  db.prepare('DELETE FROM ap_my_reactions WHERE site_slug = ? AND target_uri = ?').run('owner', friend + '/plaat');
+  db.prepare('DELETE FROM ap_timeline WHERE slug = ? AND id = ?').run('owner', friend + '/plaat');
 });
 
 test('Reply gebruikt de interactiepagina als lightbox en verstuurt via de eigen Klonkt', async (t) => {

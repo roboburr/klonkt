@@ -27,7 +27,8 @@ import { deletePost } from '../services/PostDeletion.js';
 import { normalizeAccountHandle, safeUrl } from '../services/ap-core.js';
 import * as Guardianship from '../services/guardianship/index.js';
 import * as HubInvite from '../services/hub-invite.js';
-import { hubNews, hubChannels, hubChannel, hubRecentPlays, invalidateHubRecentPlays, lookupHubChannel, resolveHubTrack, resolveHubPlayRef } from '../services/HubCatalog.js';
+import { hubNews, hubChannels, hubChannel, hubRecentPlays, invalidateHubRecentPlays, lookupHubChannel, lookupHubItem, resolveHubTrack, resolveHubPlayRef } from '../services/HubCatalog.js';
+import { escapeHtml } from '../services/NoteRender.js';
 import { safeFetch } from '../services/ap-transport.js';
 import { premiumUnlocked } from '../services/PatreonService.js';
 import { requiredCents as paidRequiredCents, patreonUrl as paidPatronUrl } from '../services/PaidPatreonService.js';
@@ -2203,19 +2204,43 @@ router.post('/news/like', requireSiteManager, async (req, res) => {
 router.post('/news/boost', requireSiteManager, async (req, res) => {
   const site = res.locals.site;
   const note = (req.body.note || '').toString();
+  const author = (req.body.author || '').toString();
   let on = false;
   if (site && note) {
     on = !ActivityPubService.getReaction(site.slug, note).boosted;
-    try { await ActivityPubService.sendInteraction(site, on ? 'boost' : 'unboost', note, (req.body.author || '').toString()); } catch (e) { /* ignore */ }
-    ActivityPubService.setReaction(site.slug, note, 'boost', on); // instant UI state
+    try { await ActivityPubService.sendInteraction(site, on ? 'boost' : 'unboost', note, author); } catch (e) { /* ignore */ }
+    let resolvedNote = null;
     if (on) {
-      // Fire-and-forget: re-resolve the note so the cached row is refreshed
-      // (cover/content) — boosting again heals a stale copy from EVERY boost
-      // path, not just the interact page.
-      ActivityPubService.resolveRemoteNote(note)
-        .then((n) => { if (n) ActivityPubService.setReaction(site.slug, note, 'boost', true, { note: n }); })
-        .catch(() => { /* best-effort */ });
+      try {
+        resolvedNote = await Promise.race([
+          ActivityPubService.resolveRemoteNote(note, { asSlug: site.slug }),
+          new Promise((resolve) => setTimeout(() => resolve(null), 3000)),
+        ]);
+      } catch {
+        resolvedNote = null;
+      }
+      if (!resolvedNote) {
+        const hubItem = lookupHubItem(note);
+        if (hubItem) {
+          const titleHtml = hubItem.title ? `<p><strong>${escapeHtml(hubItem.title)}</strong></p>` : '';
+          resolvedNote = {
+            object_uri: note,
+            actor_uri: hubItem.author?.url || author,
+            actor_url: hubItem.author?.url || '',
+            actor_handle: '',
+            actor_name: hubItem.author?.name || '',
+            actor_icon: hubItem.author?.icon || '',
+            url: hubItem.url || note,
+            content: titleHtml + (hubItem.content || ''),
+            images: hubItem.image ? [hubItem.image] : [],
+            sensitive: !!hubItem.sensitive,
+            cw: hubItem.warning || '',
+            visibility: 'public',
+          };
+        }
+      }
     }
+    ActivityPubService.setReaction(site.slug, note, 'boost', on, resolvedNote ? { note: resolvedNote } : undefined);
   }
   if (req.get('X-Requested-With') === 'fetch') return res.json({ ok: true, on });
   res.redirect('/news');

@@ -74,13 +74,7 @@ function mediaItem(item) {
   }) : [];
   const embed = normalizeEmbed(item.embed);
   const mixtape = item.mixtape === true;
-  rememberItem(id, {
-    id,
-    mixtape,
-    tracks,
-    rawEmbed: embed ? { kind: text(item.embed?.kind, 32), ref: text(item.embed?.ref, 300) } : null,
-  });
-  return {
+  const mapped = {
     id, title, tracks, embed, image: webUrl(item.image),
     url: webUrl(item.url) || id, date: text(item.date, 80), album: text(item.album),
     playCount: Number(item.play_count) || 0,
@@ -88,6 +82,11 @@ function mediaItem(item) {
     author: { name: text(item.author?.name), url: webUrl(item.author?.url), icon: webUrl(item.author?.icon) },
     content: HtmlSanitizerService.sanitize(text(item.content, 15000), { media: false }),
   };
+  rememberItem(id, {
+    ...mapped,
+    rawEmbed: embed ? { kind: text(item.embed?.kind, 32), ref: text(item.embed?.ref, 300) } : null,
+  });
+  return mapped;
 }
 
 async function fetchJson(url) {
@@ -231,6 +230,12 @@ async function lookupEntries(postId, before = '', actor = '', preferredTape = nu
     entries = findEntry(id, preferredTape);
   }
   return entries;
+}
+
+export function lookupHubItem(postId) {
+  const id = webUrl(postId);
+  if (!id) return null;
+  return findEntry(id)[0] || null;
 }
 
 export async function resolveHubTrack(postId, index, before = '', actor = '') {

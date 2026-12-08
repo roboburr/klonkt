@@ -3104,6 +3104,20 @@ export function filterThreadToCircle(slug, notes) {
   return out;
 }
 
+function noteExternalUrl(rawUrl, fallback) {
+  if (typeof rawUrl === 'string') return safeUrl(rawUrl) || safeUrl(fallback) || null;
+  if (Array.isArray(rawUrl)) {
+    const html = rawUrl.find((u) => u && typeof u === 'object' && (!u.mediaType || /^text\/html/i.test(u.mediaType)) && safeUrl(u.href || u.url));
+    if (html) return safeUrl(html.href || html.url);
+    const str = rawUrl.find((u) => typeof u === 'string' && safeUrl(u));
+    if (str) return safeUrl(str);
+  } else if (rawUrl && typeof rawUrl === 'object') {
+    const u = safeUrl(rawUrl.href || rawUrl.url);
+    if (u && (!rawUrl.mediaType || /^text\/html/i.test(rawUrl.mediaType))) return u;
+  }
+  return safeUrl(fallback) || null;
+}
+
 export async function resolveRemoteNote(url, opts = {}) {
   if (!/^https?:\/\//i.test(String(url || ''))) return null;
   // With `asSlug` the fetches are SIGNED as that local actor. An anonymous
@@ -3163,7 +3177,7 @@ export async function resolveRemoteNote(url, opts = {}) {
     actor_handle: ai.handle,
     actor_name: ai.name,
     actor_icon: ai.icon,
-    url: note.url || url,
+    url: noteExternalUrl(note.url, note.id || url),
     content: HtmlSanitizerService.sanitize(rawHtml),       // full, sanitized
     sensitive: !!note.sensitive,                            // remote CW → blur in the Cirkel
     cw: contentWarning(note) || '',
