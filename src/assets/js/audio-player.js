@@ -139,6 +139,7 @@
           <div class="audio-sheet-artist" id="audio-sheet-artist"></div>
           <div class="audio-sheet-album" id="audio-sheet-album"></div>
         </div>
+        <p class="audio-sheet-embed-note" id="audio-sheet-embed-note" role="status" hidden></p>
         <div class="audio-sheet-progress">
           <span class="audio-time mono" id="audio-sheet-current">0:00</span>
           <div class="audio-seek" id="audio-sheet-seek" role="slider" aria-label="Voortgang" tabindex="0">
@@ -229,6 +230,7 @@
   const sheetTitle = $('audio-sheet-title');
   const sheetArtist = $('audio-sheet-artist');
   const sheetAlbum = $('audio-sheet-album');
+  const sheetEmbedNote = $('audio-sheet-embed-note');
   const sheetSeek = $('audio-sheet-seek');
   const sheetSeekFill = $('audio-sheet-seek-fill');
   const sheetCurrent = $('audio-sheet-current');
@@ -954,9 +956,21 @@
     };
   }
 
+  function embedBgWarningText() {
+    const lang = (document.documentElement.lang || 'en').toLowerCase().slice(0, 2);
+    if (lang === 'nl') return 'Let op: ingesloten media (zoals YouTube of Spotify) speelt op mobiel niet door op de achtergrond.';
+    if (lang === 'de') return 'Hinweis: Eingebettete Medien (wie YouTube oder Spotify) spielen auf Mobilgeräten nicht im Hintergrund weiter.';
+    return 'Note: embedded media (like YouTube or Spotify) does not keep playing in the background on mobile.';
+  }
+
   function syncSheetVisuals(dt, em) {
     const isVisual = !!(em && (em.isVideo || (activeEmbed && activeEmbed.isFallback)));
+    const isThirdPartyEmbed = !!(em && em.isEmbed && (!activeEmbed || activeEmbed.provider !== 'video'));
     const showTape = !!tapeMode && !isVisual && currentIndex >= 0;
+    if (sheetEmbedNote) {
+      sheetEmbedNote.hidden = !isThirdPartyEmbed;
+      if (isThirdPartyEmbed) sheetEmbedNote.textContent = embedBgWarningText();
+    }
     if (sheetCover) {
       sheetCover.hidden = showTape;
       sheetCover.classList.toggle('is-video', isVisual);

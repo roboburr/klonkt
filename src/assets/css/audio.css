@@ -555,6 +555,18 @@ body.audio-sheet-locked { overflow: hidden; }
 .audio-sheet-title  { font-family: var(--font-display, serif); font-size: 1.5rem; font-weight: 600; line-height: 1.2; }
 .audio-sheet-artist { color: var(--ink-soft, rgba(0,0,0,.55)); margin-top: .25rem; }
 .audio-sheet-album  { color: var(--ink-muted, rgba(0,0,0,.45)); font-size: 0.85rem; margin-top: .15rem; }
+.audio-sheet-embed-note {
+  margin: .35rem auto 0;
+  max-width: 38ch;
+  padding: .45rem .75rem;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--accent, #c2410c) 32%, var(--rule, rgba(0,0,0,.12)));
+  background: color-mix(in srgb, var(--accent, #c2410c) 10%, var(--paper-2, #f5f5f5));
+  color: var(--ink-soft, rgba(0,0,0,.72));
+  font: 500 .78rem/1.35 var(--font-ui, system-ui), sans-serif;
+  text-align: center;
+}
+.audio-sheet-embed-note[hidden] { display: none; }
 
 .audio-sheet-progress {
   display: flex;
