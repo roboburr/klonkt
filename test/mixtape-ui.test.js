@@ -244,24 +244,90 @@ test('de bandteller komt uit de trackduren, niet uit de buffer', () => {
     'zonder dit las de teller de lengte van wat toevallig gebufferd was');
 });
 
-test('de balk is in bandmodus de hele band (shaer-tmyn, stap 4)', () => {
-  const speler = fs.readFileSync('src/assets/js/audio-player.js', 'utf8');
+// ── De balk en de teller in bandmodus (shaer-tmyn stap 4, shaer-n61s) ──
+//
+// Deze toets las eerst de BRON: hij zocht de oude klikhandler van de balk,
+// commentaar en al. Robins 1c86995 bracht die handler onder in een gedeelde
+// seekToRatio -- het gedrag bleef, de tekst ging, en de toets viel om zonder
+// dat er iets stuk was. Nu draait hij de echte functies uit audio-player.js
+// tegen een nagebootste speler: wat hier vastligt is wat de balk DOET.
+function functie(bron, naam) {
+  const begin = bron.indexOf(`function ${naam}(`);
+  assert.ok(begin >= 0, `${naam} hoort in audio-player.js te staan`);
+  let diepte = 0;
+  for (let i = bron.indexOf('{', begin); i < bron.length; i++) {
+    if (bron[i] === '{') diepte++;
+    else if (bron[i] === '}' && --diepte === 0) return bron.slice(begin, i + 1);
+  }
+  throw new Error(`${naam}: geen einde gevonden`);
+}
 
-  // De omrekening ratio -> nummer + positie erin. Zonder dit seekt de balk
-  // binnen het lopende nummer, terwijl hij de hele band TOONT: een balk die
-  // belooft wat hij niet doet is erger dan geen balk.
-  assert.match(speler, /function bandPositie\(ratio\)/);
-  assert.match(speler, /const plek = tapeMode \? bandPositie\(ratio\) : null;/);
+const spelerBron = fs.readFileSync('src/assets/js/audio-player.js', 'utf8');
+const bandFuncties = ['trackTijd', 'bandDuur', 'bandOffset', 'bandPositie', 'displayTimes', 'seekToRatio']
+  .map((n) => functie(spelerBron, n)).join('\n');
 
-  // Zit het doel in het lopende nummer, dan geen herlaadsprong -- anders hoor
-  // je een gat bij het verzetten van een paar seconden.
-  assert.match(speler, /if \(plek\.index === currentIndex\)/);
+// Een speler met precies de staat die deze functies lezen. `geladen` zegt of
+// er een nummer opnieuw geladen werd, en met welke sprong erin.
+function speler({ tapeMode = true, mse = true, chain = [], queue, currentIndex = 0, currentTime = 0, duration, paused = false }) {
+  const audio = { currentTime, duration, paused };
+  const uit = { audio, geladen: null };
+  const maak = new Function('uit', 'staat', `
+    let { tapeMode, chain, queue, currentIndex } = staat;
+    const audio = uit.audio;
+    let activeEmbed = null, embedDur = 0, pendingSeek = null;
+    const useMse = () => staat.mse;
+    const maybeCrossBoundary = () => {}, updatePositionState = () => {}, emitUpdate = () => {};
+    const loadTrack = (index, spelen) => { uit.geladen = { index, spelen, pendingSeek }; };
+    const currentSegment = () => chain.find((c) => c.qIndex === currentIndex) || null;
+    ${bandFuncties}
+    return { seekToRatio, displayTimes };
+  `);
+  return Object.assign(uit, maak(uit, { tapeMode, mse, chain, queue, currentIndex }));
+}
 
-  // En anders langs pendingSeek, dezelfde weg die het sessieherstel gebruikt.
-  assert.match(speler, /pendingSeek = plek\.binnen;\s*\n\s*loadTrack\(plek\.index, !audio\.paused\);/,
-    'de speelstand hoort mee te gaan: springen mag niet stiekem starten of stoppen');
+const band = [{ duration: 100 }, { duration: 100 }, { duration: 100 }];
 
-  // De niet-bandmodus mag hier niets van merken.
-  assert.match(speler, /if \(useMse\(\) && chain\.length\) \{\s*\n\s*\/\/ Seek within the CURRENT track/,
-    'het oude gedrag hoort te blijven staan voor een gewone wachtrij');
+test('bandmodus: de hele band in de keten is EEN balk en EEN teller', () => {
+  const p = speler({ queue: band, chain: [
+    { qIndex: 0, start: 0, end: 100 }, { qIndex: 1, start: 100, end: 200 }, { qIndex: 2, start: 200, end: 300 },
+  ], currentTime: 30 });
+  assert.deepEqual(p.displayTimes(), { cur: 30, dur: 300 }, 'de teller telt over de nummers heen');
+  p.seekToRatio(0.5);
+  assert.equal(p.audio.currentTime, 150, 'halverwege de balk is halverwege de band');
+  assert.equal(p.geladen, null, 'binnen de keten wordt er niets opnieuw geladen');
+});
+
+test('bandmodus: een plek die al in de keten zit, verzet zonder herladen', () => {
+  // De keten begint bij nummer twee (je sprong erheen): die tijdlijn begint op nul.
+  const p = speler({ queue: band, currentIndex: 1, chain: [
+    { qIndex: 1, start: 0, end: 100 }, { qIndex: 2, start: 100, end: 200 },
+  ] });
+  p.seekToRatio(0.75);   // 225 s op de band = 25 s in nummer drie
+  assert.equal(p.audio.currentTime, 125);
+  assert.equal(p.geladen, null);
+  assert.deepEqual(p.displayTimes().dur, 300, 'het totaal komt uit de trackduren, niet uit wat gebufferd is');
+});
+
+test('bandmodus: een plek buiten de keten laadt dat nummer, met de sprong erin', () => {
+  const p = speler({ queue: band, chain: [{ qIndex: 0, start: 0, end: 100 }], paused: true });
+  p.seekToRatio(0.9);    // 270 s = 70 s in nummer drie
+  assert.deepEqual(p.geladen, { index: 2, spelen: false, pendingSeek: 70 },
+    'de speelstand gaat mee: springen mag niet stiekem starten of stoppen');
+});
+
+test('een gewone wachtrij merkt er niets van: de balk is het lopende nummer', () => {
+  const p = speler({ tapeMode: false, queue: band, currentIndex: 1, chain: [
+    { qIndex: 0, start: 0, end: 100 }, { qIndex: 1, start: 100, end: 300 },
+  ], currentTime: 150 });
+  p.seekToRatio(0.25);
+  assert.equal(p.audio.currentTime, 150, '25% van het lopende segment (100..300)');
+  const kaal = speler({ tapeMode: false, mse: false, queue: band, duration: 80 });
+  kaal.seekToRatio(0.5);
+  assert.equal(kaal.audio.currentTime, 40, 'zonder keten: gewoon het audio-element');
+});
+
+test('bandmodus zonder bekende duren en zonder volle keten: geen verzonnen totaal', () => {
+  const p = speler({ queue: [{ duration: 100 }, {}, { duration: 100 }], chain: [{ qIndex: 0, start: 0, end: 100 }], currentTime: 10 });
+  assert.deepEqual(p.displayTimes(), { cur: 10, dur: 100 },
+    'een som met gaten is een verzonnen getal; dan telt hij wat er wel zeker is');
 });
