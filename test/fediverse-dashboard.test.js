@@ -675,7 +675,7 @@ test('Fediverse en Connect staan in de navigatie en alleen nieuwe privéberichte
   const nav = connect.match(/<nav class="top-nav top-nav-desktop"[\s\S]*?<\/nav>/)?.[0];
   assert.match(nav, /id="nav-direct-messages"[\s\S]*?<\/span>\s*<\/span>\s*<\/span>\s*<a class="nav-btn" href="\/news\/preview"/);
   assert.match(nav, /<a class="nav-btn" href="\/news\/preview"\s+aria-label="Fediverse"[^>]*>\s*<img src="\/assets\/img\/fediverse\.svg"[^>]*>\s*<\/a>/);
-  assert.match(nav, /<a class="nav-btn" href="\/hub"\s+aria-label="Klonkt Hub"[^>]*>\s*<img src="\/assets\/img\/klonkt-hub\.svg"[^>]*>\s*<\/a>/);
+  assert.match(nav, /<a class="nav-btn" href="\/hub"\s+aria-label="Klonkt Hub"[^>]*>\s*<img src="\/assets\/img\/klonkt-hub\.svg(?:\?v=\d+)?"[^>]*>\s*<\/a>/);
   assert.match(nav, /class="user-dropdown"[\s\S]*?<a href="\/news\/preview\?panel=connect" role="menuitem" class="udi"/);
   assert.doesNotMatch(nav, /id="(?:theme-toggle|pwa-install-btn)"/);
   const bottom = connect.match(/<nav class="bottom-tab"[\s\S]*?<\/nav>/)?.[0];
@@ -684,7 +684,7 @@ test('Fediverse en Connect staan in de navigatie en alleen nieuwe privéberichte
   const connectSheet = connect.match(/id="connect-sheet"[\s\S]*?<\/ul>/)?.[0];
   assert.ok(connectSheet);
   assert.match(connectSheet, /href="\/news\/preview#krant"[\s\S]*?src="\/assets\/img\/fediverse\.svg"/);
-  assert.match(connectSheet, /href="\/hub"[\s\S]*?src="\/assets\/img\/klonkt-hub\.svg"/);
+  assert.match(connectSheet, /href="\/hub"[\s\S]*?src="\/assets\/img\/klonkt-hub\.svg(?:\?v=\d+)?"/);
   const profile = connect.match(/id="profile-sheet"[\s\S]*?<\/ul>/)?.[0];
   assert.doesNotMatch(profile, /href="\/news\/preview\?panel=connect"/);
   assert.doesNotMatch(nav, /href="\/notifications"/);

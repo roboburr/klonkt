@@ -251,6 +251,11 @@ body.on-auth .audio-player {
   display: inline-flex; align-items: center; justify-content: center;
   position: relative;
 }
+.audio-btn > span { display: inline-flex; align-items: center; justify-content: center; }
+.audio-player-controls .audio-btn:not(.audio-btn-play),
+.audio-player-volume .audio-btn {
+  width: 34px; height: 34px; padding: 0;
+}
 .audio-btn svg { width: 18px; height: 18px; display: block; }
 .audio-btn:hover { background: color-mix(in srgb, var(--ink, #000) 8%, transparent); }
 .audio-btn:active { transform: scale(.94); }

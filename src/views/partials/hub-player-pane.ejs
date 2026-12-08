@@ -6,16 +6,16 @@
   <div id="hub-player-slot" class="hub-player-slot" hidden></div>
   <div class="hub-sync-card" id="hub-sync-card">
     <div class="hub-sync-now">
-      <div class="hub-sync-cover" id="hub-sync-cover" aria-hidden="true"></div>
+      <div class="hub-sync-cover" id="hub-sync-cover" aria-hidden="true" hidden></div>
       <div class="hub-sync-meta">
         <div class="hub-sync-title" id="hub-sync-title"><%= t('tl.hub_pick_media') %></div>
         <div class="hub-sync-artist" id="hub-sync-artist"></div>
       </div>
     </div>
     <div class="hub-sync-controls" id="hub-sync-controls" hidden>
-      <button type="button" class="btn" data-hub-ctrl="prev" aria-label="Vorige">⏮</button>
-      <button type="button" class="btn btn-primary" data-hub-ctrl="play" aria-label="<%= t('tl.hub_play') %>">▶</button>
-      <button type="button" class="btn" data-hub-ctrl="next" aria-label="Volgende">⏭</button>
+      <button type="button" class="btn" data-hub-ctrl="prev" aria-label="Vorige"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14M20 5l-11 7 11 7V5z" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <button type="button" class="btn btn-primary" data-hub-ctrl="play" aria-label="<%= t('tl.hub_play') %>"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4l12 8-12 8z" fill="currentColor"/></svg></button>
+      <button type="button" class="btn" data-hub-ctrl="next" aria-label="Volgende"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14M4 5l11 7-11 7V5z" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
       <span class="hub-sync-time mono" id="hub-sync-time">0:00 / 0:00</span>
     </div>
     <div class="hub-sync-seek" id="hub-sync-seek" role="slider" aria-label="Voortgang" tabindex="0" hidden>

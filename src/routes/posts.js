@@ -607,7 +607,7 @@ router.post('/posts/:slug/save', requireAuth, (req, res) => {
   // als hij hier bewerkt wordt (shaer-ypug). De rij weet het; het object
   // hieronder droeg ap_visibility niet mee.
   if (finalStatus === 'published' && post.ap_visibility !== 'direct') {
-    const apPost = {
+    const apPost = db.prepare('SELECT * FROM posts WHERE id = ?').get(post.id) || {
       id: post.id, slug: finalSlug, title: title || finalSlug,
       content: cleanContent, cover_image_url: cover_image_url || null, cover_video_url: req.body.cover_video_url || null, cover_alt: coverAlt, language,
       published_at: publishedAt, created_at: post.created_at, fan_only: fanOnly, paid, paid_min_cents: paidMinCents, excerpt: excerpt || '', nsfw, content_warning: cw, poll_json: pollJson,

@@ -90,7 +90,7 @@ const _canPost     = !_papManagement && user && (typeof canMutate === 'undefined
         <a class="nav-btn<%= _isHubPage ? ' is-active' : '' %>" href="<%= _isHubPage ? '#hub-feed' : _hubUrl %>"
            aria-label="<%= t('tl.hub_title') %>" title="<%= t('tl.hub_title') %>"
            <% if (_isHubPage) { %>aria-current="page"<% } else { %>hx-get="<%= _hubUrl %>?partial=1" hx-target="#pcms-main" hx-swap="innerHTML" hx-push-url="<%= _hubUrl %>" hx-indicator="#pcms-loading"<% } %>>
-          <img src="/assets/img/klonkt-hub.svg" width="22" height="22" alt="">
+          <img src="/assets/img/klonkt-hub.svg?v=2" width="22" height="22" alt="">
         </a>
       <% } %>
 

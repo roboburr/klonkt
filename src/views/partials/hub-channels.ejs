@@ -29,13 +29,13 @@
            const chUrl = hubFeedUrl({ actor: ch.actor, hubBefore: '' }); %>
         <li class="fd-contact-card<%= ch.detached ? ' is-stale' : '' %>">
           <div class="fd-contact-identity">
-            <span class="fd-avatar" aria-hidden="true">
-              <% if (ch.icon) { %><img src="<%= avatar(ch.icon, 96) %>" alt="" loading="lazy"><% } else { %><%= (ch.name || ch.domain || '?').charAt(0).toUpperCase() %><% } %>
-            </span>
             <a class="fd-contact-link" href="<%= chUrl %>"
                hx-get="<%= chUrl %>" hx-target="#reader-feed" hx-sync="#reader-feed:replace"
                hx-swap="outerHTML scroll:#hub-feed:top show:#hub-feed:top"
                data-fd-hub-actor="<%= ch.actor %>"<% if (actor === ch.actor) { %> aria-current="true"<% } %>>
+              <span class="fd-avatar" aria-hidden="true">
+                <% if (ch.icon) { %><img src="<%= avatar(ch.icon, 96) %>" alt="" loading="lazy"><% } else { %><%= (ch.name || ch.domain || '?').charAt(0).toUpperCase() %><% } %>
+              </span>
               <b><%= ch.name %><% if (ch.verified) { %> <span aria-label="verified">✓</span><% } %></b>
               <span class="fd-contact-current" aria-hidden="true">✓</span>
             </a>

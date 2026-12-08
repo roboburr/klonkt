@@ -689,8 +689,18 @@
     stage.style.height = '';
   }
 
+  function currentEmbedMeta() {
+    const cur = queue[currentIndex] || null;
+    const provider = String((activeEmbed && activeEmbed.provider) || (cur && cur.embed && cur.embed.provider) || '').toLowerCase();
+    return {
+      isEmbed: !!(activeEmbed || provider),
+      isVideo: !!(provider && window.pcmsEmbedPlayer?.isVideoProvider?.(provider)),
+    };
+  }
+
   function emitUpdate() {
     const dt = displayTimes();
+    const em = currentEmbedMeta();
     window.dispatchEvent(new CustomEvent('pcms:player-update', {
       detail: {
         queue: queue.slice(),
@@ -698,8 +708,8 @@
         isPlaying,
         albumName,
         tapeMode,
-        isEmbed: !!activeEmbed,
-        isVideo: !!(activeEmbed && window.pcmsEmbedPlayer?.isVideoProvider?.(activeEmbed.provider)),
+        isEmbed: em.isEmbed,
+        isVideo: em.isVideo,
         cur: dt.cur,
         dur: dt.dur,
       },
@@ -751,8 +761,11 @@
     }
     const trackUrl = t.url || '';
     stageTitle.textContent = t.title || t.artist || t.embed.provider || 'Media';
+    const provider = String(t.embed?.provider || '').toLowerCase();
+    if (window.pcmsEmbedPlayer?.isVideoProvider?.(provider)) stage.classList.remove('is-audio-only');
     stageDismissed = false;
     root.classList.add('has-embed', 'audio-loading');
+    emitUpdate();
     try {
       const adapter = await window.pcmsEmbedPlayer.mount(embedMount, t.embed, {
         onReady(meta) {
@@ -816,6 +829,9 @@
       if (adapter.setVolume) {
         try { adapter.setVolume(audio.muted ? 0 : Math.round(audio.volume * 100)); } catch (e) {}
       }
+      const visualActive = window.pcmsEmbedPlayer?.isVideoProvider?.(activeEmbed.provider) || (activeEmbed.provider === 'spotify' && activeEmbed.isFallback);
+      stage.classList.toggle('is-audio-only', !visualActive);
+      emitUpdate();
       syncStagePosition();
       adapter.play();
     } catch (err) {
@@ -1697,14 +1713,15 @@
 
   function getState() {
     const dt = activeEmbed ? { cur: embedCur, dur: embedDur } : displayTimes();
+    const em = currentEmbedMeta();
     return {
       queue: queue.slice(),
       currentIndex,
       isPlaying,
       albumName,
       tapeMode,
-      isEmbed: !!activeEmbed,
-      isVideo: !!(activeEmbed && window.pcmsEmbedPlayer?.isVideoProvider?.(activeEmbed.provider)),
+      isEmbed: em.isEmbed,
+      isVideo: em.isVideo,
       cur: dt.cur,
       dur: dt.dur,
     };

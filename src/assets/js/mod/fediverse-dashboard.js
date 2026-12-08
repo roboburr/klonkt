@@ -136,7 +136,16 @@ function fmtTime(s) {
 function wireHubSyncPlayer(layout) {
   const syncRoot = layout.querySelector('#fd-hub-player-sync');
   if (!syncRoot) return;
+  const ICONS = {
+    play: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4l12 8-12 8z" fill="currentColor"/></svg>',
+    pause: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h4v16H7zM13 4h4v16h-4z" fill="currentColor"/></svg>',
+    prev: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14M20 5l-11 7 11 7V5z" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    next: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14M4 5l11 7-11 7V5z" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    rew: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 12l9-7v14zM2 12l9-7v14z" fill="currentColor"/></svg>',
+    ff: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 12L4 5v14zM22 12l-9-7v14z" fill="currentColor"/></svg>',
+  };
   const slot = syncRoot.querySelector('#hub-player-slot');
+  const card = syncRoot.querySelector('#hub-sync-card');
   const coverEl = syncRoot.querySelector('#hub-sync-cover');
   const titleEl = syncRoot.querySelector('#hub-sync-title');
   const artistEl = syncRoot.querySelector('#hub-sync-artist');
@@ -156,19 +165,22 @@ function wireHubSyncPlayer(layout) {
     if (!syncRoot.isConnected || !st) return;
     const hasTrack = Array.isArray(st.queue) && st.queue.length > 0;
     const curTrack = hasTrack ? (st.queue[st.currentIndex] || st.queue[0]) : null;
+    const stage = document.getElementById('pcms-embed-stage');
+    const showSlot = !!(curTrack && st.isEmbed && (st.isVideo || (stage && !stage.classList.contains('is-audio-only'))));
 
     if (slot) {
-      const stage = document.getElementById('pcms-embed-stage');
-      const showSlot = !!(st.isEmbed && stage && !stage.classList.contains('is-audio-only'));
       const changed = slot.hidden === showSlot;
       slot.hidden = !showSlot;
       if (changed) window.pcmsAudioPlayer?.syncStage?.();
     }
 
+    const isAudio = !!curTrack && !st.isVideo;
+    if (card) card.classList.toggle('is-audio-large', !!curTrack && !showSlot);
+
     if (!curTrack) {
+      if (coverEl) { coverEl.style.backgroundImage = ''; coverEl.hidden = true; }
       if (titleEl) titleEl.textContent = emptyTitle;
       if (artistEl) artistEl.textContent = '';
-      if (coverEl) coverEl.style.backgroundImage = '';
       if (controlsEl) controlsEl.hidden = true;
       if (seekEl) seekEl.hidden = true;
       if (queueWrap) queueWrap.hidden = true;
@@ -177,14 +189,19 @@ function wireHubSyncPlayer(layout) {
 
     if (titleEl) titleEl.textContent = st.tapeMode ? (st.albumName || curTrack.title || 'Mixtape') : (curTrack.title || 'Untitled');
     if (artistEl) artistEl.textContent = st.tapeMode ? (curTrack.title || curTrack.artist || '') : (curTrack.artist || st.albumName || '');
-    if (coverEl) coverEl.style.backgroundImage = curTrack.cover ? `url("${curTrack.cover}")` : '';
-    if (controlsEl) controlsEl.hidden = false;
-    if (playBtn) playBtn.textContent = st.isPlaying ? '⏸' : '▶';
-    if (prevBtn) prevBtn.textContent = st.tapeMode ? '⏪' : '⏮';
-    if (nextBtn) nextBtn.textContent = st.tapeMode ? '⏩' : '⏭';
-    if (timeEl) timeEl.textContent = `${fmtTime(st.cur)} / ${fmtTime(st.dur)}`;
-    if (seekEl) seekEl.hidden = false;
-    if (seekFill) seekFill.style.width = (st.dur > 0 ? Math.max(0, Math.min(100, (st.cur / st.dur) * 100)) : 0) + '%';
+    if (coverEl) {
+      coverEl.style.backgroundImage = curTrack.cover ? `url("${curTrack.cover}")` : '';
+      coverEl.hidden = !curTrack.cover || showSlot;
+    }
+    if (controlsEl) controlsEl.hidden = isAudio;
+    if (seekEl) seekEl.hidden = isAudio;
+    if (!isAudio) {
+      if (playBtn) playBtn.innerHTML = st.isPlaying ? ICONS.pause : ICONS.play;
+      if (prevBtn) prevBtn.innerHTML = st.tapeMode ? ICONS.rew : ICONS.prev;
+      if (nextBtn) nextBtn.innerHTML = st.tapeMode ? ICONS.ff : ICONS.next;
+      if (timeEl) timeEl.textContent = `${fmtTime(st.cur)} / ${fmtTime(st.dur)}`;
+      if (seekFill) seekFill.style.width = (st.dur > 0 ? Math.max(0, Math.min(100, (st.cur / st.dur) * 100)) : 0) + '%';
+    }
 
     if (queueWrap && queueList) {
       queueWrap.hidden = st.queue.length < 2;
