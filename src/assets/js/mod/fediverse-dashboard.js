@@ -267,7 +267,8 @@ function wireHubSyncPlayer(layout) {
       if (isTape) {
         if (tapeTitleEl) tapeTitleEl.textContent = clipMediaLabel(st.albumName || curTrack.title || 'Mixtape', 54);
         if (tapeArtistEl) tapeArtistEl.textContent = clipMediaLabel(curTrack.title || curTrack.artist || '', 60);
-        if (tapeSideEl) tapeSideEl.textContent = st.dur > 0 ? `SIDE A · ${fmtTime(st.dur)}` : 'SIDE A';
+        const tapeTotal = Number(st.tapeDur) || 0;
+        if (tapeSideEl) tapeSideEl.textContent = tapeTotal > 0 ? `SIDE A · ${fmtTime(tapeTotal)}` : 'SIDE A';
         const ratio = typeof st.tapeRatio === 'number'
           ? Math.max(0, Math.min(1, st.tapeRatio))
           : (st.dur > 0 ? Math.max(0, Math.min(1, st.cur / st.dur)) : 0);
@@ -308,9 +309,7 @@ function wireHubSyncPlayer(layout) {
       if (prevBtn) prevBtn.innerHTML = st.tapeMode ? ICONS.rew : ICONS.prev;
       if (nextBtn) nextBtn.innerHTML = st.tapeMode ? ICONS.ff : ICONS.next;
       if (timeEl) timeEl.textContent = `${fmtTime(st.cur)} / ${fmtTime(st.dur)}`;
-      const fillRatio = (st.tapeMode && typeof st.tapeRatio === 'number')
-        ? Math.max(0, Math.min(1, st.tapeRatio))
-        : (st.dur > 0 ? Math.max(0, Math.min(1, st.cur / st.dur)) : 0);
+      const fillRatio = st.dur > 0 ? Math.max(0, Math.min(1, st.cur / st.dur)) : 0;
       if (seekFill) seekFill.style.width = (fillRatio * 100) + '%';
     }
 

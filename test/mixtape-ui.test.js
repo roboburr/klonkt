@@ -265,56 +265,67 @@ function functie(bron, naam) {
 }
 
 const spelerBron = fs.readFileSync('src/assets/js/audio-player.js', 'utf8');
-const bandFuncties = ['trackTijd', 'bandDuur', 'bandOffset', 'bandPositie', 'displayTimes', 'tapeRatio', 'seekToRatio']
+const bandFuncties = ['trackTijd', 'bandDuur', 'bandOffset', 'tapeTijden', 'totalTapeDuration', 'displayTimes', 'tapeRatio', 'seekToRatio']
   .map((n) => functie(spelerBron, n)).join('\n');
 
 // Een speler met precies de staat die deze functies lezen. `geladen` zegt of
 // er een nummer opnieuw geladen werd, en met welke sprong erin.
 function speler({ tapeMode = true, mse = true, chain = [], queue, currentIndex = 0, currentTime = 0, duration, paused = false }) {
   const audio = { currentTime, duration, paused };
-  const uit = { audio, geladen: null };
+  const uit = { audio, geladen: null, pendingSeek: 0 };
   const maak = new Function('uit', 'staat', `
     let { tapeMode, chain, queue, currentIndex } = staat;
     const audio = uit.audio;
-    let activeEmbed = null, embedDur = 0, pendingSeek = null;
+    let activeEmbed = null, embedDur = 0, pendingSeek = 0;
     const useMse = () => staat.mse;
-    const maybeCrossBoundary = () => {}, updatePositionState = () => {}, emitUpdate = () => {};
+    const maybeCrossBoundary = () => {}, updatePositionState = () => {}, emitUpdate = () => { uit.pendingSeek = pendingSeek; };
     const loadTrack = (index, spelen) => { uit.geladen = { index, spelen, pendingSeek }; };
     const currentSegment = () => chain.find((c) => c.qIndex === currentIndex) || null;
     ${bandFuncties}
-    return { seekToRatio, displayTimes, tapeRatio };
+    return { seekToRatio, displayTimes, tapeTijden, tapeRatio };
   `);
   return Object.assign(uit, maak(uit, { tapeMode, mse, chain, queue, currentIndex }));
 }
 
 const band = [{ duration: 100 }, { duration: 100 }, { duration: 100 }];
 
-test('bandmodus: de hele band in de keten is EEN balk en EEN teller', () => {
-  const p = speler({ queue: band, chain: [
+test('bandmodus: seekbalk is per track, terwijl bandjes en totaaltijd de hele mixtape volgen', () => {
+  const p = speler({ queue: band, currentIndex: 1, chain: [
     { qIndex: 0, start: 0, end: 100 }, { qIndex: 1, start: 100, end: 200 }, { qIndex: 2, start: 200, end: 300 },
-  ], currentTime: 30 });
-  assert.deepEqual(p.displayTimes(), { cur: 30, dur: 300 }, 'de teller telt over de nummers heen');
+  ], currentTime: 130 });
+  assert.deepEqual(p.displayTimes(), { cur: 30, dur: 100 }, 'de seekbalk en teller tonen het lopende nummer');
+  assert.deepEqual(p.tapeTijden(), { cur: 130, dur: 300 }, 'de totaaltijd telt over de hele mixtape');
+  assert.ok(Math.abs(p.tapeRatio() - 130 / 300) < 1e-6, 'de twee spoelen volgen de positie in de hele mixtape');
   p.seekToRatio(0.5);
-  assert.equal(p.audio.currentTime, 150, 'halverwege de balk is halverwege de band');
-  assert.equal(p.geladen, null, 'binnen de keten wordt er niets opnieuw geladen');
+  assert.equal(p.audio.currentTime, 150, 'halverwege de balk is halverwege het lopende nummer (100..200)');
+  assert.equal(p.geladen, null, 'binnen het segment wordt er niets opnieuw geladen');
 });
 
-test('bandmodus: een plek die al in de keten zit, verzet zonder herladen', () => {
-  // De keten begint bij nummer twee (je sprong erheen): die tijdlijn begint op nul.
+test('bandmodus: seek binnen het huidige nummer blijft in de MSE-keten zonder herladen', () => {
   const p = speler({ queue: band, currentIndex: 1, chain: [
     { qIndex: 1, start: 0, end: 100 }, { qIndex: 2, start: 100, end: 200 },
-  ] });
-  p.seekToRatio(0.75);   // 225 s op de band = 25 s in nummer drie
-  assert.equal(p.audio.currentTime, 125);
+  ], currentTime: 10 });
+  p.seekToRatio(0.75);   // 75 s in nummer twee
+  assert.equal(p.audio.currentTime, 75);
   assert.equal(p.geladen, null);
-  assert.deepEqual(p.displayTimes().dur, 300, 'het totaal komt uit de trackduren, niet uit wat gebufferd is');
+  assert.deepEqual(p.displayTimes(), { cur: 75, dur: 100 }, 'seekbalk blijft op de lengte van het huidige nummer');
+  assert.equal(p.tapeTijden().dur, 300, 'het totaal komt uit de trackduren, niet uit wat gebufferd is');
 });
 
-test('bandmodus: een plek buiten de keten laadt dat nummer, met de sprong erin', () => {
-  const p = speler({ queue: band, chain: [{ qIndex: 0, start: 0, end: 100 }], paused: true });
-  p.seekToRatio(0.9);    // 270 s = 70 s in nummer drie
-  assert.deepEqual(p.geladen, { index: 2, spelen: false, pendingSeek: 70 },
-    'de speelstand gaat mee: springen mag niet stiekem starten of stoppen');
+test('bandmodus: aan het eind van de track speelt automatisch het volgende nummer (MSE + Blob)', () => {
+  const spelerSrc = fs.readFileSync('src/assets/js/audio-player.js', 'utf8');
+  assert.match(spelerSrc, /audio\.addEventListener\('ended', next\)/,
+    'bij Blob-weergave start ended automatisch het volgende nummer');
+  assert.match(spelerSrc, /if \(tapeMode && currentIndex >= queue\.length - 1\) \{ pause\(\); return; \}/,
+    'na het laatste nummer van de mixtape stopt de band zonder rond te lopen');
+  assert.match(spelerSrc, /maybeCrossBoundary\(\)/,
+    'bij MSE loopt het afspelen gapless door naar het volgende segment');
+  // Op 100% klikken blijft net voor de segmentgrens zodat MSE het huidige nummer houdt en daarna automatisch doorloopt.
+  const p = speler({ queue: band, currentIndex: 0, chain: [
+    { qIndex: 0, start: 0, end: 100 }, { qIndex: 1, start: 100, end: 200 },
+  ], currentTime: 10 });
+  p.seekToRatio(1);
+  assert.equal(p.audio.currentTime, 99.85, 'net binnen track 1 zodat hij direct door kan lopen naar track 2');
 });
 
 test('een gewone wachtrij merkt er niets van: de balk is het lopende nummer', () => {
@@ -331,6 +342,8 @@ test('een gewone wachtrij merkt er niets van: de balk is het lopende nummer', ()
 test('bandmodus zonder bekende duren en zonder volle keten: geen verzonnen totaal', () => {
   const p = speler({ queue: [{ duration: 100 }, {}, { duration: 100 }], chain: [{ qIndex: 0, start: 0, end: 100 }], currentTime: 10 });
   assert.deepEqual(p.displayTimes(), { cur: 10, dur: 100 },
+    'de seekbalk toont altijd de tijd van het lopende nummer');
+  assert.deepEqual(p.tapeTijden(), { cur: 10, dur: 100 },
     'een som met gaten is een verzonnen getal; dan telt hij wat er wel zeker is');
 });
 
@@ -397,7 +410,7 @@ test('mixtape-nummers zijn ook in Hub-, Fediverse-feed en zijbalk-wachtrij kiesb
   assert.doesNotMatch(fdJs, /if \(li && p && !p\.isTape\(\)\)/, 'zijbalk-wachtrij mag ook in bandmodus springen');
 });
 
-test('mobiele full-screen speler: knoppen in queue, geen blijvende wind-stand, en iOS blob-seek over de hele band', () => {
+test('mobiele full-screen speler: knoppen in queue, geen blijvende wind-stand, en iOS blob-seek per track', () => {
   const spelerSrc = fs.readFileSync('src/assets/js/audio-player.js', 'utf8');
   assert.match(spelerSrc, /btn\.className = 'audio-sheet-queue-btn'/,
     'mobiele queue-items horen echte knoppen te zijn voor betrouwbare touch-invoer');
@@ -410,10 +423,12 @@ test('mobiele full-screen speler: knoppen in queue, geen blijvende wind-stand, e
   assert.match(spelerSrc, /el\.style\.r = val \+ 'px'/,
     'WebKit/iOS Safari krijgt zowel r-attribuut als style.r voor betrouwbare repaint');
 
-  // iOS Safari (geen MSE) zonder bekende trackduren: op 75% van de balk klikken springt naar nummer 4 van 4.
+  // iOS Safari (geen MSE): seekbalk zoekt binnen het huidige nummer zonder trackwissel,
+  // terwijl de bandjes op de positie in de hele mixtape meeschuiven.
   const onbekend = [{}, {}, {}, {}];
-  const pIos = speler({ mse: false, queue: onbekend, currentIndex: 0, currentTime: 10, duration: 200, paused: false });
+  const pIos = speler({ mse: false, queue: onbekend, currentIndex: 1, currentTime: 10, duration: 200, paused: false });
   pIos.seekToRatio(0.75);
-  assert.deepEqual(pIos.geladen, { index: 3, spelen: true, pendingSeek: 0 },
-    'op iOS zonder MSE en zonder duren springt 75% op de balk naar track 4 van 4');
+  assert.equal(pIos.audio.currentTime, 150, 'op iOS zonder MSE springt 75% op de balk naar 150s binnen track 2');
+  assert.equal(pIos.geladen, null, 'seeken binnen track 2 mag geen andere track laden');
+  assert.equal(pIos.tapeRatio(), (200 + 150) / 800, 'de twee bandjes schuiven mee over de hele mixtape');
 });

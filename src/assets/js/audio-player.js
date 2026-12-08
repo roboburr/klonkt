@@ -622,7 +622,13 @@
       const seg = currentSegment();
       if (seg) return { cur: Math.max(0, (audio.currentTime || 0) - seg.start), dur: seg.end - seg.start };
     }
-    return { cur: audio.currentTime || 0, dur: audio.duration };
+    const rawDur = audio.duration;
+    const dur = (isFinite(rawDur) && rawDur > 0) ? rawDur : (Number(queue[currentIndex]?.duration) || 0);
+    const rawCur = audio.currentTime || 0;
+    const cur = rawCur > 0
+      ? rawCur
+      : ((pendingSeek > 0 && pendingSeek < Number.MAX_SAFE_INTEGER) ? (dur > 0 ? Math.min(pendingSeek, dur) : pendingSeek) : 0);
+    return { cur, dur };
   }
 
   // De lengte van de hele band, uit de bekende trackduren. Null zodra er van
@@ -646,15 +652,9 @@
     return som;
   }
 
-  function displayTimes() {
-    // EEN BANDJE HEEFT EEN TELLER, geen nummerpositie. Hij telt door over de
-    // kant heen.
-    //
-    // Uit de trackduren en niet uit de keten, en dat verschil is zichtbaar: de
-    // keten bevat alleen wat gebufferd is, dus het totaal groeide mee tijdens
-    // het luisteren (2:05 met een nummer geladen, 4:07 met drie). En sprong je
-    // naar nummer drie, dan begon de keten daar opnieuw op nul en stond de
-    // teller weer aan het begin van de band.
+  /** Totale bandpositie en -duur (over alle nummers van de mixtape heen),
+   *  gebruikt voor de twee rollende bandjes en het cassette-label. */
+  function tapeTijden() {
     if (tapeMode) {
       if (useMse() && chain.length && chain[0].qIndex === 0 && chain[chain.length - 1].qIndex === queue.length - 1) {
         return { cur: audio.currentTime || 0, dur: chain[chain.length - 1].end };
@@ -666,6 +666,21 @@
     return trackTijd();
   }
 
+  function totalTapeDuration() {
+    if (!tapeMode) return 0;
+    if (useMse() && chain.length && chain[0].qIndex === 0 && chain[chain.length - 1].qIndex === queue.length - 1) {
+      return chain[chain.length - 1].end || 0;
+    }
+    return bandDuur() || 0;
+  }
+
+  // De seekbalk en tijdweergave werken altijd per track (ook in bandmodus),
+  // terwijl de cassette automatisch doorspeelt naar het volgende nummer en de
+  // twee spoelen via tapeRatio() de positie in de hele mixtape tonen.
+  function displayTimes() {
+    return trackTijd();
+  }
+
   /**
    * Verhouding (0..1) over de hele mixtape voor de twee bandpakketten in de
    * cassette-graphic. Gebruikt de exacte totaaltijd wanneer alle duren of de
@@ -674,14 +689,14 @@
    * eigen lengte en onbekende met het gemiddelde (of gewicht 1), zodat de twee
    * rollende bandjes direct op de juiste plek in de mixtape staan.
    */
-  function tapeRatio(dt) {
+  function tapeRatio() {
     if (!queue.length) return 0;
     const fullChain = useMse() && chain.length
       && chain[0].qIndex === 0
       && chain[chain.length - 1].qIndex === queue.length - 1;
     const knownTotal = bandDuur();
     if (fullChain || knownTotal) {
-      const times = dt || displayTimes();
+      const times = tapeTijden();
       return times.dur > 0 ? Math.max(0, Math.min(1, times.cur / times.dur)) : 0;
     }
     const tt = trackTijd();
@@ -1102,10 +1117,11 @@
       sheetTape.classList.toggle('is-winding-back', showTape && !!(winder && winder.richting < 0));
       if (showTape) {
         const curT = queue[currentIndex] || {};
+        const tapeTotal = totalTapeDuration();
         if (sheetTapeTitle) sheetTapeTitle.textContent = clipText(albumName || curT.title || 'Mixtape', 54);
         if (sheetTapeArtist) sheetTapeArtist.textContent = clipText(curT.title || curT.artist || '', 60);
-        if (sheetTapeSide) sheetTapeSide.textContent = dt.dur > 0 ? `SIDE A · ${formatTime(dt.dur)}` : 'SIDE A';
-        const ratio = tapeRatio(dt);
+        if (sheetTapeSide) sheetTapeSide.textContent = tapeTotal > 0 ? `SIDE A · ${formatTime(tapeTotal)}` : 'SIDE A';
+        const ratio = tapeRatio();
         setPackRadius(sheetTapePackL, 33 - ratio * 14);
         setPackRadius(sheetTapePackR, 19 + ratio * 14);
       } else {
@@ -1115,18 +1131,32 @@
     }
   }
 
+  function syncSeekUi(dt) {
+    if (activeEmbed || !dt) return;
+    const cur = Math.max(0, Number(dt.cur) || 0);
+    const dur = (isFinite(dt.dur) && dt.dur > 0) ? dt.dur : 0;
+    const pct = dur > 0 ? Math.max(0, Math.min(100, (cur / dur) * 100)) : 0;
+    seekFill.style.width = pct + '%';
+    sheetSeekFill.style.width = pct + '%';
+    currentEl.textContent = formatTime(cur);
+    sheetCurrent.textContent = formatTime(cur);
+    totalEl.textContent = formatTime(dur);
+    sheetTotal.textContent = formatTime(dur);
+  }
+
   function livePlaying() {
     return activeEmbed ? !!isPlaying : (!!isPlaying && !audio.paused && !audio.ended);
   }
 
   function emitUpdate() {
-    const dt = displayTimes();
+    const dt = activeEmbed ? { cur: embedCur, dur: embedDur } : displayTimes();
     const em = currentEmbedMeta();
     const playingNow = livePlaying();
     if (!playingNow && root.classList.contains('is-playing')) {
       isPlaying = false;
       root.classList.remove('is-playing');
     }
+    syncSeekUi(dt);
     syncSheetVisuals(dt, em);
     window.dispatchEvent(new CustomEvent('pcms:player-update', {
       detail: {
@@ -1135,7 +1165,8 @@
         isPlaying: playingNow,
         albumName,
         tapeMode,
-        tapeRatio: tapeMode ? tapeRatio(dt) : 0,
+        tapeRatio: tapeMode ? tapeRatio() : 0,
+        tapeDur: totalTapeDuration(),
         windDir: winder ? winder.richting : 0,
         isEmbed: em.isEmbed,
         isVideo: em.isVideo,
@@ -1293,14 +1324,7 @@
         try { URL.revokeObjectURL(currentObjectUrl); } catch (e) {}
         currentObjectUrl = null;
       }
-      const dtInit = displayTimes();
-      const initPct = (tapeMode ? tapeRatio(dtInit) : 0) * 100;
-      seekFill.style.width = initPct + '%';
-      sheetSeekFill.style.width = initPct + '%';
-      currentEl.textContent = formatTime(dtInit.cur);
-      sheetCurrent.textContent = formatTime(dtInit.cur);
-      totalEl.textContent = dtInit.dur > 0 ? formatTime(dtInit.dur) : '0:00';
-      sheetTotal.textContent = dtInit.dur > 0 ? formatTime(dtInit.dur) : '0:00';
+      syncSeekUi(displayTimes());
     }
     destroyActiveEmbed();
     const em = trackEmbed(t);
@@ -1653,21 +1677,9 @@
     }
     const dt = displayTimes();
     if (!dt.dur || isNaN(dt.dur) || !isFinite(dt.dur)) {
-      if (tapeMode) {
-        const pct = tapeRatio(dt) * 100;
-        seekFill.style.width = pct + '%';
-        sheetSeekFill.style.width = pct + '%';
-        emitUpdate();
-      }
+      if (tapeMode) emitUpdate();
       return;
     }
-    const pct = (tapeMode ? tapeRatio(dt) : (dt.cur / dt.dur)) * 100;
-    seekFill.style.width = pct + '%';
-    sheetSeekFill.style.width = pct + '%';
-    currentEl.textContent  = formatTime(dt.cur);
-    totalEl.textContent    = formatTime(dt.dur);
-    sheetCurrent.textContent = formatTime(dt.cur);
-    sheetTotal.textContent   = formatTime(dt.dur);
     emitUpdate();
   });
 
@@ -1677,125 +1689,36 @@
     return m + ':' + (sec < 10 ? '0' : '') + sec;
   }
 
-  /**
-   * Waar op de BAND ligt deze verhouding? Geeft het nummer en de positie erin.
-   *
-   * Dit is de hele truc van hele-band-seek. De balk toont al de hele band (de
-   * teller rekent met de trackduren), maar aanklikken werkte binnen het lopende
-   * nummer -- en de keten houdt maar een nummer vooruit, dus een balk die de
-   * hele band belooft reikte in werkelijkheid tot nummer twee. Dat is erger dan
-   * geen balk, want het ziet eruit alsof het werkt.
-   *
-   * Omrekenen kan alleen met de echte duren, en die hebben we sinds de teller
-   * uit bandDuur()/bandOffset() komt. Dezelfde omrekening werkt op BEIDE
-   * motoren: de blob-motor heeft helemaal geen doorlopende tijdlijn, dus daar
-   * is dit niet alleen de beste maar de enige manier.
-   */
-  function bandPositie(ratio) {
-    const totaal = bandDuur();
-    if (!totaal) return null;
-    const doel = Math.max(0, Math.min(ratio, 1)) * totaal;
-    for (let i = 0; i < queue.length; i++) {
-      const start = bandOffset(i);
-      const eind = start + (Number(queue[i].duration) || 0);
-      if (doel < eind || i === queue.length - 1) {
-        return { index: i, binnen: Math.max(0, Math.min(doel - start, (Number(queue[i].duration) || 0) - 0.25)) };
-      }
-    }
-    return null;
-  }
-
+  // Seekbalk zoekt altijd binnen de lopende track (op desktop en mobiel, ook
+  // bij een cassette), terwijl de speler aan het eind van de track automatisch
+  // doorloopt naar het volgende nummer.
   function seekToRatio(rawRatio) {
     const ratio = Math.max(0, Math.min(1, Number(rawRatio) || 0));
     if (activeEmbed) {
       if (activeEmbed.seek && embedDur > 0) activeEmbed.seek(ratio * embedDur);
       return;
     }
-    if (tapeMode && useMse() && chain.length && chain[0].qIndex === 0 && chain[chain.length - 1].qIndex === queue.length - 1) {
-      const totalEnd = chain[chain.length - 1].end;
-      try { audio.currentTime = Math.max(0, Math.min(ratio * totalEnd, Math.max(0, totalEnd - 0.15))); } catch (er) {}
-      maybeCrossBoundary();
-      updatePositionState();
-      emitUpdate();
-      return;
-    }
-    const plek = tapeMode ? bandPositie(ratio) : null;
-    if (plek) {
-      const inChain = useMse() && chain.length ? chain.find((s) => s.qIndex === plek.index) : null;
-      if (inChain) {
-        try { audio.currentTime = inChain.start + plek.binnen; } catch (er) {}
-        maybeCrossBoundary();
-        updatePositionState();
-        emitUpdate();
-        return;
-      }
-      if (plek.index === currentIndex) {
-        try { audio.currentTime = plek.binnen; } catch (er) {}
-        updatePositionState();
-        emitUpdate();
-        return;
-      }
-      pendingSeek = plek.binnen;
-      loadTrack(plek.index, !audio.paused);
-      return;
-    }
-    if (tapeMode && queue.length > 1) {
-      const tt = trackTijd();
-      const curTrackDur = (Number(queue[currentIndex]?.duration) > 0)
-        ? Number(queue[currentIndex].duration)
-        : (isFinite(tt.dur) && tt.dur > 0 ? tt.dur : 0);
-      let knownSum = 0;
-      let knownCount = 0;
-      for (let i = 0; i < queue.length; i++) {
-        const d = (i === currentIndex && curTrackDur > 0) ? curTrackDur : (Number(queue[i]?.duration) || 0);
-        if (d > 0) { knownSum += d; knownCount++; }
-      }
-      const fallbackW = knownCount > 0 ? (knownSum / knownCount) : 1;
-      const weights = queue.map((q, i) => (i === currentIndex && curTrackDur > 0)
-        ? curTrackDur
-        : ((Number(q?.duration) > 0) ? Number(q.duration) : fallbackW));
-      const totalW = weights.reduce((a, b) => a + b, 0);
-      if (totalW > 0) {
-        const doel = ratio * totalW;
-        let acc = 0;
-        for (let i = 0; i < queue.length; i++) {
-          const w = weights[i];
-          if (doel < acc + w || i === queue.length - 1) {
-            const frac = w > 0 ? Math.max(0, Math.min(1, (doel - acc) / w)) : 0;
-            const inChain = useMse() && chain.length ? chain.find((s) => s.qIndex === i) : null;
-            if (inChain) {
-              try { audio.currentTime = inChain.start + frac * Math.max(0, (inChain.end - inChain.start) - 0.15); } catch (er) {}
-              maybeCrossBoundary();
-              updatePositionState();
-              emitUpdate();
-              return;
-            }
-            if (i === currentIndex && curTrackDur > 0) {
-              try { audio.currentTime = Math.min(frac * curTrackDur, Math.max(0, curTrackDur - 0.25)); } catch (er) {}
-              updatePositionState();
-              emitUpdate();
-              return;
-            }
-            const knownD = Number(queue[i]?.duration) || 0;
-            pendingSeek = knownD > 0 ? Math.min(frac * knownD, Math.max(0, knownD - 0.25)) : 0;
-            loadTrack(i, !audio.paused);
-            return;
-          }
-          acc += w;
-        }
-      }
-    }
     if (useMse() && chain.length) {
       const seg = currentSegment();
       if (seg) {
-        try { audio.currentTime = seg.start + ratio * (seg.end - seg.start); } catch (er) {}
+        const segDur = Math.max(0, seg.end - seg.start);
+        const within = Math.min(ratio * segDur, Math.max(0, segDur - 0.15));
+        try { audio.currentTime = seg.start + within; } catch (er) {}
         updatePositionState();
         emitUpdate();
       }
       return;
     }
-    if (!audio.duration) return;
-    audio.currentTime = ratio * audio.duration;
+    const dur = (isFinite(audio.duration) && audio.duration > 0)
+      ? audio.duration
+      : (Number(queue[currentIndex]?.duration) || 0);
+    if (!dur) return;
+    const targetTime = Math.min(ratio * dur, Math.max(0, dur - 0.15));
+    if (isFinite(audio.duration) && audio.duration > 0) {
+      try { audio.currentTime = targetTime; } catch (er) {}
+    } else {
+      pendingSeek = targetTime;
+    }
     updatePositionState();
     emitUpdate();
   }
@@ -2302,7 +2225,7 @@
       // AAN DE KOP EN DE STAART STOPPEN. De positie wordt afgeklemd, dus daar
       // gebeurt niets meer -- maar zonder deze controle blijft de knop malen en
       // draaien de spoelen door alsof er nog band is.
-      const nu = displayTimes().cur;
+      const nu = tapeTijden().cur;
       if (vorige !== null && Math.abs(nu - vorige) < 0.05) {
         if (++stil >= 2) { stopWind(); return; }
       } else stil = 0;
@@ -2311,9 +2234,6 @@
     winder = { timer, richting: r };
     emitUpdate();
   }
-
-  /** Waar staat de teller, over het hele bandje. */
-  function tapeTijden() { return displayTimes(); }
 
   function jumpTo(idx) {
     const i = Number(idx);
@@ -2328,16 +2248,6 @@
         if (t) {
           updateTrackChrome(t, { fromBoundary: true });
           reportHubPlay(t);
-        }
-        const dt = displayTimes();
-        const pct = tapeRatio(dt) * 100;
-        seekFill.style.width = pct + '%';
-        sheetSeekFill.style.width = pct + '%';
-        currentEl.textContent = formatTime(dt.cur);
-        sheetCurrent.textContent = formatTime(dt.cur);
-        if (dt.dur > 0) {
-          totalEl.textContent = formatTime(dt.dur);
-          sheetTotal.textContent = formatTime(dt.dur);
         }
         if (audio.paused) play();
         updatePositionState();
@@ -2359,7 +2269,8 @@
       isPlaying: livePlaying(),
       albumName,
       tapeMode,
-      tapeRatio: tapeMode ? tapeRatio(dt) : 0,
+      tapeRatio: tapeMode ? tapeRatio() : 0,
+      tapeDur: totalTapeDuration(),
       windDir: winder ? winder.richting : 0,
       isEmbed: em.isEmbed,
       isVideo: em.isVideo,
@@ -2416,16 +2327,6 @@
     if (pendingSeek > 0 && isFinite(audio.duration) && audio.duration > 0) {
       try { audio.currentTime = Math.min(pendingSeek, audio.duration - 0.25); } catch (e) {}
       pendingSeek = 0;
-    }
-    const dt = displayTimes();
-    const pct = (tapeMode ? tapeRatio(dt) : (dt.dur > 0 ? dt.cur / dt.dur : 0)) * 100;
-    seekFill.style.width = pct + '%';
-    sheetSeekFill.style.width = pct + '%';
-    currentEl.textContent = formatTime(dt.cur);
-    sheetCurrent.textContent = formatTime(dt.cur);
-    if (dt.dur > 0 && isFinite(dt.dur)) {
-      totalEl.textContent = formatTime(dt.dur);
-      sheetTotal.textContent = formatTime(dt.dur);
     }
     emitUpdate();
   });

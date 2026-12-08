@@ -104,29 +104,32 @@ function tekenBand(tape) {
     nu.textContent = i >= 0 ? `${i + 1}. ${titel}` : '';
   }
 
-  // Live bandteller, voortgangsbalk en fysieke bandpakket-spoelen.
+  // Live trackteller, per-track voortgangsbalk en fysieke bandpakket-spoelen
+  // (de spoelen volgen de positie over de hele mixtape).
   const counterEl = tape.querySelector('[data-tape-counter]');
   const fillEl = tape.querySelector('[data-tape-fill]');
   const packL = tape.querySelector('.tape-pack--left');
   const packR = tape.querySelector('.tape-pack--right');
   const totalAttr = Number(tape.dataset.tapeTotal) || 0;
-  let ratio = 0;
+  let barRatio = 0;
+  let reelRatio = 0;
   if (i >= 0 && p && p.getState) {
     const st = p.getState();
     const cur = Number(st?.cur) || 0;
-    const dur = Number(st?.dur) || totalAttr;
-    ratio = typeof st?.tapeRatio === 'number'
+    const dur = Number(st?.dur) || 0;
+    barRatio = dur > 0 ? Math.max(0, Math.min(1, cur / dur)) : 0;
+    reelRatio = typeof st?.tapeRatio === 'number'
       ? Math.max(0, Math.min(1, st.tapeRatio))
-      : (dur > 0 ? Math.max(0, Math.min(1, cur / dur)) : 0);
+      : barRatio;
     if (counterEl) counterEl.textContent = dur > 0 ? `${fmtTime(cur)} / ${fmtTime(dur)}` : fmtTime(cur);
   } else if (counterEl) {
     counterEl.textContent = totalAttr > 0 ? `0:00 / ${fmtTime(totalAttr)}` : '0:00';
   }
-  if (fillEl) fillEl.style.width = `${(ratio * 100).toFixed(1)}%`;
+  if (fillEl) fillEl.style.width = `${(barRatio * 100).toFixed(1)}%`;
   if (packL && packR) {
     // Links loopt leeg (33 -> 19), rechts loopt vol (19 -> 33).
-    const rL = (33 - ratio * 14).toFixed(1);
-    const rR = (19 + ratio * 14).toFixed(1);
+    const rL = (33 - reelRatio * 14).toFixed(1);
+    const rR = (19 + reelRatio * 14).toFixed(1);
     packL.setAttribute('r', rL);
     packL.style.r = rL + 'px';
     packR.setAttribute('r', rR);
@@ -224,6 +227,18 @@ function opKlik(e) {
     }
     tape.classList.remove('is-playing', 'is-winding', 'is-winding-back');
     tekenAlles();
+    return;
+  }
+
+  const meter = e.target.closest('.tape-meter');
+  if (meter && p && huidigeIndex(tape) >= 0 && p.seekToRatio) {
+    const rect = meter.getBoundingClientRect();
+    if (rect.width > 0) {
+      e.preventDefault();
+      e.stopPropagation();
+      p.seekToRatio((e.clientX - rect.left) / rect.width);
+      tekenBand(tape);
+    }
     return;
   }
 

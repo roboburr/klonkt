@@ -571,7 +571,7 @@ if (isPap) {
     res.set('Content-Type', 'application/javascript');
     res.set('Cache-Control', 'no-cache');
   res.send(`
-const CACHE_VERSION = 'pcms-v20-' + new Date().toISOString().split('T')[0];
+const CACHE_VERSION = 'pcms-v21-' + new Date().toISOString().split('T')[0];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE_VERSION).then(c => c.addAll(['/'])));
   self.skipWaiting();
