@@ -607,17 +607,17 @@ body.audio-sheet-locked { overflow: hidden; }
   width: 68px;
   height: 44px;
   border-radius: 8px;
-  border: 1px solid color-mix(in srgb, var(--ink, #111) 22%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent, #c2410c) 70%, #000);
   background: linear-gradient(180deg,
-    color-mix(in srgb, #fff 42%, var(--paper, #fff)) 0%,
-    color-mix(in srgb, var(--ink, #111) 7%, var(--paper-2, #e8e8e8)) 100%);
-  color: var(--ink, #111);
+    color-mix(in srgb, #fff 18%, var(--accent, #c2410c)) 0%,
+    color-mix(in srgb, #000 12%, var(--accent, #c2410c)) 100%);
+  color: #fff;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, .65),
-    inset 0 -1px 0 color-mix(in srgb, var(--ink, #111) 12%, transparent),
-    0 5px 0 color-mix(in srgb, var(--ink, #111) 32%, var(--paper, #fff)),
-    0 7px 12px color-mix(in srgb, var(--ink, #111) 18%, transparent);
-  transition: transform .07s ease, box-shadow .07s ease, color .12s ease, border-color .12s ease;
+    inset 0 1px 0 rgba(255, 255, 255, .42),
+    inset 0 -1px 0 rgba(0, 0, 0, .2),
+    0 5px 0 color-mix(in srgb, #000 38%, var(--accent, #c2410c)),
+    0 7px 14px color-mix(in srgb, var(--accent, #c2410c) 32%, transparent);
+  transition: transform .07s ease, box-shadow .07s ease, filter .12s ease;
 }
 .audio-sheet.is-tape-mode .audio-sheet-btn::after,
 .audio-sheet.is-tape-mode .audio-sheet-play::after {
@@ -628,7 +628,7 @@ body.audio-sheet-locked { overflow: hidden; }
   bottom: 5px;
   height: 2px;
   border-radius: 99px;
-  background: color-mix(in srgb, currentColor 22%, transparent);
+  background: rgba(255, 255, 255, .38);
   pointer-events: none;
 }
 .audio-sheet.is-tape-mode .audio-sheet-btn svg,
@@ -640,25 +640,21 @@ body.audio-sheet-locked { overflow: hidden; }
 .audio-player.is-playing .audio-sheet.is-tape-mode .audio-sheet-play,
 .audio-player.is-playing ~ .audio-sheet.is-tape-mode .audio-sheet-play,
 .audio-sheet.is-tape-mode.is-playing .audio-sheet-play {
-  border-color: color-mix(in srgb, var(--accent, #c2410c) 60%, var(--ink, #111));
-  color: var(--accent, #c2410c);
   transform: translateY(3px);
   box-shadow:
-    inset 0 2px 4px color-mix(in srgb, var(--accent, #c2410c) 20%, transparent),
-    0 2px 0 color-mix(in srgb, var(--ink, #111) 32%, var(--paper, #fff)),
-    0 3px 6px color-mix(in srgb, var(--ink, #111) 16%, transparent);
+    inset 0 2px 5px rgba(0, 0, 0, .3),
+    0 2px 0 color-mix(in srgb, #000 38%, var(--accent, #c2410c)),
+    0 3px 6px color-mix(in srgb, var(--accent, #c2410c) 26%, transparent);
 }
 .audio-sheet.is-tape-mode .audio-sheet-btn:active,
 .audio-sheet.is-tape-mode .audio-sheet-play:active,
 .audio-sheet.is-tape-mode.is-winding.is-winding-back #audio-sheet-prev,
 .audio-sheet.is-tape-mode.is-winding:not(.is-winding-back) #audio-sheet-next {
-  border-color: var(--accent, #c2410c);
-  color: var(--accent, #c2410c);
   transform: translateY(4px);
   box-shadow:
-    inset 0 2px 4px color-mix(in srgb, var(--ink, #111) 24%, transparent),
-    0 1px 0 color-mix(in srgb, var(--ink, #111) 32%, var(--paper, #fff)),
-    0 2px 4px color-mix(in srgb, var(--ink, #111) 14%, transparent);
+    inset 0 2px 5px rgba(0, 0, 0, .32),
+    0 1px 0 color-mix(in srgb, #000 38%, var(--accent, #c2410c)),
+    0 2px 5px color-mix(in srgb, var(--accent, #c2410c) 24%, transparent);
 }
 .audio-sheet-play svg { width: 24px; height: 24px; }
 .audio-sheet-play .icon-pause { display: none; }

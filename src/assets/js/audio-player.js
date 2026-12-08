@@ -985,15 +985,16 @@
       sheetCover.hidden = showTape;
       sheetCover.classList.toggle('is-video', isVisual);
     }
+    const playingNow = livePlaying();
     if (sheet) {
       sheet.classList.toggle('is-tape-mode', showTape);
-      sheet.classList.toggle('is-playing', showTape && !!isPlaying);
+      sheet.classList.toggle('is-playing', showTape && playingNow);
       sheet.classList.toggle('is-winding', showTape && !!winder);
       sheet.classList.toggle('is-winding-back', showTape && !!(winder && winder.richting < 0));
     }
     if (sheetTape) {
       sheetTape.hidden = !showTape;
-      sheetTape.classList.toggle('is-playing', showTape && !!isPlaying);
+      sheetTape.classList.toggle('is-playing', showTape && playingNow);
       sheetTape.classList.toggle('is-winding', showTape && !!winder);
       sheetTape.classList.toggle('is-winding-back', showTape && !!(winder && winder.richting < 0));
       if (showTape) {
@@ -1008,15 +1009,24 @@
     }
   }
 
+  function livePlaying() {
+    return activeEmbed ? !!isPlaying : (!!isPlaying && !audio.paused && !audio.ended);
+  }
+
   function emitUpdate() {
     const dt = displayTimes();
     const em = currentEmbedMeta();
+    const playingNow = livePlaying();
+    if (!playingNow && root.classList.contains('is-playing')) {
+      isPlaying = false;
+      root.classList.remove('is-playing');
+    }
     syncSheetVisuals(dt, em);
     window.dispatchEvent(new CustomEvent('pcms:player-update', {
       detail: {
         queue: queue.slice(),
         currentIndex,
-        isPlaying,
+        isPlaying: playingNow,
         albumName,
         tapeMode,
         isEmbed: em.isEmbed,
@@ -1266,15 +1276,22 @@
         // Show a visual hint for the user to tap play.
         if (err && err.name === 'NotAllowedError') {
           root.classList.add('audio-needs-tap');
-          isPlaying = false;
-          root.classList.remove('is-playing');
         }
+        isPlaying = false;
+        root.classList.remove('is-playing');
+        emitUpdate();
       });
     }
   }
   function pause()      {
     if (activeEmbed) { activeEmbed.pause(); return; }
     audio.pause();
+    if (isPlaying || root.classList.contains('is-playing')) {
+      isPlaying = false;
+      root.classList.remove('is-playing');
+      if ('mediaSession' in navigator) { try { navigator.mediaSession.playbackState = 'paused'; } catch (e) {} }
+      emitUpdate();
+    }
   }
   function togglePlay() {
     const t = queue[currentIndex];
@@ -2105,7 +2122,7 @@
     return {
       queue: queue.slice(),
       currentIndex,
-      isPlaying,
+      isPlaying: livePlaying(),
       albumName,
       tapeMode,
       isEmbed: em.isEmbed,
@@ -2124,7 +2141,7 @@
     },
     isTape: () => tapeMode,
     isWinding: () => !!winder,
-    isPlaying: () => isPlaying,
+    isPlaying: () => livePlaying(),
     currentTrack: () => queue[currentIndex] || null,
   };
 

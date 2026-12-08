@@ -5294,24 +5294,24 @@ body:not(.has-audio-player) #pcms-audio-player.is-hidden {
     position: relative;
     display: grid;
     place-items: center;
-    width: 64px;
+    width: 66px;
     height: 40px;
     border-radius: 7px;
-    border: 1px solid color-mix(in srgb, var(--ink) 22%, transparent);
+    border: 1px solid color-mix(in srgb, var(--accent) 70%, #000);
     background: linear-gradient(180deg,
-      color-mix(in srgb, #fff 42%, var(--paper, #fff)) 0%,
-      color-mix(in srgb, var(--ink) 7%, var(--paper-2, #e8e8e8)) 100%);
-    color: var(--ink);
+      color-mix(in srgb, #fff 18%, var(--accent)) 0%,
+      color-mix(in srgb, #000 12%, var(--accent)) 100%);
+    color: #fff;
     cursor: pointer;
     padding: 0;
     touch-action: manipulation;
     user-select: none;
     box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, .65),
-      inset 0 -1px 0 color-mix(in srgb, var(--ink) 12%, transparent),
-      0 5px 0 color-mix(in srgb, var(--ink) 32%, var(--paper, #fff)),
-      0 7px 12px color-mix(in srgb, var(--ink) 20%, transparent);
-    transition: transform .07s ease, box-shadow .07s ease, color .12s ease, border-color .12s ease, filter .12s ease;
+      inset 0 1px 0 rgba(255, 255, 255, .42),
+      inset 0 -1px 0 rgba(0, 0, 0, .2),
+      0 5px 0 color-mix(in srgb, #000 38%, var(--accent)),
+      0 7px 14px color-mix(in srgb, var(--accent) 32%, transparent);
+    transition: transform .07s ease, box-shadow .07s ease, filter .12s ease;
 }
 .tape-btn::after {
     content: '';
@@ -5321,42 +5321,39 @@ body:not(.has-audio-player) #pcms-audio-player.is-hidden {
     bottom: 5px;
     height: 2px;
     border-radius: 99px;
-    background: color-mix(in srgb, currentColor 22%, transparent);
+    background: rgba(255, 255, 255, .38);
     pointer-events: none;
 }
-.tape-btn svg { width: 19px; height: 19px; transform: translateY(-2px); }
+.tape-btn svg { width: 20px; height: 20px; transform: translateY(-2px); }
 .tape-btn:hover {
-    border-color: color-mix(in srgb, var(--accent) 55%, var(--ink));
-    color: var(--accent);
+    color: #fff;
+    filter: brightness(1.06);
 }
 .tape-btn:active {
     transform: translateY(4px);
     box-shadow:
-      inset 0 2px 4px color-mix(in srgb, var(--ink) 24%, transparent),
-      0 1px 0 color-mix(in srgb, var(--ink) 32%, var(--paper, #fff)),
-      0 2px 4px color-mix(in srgb, var(--ink) 14%, transparent);
+      inset 0 2px 5px rgba(0, 0, 0, .32),
+      0 1px 0 color-mix(in srgb, #000 38%, var(--accent)),
+      0 2px 5px color-mix(in srgb, var(--accent) 24%, transparent);
 }
 .tape-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .tape-btn--play.is-pauze {
-    border-color: color-mix(in srgb, var(--accent) 60%, var(--ink));
-    color: var(--accent);
     transform: translateY(3px);
     box-shadow:
-      inset 0 2px 4px color-mix(in srgb, var(--accent) 20%, transparent),
-      0 2px 0 color-mix(in srgb, var(--ink) 32%, var(--paper, #fff)),
-      0 3px 6px color-mix(in srgb, var(--ink) 16%, transparent);
+      inset 0 2px 5px rgba(0, 0, 0, .3),
+      0 2px 0 color-mix(in srgb, #000 38%, var(--accent)),
+      0 3px 6px color-mix(in srgb, var(--accent) 26%, transparent);
 }
 .tape-btn--play .icon-pause { display: none; }
 .tape-btn--play.is-pauze .icon-play { display: none; }
 .tape-btn--play.is-pauze .icon-pause { display: block; }
 .post-tape.is-winding:not(.is-winding-back) .tape-btn--fwd,
 .post-tape.is-winding.is-winding-back .tape-btn--back {
-    border-color: var(--accent);
-    color: var(--accent);
     transform: translateY(4px);
     box-shadow:
-      inset 0 2px 4px color-mix(in srgb, var(--accent) 28%, transparent),
-      0 1px 0 color-mix(in srgb, var(--ink) 32%, var(--paper, #fff));
+      inset 0 2px 5px rgba(0, 0, 0, .32),
+      0 1px 0 color-mix(in srgb, #000 38%, var(--accent)),
+      0 2px 5px color-mix(in srgb, var(--accent) 24%, transparent);
 }
 
 /* LCD-stijl bandteller + niet-klikbare positie-indicator. */
