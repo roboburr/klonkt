@@ -1536,6 +1536,8 @@ function hubQueueJson(item, { allowed, moreBase, hubBefore, actor, postUrl }) {
         cover: item.image || '',
         type: track.type || '',
         isVideo: !!track.isVideo,
+        // De lengte gaat mee: daar telt de speler een bandje mee op (shaer-dype).
+        ...(track.duration > 0 ? { duration: track.duration } : {}),
         url: moreBase + '/hub/audio?post=' + encodeURIComponent(item.id) + '&track=' + track.index
           + (hubBefore ? '&before=' + encodeURIComponent(hubBefore) : '')
           + (actor ? '&actor=' + encodeURIComponent(actor) : ''),
