@@ -19,6 +19,7 @@
 // van een URL in de code, niet om gedrag dat je kunt aanroepen.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -61,4 +62,22 @@ test('de importmap en de bootstrap delen een nummer', () => {
   assert.ok(uitEjs, 'MOD_V hoort als EJS-variabele bovenaan de shell te staan');
   assert.match(SHELL, /var MOD_V = <%= MOD_V %>;/, 'de bootstrap hoort dat nummer te gebruiken, niet een eigen kopie');
   assert.match(SHELL, /\?v=<%= MOD_V %>/, 'en de importmap ook');
+});
+
+test('alle client-JS-bestanden zijn geldige JavaScript-syntax', () => {
+  // Eén verdwaalde accolade in een module breekt heel de pagina zonder dat
+  // domeintests die module ooit parsen.
+  const dirs = [
+    path.join(WORTEL, 'src', 'assets', 'js'),
+    MOD_DIR,
+    path.join(WORTEL, 'src', 'assets', 'js', 'shared'),
+  ];
+  for (const dir of dirs) {
+    if (!fs.existsSync(dir)) continue;
+    for (const entry of fs.readdirSync(dir)) {
+      if (!entry.endsWith('.js')) continue;
+      const file = path.join(dir, entry);
+      execFileSync(process.execPath, ['--check', file], { stdio: 'pipe' });
+    }
+  }
 });

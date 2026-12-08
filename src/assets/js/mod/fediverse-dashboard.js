@@ -398,10 +398,6 @@ function wireSections(layout) {
   sync();
 }
 
-  const syncBtn = () => {};
-  void syncBtn;
-}
-
 function wireHubStatusLightbox(layout) {
   const dialog = document.getElementById('hub-status-dialog');
   if (!dialog) return;
