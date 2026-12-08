@@ -7,6 +7,8 @@
     verified: t('tl.hub_verified_artist'),
     tracksOne: t('tl.hub_tracks_one'),
     tracksMany: t('tl.hub_tracks_many'),
+    leaving: t('tl.hub_leaving'),
+    leaveBtn: t('tl.hub_leave_btn'),
     states: {
       idle: { title: t('tl.hub_state_idle_title'), desc: t('tl.hub_state_idle_desc') },
       checking: { title: t('tl.hub_state_checking_title'), desc: t('tl.hub_state_checking_desc') },
@@ -22,6 +24,7 @@
         aria-labelledby="hub-status-title"
         data-hub-status-url="<%= moreBase %>/hub/status"
         data-hub-join-url="<%= moreBase %>/hub/join"
+        data-hub-leave-url="<%= moreBase %>/hub/leave"
         data-hub-base-url="<%= hubUrl %>"
         data-hub-strings="<%= JSON.stringify(_hubStrings) %>"
         data-hub-state="<%= _initState %>">
@@ -79,6 +82,23 @@
       </div>
       <span class="hub-media-badge" data-hub-channel-tracks></span>
     </div>
+
+    <section class="hub-status-settings" data-hub-settings<% if (_initState === 'idle') { %> hidden<% } %> aria-labelledby="hub-settings-heading">
+      <div class="hub-settings-copy">
+        <h4 id="hub-settings-heading"><%= t('tl.hub_settings_title') %></h4>
+        <p><%= t('tl.hub_settings_desc') %></p>
+      </div>
+      <div class="hub-settings-optout">
+        <button type="button" class="btn hub-status-leave-btn" data-hub-leave-open><%= t('tl.hub_leave_btn') %></button>
+        <div class="hub-leave-confirm" data-hub-leave-confirm hidden>
+          <span><%= t('tl.hub_leave_confirm_msg') %></span>
+          <div class="hub-leave-confirm-btns">
+            <button type="button" class="btn" data-hub-leave-cancel><%= t('tl.hub_leave_cancel_btn') %></button>
+            <button type="button" class="btn hub-status-leave-confirm-btn" data-hub-leave-do><%= t('tl.hub_leave_confirm_btn') %></button>
+          </div>
+        </div>
+      </div>
+    </section>
 
     <div class="hub-status-actions">
       <button type="button" class="btn conn-hub-flashy" data-hub-join-btn<% if (_initState !== 'idle') { %> hidden<% } %>>

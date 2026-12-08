@@ -407,6 +407,7 @@ function wireHubStatusLightbox(layout) {
   if (!dialog) return;
   const statusUrl = dialog.dataset.hubStatusUrl || '/hub/status';
   const joinUrl = dialog.dataset.hubJoinUrl || '/hub/join';
+  const leaveUrl = dialog.dataset.hubLeaveUrl || '/hub/leave';
   const hubBaseUrl = dialog.dataset.hubBaseUrl || '/hub';
   let strings = {};
   try { strings = JSON.parse(dialog.dataset.hubStrings || '{}'); } catch {}
@@ -423,6 +424,10 @@ function wireHubStatusLightbox(layout) {
   const refreshBtn = dialog.querySelector('[data-hub-refresh-btn]');
   const viewChannelBtn = dialog.querySelector('[data-hub-view-channel]');
   const extLink = dialog.querySelector('[data-hub-ext-link]');
+  const settingsWrap = dialog.querySelector('[data-hub-settings]');
+  const leaveOpenBtn = dialog.querySelector('[data-hub-leave-open]');
+  const leaveConfirmBox = dialog.querySelector('[data-hub-leave-confirm]');
+  const leaveDoBtn = dialog.querySelector('[data-hub-leave-do]');
 
   let pollTimer = null;
   let currentChannelActor = '';
@@ -441,12 +446,19 @@ function wireHubStatusLightbox(layout) {
   function syncSidebarButton(snap) {
     const btn = layout.querySelector('[data-hub-status-open]');
     if (!btn || !snap) return;
-    btn.classList.toggle('is-live', snap.state === 'live' || snap.state === 'syncing');
-    btn.classList.toggle('is-checking', snap.state === 'checking' || snap.state === 'pending_guardian');
+    const isLive = snap.state === 'live' || snap.state === 'syncing';
+    const isChecking = snap.state === 'checking' || snap.state === 'pending_guardian';
+    btn.classList.toggle('is-live', isLive);
+    btn.classList.toggle('is-checking', isChecking);
+    const ico = btn.querySelector('.conn-hub-flashy-icon');
+    if (ico) {
+      ico.innerHTML = isLive
+        ? '<span class="conn-hub-live-dot"></span>'
+        : '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l2.1 5.9L20 10l-5.9 2.1L12 18l-2.1-5.9L4 10l5.9-2.1z"/></svg>';
+    }
     const lbl = btn.querySelector('.conn-hub-flashy-label');
     if (lbl) {
-      if (snap.state === 'live' || snap.state === 'syncing') lbl.textContent = strings.onBtn || lbl.textContent;
-      else lbl.textContent = strings.addBtn || lbl.textContent;
+      lbl.textContent = isLive ? (strings.onBtn || lbl.textContent) : (strings.addBtn || lbl.textContent);
     }
   }
 
@@ -506,6 +518,13 @@ function wireHubStatusLightbox(layout) {
       extLink.hidden = state === 'idle';
       extLink.href = (snap.onHub || snap.channel) ? (snap.channelFormUrl || snap.addFormUrl || '#') : (snap.addFormUrl || '#');
     }
+    if (settingsWrap) settingsWrap.hidden = state === 'idle';
+    if (leaveOpenBtn) leaveOpenBtn.hidden = false;
+    if (leaveConfirmBox) leaveConfirmBox.hidden = true;
+    if (leaveDoBtn) {
+      leaveDoBtn.disabled = false;
+      if (leaveDoBtn.dataset.origLabel) leaveDoBtn.textContent = leaveDoBtn.dataset.origLabel;
+    }
 
     syncSidebarButton(snap);
     stopPolling();
@@ -554,6 +573,38 @@ function wireHubStatusLightbox(layout) {
           target: '#reader-feed',
           swap: 'outerHTML scroll:#hub-feed:top show:#hub-feed:top',
         });
+      }
+      return;
+    }
+    if (event.target.closest('[data-hub-leave-open]')) {
+      if (leaveOpenBtn) leaveOpenBtn.hidden = true;
+      if (leaveConfirmBox) leaveConfirmBox.hidden = false;
+      return;
+    }
+    if (event.target.closest('[data-hub-leave-cancel]')) {
+      if (leaveConfirmBox) leaveConfirmBox.hidden = true;
+      if (leaveOpenBtn) leaveOpenBtn.hidden = false;
+      return;
+    }
+    const lb = event.target.closest('[data-hub-leave-do]');
+    if (lb) {
+      if (!lb.dataset.origLabel) lb.dataset.origLabel = lb.textContent;
+      lb.disabled = true;
+      lb.textContent = strings.leaving || lb.textContent;
+      try {
+        const r = await fetch(leaveUrl, {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { Accept: 'application/json' },
+        });
+        if (r.ok) {
+          const data = await r.json();
+          applyStatus(data.status || { state: 'idle' }, '');
+        } else {
+          fetchStatus(false);
+        }
+      } catch {
+        fetchStatus(false);
       }
       return;
     }

@@ -336,7 +336,22 @@ test('de losse Hub-pagina toont Klonkts-kanalen, Hub-nieuws, recente plays en é
   db.prepare("INSERT INTO ap_followers (slug, actor_uri) VALUES ('owner', ?)").run(hubActor);
   const connected = await (await get(hub)).text();
   assert.doesNotMatch(connected, /id="connect-hub-consent"/);
-  db.prepare("DELETE FROM ap_followers WHERE slug='owner' AND actor_uri=?").run(hubActor);
+  const liveBtn = connected.match(/<button[^>]*conn-hub-flashy is-live[\s\S]*?<\/button>/)?.[0];
+  assert.ok(liveBtn);
+  assert.match(liveBtn, /<span class="conn-hub-live-dot"><\/span>[\s\S]*Je staat op Klonkt Hub/);
+  assert.doesNotMatch(liveBtn, /✓|<polyline/);
+  assert.match(connected, /data-hub-leave-url="\/hub\/leave"/);
+  const leaveRes = await fetch(base + '/hub/leave', {
+    method: 'POST',
+    headers: { 'Test-Account': 'owner' },
+  });
+  assert.equal(leaveRes.status, 200);
+  const left = await leaveRes.json();
+  assert.equal(left.ok, true);
+  assert.equal(left.status.state, 'idle');
+  assert.equal(left.status.onHub, false);
+  assert.equal(db.prepare("SELECT COUNT(*) c FROM ap_followers WHERE slug='owner' AND actor_uri=?").get(hubActor).c, 0);
+  assert.equal(db.prepare("SELECT hub_invite_until FROM sites WHERE slug='owner'").get().hub_invite_until, null);
 
   // Boost op een niet-gevolgde Hub-post zet hem via HubCatalog-fallback meteen in Cirkel.
   const hubBoostRes = await fetch(base + '/news/boost', {

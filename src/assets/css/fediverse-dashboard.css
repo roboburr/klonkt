@@ -383,6 +383,11 @@ html:has(.fd-message-reply[open]) { overflow: hidden; }
 }
 .conn-hub-flashy.is-live::after { animation: none; }
 .conn-hub-flashy-icon { display: inline-flex; align-items: center; justify-content: center; flex: none; }
+.conn-hub-live-dot {
+  width: 8px; height: 8px; border-radius: 50%;
+  background: #dcfce7;
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, .28);
+}
 @keyframes hubFlashySheen {
   0%, 60% { transform: translateX(-120%); }
   85%, 100% { transform: translateX(120%); }
@@ -555,6 +560,32 @@ html:has(.fd-message-reply[open]) { overflow: hidden; }
 .hub-status-actions [data-hub-refresh-btn] svg { display: inline-block; vertical-align: -2px; }
 .hub-status-actions [data-hub-refresh-btn].is-spinning svg { animation: hubSpin .8s linear infinite; }
 .hub-status-done { margin-inline-start: auto; }
+.hub-status-settings {
+  display: grid; gap: .65rem;
+  padding: .85rem .95rem; border-radius: .8rem;
+  border: 1px solid var(--rule);
+  background: color-mix(in srgb, var(--paper-2) 65%, var(--paper));
+}
+.hub-settings-copy h4 { margin: 0 0 .2rem; font-size: .88rem; }
+.hub-settings-copy p { margin: 0; font-size: .82rem; line-height: 1.42; color: var(--ink-soft); }
+.hub-settings-optout { display: flex; flex-direction: column; gap: .5rem; align-items: flex-start; }
+.hub-status-leave-btn {
+  color: #dc2626;
+  border-color: color-mix(in srgb, #dc2626 35%, var(--rule));
+  background: transparent;
+}
+.hub-status-leave-btn:hover { background: color-mix(in srgb, #dc2626 10%, var(--paper)); border-color: #dc2626; }
+.hub-leave-confirm {
+  width: 100%;
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem;
+  padding: .55rem .7rem; border-radius: .6rem;
+  background: color-mix(in srgb, #dc2626 8%, var(--paper));
+  border: 1px solid color-mix(in srgb, #dc2626 30%, transparent);
+  font-size: .82rem;
+}
+.hub-leave-confirm-btns { display: inline-flex; gap: .4rem; margin-inline-start: auto; }
+.hub-status-leave-confirm-btn { background: #dc2626; border-color: #dc2626; color: #fff; font-weight: 600; }
+.hub-status-leave-confirm-btn:hover { filter: brightness(1.08); }
 
 @keyframes hubRadarPulse {
   0% { transform: scale(.85); opacity: .75; }

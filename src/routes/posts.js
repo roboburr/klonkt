@@ -2042,6 +2042,26 @@ router.post('/hub/join', requireSiteManager, async (req, res) => {
   });
 });
 
+router.post('/hub/leave', requireSiteManager, async (req, res) => {
+  const site = res.locals.site;
+  if (!site) return res.sendStatus(404);
+  if (isViewer(req.session?.user)) return res.sendStatus(403);
+  HubInvite.clearInvite(site.id);
+  for (const follower of ActivityPubService.listFollowers(site.slug)) {
+    if (HubInvite.isHubActor(follower.actor_uri)) {
+      ActivityPubService.removeFollower(site.slug, follower.id);
+    }
+  }
+  for (const pending of Guardianship.follows.listForWard(site.slug)) {
+    if (pending.status === 'pending' && HubInvite.isHubActor(pending.follower_uri)) {
+      Guardianship.follows.remove(pending.id);
+      ActivityPubService.meldNietLangerVolger(site.slug, pending.follower_uri);
+    }
+  }
+  const status = await hubStatusSnapshot(site, { fresh: true });
+  return res.json({ ok: true, status });
+});
+
 router.post('/sent-follow-requests/retract', requireSiteManager, async (req, res, next) => {
   const site = res.locals.site;
   if (!site) return res.sendStatus(404);

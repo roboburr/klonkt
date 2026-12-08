@@ -42,6 +42,11 @@ export function invite(siteId) {
   db.prepare('UPDATE sites SET hub_invite_until = ? WHERE id = ?').run(Date.now() + GELDIG_MS, siteId);
 }
 
+/** Trek een lopende Hub-uitnodiging weer in. */
+export function clearInvite(siteId) {
+  db.prepare('UPDATE sites SET hub_invite_until = NULL WHERE id = ?').run(siteId);
+}
+
 /** Tot wanneer staat een recente Hub-uitnodiging open (0 = geen). */
 export function inviteExpiresAt(slug) {
   const r = db.prepare('SELECT hub_invite_until FROM sites WHERE slug = ?').get(slug);
