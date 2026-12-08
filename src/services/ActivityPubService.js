@@ -3095,6 +3095,43 @@ export async function getObject(slug, objectUri) {
 }
 
 /**
+ * De keten BOVEN een note, ondertekend (shaer-5ng4, Barts besluit 8-12).
+ *
+ * De app liep de inReplyTo-keten zelf af, met een kale GET: een ouder die
+ * friends-only is, of op een server in secure mode staat, was dan een gat --
+ * terwijl die server ons hem ondertekend wél had gegeven. Alleen de bron weet
+ * wie hij mag antwoorden, dus we vragen het hem met onze naam erop, per stap
+ * via getObject (de lokale kortsluiting, de blokkade, de byline).
+ *
+ * Begint BIJ `objectUri` (de ouder van wat de lezer open heeft) en gaat
+ * omhoog; oudste eerst terug. Begrensd en cyclusvrij, net als de wandeling in
+ * de app. Een ouder die niet komt, beëindigt de keten: wat erboven ligt is
+ * zonder hem niet te vinden. `keep` is de kring van een ward: de keten stopt
+ * bij de eerste note daarbuiten in plaats van eroverheen te springen -- een
+ * grootouder zonder de ouder ertussen leest als een ander gesprek -- en dat
+ * wordt geteld, niet verzwegen.
+ */
+export async function getChain(slug, objectUri, { limit = 20, keep = null } = {}) {
+  const notes = [];
+  const seen = new Set();
+  let uri = objectUri;
+  let hidden = 0;
+  while (uri && !seen.has(uri) && notes.length < limit) {
+    seen.add(uri);
+    const r = await getObject(slug, uri);
+    if (!r.found) {
+      if (!notes.length) return { notes, found: false, sourceStatus: r.sourceStatus, hidden };
+      break;
+    }
+    if (keep && !keep(r.note)) { hidden = 1; break; }
+    notes.unshift(r.note);
+    seen.add(r.note.id);
+    uri = r.note.inReplyTo;
+  }
+  return { notes, found: true, hidden };
+}
+
+/**
  * De thread gefilterd op de kring die de guardians al kennen (gevolgd of
  * volgend) -- de dichte stand van shaer:externalThreads. PER VERZOEK, buiten de
  * threadcache om: een poort die de guardians net dichtzetten mag niet nog twee
@@ -5065,7 +5102,7 @@ export default {
   autoBoostCount, boostedCount, setReaction, getReaction, getReactionsFor, canonicalReactionUri, migrateReactions, upsertBoostedNote, getCirkelPosts, getCirkelMembers, recheckCirkelOnce, selfHealTimeline,
   getNotifications, getBellNotifications, listBlocks, isBlockedAny, blockTarget, unblock,
   deliverWithRetry, enqueueDelivery, processDeliveryQueue, startDeliveryWorker,
-  sendMaybe304, etagFor, onGuardian, wakeGuardian, onGuardianshipEvent, proposeGate, getReplyUris, getThread, getObject, filterThreadToCircle, gateAttachments, stripEmojiTags, actorObject, previewObject, quoteObject, markNotificationsSeen, countUnseenNotifications, hasPlayableAudio,
+  sendMaybe304, etagFor, onGuardian, wakeGuardian, onGuardianshipEvent, proposeGate, getReplyUris, getThread, getObject, getChain, filterThreadToCircle, gateAttachments, stripEmojiTags, actorObject, previewObject, quoteObject, markNotificationsSeen, countUnseenNotifications, hasPlayableAudio,
   linkifyBody, bakePostContent, bakePostContentWithMentions, listFollowers, removeFollower, listConnections,
   noteVisibility, belongsInTimeline, playerUrlFor, isRejectedObject, rejectInteraction, interactionReportTarget,
   getMessages, notificationsSeenAt, markMessageThreadRead, ingestOutboxActivity, c2sVisibility, actorDisplay, buildActorRef, prefersEnriched, selfAuthor, getReplyMessages, onNews, wakeNews,

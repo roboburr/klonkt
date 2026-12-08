@@ -1885,6 +1885,44 @@ router.get('/ap/users/:slug/object', async (req, res) => {
   AP.sendAP(res, { '@context': AP.AP_CONTEXT, ...readerGates(auth.site, isWard)(uit.note) }, 'private, no-store');
 });
 
+// ── De keten boven een note, in één keer (shaer-5ng4) ──────────────
+//
+// Wat de app eerst zelf deed, ongetekend en ouder voor ouder: hier, met de
+// sleutel van deze account, zodat elke bron zelf beslist of hij deze lezer
+// antwoordt. `object` is de OUDER van wat de lezer open heeft; terug komt die
+// ouder plus alles erboven, oudste eerst. Bearer-only, niets bewaren, en
+// dezelfde poorten en dezelfde weigering-of-storing als /thread en /object.
+router.get('/ap/users/:slug/chain', async (req, res) => {
+  const auth = OAuth.verifyBearer(req.headers.authorization, OAuth.needFor(req));
+  if (!auth || auth.site.slug !== req.params.slug) return res.status(403).end();
+  const objectUri = String(req.query.object || '');
+  if (!/^https:\/\//i.test(objectUri)) return res.status(400).json({ error: 'object must be an https URI' });
+  const isWard = (() => { try { return Guardianship.listGuardians(auth.site.slug).length > 0; } catch { return false; } })();
+  const threadsOpen = Guardianship.wardGateAllowed(auth.site.external_threads, isWard);
+  const keep = threadsOpen ? null : (n) => AP.filterThreadToCircle(auth.site.slug, [n]).notes.length > 0;
+  const uit = await AP.getChain(auth.site.slug, objectUri, { keep });
+  if (!uit.found) {
+    const geweigerd = [401, 403, 404, 410].includes(uit.sourceStatus);
+    return res.status(geweigerd ? 404 : 502)
+      .json({ error: geweigerd ? 'not shared by source' : 'source unreachable', sourceStatus: uit.sourceStatus || undefined });
+  }
+  if (!uit.notes.length) return res.status(404).json({ error: 'outside the circle', 'shaer:hidden': uit.hidden || 1 });
+  const notes = uit.notes.map(readerGates(auth.site, isWard));
+  const reacties = AP.getReactionsFor(auth.site.slug, notes.map((n) => n.id));
+  AP.sendAP(res, {
+    '@context': AP.AP_CONTEXT,
+    id: `${baseUrl(req)}/ap/users/${encodeURIComponent(auth.site.slug)}/chain?object=${encodeURIComponent(objectUri)}`,
+    type: 'OrderedCollection',
+    totalItems: notes.length,
+    orderedItems: notes.map((n) => ({
+      ...n,
+      'shaer:liked': !!(reacties.get(n.id) || {}).liked,
+      'shaer:boosted': !!(reacties.get(n.id) || {}).boosted,
+    })),
+    'shaer:hidden': uit.hidden || undefined,
+  }, 'private, no-store');
+});
+
 router.get('/ap/notes/:id/replies', async (req, res) => {
   const base = baseUrl(req);
   if (papNoteSuspended(req.params.id)) return res.set('Cache-Control', 'no-store').sendStatus(404);
