@@ -2,15 +2,6 @@
   <div class="fd-hub-brand">
     <img src="/assets/img/klonkt-hub.svg?v=2" width="56" height="56" alt="">
   </div>
-  <% if (selectedChannel) {
-       const allKlonktsHref = hubFeedUrl({ actor: '', hubBefore: '' }); %>
-    <div class="fd-hub-back-wrap">
-      <a class="fd-hub-back-btn" href="<%= allKlonktsHref %>"
-         hx-get="<%= allKlonktsHref %>" hx-target="#reader-feed" hx-sync="#reader-feed:replace"
-         hx-swap="outerHTML scroll:#hub-feed:top show:#hub-feed:top"
-         data-fd-hub-actor="">&larr; <%= t('tl.hub_all_channels') %></a>
-    </div>
-  <% } %>
   <div class="fd-hub-heading">
     <div>
       <h1 class="tl-title"><%= selectedChannel ? (selectedChannel.name || selectedChannel.handle) : t('tl.hub_news') %></h1>
@@ -33,6 +24,13 @@
         <h2><% if (selectedChannel.url) { %><a href="<%= selectedChannel.url %>" target="_blank" rel="noopener noreferrer"><%= selectedChannel.name %></a><% } else { %><%= selectedChannel.name %><% } %><% if (_selVerified) { %><%- include('hub-verified-badge') %><% } %></h2>
         <% if (selectedChannel.handle) { %><small class="fd-handle">@<%= selectedChannel.handle.replace(/^@/, '') %></small><% } %>
       </div>
+    </div>
+    <% const allKlonktsHref = hubFeedUrl({ actor: '', hubBefore: '' }); %>
+    <div class="fd-hub-back-wrap">
+      <a class="fd-hub-back-btn" href="<%= allKlonktsHref %>"
+         hx-get="<%= allKlonktsHref %>" hx-target="#reader-feed" hx-sync="#reader-feed:replace"
+         hx-swap="outerHTML scroll:#hub-feed:top show:#hub-feed:top"
+         data-fd-hub-actor="">&larr; <%= t('tl.hub_back_all_channels') %></a>
     </div>
   <% } %>
   <% if (!hubNews) { %><p role="status"><%= t('tl.hub_unavailable') %></p><% } else if (!hubNews.items.length) { %><p><%= t('tl.hub_empty') %></p><% } %>

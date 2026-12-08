@@ -79,6 +79,60 @@
         <div class="audio-sheet-drag-zone" id="audio-sheet-drag-zone">
           <button type="button" class="audio-sheet-handle" id="audio-sheet-close" aria-label="Speler verkleinen"></button>
           <div class="audio-sheet-cover" id="audio-sheet-cover" aria-hidden="true">${SVG.musicNote}</div>
+          <div class="audio-sheet-tape post-tape" id="audio-sheet-tape" hidden>
+            <div class="tape-shell">
+              <svg class="tape-svg" viewBox="0 0 340 216" role="img" aria-label="Cassette" preserveAspectRatio="xMidYMid meet">
+                <defs>
+                  <clipPath id="tapewin-sheet"><rect x="74" y="102" width="192" height="60" rx="8"/></clipPath>
+                  <linearGradient id="tapebody-sheet" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="currentColor" stop-opacity="0.16"/><stop offset="100%" stop-color="currentColor" stop-opacity="0.02"/></linearGradient>
+                  <linearGradient id="tapeglass-sheet" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#ffffff" stop-opacity="0.14"/><stop offset="45%" stop-color="#ffffff" stop-opacity="0.02"/><stop offset="100%" stop-color="#000000" stop-opacity="0.18"/></linearGradient>
+                </defs>
+                <rect class="tape-body" x="3" y="3" width="334" height="210" rx="13"/>
+                <rect x="3" y="3" width="334" height="210" rx="13" fill="url(#tapebody-sheet)"/>
+                <rect class="tape-body-inner" x="11" y="11" width="318" height="194" rx="9"/>
+                <rect class="tape-labelplate" x="24" y="21" width="292" height="70" rx="6"/>
+                <path class="tape-label-stripe" d="M30 21 H310 A6 6 0 0 1 316 27 V31 H24 V27 A6 6 0 0 1 30 21 Z"/>
+                <line class="tape-label-rule" x1="34" y1="58" x2="306" y2="58"/>
+                <line class="tape-label-rule" x1="34" y1="74" x2="306" y2="74"/>
+                <rect class="tape-window-bezel" x="68" y="96" width="204" height="72" rx="11"/>
+                <rect class="tape-glass" x="74" y="102" width="192" height="60" rx="8"/>
+                <g clip-path="url(#tapewin-sheet)">
+                  <circle class="tape-pack tape-pack--left" cx="118" cy="132" r="33"/>
+                  <circle class="tape-pack tape-pack--right" cx="222" cy="132" r="19"/>
+                  <rect class="tape-ribbon" x="118" y="156" width="104" height="3.2" rx="1"/>
+                  <g class="tape-scale"><line x1="154" y1="126" x2="154" y2="138"/><line x1="162" y1="129" x2="162" y2="135"/><line x1="170" y1="124" x2="170" y2="140"/><line x1="178" y1="129" x2="178" y2="135"/><line x1="186" y1="126" x2="186" y2="138"/></g>
+                </g>
+                <g class="tape-reel tape-reel--left" style="transform-origin:118px 132px">
+                  <circle class="tape-hub-ring" cx="118" cy="132" r="16.5"/><circle class="tape-hub" cx="118" cy="132" r="13.5"/>
+                  <rect class="tape-tooth" x="115.6" y="118.5" width="4.8" height="8" rx="1" transform="rotate(0 118 132)"/><rect class="tape-tooth" x="115.6" y="118.5" width="4.8" height="8" rx="1" transform="rotate(60 118 132)"/><rect class="tape-tooth" x="115.6" y="118.5" width="4.8" height="8" rx="1" transform="rotate(120 118 132)"/><rect class="tape-tooth" x="115.6" y="118.5" width="4.8" height="8" rx="1" transform="rotate(180 118 132)"/><rect class="tape-tooth" x="115.6" y="118.5" width="4.8" height="8" rx="1" transform="rotate(240 118 132)"/><rect class="tape-tooth" x="115.6" y="118.5" width="4.8" height="8" rx="1" transform="rotate(300 118 132)"/>
+                  <circle class="tape-hub-core" cx="118" cy="132" r="5"/>
+                </g>
+                <g class="tape-reel tape-reel--right" style="transform-origin:222px 132px">
+                  <circle class="tape-hub-ring" cx="222" cy="132" r="16.5"/><circle class="tape-hub" cx="222" cy="132" r="13.5"/>
+                  <rect class="tape-tooth" x="219.6" y="118.5" width="4.8" height="8" rx="1" transform="rotate(0 222 132)"/><rect class="tape-tooth" x="219.6" y="118.5" width="4.8" height="8" rx="1" transform="rotate(60 222 132)"/><rect class="tape-tooth" x="219.6" y="118.5" width="4.8" height="8" rx="1" transform="rotate(120 222 132)"/><rect class="tape-tooth" x="219.6" y="118.5" width="4.8" height="8" rx="1" transform="rotate(180 222 132)"/><rect class="tape-tooth" x="219.6" y="118.5" width="4.8" height="8" rx="1" transform="rotate(240 222 132)"/><rect class="tape-tooth" x="219.6" y="118.5" width="4.8" height="8" rx="1" transform="rotate(300 222 132)"/>
+                  <circle class="tape-hub-core" cx="222" cy="132" r="5"/>
+                </g>
+                <rect x="74" y="102" width="192" height="60" rx="8" fill="url(#tapeglass-sheet)" pointer-events="none"/>
+                <polygon class="tape-bridge" points="80,213 94,176 246,176 260,213"/>
+                <circle class="tape-slot tape-slot--capstan" cx="114" cy="196" r="5.5"/><circle class="tape-slot tape-slot--capstan" cx="226" cy="196" r="5.5"/>
+                <circle class="tape-slot" cx="142" cy="198" r="4"/><circle class="tape-slot" cx="198" cy="198" r="4"/>
+                <rect class="tape-slot" x="157" y="189" width="26" height="14" rx="3"/>
+                <circle class="tape-screw" cx="20" cy="20" r="4"/><circle class="tape-screw" cx="320" cy="20" r="4"/><circle class="tape-screw" cx="20" cy="196" r="4"/><circle class="tape-screw" cx="320" cy="196" r="4"/>
+              </svg>
+              <div class="tape-label">
+                <div class="tape-label-top">
+                  <span class="tape-kind">Mixtape</span>
+                  <span class="tape-side" id="audio-sheet-tape-side">SIDE A</span>
+                </div>
+                <div class="tape-label-main">
+                  <div class="tape-label-text">
+                    <h3 class="tape-title" id="audio-sheet-tape-title">Mixtape</h3>
+                    <p class="tape-meta-line" id="audio-sheet-tape-artist"></p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
         <div class="audio-sheet-info">
           <div class="audio-sheet-title" id="audio-sheet-title">—</div>
@@ -166,6 +220,12 @@
   const sheetPanel = sheet.querySelector('.audio-sheet-panel');
   const sheetClose = $('audio-sheet-close');
   const sheetCover = $('audio-sheet-cover');
+  const sheetTape = $('audio-sheet-tape');
+  const sheetTapeTitle = $('audio-sheet-tape-title');
+  const sheetTapeArtist = $('audio-sheet-tape-artist');
+  const sheetTapeSide = $('audio-sheet-tape-side');
+  const sheetTapePackL = sheetTape?.querySelector('.tape-pack--left');
+  const sheetTapePackR = sheetTape?.querySelector('.tape-pack--right');
   const sheetTitle = $('audio-sheet-title');
   const sheetArtist = $('audio-sheet-artist');
   const sheetAlbum = $('audio-sheet-album');
@@ -881,9 +941,32 @@
     };
   }
 
+  function syncSheetVisuals(dt, em) {
+    const isVisual = !!(em && (em.isVideo || (activeEmbed && activeEmbed.isFallback)));
+    const showTape = !!tapeMode && !isVisual && currentIndex >= 0;
+    if (sheetCover) {
+      sheetCover.hidden = showTape;
+      sheetCover.classList.toggle('is-video', isVisual);
+    }
+    if (sheetTape) {
+      sheetTape.hidden = !showTape;
+      sheetTape.classList.toggle('is-playing', showTape && !!isPlaying);
+      if (showTape) {
+        const curT = queue[currentIndex] || {};
+        if (sheetTapeTitle) sheetTapeTitle.textContent = albumName || curT.title || 'Mixtape';
+        if (sheetTapeArtist) sheetTapeArtist.textContent = curT.title || curT.artist || '';
+        if (sheetTapeSide) sheetTapeSide.textContent = dt.dur > 0 ? `SIDE A · ${fmt(dt.dur)}` : 'SIDE A';
+        const ratio = dt.dur > 0 ? Math.max(0, Math.min(1, dt.cur / dt.dur)) : 0;
+        if (sheetTapePackL) sheetTapePackL.setAttribute('r', (33 - ratio * 14).toFixed(1));
+        if (sheetTapePackR) sheetTapePackR.setAttribute('r', (19 + ratio * 14).toFixed(1));
+      }
+    }
+  }
+
   function emitUpdate() {
     const dt = displayTimes();
     const em = currentEmbedMeta();
+    syncSheetVisuals(dt, em);
     window.dispatchEvent(new CustomEvent('pcms:player-update', {
       detail: {
         queue: queue.slice(),

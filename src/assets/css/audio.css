@@ -530,6 +530,26 @@ body.audio-sheet-locked { overflow: hidden; }
 }
 .audio-sheet-cover svg { width: 74%; height: 74%; }
 .audio-sheet-cover.has-image svg { display: none; }
+.audio-sheet-cover[hidden] { display: none; }
+.audio-sheet-cover.is-video {
+  width: calc(100% - 2rem);
+  max-width: 560px;
+  aspect-ratio: 16 / 9;
+  margin: 0 auto;
+  border-radius: 14px;
+  background: #000;
+}
+.audio-sheet-tape {
+  width: calc(100% - 1.5rem);
+  max-width: 400px;
+  margin: 0 auto;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  border-radius: 0;
+}
+.audio-sheet-tape[hidden] { display: none; }
+.audio-sheet-tape .tape-shell { padding: .2rem 0; }
 
 .audio-sheet-info { text-align: center; min-width: 0; }
 .audio-sheet-title  { font-family: var(--font-display, serif); font-size: 1.5rem; font-weight: 600; line-height: 1.2; }

@@ -183,6 +183,12 @@ function wireHubSyncPlayer(layout) {
   };
   const slot = syncRoot.querySelector('#hub-player-slot');
   const card = syncRoot.querySelector('#hub-sync-card');
+  const tapeEl = syncRoot.querySelector('#hub-sync-tape');
+  const tapeTitleEl = syncRoot.querySelector('#hub-sync-tape-title');
+  const tapeArtistEl = syncRoot.querySelector('#hub-sync-tape-artist');
+  const tapeSideEl = syncRoot.querySelector('#hub-sync-tape-side');
+  const tapePackL = tapeEl?.querySelector('.tape-pack--left');
+  const tapePackR = tapeEl?.querySelector('.tape-pack--right');
   const coverEl = syncRoot.querySelector('#hub-sync-cover');
   const titleEl = syncRoot.querySelector('#hub-sync-title');
   const artistEl = syncRoot.querySelector('#hub-sync-artist');
@@ -215,6 +221,7 @@ function wireHubSyncPlayer(layout) {
     if (card) card.classList.toggle('is-audio-large', !!curTrack && !showSlot);
 
     if (!curTrack) {
+      if (tapeEl) { tapeEl.hidden = true; tapeEl.classList.remove('is-playing', 'is-winding'); }
       if (coverEl) { coverEl.style.backgroundImage = ''; coverEl.hidden = true; }
       if (titleEl) titleEl.textContent = emptyTitle;
       if (artistEl) artistEl.textContent = '';
@@ -224,15 +231,33 @@ function wireHubSyncPlayer(layout) {
       return;
     }
 
+    const isTape = !!st.tapeMode && !showSlot;
+    if (tapeEl) {
+      tapeEl.hidden = !isTape;
+      tapeEl.classList.toggle('is-playing', isTape && !!st.isPlaying);
+      if (isTape) {
+        if (tapeTitleEl) tapeTitleEl.textContent = st.albumName || curTrack.title || 'Mixtape';
+        if (tapeArtistEl) tapeArtistEl.textContent = curTrack.title || curTrack.artist || '';
+        if (tapeSideEl) tapeSideEl.textContent = st.dur > 0 ? `SIDE A · ${fmtTime(st.dur)}` : 'SIDE A';
+        const ratio = st.dur > 0 ? Math.max(0, Math.min(1, st.cur / st.dur)) : 0;
+        if (tapePackL) tapePackL.setAttribute('r', (33 - ratio * 14).toFixed(1));
+        if (tapePackR) tapePackR.setAttribute('r', (19 + ratio * 14).toFixed(1));
+      }
+    }
+
     if (titleEl) titleEl.textContent = st.tapeMode ? (st.albumName || curTrack.title || 'Mixtape') : (curTrack.title || 'Untitled');
     if (artistEl) artistEl.textContent = st.tapeMode ? (curTrack.title || curTrack.artist || '') : (curTrack.artist || st.albumName || '');
     if (coverEl) {
       coverEl.style.backgroundImage = curTrack.cover ? `url("${curTrack.cover}")` : '';
-      coverEl.hidden = !curTrack.cover || showSlot;
+      coverEl.hidden = !curTrack.cover || showSlot || isTape;
     }
-    if (controlsEl) controlsEl.hidden = isAudio;
-    if (seekEl) seekEl.hidden = isAudio;
-    if (!isAudio) {
+    const showControls = !isAudio || isTape;
+    if (controlsEl) controlsEl.hidden = !showControls;
+    if (seekEl) {
+      seekEl.hidden = !showControls;
+      seekEl.classList.toggle('is-readonly', isTape);
+    }
+    if (showControls) {
       if (playBtn) playBtn.innerHTML = st.isPlaying ? ICONS.pause : ICONS.play;
       if (prevBtn) prevBtn.innerHTML = st.tapeMode ? ICONS.rew : ICONS.prev;
       if (nextBtn) nextBtn.innerHTML = st.tapeMode ? ICONS.ff : ICONS.next;
