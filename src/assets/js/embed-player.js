@@ -122,8 +122,17 @@
       const m = (ref || '').match(/^spotify:(\w+):(\w+)$/);
       return { src: m ? `https://open.spotify.com/embed/${m[1]}/${m[2]}` : (url || ''), h: '152px' };
     }
+    if (provider === 'vimeo') {
+      const id = String(ref || '').replace(/[^0-9]/g, '');
+      return { src: id ? `https://player.vimeo.com/video/${id}?autoplay=1` : (url || ''), ratio: true, fs: true };
+    }
+    if (provider === 'peertube') {
+      return { src: url || '', ratio: true, fs: true };
+    }
     return { src: url || '' };
   }
+  const VIDEO_PROVIDERS = new Set(['youtube', 'vimeo', 'peertube']);
+  const isVideoProvider = (provider) => VIDEO_PROVIDERS.has(String(provider || '').toLowerCase());
 
   // ============================================================
   // 2. Helpers
@@ -607,5 +616,67 @@
   });
   try { teardownObserver.observe(document.body, { childList: true, subtree: true }); } catch (e) {}
 
-  window.pcmsEmbedPlayer = { scan, registry };
+  /**
+   * Monteer een embed (YouTube/SoundCloud/Spotify of iframe-terugval) in een
+   * opgegeven container voor de centrale Klonkt-speler.
+   */
+  async function mount(mountEl, { provider, ref, url }, hooks = {}) {
+    const p = String(provider || '').toLowerCase();
+    const safeHooks = {
+      onReady: hooks.onReady || (() => {}),
+      onPlay: hooks.onPlay || (() => {}),
+      onPause: hooks.onPause || (() => {}),
+      onEnded: hooks.onEnded || (() => {}),
+      onProgress: hooks.onProgress || (() => {}),
+    };
+    const mountFallback = () => {
+      const fb = fallbackIframe(p, ref, url);
+      if (!fb.src) throw new Error('no embed url');
+      const iframe = document.createElement('iframe');
+      iframe.src = fb.src;
+      iframe.title = LABEL[p] || p;
+      iframe.setAttribute('allow', 'autoplay; encrypted-media; clipboard-write; picture-in-picture; fullscreen');
+      if (fb.fs) iframe.allowFullscreen = true;
+      iframe.style.cssText = 'width:100%;height:100%;border:0;display:block;';
+      mountEl.replaceChildren(iframe);
+      safeHooks.onReady({});
+      safeHooks.onPlay();
+      const reloadPaused = () => {
+        try {
+          const noAuto = fb.src
+            .replace(/([?&])(?:autoplay=1|auto_play=true)(&|$)/gi, '$1')
+            .replace(/[?&]$/, '');
+          iframe.src = 'about:blank';
+          setTimeout(() => { try { iframe.src = noAuto; } catch (e) {} }, 30);
+        } catch (e) {}
+      };
+      return {
+        provider: p,
+        isFallback: true,
+        isVideo: isVideoProvider(p),
+        play() { try { iframe.src = fb.src; safeHooks.onPlay(); } catch (e) {} },
+        pause() { reloadPaused(); safeHooks.onPause(); },
+        destroy() { try { iframe.src = 'about:blank'; } catch (e) {} mountEl.replaceChildren(); },
+      };
+    };
+
+    if (!MOUNTERS[p] || p === 'spotify' || IS_TOUCH) {
+      return mountFallback();
+    }
+    try {
+      const adapter = await MOUNTERS[p](mountEl, { ref, url }, safeHooks);
+      return {
+        ...adapter,
+        provider: p,
+        isFallback: false,
+        isVideo: isVideoProvider(p),
+      };
+    } catch (err) {
+      console.warn('[pcms-embed] API fallback in speler', p, err);
+      mountEl.replaceChildren();
+      return mountFallback();
+    }
+  }
+
+  window.pcmsEmbedPlayer = { scan, registry, mount, isVideoProvider };
 })();

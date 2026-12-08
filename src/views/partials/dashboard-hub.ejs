@@ -1,30 +1,35 @@
-<div id="reader-feed" class="tl-wrap fd-hub-feed" data-fd-hub-feed data-hub-player-url="<%= hubPlayerUrl || '' %>">
+<div id="reader-feed" class="tl-wrap fd-hub-feed" data-fd-hub-feed data-fd-selected-actor="<%= actor || '' %>">
   <div class="fd-hub-heading">
     <img src="/assets/img/klonkt-hub.svg" width="46" height="46" alt="">
-    <div><h1 class="tl-title"><%= t('tl.hub_news') %></h1>
-      <% if (hub?.url) { %><a href="<%= hub.url %>" target="_blank" rel="noopener noreferrer"><%= t('tl.hub_open') %></a><% } %>
+    <div>
+      <h1 class="tl-title"><%= selectedChannel ? (selectedChannel.name || selectedChannel.handle) : t('tl.hub_news') %></h1>
+      <% if (selectedChannel?.url) { %>
+        <a href="<%= selectedChannel.url %>" target="_blank" rel="noopener noreferrer"><%= t('tl.hub_open') %></a>
+      <% } else if (hub?.url) { %>
+        <a href="<%= hub.url %>" target="_blank" rel="noopener noreferrer"><%= t('tl.hub_open') %></a>
+      <% } %>
     </div>
     <% if (hub && !hub.onHub && canMutate && !movedTo) { %><%- include('hub-consent') %><% } %>
   </div>
+  <% if (selectedChannel) { %>
+    <div class="fd-actor-heading">
+      <span class="fd-avatar" aria-hidden="true">
+        <% if (selectedChannel.icon) { %><img src="<%= avatar(selectedChannel.icon, 96) %>" alt=""><% } else { %><%= (selectedChannel.name || '?').replace(/^@/, '').charAt(0).toUpperCase() %><% } %>
+      </span>
+      <div>
+        <h2><% if (selectedChannel.url) { %><a href="<%= selectedChannel.url %>" target="_blank" rel="noopener noreferrer"><%= selectedChannel.name %></a><% } else { %><%= selectedChannel.name %><% } %></h2>
+        <% if (selectedChannel.handle) { %><small class="fd-handle">@<%= selectedChannel.handle.replace(/^@/, '') %></small><% } %>
+      </div>
+    </div>
+  <% } %>
   <% if (!hubNews) { %><p role="status"><%= t('tl.hub_unavailable') %></p><% } else if (!hubNews.items.length) { %><p><%= t('tl.hub_empty') %></p><% } %>
   <%# Dezelfde kaart als de Krant (tl-item, shaer-zemu): kop, tijd, note-body met
-      het beeld naast de tekst en dezelfde actiebalk. Wat alleen de Hub heeft --
-      een titel en de afspeelknoppen -- komt erbij. %>
+      het beeld naast de tekst en dezelfde actiebalk. Alles speelt via de ene
+      Klonkt-speler (pcmsAudioPlayer). %>
   <ol class="tl-feed">
   <% for (const item of hubNews?.items || []) {
-       const audioQueue = (hubPlayerUrl && item.id && item.tracks.length) ? JSON.stringify({
-         albumName: item.title || item.author.name || '',
-         asTape: !!item.mixtape,
-         tracks: item.tracks.map(track => ({
-           index: track.index,
-           title: track.title || item.title || 'Untitled',
-           artist: track.artist || item.author.name || '',
-           cover: item.image ? thumb(item.image, 480) : '',
-           url: moreBase + '/hub/audio?post=' + encodeURIComponent(item.id) + '&track=' + track.index + (hubBefore ? '&before=' + encodeURIComponent(hubBefore) : ''),
-           postUrl: hubUrl,
-         })),
-       }) : ''; %>
-    <li class="tl-item fd-hub-item" data-hub-post="<%= item.id || '' %>"<% if (audioQueue) { %> data-hub-audio="<%= audioQueue %>"<% } %>>
+       const queueAttr = hubQueueJson(item); %>
+    <li class="tl-item fd-hub-item" data-hub-post="<%= item.id || '' %>"<% if (queueAttr) { %> data-hub-queue="<%= queueAttr %>"<% } %>>
       <% if (item.date) { %><div class="tl-post-meta"><time class="tl-time" datetime="<%= item.date %>"><%= formatDateTime(item.date) %></time></div><% } %>
       <% if (item.author.name) { %>
         <div class="tl-head">
@@ -42,20 +47,20 @@
             media_json: JSON.stringify(item.image ? [{ url: item.image }] : []),
             nsfw: item.sensitive || !!item.warning, cw: item.warning,
           }, wrapTimelineImages: true }) %>
-      <% if (hubPlayerUrl && item.id && item.tracks.length) { %>
+      <% if (queueAttr && item.tracks.length) { %>
         <ol class="fd-hub-tracklist">
           <% for (const track of item.tracks) { %>
             <li>
               <% if (!item.mixtape || track === item.tracks[0]) { %>
-                <button class="btn fd-hub-play" type="button" aria-controls="fd-hub-player" data-hub-play="<%= track.index %>"><span aria-hidden="true">▶</span>
+                <button class="btn fd-hub-play" type="button" data-hub-play="<%= track.index %>"><span aria-hidden="true">▶</span>
                   <%= item.mixtape ? t('tl.hub_play_tape') : track.title || t('tl.hub_play') %>
                 </button>
               <% } else { %><%= track.title %><% } %>
             </li>
           <% } %>
         </ol>
-      <% } else if (hubPlayerUrl && item.id && item.embed) { %>
-        <button class="btn fd-hub-play" type="button" aria-controls="fd-hub-player" data-hub-play="0"><span aria-hidden="true">▶</span> <%= t('tl.hub_play') %></button>
+      <% } else if (queueAttr && item.embed) { %>
+        <button class="btn fd-hub-play" type="button" data-hub-play="0"><span aria-hidden="true">▶</span> <%= t('tl.hub_play') %></button>
       <% } %>
       <%- include('tl-actions', { note: item.id, author: item.author.url, liked: item.liked, boosted: item.boosted, url: item.url, mutate: !!(item.id && canMutate) }) %>
     </li>
@@ -64,7 +69,7 @@
   <% if (hubBefore || hubNews?.before) { %><nav class="fd-hub-pagination" aria-label="<%= t('tl.hub_title') %>">
     <% for (const [cursor, label] of [[hubBefore ? '' : null, t('tl.hub_latest')], [hubNews?.before || null, t('feed.load_more')]]) {
       if (cursor === null) continue;
-      const link = hubUrl + (cursor ? '?hubBefore=' + encodeURIComponent(cursor) : ''); %>
+      const link = hubFeedUrl({ hubBefore: cursor || undefined }); %>
       <a class="btn" href="<%= link %>" hx-get="<%= link %>" hx-target="#reader-feed" hx-sync="#reader-feed:replace" hx-swap="outerHTML scroll:#hub-feed:top"><%= label %></a>
     <% } %>
   </nav><% } %>

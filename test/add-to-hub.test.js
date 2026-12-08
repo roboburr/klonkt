@@ -156,7 +156,7 @@ test('wacht er al een verzoek van de hub, dan IS de klik het ja', async () => {
 test('Connect blijft los van Hub en het Hub-nieuws toont het aanmeldformulier alleen voor nieuwe kanalen', async () => {
   const ejs = (await import('ejs')).default;
   const basis = { t: (k) => k, avatar: (x) => x, thumb: (x) => x, formatDateTime: (x) => x, canMutate: true, connectAction: path => path, connectFormAttrs: '', connections: [], myGuardians: [], followRequests: [],
-    approveFollowers: true, movedTo: null, success: null, error: null, siteUrlBase: '', moreBase: '', hubUrl: '/hub', hubBefore: '', hubNews: { items: [], before: null }, hubPlayerUrl: 'https://hub.test/embed/player', site: { slug: 'x' }, safeSite: {} };
+    approveFollowers: true, movedTo: null, success: null, error: null, siteUrlBase: '', moreBase: '', hubUrl: '/hub', hubFeedUrl: () => '/hub', hubBefore: '', actor: '', selectedChannel: null, hubNews: { items: [], before: null }, hubPlaybackAllowed: true, hubQueueJson: () => '', site: { slug: 'x' }, safeSite: {} };
   const renderConnect = (hub, extra = {}) => ejs.renderFile('src/views/pages/connect.ejs', { ...basis, ...extra, hub });
   const renderHub = (hub, extra = {}) => ejs.renderFile('src/views/partials/dashboard-hub.ejs', { ...basis, ...extra, hub });
 

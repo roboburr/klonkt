@@ -1,127 +1,28 @@
 const desktop = matchMedia('(min-width: 1000px)');
-const storageKey = 'klonkt.fediverse.columns';
-const hubStorageKey = 'klonkt.hub.columns';
 const wired = new WeakSet();
 let refreshWidths;
 let refreshSection;
 
-function storedWidths(key, sides) {
+function storedWidths(key) {
   try {
     const value = JSON.parse(localStorage.getItem(key));
-    if (value && sides.every(side => Number.isFinite(value[side]) && value[side] > 0 && value[side] < 1)) return value;
+    if (value && ['left', 'right'].every(side => Number.isFinite(value[side]) && value[side] > 0 && value[side] < 1)) return value;
   } catch { /* De standaardbreedtes werken ook zonder opslag. */ }
   return null;
 }
 
-function wireDividerDrag(layout, dividers, config) {
-  let drag = null;
-  const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
-  for (const handle of dividers) {
-    const side = handle.dataset.fdDivider;
-    const direction = side === 'left' ? 1 : -1;
-    handle.addEventListener('pointerdown', event => {
-      if (!desktop.matches || drag || event.button !== 0) return;
-      drag = { id: event.pointerId, x: event.clientX, start: config.width(side) };
-      handle.setPointerCapture(event.pointerId);
-      layout.classList.add('is-resizing');
-      handle.classList.add('is-dragging');
-    });
-    handle.addEventListener('pointermove', event => {
-      if (drag?.id === event.pointerId && handle.hasPointerCapture(event.pointerId)) {
-        config.apply(side, clamp(drag.start + (event.clientX - drag.x) * direction, ...config.bounds(side)));
-      }
-    });
-    function finish(event, persist) {
-      if (drag?.id !== event.pointerId || !handle.classList.contains('is-dragging')) return;
-      drag = null;
-      layout.classList.remove('is-resizing');
-      handle.classList.remove('is-dragging');
-      if (persist && desktop.matches) config.save();
-      else config.reset();
-      config.fit(() => !!drag);
-    }
-    handle.addEventListener('pointerup', event => finish(event, true));
-    handle.addEventListener('lostpointercapture', event => finish(event, false));
-    handle.addEventListener('keydown', event => {
-      if (!desktop.matches || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
-      event.preventDefault();
-      const [min, max] = config.bounds(side);
-      const delta = (event.key === 'ArrowLeft' ? -1 : 1) * direction * (event.shiftKey ? 40 : 16);
-      const target = event.key === 'Home' ? min : event.key === 'End' ? max : config.width(side) + delta;
-      config.apply(side, clamp(target, min, max));
-      config.save();
-    });
-  }
-}
-
-function wireHubColumns(layout) {
-  const playerCol = layout.querySelector('#speler');
-  const dividers = layout.querySelectorAll('[data-fd-divider]');
-  if (!playerCol || !dividers.length) return;
-  let preferences = storedWidths(hubStorageKey, ['right']);
-  const width = () => playerCol.getBoundingClientRect().width;
-  function space() {
-    const css = getComputedStyle(layout);
-    const number = name => parseFloat(css.getPropertyValue('--fd-' + name));
-    return {
-      total: layout.clientWidth - number('divider-size'),
-      feed: number('hub-feed-min'),
-      player: number('hub-player-min'),
-    };
-  }
-  function bounds() {
-    const { total, feed, player } = space();
-    return [player, Math.max(player, total - feed)];
-  }
-  function updateLabels() {
-    const [min, max] = bounds();
-    const now = Math.round(width());
-    for (const handle of dividers) {
-      handle.setAttribute('aria-valuemin', Math.round(min));
-      handle.setAttribute('aria-valuemax', Math.round(max));
-      handle.setAttribute('aria-valuenow', now);
-    }
-  }
-  function fit(isDragging) {
-    if (!layout.isConnected || !desktop.matches || isDragging?.()) return;
-    const { total } = space();
-    if (!Number.isFinite(total)) return;
-    if (preferences) {
-      const [min, max] = bounds();
-      layout.style.setProperty('--fd-hub-right', Math.min(max, Math.max(min, preferences.right * total)) + 'px');
-    }
-    updateLabels();
-  }
-  wireDividerDrag(layout, dividers, {
-    width,
-    bounds,
-    apply: (_side, value) => {
-      layout.style.setProperty('--fd-hub-right', value + 'px');
-      updateLabels();
-    },
-    save: () => {
-      const { total } = space();
-      preferences = { right: width() / total };
-      try { localStorage.setItem(hubStorageKey, JSON.stringify(preferences)); } catch { /* Geen opslagtoegang. */ }
-    },
-    reset: () => {
-      if (!preferences) layout.style.removeProperty('--fd-hub-right');
-    },
-    fit,
-  });
-  fit();
-  refreshWidths = () => fit();
-}
-
 function wireColumns(layout) {
-  if (layout.hasAttribute('data-fd-hub-page')) {
-    wireHubColumns(layout);
-    return;
-  }
-  const columns = { left: layout.querySelector('#connect'), right: layout.querySelector('#berichten') };
+  const isHub = layout.hasAttribute('data-fd-hub-page');
+  const storageKey = isHub ? 'klonkt.hub.columns' : 'klonkt.fediverse.columns';
+  const columns = isHub
+    ? { left: layout.querySelector('#hub-channels'), right: layout.querySelector('#speler') }
+    : { left: layout.querySelector('#connect'), right: layout.querySelector('#berichten') };
   const dividers = layout.querySelectorAll('[data-fd-divider]');
-  let preferences = storedWidths(storageKey, ['left', 'right']);
+  if (!columns.left || !columns.right) return;
+  let preferences = storedWidths(storageKey);
+  let drag = null;
   const widths = () => Object.fromEntries(Object.entries(columns).map(([side, el]) => [side, el.getBoundingClientRect().width]));
+  const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 
   function space() {
     const css = getComputedStyle(layout);
@@ -133,8 +34,9 @@ function wireColumns(layout) {
       center: number('center-min'),
     };
   }
-  function fit(isDragging) {
-    if (!layout.isConnected || !desktop.matches || isDragging?.()) return;
+
+  function fit() {
+    if (!layout.isConnected || !desktop.matches || drag) return;
     const { total, left, right, center } = space();
     if (!Number.isFinite(total)) return;
     if (preferences) {
@@ -146,13 +48,16 @@ function wireColumns(layout) {
       layout.style.setProperty('--fd-right', right + (desiredRight - right) * share + 'px');
     }
     updateLabels();
+    window.pcmsAudioPlayer?.syncStage?.();
   }
+
   function bounds(side) {
     const limits = space();
     const other = side === 'left' ? 'right' : 'left';
     const current = widths();
     return [limits[side], Math.max(limits[side], limits.total - limits.center - current[other])];
   }
+
   function updateLabels() {
     const current = widths();
     for (const handle of dividers) {
@@ -163,144 +68,201 @@ function wireColumns(layout) {
       }
     }
   }
-  wireDividerDrag(layout, dividers, {
-    width: side => widths()[side],
-    bounds,
-    apply: (side, value) => {
-      const other = side === 'left' ? 'right' : 'left';
-      layout.style.setProperty('--fd-' + other, widths()[other] + 'px');
-      layout.style.setProperty('--fd-' + side, value + 'px');
-      updateLabels();
-    },
-    save: () => {
-      const { total } = space();
-      const { left, right } = widths();
-      preferences = { left: left / total, right: right / total };
-      try { localStorage.setItem(storageKey, JSON.stringify(preferences)); } catch { /* Geen opslagtoegang. */ }
-    },
-    reset: () => {
-      if (!preferences) {
+
+  function apply(side, value) {
+    const [min, max] = bounds(side);
+    const other = side === 'left' ? 'right' : 'left';
+    layout.style.setProperty('--fd-' + other, widths()[other] + 'px');
+    layout.style.setProperty('--fd-' + side, clamp(value, min, max) + 'px');
+    updateLabels();
+    window.pcmsAudioPlayer?.syncStage?.();
+  }
+
+  function save() {
+    const { total } = space();
+    const { left, right } = widths();
+    preferences = { left: left / total, right: right / total };
+    try { localStorage.setItem(storageKey, JSON.stringify(preferences)); } catch { /* Geen opslagtoegang. */ }
+  }
+
+  for (const handle of dividers) {
+    const side = handle.dataset.fdDivider;
+    const direction = side === 'left' ? 1 : -1;
+    handle.addEventListener('pointerdown', event => {
+      if (!desktop.matches || drag || event.button !== 0) return;
+      drag = { id: event.pointerId, x: event.clientX, start: widths()[side] };
+      handle.setPointerCapture(event.pointerId);
+      layout.classList.add('is-resizing');
+      handle.classList.add('is-dragging');
+    });
+    handle.addEventListener('pointermove', event => {
+      if (drag?.id === event.pointerId && handle.hasPointerCapture(event.pointerId)) {
+        apply(side, drag.start + (event.clientX - drag.x) * direction);
+      }
+    });
+    function finish(event, persist) {
+      if (drag?.id !== event.pointerId || !handle.classList.contains('is-dragging')) return;
+      drag = null;
+      layout.classList.remove('is-resizing');
+      handle.classList.remove('is-dragging');
+      if (persist && desktop.matches) save();
+      else if (!preferences) {
         layout.style.removeProperty('--fd-left');
         layout.style.removeProperty('--fd-right');
       }
-    },
-    fit,
-  });
+      fit();
+    }
+    handle.addEventListener('pointerup', event => finish(event, true));
+    handle.addEventListener('lostpointercapture', event => finish(event, false));
+    handle.addEventListener('keydown', event => {
+      if (!desktop.matches || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+      event.preventDefault();
+      const [min, max] = bounds(side);
+      const delta = (event.key === 'ArrowLeft' ? -1 : 1) * direction * (event.shiftKey ? 40 : 16);
+      apply(side, event.key === 'Home' ? min : event.key === 'End' ? max : widths()[side] + delta);
+      save();
+    });
+  }
   fit();
-  refreshWidths = () => fit();
+  refreshWidths = fit;
 }
 
-function wireHubPlayer(layout, openPlayer) {
-  const panel = layout.querySelector('#fd-hub-player');
-  if (!panel) return () => {};
-  const slot = panel.querySelector('[data-hub-player-frame]');
-  const note = panel.querySelector('[data-hub-player-note]');
-  let frame;
-  let ready = false;
-  let pending;
-  let playerUrl;
-  let embedActive = false;
+function fmtTime(s) {
+  if (!s || isNaN(s) || !isFinite(s)) return '0:00';
+  const m = Math.floor(s / 60), sec = Math.floor(s % 60);
+  return m + ':' + (sec < 10 ? '0' : '') + sec;
+}
 
-  function send() {
-    if (!ready || !pending || !frame) return;
-    frame.contentWindow.postMessage(pending, new URL(frame.src).origin);
-    pending = null;
+function wireHubSyncPlayer(layout) {
+  const syncRoot = layout.querySelector('#fd-hub-player-sync');
+  if (!syncRoot) return;
+  const slot = syncRoot.querySelector('#hub-player-slot');
+  const coverEl = syncRoot.querySelector('#hub-sync-cover');
+  const titleEl = syncRoot.querySelector('#hub-sync-title');
+  const artistEl = syncRoot.querySelector('#hub-sync-artist');
+  const controlsEl = syncRoot.querySelector('#hub-sync-controls');
+  const playBtn = syncRoot.querySelector('[data-hub-ctrl="play"]');
+  const prevBtn = syncRoot.querySelector('[data-hub-ctrl="prev"]');
+  const nextBtn = syncRoot.querySelector('[data-hub-ctrl="next"]');
+  const timeEl = syncRoot.querySelector('#hub-sync-time');
+  const seekEl = syncRoot.querySelector('#hub-sync-seek');
+  const seekFill = syncRoot.querySelector('#hub-sync-seek-fill');
+  const queueWrap = syncRoot.querySelector('#hub-sync-queue-wrap');
+  const queueList = syncRoot.querySelector('#hub-sync-queue');
+  const emptyTitle = titleEl?.textContent || '';
+  let lastQueueSig = '';
+
+  function renderState(st) {
+    if (!syncRoot.isConnected || !st) return;
+    const hasTrack = Array.isArray(st.queue) && st.queue.length > 0;
+    const curTrack = hasTrack ? (st.queue[st.currentIndex] || st.queue[0]) : null;
+
+    if (slot) {
+      const stage = document.getElementById('pcms-embed-stage');
+      const showSlot = !!(st.isEmbed && stage && !stage.classList.contains('is-audio-only'));
+      const changed = slot.hidden === showSlot;
+      slot.hidden = !showSlot;
+      if (changed) window.pcmsAudioPlayer?.syncStage?.();
+    }
+
+    if (!curTrack) {
+      if (titleEl) titleEl.textContent = emptyTitle;
+      if (artistEl) artistEl.textContent = '';
+      if (coverEl) coverEl.style.backgroundImage = '';
+      if (controlsEl) controlsEl.hidden = true;
+      if (seekEl) seekEl.hidden = true;
+      if (queueWrap) queueWrap.hidden = true;
+      return;
+    }
+
+    if (titleEl) titleEl.textContent = st.tapeMode ? (st.albumName || curTrack.title || 'Mixtape') : (curTrack.title || 'Untitled');
+    if (artistEl) artistEl.textContent = st.tapeMode ? (curTrack.title || curTrack.artist || '') : (curTrack.artist || st.albumName || '');
+    if (coverEl) coverEl.style.backgroundImage = curTrack.cover ? `url("${curTrack.cover}")` : '';
+    if (controlsEl) controlsEl.hidden = false;
+    if (playBtn) playBtn.textContent = st.isPlaying ? '⏸' : '▶';
+    if (prevBtn) prevBtn.textContent = st.tapeMode ? '⏪' : '⏮';
+    if (nextBtn) nextBtn.textContent = st.tapeMode ? '⏩' : '⏭';
+    if (timeEl) timeEl.textContent = `${fmtTime(st.cur)} / ${fmtTime(st.dur)}`;
+    if (seekEl) seekEl.hidden = false;
+    if (seekFill) seekFill.style.width = (st.dur > 0 ? Math.max(0, Math.min(100, (st.cur / st.dur) * 100)) : 0) + '%';
+
+    if (queueWrap && queueList) {
+      queueWrap.hidden = st.queue.length < 2;
+      queueList.classList.toggle('is-tape', !!st.tapeMode);
+      const sig = JSON.stringify([st.currentIndex, !!st.tapeMode, st.queue.map(q => q.title)]);
+      if (sig !== lastQueueSig) {
+        lastQueueSig = sig;
+        queueList.replaceChildren();
+        st.queue.forEach((item, idx) => {
+          const li = document.createElement('li');
+          if (idx === st.currentIndex) li.classList.add('is-current');
+          li.dataset.idx = String(idx);
+          const num = document.createElement('span');
+          num.textContent = `${idx + 1}.`;
+          const name = document.createElement('span');
+          name.textContent = item.title || 'Untitled';
+          li.append(num, name);
+          queueList.appendChild(li);
+        });
+      }
+    }
   }
 
-  function sendAppearance() {
-    if (!layout.isConnected) { appearanceObserver.disconnect(); return; }
-    if (!ready || !frame) return;
-    const root = document.documentElement;
-    const theme = root.dataset.theme;
-    const style = getComputedStyle(root);
-    const colors = Object.fromEntries(Object.entries({
-      bg: '--paper', text: '--ink', muted: '--ink-soft', line: '--rule', hover: '--paper-2', accent: '--accent',
-    }).map(([name, token]) => [name, style.getPropertyValue(token).trim()]));
-    frame.style.colorScheme = theme;
-    frame.contentWindow.postMessage({ type: 'klonkt-hub:appearance', theme, colors }, new URL(frame.src).origin);
-  }
-
-  const appearanceObserver = new MutationObserver(sendAppearance);
-
-  function mount(source, forceReload = false) {
-    if (!forceReload && source === playerUrl) return;
-    appearanceObserver.disconnect();
-    slot.replaceChildren();
-    playerUrl = source;
-    frame = null;
-    ready = false;
-    pending = null;
-    embedActive = false;
-    if (!source) return;
-
-    const url = new URL(source);
-    url.searchParams.set('parent', location.origin);
-    const theme = document.documentElement.dataset.theme ||
-      (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
-    url.searchParams.set('theme', theme);
-    frame = document.createElement('iframe');
-    frame.style.colorScheme = theme;
-    frame.title = panel.querySelector('h2').textContent;
-    frame.allow = 'autoplay; encrypted-media; fullscreen; picture-in-picture';
-    frame.addEventListener('fd:hub-ready', () => {
-      ready = true;
-      sendAppearance();
-      send();
-    });
-    appearanceObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-palette'] });
-    const accent = document.getElementById('pcms-site-accent');
-    if (accent) appearanceObserver.observe(accent, { childList: true, characterData: true, subtree: true });
-    frame.src = url.href;
-    slot.append(frame);
-  }
-
-  function stopEmbed() {
-    if (!embedActive || !playerUrl) return;
-    embedActive = false;
-    window.pcmsMediaRegistry?.release?.(embedRegistry);
-    mount(playerUrl, true);
-  }
-  const embedRegistry = { pause: stopEmbed };
-
+  // Alle Hub-knoppen (feed + recent gespeeld) starten dezelfde pcmsAudioPlayer.
   layout.addEventListener('click', event => {
     const button = event.target.closest('[data-hub-play]');
-    if (!button) return;
-    const item = button.closest('[data-hub-post]');
-    const rawAudio = item?.dataset.hubAudio;
-    // Hub-audio en mixtapes spelen via Klonkt's eigen persistente speler,
-    // zodat ze op de achtergrond blijven doorlopen als je terug naar je site gaat.
-    if (rawAudio && window.pcmsAudioPlayer) {
-      try {
-        const data = JSON.parse(rawAudio);
-        if (Array.isArray(data.tracks) && data.tracks.length) {
-          stopEmbed();
-          const playIndex = Number(button.dataset.hubPlay);
-          const startIdx = Math.max(0, data.tracks.findIndex(t => t.index === playIndex));
-          window.pcmsAudioPlayer.setQueue(data.tracks, startIdx, {
-            albumName: data.albumName || '',
-            asTape: !!data.asTape,
-          });
-          return;
-        }
-      } catch { /* Val terug op de Hub-embedspeler bij ongeldige metadata. */ }
-    }
-    if (!frame || !item) return;
-    window.pcmsMediaRegistry?.setActive?.(embedRegistry);
-    embedActive = true;
-    pending = { type: 'klonkt-hub:play', post: item.dataset.hubPost, index: Number(button.dataset.hubPlay) };
-    openPlayer();
-    send();
+    if (!button || !window.pcmsAudioPlayer) return;
+    const item = button.closest('[data-hub-queue]');
+    if (!item) return;
+    try {
+      const data = JSON.parse(item.dataset.hubQueue);
+      if (!Array.isArray(data.tracks) || !data.tracks.length) return;
+      const playIndex = Number(button.dataset.hubPlay);
+      const startIdx = Math.max(0, data.tracks.findIndex(t => t.index === playIndex));
+      window.pcmsAudioPlayer.setQueue(data.tracks, startIdx, {
+        albumName: data.albumName || '',
+        asTape: !!data.asTape,
+      });
+    } catch { /* Ongeldige queue-metadata negeren. */ }
   });
 
-  function sync() {
-    const feed = layout.querySelector('[data-fd-hub-feed]');
-    const source = feed?.dataset.hubPlayerUrl || '';
-    mount(source);
-    note.hidden = !!source;
+  syncRoot.addEventListener('click', event => {
+    const ctrl = event.target.closest('[data-hub-ctrl]');
+    const p = window.pcmsAudioPlayer;
+    if (ctrl && p) {
+      const act = ctrl.dataset.hubCtrl;
+      if (act === 'play') { p.isPlaying() ? p.pause() : p.play(); }
+      else if (act === 'prev') { p.isTape() ? p.seekBy(-5) : p.prev(); }
+      else if (act === 'next') { p.isTape() ? p.seekBy(5) : p.next(); }
+      return;
+    }
+    const li = event.target.closest('#hub-sync-queue li[data-idx]');
+    if (li && p && !p.isTape()) {
+      p.jumpTo(Number(li.dataset.idx));
+    }
+  });
+
+  if (seekEl) {
+    seekEl.addEventListener('click', event => {
+      const p = window.pcmsAudioPlayer;
+      if (!p?.seekToRatio) return;
+      const rect = seekEl.getBoundingClientRect();
+      if (rect.width > 0) p.seekToRatio((event.clientX - rect.left) / rect.width);
+    });
   }
 
-  sync();
-  return sync;
+  const onUpdate = ({ detail }) => {
+    if (!syncRoot.isConnected) {
+      window.removeEventListener('pcms:player-update', onUpdate);
+      return;
+    }
+    renderState(detail);
+  };
+  window.addEventListener('pcms:player-update', onUpdate);
+  if (window.pcmsAudioPlayer?.getState) renderState(window.pcmsAudioPlayer.getState());
+  return () => {
+    window.removeEventListener('pcms:player-update', onUpdate);
+  };
 }
 
 function wireSections(layout) {
@@ -328,6 +290,7 @@ function wireSections(layout) {
       if (previous || id !== layout.dataset.fdStart) window.scrollTo({ top: reset ? 0 : positions.get(id) || 0, behavior: 'instant' });
       layout.dispatchEvent(new Event('fd:section-changed', { bubbles: true }));
     }
+    window.pcmsAudioPlayer?.syncStage?.();
   }
 
   function open(id, reset = false) {
@@ -341,9 +304,9 @@ function wireSections(layout) {
     event.preventDefault();
     open(link.hash.slice(1));
   });
-  const syncHub = wireHubPlayer(layout, () => {
-    if (!desktop.matches) open('speler', true);
-  });
+
+  wireHubSyncPlayer(layout);
+
   const connectDetails = new WeakMap();
   layout.addEventListener('htmx:beforeSwap', ({ detail }) => {
     if (detail.target?.id !== 'fd-contacts' || !detail.shouldSwap) return;
@@ -360,7 +323,6 @@ function wireSections(layout) {
         }
       }
     }
-    if (detail.elt?.id === 'reader-feed') syncHub();
     if (detail.elt?.id === 'fd-contacts' || detail.elt?.id === 'reader-feed') {
       const feed = layout.querySelector('#reader-feed');
       const actor = feed?.dataset.fdSelectedActor || '';
@@ -369,10 +331,23 @@ function wireSections(layout) {
         else link.removeAttribute('aria-current');
       }
     }
-    if (!desktop.matches && current === 'connect' && detail.elt?.id === 'reader-feed' &&
-        detail.requestConfig?.elt?.closest('#fd-contacts')) {
-      open('krant', true);
-      sections.get('krant')?.focus({ preventScroll: true });
+    if (detail.elt?.id === 'fd-hub-channels' || detail.elt?.id === 'reader-feed') {
+      const feed = layout.querySelector('#reader-feed');
+      const actor = feed?.dataset.fdSelectedActor || '';
+      for (const link of layout.querySelectorAll('a[data-fd-hub-actor]')) {
+        if (link.dataset.fdHubActor === actor) link.setAttribute('aria-current', 'true');
+        else link.removeAttribute('aria-current');
+      }
+    }
+    if (!desktop.matches && detail.elt?.id === 'reader-feed') {
+      if (current === 'connect' && detail.requestConfig?.elt?.closest('#fd-contacts')) {
+        open('krant', true);
+        sections.get('krant')?.focus({ preventScroll: true });
+      }
+      if (current === 'hub-channels' && detail.requestConfig?.elt?.closest('#fd-hub-channels')) {
+        open('hub-feed', true);
+        sections.get('hub-feed')?.focus({ preventScroll: true });
+      }
     }
   });
 
@@ -397,23 +372,20 @@ export function init() {
   }
 }
 
-window.addEventListener('message', event => {
-  if (event.data?.type !== 'klonkt-hub:ready') return;
-  const frame = document.querySelector('[data-hub-player-frame] iframe');
-  if (frame && event.source === frame.contentWindow && event.origin === new URL(frame.src).origin) {
-    frame.dispatchEvent(new Event('fd:hub-ready'));
-  }
-});
 document.addEventListener('htmx:afterSwap', ({ detail }) => {
   if (detail.target?.id === 'pcms-main') init();
 });
 window.addEventListener('resize', () => refreshWidths?.());
 window.addEventListener('popstate', () => refreshSection?.());
 window.addEventListener('hashchange', () => refreshSection?.());
-desktop.addEventListener('change', () => document.dispatchEvent(new Event('fd:section-changed')));
+desktop.addEventListener('change', () => {
+  document.dispatchEvent(new Event('fd:section-changed'));
+  window.pcmsAudioPlayer?.syncStage?.();
+});
 document.addEventListener('pcmsNav', () => {
   if (!document.querySelector('.fd-layout')) {
     refreshWidths = null;
     refreshSection = null;
   }
+  window.pcmsAudioPlayer?.syncStage?.();
 });

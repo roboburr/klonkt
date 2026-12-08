@@ -115,6 +115,22 @@
   const _detachedSheet = root.querySelector('.audio-sheet');
   if (_detachedSheet) document.body.appendChild(_detachedSheet);
 
+  // Eén persistente embed-stage op document.body zodat video/Spotify/SoundCloud
+  // zonder herladen meereist tussen /hub (rechterkolom), zwevende PiP en mobiel blad.
+  const stage = document.createElement('div');
+  stage.id = 'pcms-embed-stage';
+  stage.className = 'audio-embed-stage';
+  stage.hidden = true;
+  stage.innerHTML = `
+    <div class="audio-embed-stage-head">
+      <span class="audio-embed-stage-title" id="audio-embed-stage-title"></span>
+      <button type="button" class="audio-embed-stage-btn" id="audio-embed-stage-expand" aria-label="Open speler">↗</button>
+      <button type="button" class="audio-embed-stage-btn" id="audio-embed-stage-close" aria-label="Sluiten">&times;</button>
+    </div>
+    <div class="audio-embed-stage-body" id="audio-embed-mount"></div>
+  `;
+  document.body.appendChild(stage);
+
   // ============================================================
   // 2. Element references
   // ============================================================
@@ -156,6 +172,10 @@
   const sheetQueue = $('audio-sheet-queue');
   const sheetQueueList = $('audio-sheet-queue-list');
   const dragZone = $('audio-sheet-drag-zone');
+  const stageTitle = $('audio-embed-stage-title');
+  const stageExpand = $('audio-embed-stage-expand');
+  const stageClose = $('audio-embed-stage-close');
+  const embedMount = $('audio-embed-mount');
 
   // ============================================================
   // 3. State
@@ -164,6 +184,12 @@
   let currentIndex = 0;
   let isPlaying = false;
   let albumName = '';
+  let activeEmbed = null;
+  let embedCur = 0;
+  let embedDur = 0;
+  let stageDismissed = false;
+  let slotObserver = null;
+  let observedSlot = null;
   // BANDMODUS (Robins eis, 21-8): een mixtape is EEN object, geen wachtrij met
   // nummers. De MSE-keten hieronder maakt van een wachtrij toch al een
   // doorlopende tijdlijn -- "een trackwissel is een positie, geen omschakeling"
@@ -594,6 +620,171 @@
     updateMediaMetadata(t);
   }
 
+  function destroyActiveEmbed() {
+    if (activeEmbed) {
+      try { if (activeEmbed.destroy) activeEmbed.destroy(); } catch (e) {}
+      activeEmbed = null;
+    }
+    embedCur = 0;
+    embedDur = 0;
+    stageDismissed = false;
+    embedMount.replaceChildren();
+    stage.hidden = true;
+    stage.classList.remove('is-audio-only');
+    stage.removeAttribute('data-mode');
+    stage.style.cssText = '';
+    root.classList.remove('has-embed');
+  }
+
+  function syncStagePosition() {
+    if (!activeEmbed || stageDismissed) {
+      stage.hidden = true;
+      return;
+    }
+    const provider = activeEmbed.provider;
+    const isVisual = window.pcmsEmbedPlayer?.isVideoProvider?.(provider) || (provider === 'spotify' && activeEmbed.isFallback);
+    if (!isVisual) {
+      stage.hidden = false;
+      stage.classList.add('is-audio-only');
+      stage.removeAttribute('data-mode');
+      stage.style.cssText = '';
+      return;
+    }
+    stage.classList.remove('is-audio-only');
+    stage.hidden = false;
+
+    const applyRect = (mode, rect) => {
+      stage.dataset.mode = mode;
+      stage.style.left = Math.round(rect.left) + 'px';
+      stage.style.top = Math.round(rect.top) + 'px';
+      stage.style.width = Math.round(rect.width) + 'px';
+      stage.style.height = Math.round(rect.height) + 'px';
+    };
+
+    if (sheet.classList.contains('is-open')) {
+      const r = sheetCover.getBoundingClientRect();
+      if (r.width > 40 && r.height > 40) { applyRect('sheet', r); return; }
+    }
+    const slot = document.getElementById('hub-player-slot');
+    if (slot) {
+      if (observedSlot !== slot) {
+        if (slotObserver) slotObserver.disconnect();
+        observedSlot = slot;
+        if (typeof ResizeObserver !== 'undefined') {
+          slotObserver = new ResizeObserver(() => syncStagePosition());
+          slotObserver.observe(slot);
+        }
+      }
+      const r = slot.getBoundingClientRect();
+      if (slot.offsetParent !== null && r.width > 40 && r.height > 40) {
+        applyRect('dock', r);
+        return;
+      }
+    }
+    stage.dataset.mode = 'pip';
+    stage.style.left = '';
+    stage.style.top = '';
+    stage.style.width = '';
+    stage.style.height = '';
+  }
+
+  function emitUpdate() {
+    const dt = displayTimes();
+    window.dispatchEvent(new CustomEvent('pcms:player-update', {
+      detail: {
+        queue: queue.slice(),
+        currentIndex,
+        isPlaying,
+        albumName,
+        tapeMode,
+        isEmbed: !!activeEmbed,
+        isVideo: !!(activeEmbed && window.pcmsEmbedPlayer?.isVideoProvider?.(activeEmbed.provider)),
+        cur: dt.cur,
+        dur: dt.dur,
+      },
+    }));
+  }
+
+  async function startEmbedTrack(t, mySeq) {
+    if (!window.pcmsEmbedPlayer?.mount) {
+      console.error('[pcms-audio] pcmsEmbedPlayer niet beschikbaar');
+      return;
+    }
+    const trackUrl = t.url || '';
+    stageTitle.textContent = t.title || t.artist || t.embed.provider || 'Media';
+    stageDismissed = false;
+    root.classList.add('has-embed', 'audio-loading');
+    try {
+      const adapter = await window.pcmsEmbedPlayer.mount(embedMount, t.embed, {
+        onReady(meta) {
+          if (mySeq !== loadSeq) return;
+          root.classList.remove('audio-loading');
+          if (meta && meta.duration) {
+            embedDur = meta.duration;
+            totalEl.textContent = formatTime(embedDur);
+            sheetTotal.textContent = formatTime(embedDur);
+          }
+          if (meta && meta.title && !t.title) {
+            t.title = meta.title;
+            updateTrackChrome(t);
+          }
+          if (meta && meta.artwork && !t.cover) {
+            t.cover = meta.artwork;
+            updateTrackChrome(t);
+          }
+          emitUpdate();
+        },
+        onPlay() {
+          if (mySeq !== loadSeq) return;
+          isPlaying = true;
+          root.classList.add('is-playing');
+          root.classList.remove('audio-loading', 'audio-needs-tap');
+          mediaRegistry().setActive(registrySelf);
+          if ('mediaSession' in navigator) { try { navigator.mediaSession.playbackState = 'playing'; } catch (e) {} }
+          emitUpdate();
+        },
+        onPause() {
+          if (mySeq !== loadSeq) return;
+          isPlaying = false;
+          root.classList.remove('is-playing');
+          if ('mediaSession' in navigator) { try { navigator.mediaSession.playbackState = 'paused'; } catch (e) {} }
+          emitUpdate();
+        },
+        onEnded() {
+          if (mySeq !== loadSeq) return;
+          next();
+        },
+        onProgress(cur, total) {
+          if (mySeq !== loadSeq) return;
+          embedCur = cur || 0;
+          if (total > 0) embedDur = total;
+          const pct = embedDur > 0 ? Math.max(0, Math.min(100, (embedCur / embedDur) * 100)) : 0;
+          seekFill.style.width = pct + '%';
+          sheetSeekFill.style.width = pct + '%';
+          currentEl.textContent = formatTime(embedCur);
+          totalEl.textContent = formatTime(embedDur);
+          sheetCurrent.textContent = formatTime(embedCur);
+          sheetTotal.textContent = formatTime(embedDur);
+          emitUpdate();
+        },
+      });
+      if (mySeq !== loadSeq) {
+        try { adapter.destroy?.(); } catch (e) {}
+        return;
+      }
+      activeEmbed = adapter;
+      if (adapter.setVolume) {
+        try { adapter.setVolume(audio.muted ? 0 : Math.round(audio.volume * 100)); } catch (e) {}
+      }
+      syncStagePosition();
+      adapter.play();
+    } catch (err) {
+      if (mySeq !== loadSeq) return;
+      root.classList.remove('audio-loading');
+      console.error('[pcms-audio] embed load failed', trackUrl, err);
+    }
+  }
+
   function loadTrack(index, autoplay, metaOnly) {
     if (!queue[index]) {
       console.warn('[pcms-audio] loadTrack: no track at index', index);
@@ -601,18 +792,29 @@
     }
     currentIndex = index;
     const t = queue[index];
-    if (!t.url) {
-      console.error('[pcms-audio] track has no url', t);
+    destroyActiveEmbed();
+    if (!t.url && !(t.embed && t.embed.provider)) {
+      console.error('[pcms-audio] track has no url or embed', t);
       return;
     }
-    console.log('[pcms-audio] loading', t.title, t.url, metaOnly ? '(meta only)' : '');
+    console.log('[pcms-audio] loading', t.title, t.url || t.embed?.provider, metaOnly ? '(meta only)' : '');
     // Metadata + chrome update synchronously so the UI reacts instantly while
     // the bytes download.
     updateTrackChrome(t);
+    emitUpdate();
 
     if (metaOnly) return;
 
     const mySeq = ++loadSeq;
+
+    if (t.embed && t.embed.provider) {
+      dropPreload();
+      teardownChain();
+      try { audio.pause(); audio.removeAttribute('src'); audio.load(); } catch (e) {}
+      mediaRegistry().setActive(registrySelf);
+      if (autoplay) startEmbedTrack(t, mySeq);
+      return;
+    }
 
     // Fast path: the bytes for this exact track were already prefetched while
     // the previous track played → no gap, no fetch window.
@@ -667,10 +869,21 @@
   }
 
   function play() {
+    const t = queue[currentIndex];
+    if (t && t.embed && t.embed.provider) {
+      stageDismissed = false;
+      if (!activeEmbed) {
+        loadTrack(currentIndex, true);
+      } else {
+        activeEmbed.play();
+        syncStagePosition();
+      }
+      return;
+    }
     if (!audio.src) {
       // Nothing fetched yet (pre-seed showed metadata only, or a load is still
       // in flight). Kick off the blob load for the current track and autoplay.
-      if (queue[currentIndex]) loadTrack(currentIndex, true);
+      if (t) loadTrack(currentIndex, true);
       return;
     }
     const p = audio.play();
@@ -688,8 +901,17 @@
       });
     }
   }
-  function pause()      { audio.pause(); }
-  function togglePlay() { audio.paused ? play() : pause(); }
+  function pause()      {
+    if (activeEmbed) { activeEmbed.pause(); return; }
+    audio.pause();
+  }
+  function togglePlay() {
+    if (activeEmbed || (queue[currentIndex] && queue[currentIndex].embed)) {
+      isPlaying ? pause() : play();
+      return;
+    }
+    audio.paused ? play() : pause();
+  }
   function next() {
     if (!queue.length) return;
     // Aan het eind van een bandje: stoppen. `ended` roept deze functie aan, dus
@@ -709,6 +931,7 @@
   }
   function close() {
     pause();
+    destroyActiveEmbed();
     mediaRegistry().release(registrySelf);
     root.classList.add('audio-player-hidden');
     document.body.classList.remove('has-audio-player');
@@ -716,6 +939,8 @@
     queue = [];
     albumName = '';
     tapeMode = false;
+    isPlaying = false;
+    root.classList.remove('is-playing');
     zetKnopStanden();
     loadSeq++;  // cancel any in-flight load
     dropPreload();
@@ -723,6 +948,7 @@
     if (currentObjectUrl) { try { URL.revokeObjectURL(currentObjectUrl); } catch (e) {} }
     currentObjectUrl = null;
     try { audio.removeAttribute('src'); audio.load(); } catch (e) {}
+    emitUpdate();
   }
 
   function renderQueue() {
@@ -779,7 +1005,10 @@
     window.pcmsMediaRegistry = r;
     return r;
   }
-  const registrySelf = { pause() { try { audio.pause(); } catch (e) {} } };
+  const registrySelf = { pause() {
+    if (activeEmbed) { try { activeEmbed.pause(); } catch (e) {} }
+    try { audio.pause(); } catch (e) {}
+  } };
 
   // ============================================================
   // 5. Audio element events → UI sync
@@ -793,6 +1022,7 @@
     root.classList.remove('audio-needs-tap');  // hide tap hint
     mediaRegistry().setActive(registrySelf);   // pause any currently playing embeds
     if ('mediaSession' in navigator) { try { navigator.mediaSession.playbackState = 'playing'; } catch (e) {} }
+    emitUpdate();
   });
 
   // Media Session action handlers (wired once): lock-screen / headset / car
@@ -839,7 +1069,7 @@
     if (useMse()) ensureNextAppended(); else preloadNext();
     updatePositionState();
   });
-  audio.addEventListener('pause', () => { isPlaying = false; root.classList.remove('is-playing'); if ('mediaSession' in navigator) { try { navigator.mediaSession.playbackState = 'paused'; } catch (e) {} } });
+  audio.addEventListener('pause', () => { isPlaying = false; root.classList.remove('is-playing'); if ('mediaSession' in navigator) { try { navigator.mediaSession.playbackState = 'paused'; } catch (e) {} } emitUpdate(); });
   audio.addEventListener('ended', next);
   audio.addEventListener('error', (e) => {
     const code = audio.error ? audio.error.code : '?';
@@ -876,6 +1106,7 @@
     totalEl.textContent    = formatTime(dt.dur);
     sheetCurrent.textContent = formatTime(dt.cur);
     sheetTotal.textContent   = formatTime(dt.dur);
+    emitUpdate();
   });
 
   function formatTime(s) {
@@ -912,10 +1143,49 @@
     return null;
   }
 
+  function seekToRatio(rawRatio) {
+    const ratio = Math.max(0, Math.min(1, Number(rawRatio) || 0));
+    if (activeEmbed) {
+      if (activeEmbed.seek && embedDur > 0) activeEmbed.seek(ratio * embedDur);
+      return;
+    }
+    const plek = tapeMode ? bandPositie(ratio) : null;
+    if (plek) {
+      if (plek.index === currentIndex) {
+        if (useMse() && chain.length) {
+          const seg = currentSegment();
+          if (seg) { try { audio.currentTime = seg.start + plek.binnen; } catch (er) {} }
+        } else {
+          try { audio.currentTime = plek.binnen; } catch (er) {}
+        }
+        updatePositionState();
+        return;
+      }
+      pendingSeek = plek.binnen;
+      loadTrack(plek.index, !audio.paused);
+      return;
+    }
+    if (useMse() && chain.length) {
+      const seg = currentSegment();
+      if (seg) {
+        try { audio.currentTime = seg.start + ratio * (seg.end - seg.start); } catch (er) {}
+        updatePositionState();
+      }
+      return;
+    }
+    if (!audio.duration) return;
+    audio.currentTime = ratio * audio.duration;
+  }
+
   function attachSeek(seekEl) {
     seekEl.addEventListener('click', (e) => {
       const rect = seekEl.getBoundingClientRect();
       const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+
+      if (activeEmbed) {
+        if (activeEmbed.seek && embedDur > 0) activeEmbed.seek(ratio * embedDur);
+        return;
+      }
 
       // BANDMODUS: de balk is de hele band, dus de klik ook.
       const plek = tapeMode ? bandPositie(ratio) : null;
@@ -969,9 +1239,14 @@
   volumeSlider.addEventListener('input', () => {
     audio.volume = volumeSlider.value / 100;
     if (volumeSlider.value > 0) audio.muted = false;
+    if (activeEmbed?.setVolume) { try { activeEmbed.setVolume(audio.muted ? 0 : Math.round(audio.volume * 100)); } catch (e) {} }
     saveVol();
   });
-  muteBtn.addEventListener('click', () => { audio.muted = !audio.muted; saveVol(); });
+  muteBtn.addEventListener('click', () => {
+    audio.muted = !audio.muted;
+    if (activeEmbed?.setVolume) { try { activeEmbed.setVolume(audio.muted ? 0 : Math.round(audio.volume * 100)); } catch (e) {} }
+    saveVol();
+  });
 
   // ============================================================
   // 6. Control wiring
@@ -1031,6 +1306,7 @@
     document.body.classList.add('audio-sheet-locked');
     // Phone + tablet: push a history entry so the back button closes the sheet first.
     try { history.pushState({ pcmsSheet: true }, ''); sheetHistoryPushed = true; } catch (e) {}
+    syncStagePosition();
   }
   function closeSheet(fromPopstate) {
     if (!sheet.classList.contains('is-open')) return;
@@ -1039,6 +1315,7 @@
     document.body.classList.remove('audio-sheet-locked');
     sheetPanel.style.removeProperty('--pcms-drag-y');
     sheetBackdrop.style.removeProperty('--pcms-sheet-progress');
+    syncStagePosition();
     // UI close (X / swipe / backdrop / Esc): pop our own history entry so the
     // next back button navigates normally. On a popstate close (back button itself)
     // the entry is already popped.
@@ -1104,6 +1381,16 @@
   // the full player doesn't exist on desktop.
   window.addEventListener('resize', () => {
     if (!hasFullPlayer() && sheet.classList.contains('is-open')) closeSheet();
+    syncStagePosition();
+  });
+  document.addEventListener('htmx:afterSettle', () => syncStagePosition());
+  document.body.addEventListener('pcmsNav', () => syncStagePosition());
+  window.addEventListener('scroll', () => { if (activeEmbed) syncStagePosition(); }, { passive: true });
+  stageClose.addEventListener('click', () => close());
+  stageExpand.addEventListener('click', () => {
+    const t = queue[currentIndex];
+    if (hasFullPlayer()) openSheet();
+    else if (t?.postUrl) goToPost(t.postUrl, t.id);
   });
 
   // Fallback for mutual exclusion. For YouTube/SoundCloud/Spotify embeds the
@@ -1367,9 +1654,28 @@
   /** Waar staat de teller, over het hele bandje. */
   function tapeTijden() { return displayTimes(); }
 
+  function getState() {
+    const dt = activeEmbed ? { cur: embedCur, dur: embedDur } : displayTimes();
+    return {
+      queue: queue.slice(),
+      currentIndex,
+      isPlaying,
+      albumName,
+      tapeMode,
+      isEmbed: !!activeEmbed,
+      isVideo: !!(activeEmbed && window.pcmsEmbedPlayer?.isVideoProvider?.(activeEmbed.provider)),
+      cur: dt.cur,
+      dur: dt.dur,
+    };
+  }
+
   window.pcmsAudioPlayer = {
-    setQueue, play, pause, next, prev, close, openSheet, closeSheet, seekBy, tapeTijden,
-    startWind, stopWind,
+    setQueue, play, pause, next, prev, close, openSheet, closeSheet, seekBy, seekToRatio, tapeTijden,
+    startWind, stopWind, getState, syncStage: syncStagePosition,
+    jumpTo: (idx) => {
+      const i = Number(idx);
+      if (Number.isInteger(i) && i >= 0 && i < queue.length) loadTrack(i, true);
+    },
     isTape: () => tapeMode,
     isWinding: () => !!winder,
     isPlaying: () => isPlaying,
@@ -1422,8 +1728,9 @@
     zetKnopStanden();
     pendingSeek = s.time || 0;
     const idx = Math.max(0, Math.min(s.currentIndex || 0, queue.length - 1));
-    // playing → fetch + (attempt to) resume; paused → meta-only.
-    loadTrack(idx, !!s.playing, !s.playing);
+    // Embeds hervatten bij een harde paginalaad in meta-only stand (bij HTMX-navigatie blijft de stage zelf leven).
+    const resume = !!s.playing && !(queue[idx] && queue[idx].embed);
+    loadTrack(idx, resume, !resume);
     return true;
   }
 

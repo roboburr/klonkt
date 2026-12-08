@@ -80,18 +80,45 @@ test('alleen de sitebeheerder ziet de echte krant, connecties en privéberichten
   assert.equal(ap.notificationsSeenAt('owner'),0);
 });
 
-test('de losse Hub-pagina toont het Hub-nieuws, de speler en de audio-proxy, terwijl Fedi los blijft', async (t) => {
+test('de losse Hub-pagina toont Klonkts-kanalen, Hub-nieuws, recente plays en één speler, terwijl Fedi los blijft', async (t) => {
   const friend = 'https://katwijk.test/ap/users/radio';
   const hubActor = 'https://hub.test/ap/actor';
   const fetchLocal = globalThis.fetch;
   const calls = [];
   t.mock.method(globalThis, 'fetch', async (url, opts) => {
     const u = String(url);
-    if (u === 'https://katwijk.test/plaat.mp3') {
+    if (u === 'https://katwijk.test/plaat.mp3' || u === 'https://katwijk.test/kanaal.mp3') {
       return new Response(Buffer.from('ID3mockaudio'), { status: 200, headers: { 'Content-Type': 'audio/mpeg' } });
     }
     if (!u.startsWith('https://hub.test/api/')) return fetchLocal(url, opts);
     calls.push(u);
+    if (u.startsWith('https://hub.test/api/channels')) {
+      return Response.json({
+        total: 1, offset: 0, seed: 'abc12345',
+        channels: [{
+          actor: friend, name: 'Radio Katwijk', handle: 'radio@katwijk.test', domain: 'katwijk.test',
+          icon: 'https://katwijk.test/icon.png', track_count: 3, verified: true, detached: false,
+        }],
+      });
+    }
+    if (u.startsWith('https://hub.test/api/recent-plays')) {
+      return Response.json({
+        items: [{
+          id: friend + '/laatste', title: 'Laatst gedraaid', author: { name: 'Radio Katwijk', url: friend },
+          play_count: 7, tracks: [{ url: 'https://katwijk.test/plaat.mp3', title: 'Laatst gedraaid', type: 'audio/mpeg' }],
+        }],
+      });
+    }
+    if (u.startsWith('https://hub.test/api/channel')) {
+      return Response.json({
+        actor: friend, name: 'Radio Katwijk', handle: 'radio@katwijk.test', icon: 'https://katwijk.test/icon.png',
+        url: '/?klonkt=%40radio%40katwijk.test', before: null,
+        items: [{
+          id: friend + '/kanaalplaat', title: 'Kanaal-plaat',
+          tracks: [{ url: 'https://katwijk.test/kanaal.mp3', title: 'Kanaaltrack', type: 'audio/mpeg' }],
+        }],
+      });
+    }
     return Response.json({
       before: '42',
       items: [{
@@ -128,18 +155,20 @@ test('de losse Hub-pagina toont het Hub-nieuws, de speler en de audio-proxy, ter
   const html = await response.text();
   assert.match(html, /<h1 class="tl-title">Latest Hub News<\/h1>/);
   assert.match(html, /class="fd-jumps fd-jumps--hub"/);
-  assert.match(html, /href="#hub-feed"[\s\S]*href="#speler"/);
+  assert.match(html, /href="#hub-feed"[\s\S]*href="#hub-channels"[\s\S]*href="#speler"/);
   assert.match(html, /class="fd-layout fd-layout--hub" data-fd-start="hub-feed" data-fd-hub-page/);
+  assert.match(html, /id="fd-hub-channels"[\s\S]*Alle klonkts[\s\S]*Radio Katwijk[\s\S]*3 tracks/);
+  assert.doesNotMatch(html, /submit-form|add-channel|domain/);
   assert.match(html, /data-hub-consent aria-haspopup="dialog"/);
   assert.match(html, /id="connect-hub-consent"[^>]+aria-labelledby="connect-hub-title"/);
   assert.match(html, /method="post" action="\/connect\/add-to-hub\?dashboard=1"[^>]+data-hub-approve/);
   assert.equal(db.prepare("SELECT hub_invite_until FROM sites WHERE slug='owner'").get().hub_invite_until, null);
-  assert.match(html, /id="reader-feed"[^>]+data-fd-hub-feed data-hub-player-url="https:\/\/hub\.test\/embed\/player"/);
+  assert.match(html, /id="reader-feed"[^>]+data-fd-hub-feed/);
   assert.match(html, /data-hub-post="https:\/\/katwijk\.test\/ap\/users\/radio\/plaat"/);
   // Een Hub-bericht is een Krant-kaart, met dezelfde actiebalk (shaer-zemu).
   const plaat = html.slice(html.indexOf('data-hub-post="https://katwijk.test/ap/users/radio/plaat"'), html.indexOf('data-hub-post="https://anders.test/notes/video"'));
   assert.match(plaat, /class="tl-item fd-hub-item"/);
-  assert.match(plaat, /data-hub-audio=/);
+  assert.match(plaat, /data-hub-queue=/);
   assert.match(plaat, /\/hub\/audio\?post=/);
   assert.doesNotMatch(plaat, /katwijk\.test\/plaat\.mp3/);
   assert.match(plaat, /action="\/news\/like"[\s\S]*name="note" value="https:\/\/katwijk\.test\/ap\/users\/radio\/plaat"/);
@@ -148,9 +177,11 @@ test('de losse Hub-pagina toont het Hub-nieuws, de speler en de audio-proxy, ter
   assert.match(plaat, /class="tl-act tl-act-open" href="https:\/\/katwijk\.test\/ap\/users\/radio\/plaat"/);
   assert.doesNotMatch(html, /class="tl-orig"/);
   assert.match(html, /Een post van een tweede kanaal/);
-  assert.match(html, /aria-labelledby="fd-hub-player-title"/);
-  assert.doesNotMatch(html, /verborgen\.mp3/);
-  assert.match(html, /\/hub\?hubBefore=42/);
+  assert.match(html, /data-hub-post="https:\/\/anders\.test\/notes\/video"[^>]+data-hub-queue="[^"]*vimeo/);
+  assert.match(html, /id="hub-player-slot"[^>]*hidden/);
+  assert.match(html, /id="fd-hub-player-sync"[\s\S]*id="hub-recent-plays"[\s\S]*Laatst gedraaid[\s\S]*7&times;/);
+  assert.doesNotMatch(html, /data-hub-player-frame|verborgen\.mp3/);
+  assert.match(html, /\/hub\?[^"]*hubBefore=42/);
 
   // De audio-proxy haalt alleen bekende Hub-tracks op voor de sitebeheerder.
   const audioPath = '/hub/audio?post=' + encodeURIComponent(friend + '/plaat') + '&track=0';
@@ -161,13 +192,27 @@ test('de losse Hub-pagina toont het Hub-nieuws, de speler en de audio-proxy, ter
   assert.equal(proxied.headers.get('content-type'), 'audio/mpeg');
   assert.equal(await proxied.text(), 'ID3mockaudio');
 
+  // Kanaal kiezen laadt het specifieke kanaal en de audio-proxy ondersteunt het.
+  const chFeed = await get(hub + '?actor=' + encodeURIComponent(friend), 'owner', paneHeaders);
+  assert.equal(chFeed.headers.get('X-Klonkt-Pane'), 'feed');
+  const chHtml = await chFeed.text();
+  assert.match(chHtml, /class="fd-actor-heading"[\s\S]*Radio Katwijk[\s\S]*@radio@katwijk\.test/);
+  assert.match(chHtml, /Kanaal-plaat/);
+  const chProxied = await get('/hub/audio?post=' + encodeURIComponent(friend + '/kanaalplaat') + '&track=0&actor=' + encodeURIComponent(friend));
+  assert.equal(chProxied.status, 200);
+  assert.equal(await chProxied.text(), 'ID3mockaudio');
+
+  const chPane = await get(hub + '?q=katwijk', 'owner', { 'HX-Request': 'true', 'HX-Target': 'fd-hub-channels' });
+  assert.equal(chPane.headers.get('X-Klonkt-Pane'), 'channels');
+  assert.match(await chPane.text(), /id="fd-hub-channels"/);
+
   const partial = await get(hub, 'owner', paneHeaders);
   assert.equal(partial.headers.get('X-Klonkt-Pane'), 'feed');
   assert.match(await partial.text(), /data-fd-hub-feed/);
-  assert.deepEqual(calls, ['https://hub.test/api/outbox']);
+  assert.ok(calls.includes('https://hub.test/api/outbox'));
 
   await get(hub + '?hubBefore=42', 'owner', paneHeaders);
-  assert.deepEqual(calls, ['https://hub.test/api/outbox', 'https://hub.test/api/outbox?before=42']);
+  assert.ok(calls.includes('https://hub.test/api/outbox?before=42'));
   const fediHtml = await (await get('/news/preview')).text();
   assert.doesNotMatch(fediHtml, /data-fd-hub-feed|data-fd-hub-link|id="fd-hub-player"/);
 

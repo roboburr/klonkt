@@ -26,7 +26,7 @@ import { deletePost } from '../services/PostDeletion.js';
 import { normalizeAccountHandle, safeUrl } from '../services/ap-core.js';
 import * as Guardianship from '../services/guardianship/index.js';
 import * as HubInvite from '../services/hub-invite.js';
-import { hubNews, resolveHubTrack } from '../services/HubCatalog.js';
+import { hubNews, hubChannels, hubChannel, hubRecentPlays, resolveHubTrack } from '../services/HubCatalog.js';
 import { safeFetch } from '../services/ap-transport.js';
 import { premiumUnlocked } from '../services/PatreonService.js';
 import { requiredCents as paidRequiredCents, patreonUrl as paidPatronUrl } from '../services/PaidPatreonService.js';
@@ -1487,31 +1487,96 @@ router.get('/news/preview/revisions', requireSiteManager, (req, res) => {
   res.json(dashboardRevisions(db, site.slug));
 });
 
-async function loadHubData(site, hubBefore) {
-  const news = await hubNews(hubBefore);
-  const mine = news && site ? ActivityPubService.getReactionsFor(site.slug, news.items.map(item => item.id)) : new Map();
+function hubQueueJson(item, { allowed, moreBase, hubBefore, actor, postUrl }) {
+  if (!allowed || !item?.id) return '';
+  if (item.tracks?.length) {
+    return JSON.stringify({
+      albumName: item.album || item.title || item.author?.name || '',
+      asTape: !!item.mixtape,
+      tracks: item.tracks.map(track => ({
+        index: track.index,
+        title: track.title || item.title || 'Untitled',
+        artist: track.artist || item.author?.name || '',
+        cover: item.image || '',
+        url: moreBase + '/hub/audio?post=' + encodeURIComponent(item.id) + '&track=' + track.index
+          + (hubBefore ? '&before=' + encodeURIComponent(hubBefore) : '')
+          + (actor ? '&actor=' + encodeURIComponent(actor) : ''),
+        postUrl,
+      })),
+    });
+  }
+  if (item.embed?.provider) {
+    return JSON.stringify({
+      albumName: item.album || '',
+      asTape: false,
+      tracks: [{
+        index: 0,
+        title: item.title || item.embed.provider,
+        artist: item.author?.name || '',
+        cover: item.image || '',
+        embed: item.embed,
+        postUrl,
+      }],
+    });
+  }
+  return '';
+}
+
+async function loadHubFeed(site, { actor, hubBefore }) {
+  const data = actor ? await hubChannel(actor, hubBefore) : await hubNews(hubBefore);
+  const mine = data && site ? ActivityPubService.getReactionsFor(site.slug, data.items.map(item => item.id)) : new Map();
   return {
     hub: hubConnectData(site),
     hubBefore,
-    hubNews: news && { ...news, items: news.items.map(item => ({ ...item, ...mine.get(item.id) })) },
-    hubPlayerUrl: playbackAllowedFor(site) ? safeUrl(HubInvite.hubUrl() + '/embed/player') : null,
+    selectedChannel: data?.channel || null,
+    hubNews: data && { ...data, items: data.items.map(item => ({ ...item, ...mine.get(item.id) })) },
+    hubPlaybackAllowed: playbackAllowedFor(site),
   };
 }
 
+const hubTargets = { 'fd-hub-channels': 'channels', 'reader-feed': 'feed' };
 router.get('/hub', requireSiteManager, async (req, res) => {
   const site = res.locals.site;
-  const hubBefore = typeof req.query.hubBefore === 'string' && /^[1-9]\d{0,17}$/.test(req.query.hubBefore) ? req.query.hubBefore : '';
+  const actor = typeof req.query.actor === 'string' ? req.query.actor.trim().slice(0, 2048) : '';
+  const hubBefore = typeof req.query.hubBefore === 'string' && /^[\w-]{1,160}$/.test(req.query.hubBefore) ? req.query.hubBefore : '';
+  const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 120) : '';
+  const rawOffset = Number(req.query.hubOffset);
+  const hubOffset = Number.isSafeInteger(rawOffset) && rawOffset > 0 ? rawOffset : 0;
+  const hubSeed = typeof req.query.hubSeed === 'string' && /^[a-zA-Z0-9]{1,16}$/.test(req.query.hubSeed) ? req.query.hubSeed : '';
   const moreBase = res.locals.siteUrlBase || '';
   const hubUrl = moreBase + '/hub';
+  const hubFeedUrl = (changes = {}) => {
+    const params = new URLSearchParams();
+    for (const [k, v] of Object.entries({ actor, q, hubOffset, hubSeed, hubBefore, ...changes })) {
+      if (v && !(k === 'hubOffset' && Number(v) === 0)) params.set(k, String(v));
+    }
+    return hubUrl + (params.size ? '?' + params : '');
+  };
+  const target = req.get('HX-Target');
+  const pane = req.get('HX-Request') === 'true' && Object.hasOwn(hubTargets, target) ? hubTargets[target] : '';
+  const allowed = playbackAllowedFor(site);
+  const postUrl = hubFeedUrl();
   const common = {
-    dashboard: true, hubPage: true, privatePage: true, hubUrl, moreBase,
+    dashboard: true, hubPage: true, privatePage: true,
+    actor, q, hubOffset, hubSeed, hubUrl, hubFeedUrl, moreBase, hubPlaybackAllowed: allowed,
+    hubQueueJson: (item) => hubQueueJson(item, { allowed, moreBase, hubBefore, actor, postUrl }),
     movedTo: ActivityPubService.movedLock(site).movedTo || res.locals.movedTo || null,
-    ...(await loadHubData(site, hubBefore)),
   };
   res.set('X-Robots-Tag', 'noindex, nofollow');
-  if (req.get('HX-Request') === 'true' && req.get('HX-Target') === 'reader-feed') {
-    res.set('X-Klonkt-Pane', 'feed');
-    return renderPage(req, res, 'partials/dashboard-hub', { ...common, fragmentOnly: true });
+  if (!pane || pane === 'channels') {
+    common.hubChannelsData = await hubChannels({ offset: hubOffset, seed: hubSeed, q });
+    if (common.hubChannelsData?.seed && !common.hubSeed) common.hubSeed = common.hubChannelsData.seed;
+  }
+  if (!pane || pane === 'feed') {
+    Object.assign(common, await loadHubFeed(site, { actor, hubBefore }));
+  }
+  if (!pane) {
+    common.hubRecent = await hubRecentPlays();
+  }
+  if (pane) {
+    res.set('X-Klonkt-Pane', pane);
+    const views = { channels: 'partials/hub-channels', feed: 'partials/dashboard-hub' };
+    return renderPage(req, res, views[pane], { ...common, fragmentOnly: true });
   }
   return renderPage(req, res, 'previews/hub-desktop', {
     ...common, pageTitleKey: 'tl.hub_title', bodyClass: 'on-special on-fedi-desktop on-klonkt-hub',
@@ -1528,9 +1593,10 @@ router.get('/hub/audio', requireSiteManager, async (req, res) => {
   if (!playbackAllowedFor(site)) return res.sendStatus(403);
   const post = typeof req.query.post === 'string' ? req.query.post.trim() : '';
   const trackIdx = Number(req.query.track ?? 0);
-  const before = typeof req.query.before === 'string' && /^[1-9]\d{0,17}$/.test(req.query.before) ? req.query.before : '';
+  const before = typeof req.query.before === 'string' && /^[\w-]{1,160}$/.test(req.query.before) ? req.query.before : '';
+  const actor = typeof req.query.actor === 'string' ? req.query.actor.trim().slice(0, 2048) : '';
   if (!post || !Number.isSafeInteger(trackIdx) || trackIdx < 0 || trackIdx >= 100) return res.sendStatus(400);
-  const resolved = await resolveHubTrack(post, trackIdx, before);
+  const resolved = await resolveHubTrack(post, trackIdx, before, actor);
   if (!resolved) return res.sendStatus(404);
   try {
     const upstream = await safeFetch(resolved.url, {

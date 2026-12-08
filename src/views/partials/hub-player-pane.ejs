@@ -1,0 +1,55 @@
+<section id="fd-hub-player-sync" class="hub-player-sync" aria-labelledby="fd-hub-player-title">
+  <h2 id="fd-hub-player-title"><%= t('tl.hub_player') %></h2>
+  <% if (!hubPlaybackAllowed) { %>
+    <p class="conn-unreach-lead"><%= t('tl.hub_playback_disabled') %></p>
+  <% } %>
+  <div id="hub-player-slot" class="hub-player-slot" hidden></div>
+  <div class="hub-sync-card" id="hub-sync-card">
+    <div class="hub-sync-now">
+      <div class="hub-sync-cover" id="hub-sync-cover" aria-hidden="true"></div>
+      <div class="hub-sync-meta">
+        <div class="hub-sync-title" id="hub-sync-title"><%= t('tl.hub_pick_media') %></div>
+        <div class="hub-sync-artist" id="hub-sync-artist"></div>
+      </div>
+    </div>
+    <div class="hub-sync-controls" id="hub-sync-controls" hidden>
+      <button type="button" class="btn" data-hub-ctrl="prev" aria-label="Vorige">⏮</button>
+      <button type="button" class="btn btn-primary" data-hub-ctrl="play" aria-label="<%= t('tl.hub_play') %>">▶</button>
+      <button type="button" class="btn" data-hub-ctrl="next" aria-label="Volgende">⏭</button>
+      <span class="hub-sync-time mono" id="hub-sync-time">0:00 / 0:00</span>
+    </div>
+    <div class="hub-sync-seek" id="hub-sync-seek" role="slider" aria-label="Voortgang" tabindex="0" hidden>
+      <div class="hub-sync-seek-bar"><div class="hub-sync-seek-fill" id="hub-sync-seek-fill"></div></div>
+    </div>
+    <div class="hub-sync-queue-wrap" id="hub-sync-queue-wrap" hidden>
+      <h3><%= t('tl.hub_queue') %></h3>
+      <ol class="hub-sync-queue" id="hub-sync-queue"></ol>
+    </div>
+  </div>
+</section>
+
+<section id="hub-recent-plays" class="hub-recent-plays" aria-labelledby="hub-recent-title">
+  <h2 id="hub-recent-title"><%= t('tl.hub_recent') %></h2>
+  <% const recentItems = hubRecent?.items || []; %>
+  <% if (!recentItems.length) { %>
+    <p class="conn-unreach-lead"><%= t('tl.hub_recent_empty') %></p>
+  <% } else { %>
+    <ul class="hub-recent-list">
+      <% for (const item of recentItems) {
+           const queueAttr = hubQueueJson(item); %>
+        <li class="hub-recent-item" data-hub-post="<%= item.id || '' %>"<% if (queueAttr) { %> data-hub-queue="<%= queueAttr %>"<% } %>>
+          <% if (queueAttr) { %>
+            <button type="button" class="btn hub-recent-play" data-hub-play="0" aria-label="<%= t('tl.hub_play') %>">▶</button>
+          <% } %>
+          <div class="hub-recent-meta">
+            <span class="hub-recent-title"><%= item.title || item.author.name || 'Audio' %></span>
+            <small class="fd-handle">
+              <%= item.author.name %><% if (item.album) { %> — <%= item.album %><% } else if (item.tracks.length > 1) { %> — <%= t('tl.hub_tracks_many', { n: item.tracks.length }) %><% } %>
+            </small>
+          </div>
+          <% if (item.playCount > 0) { %><span class="hub-recent-count"><%= item.playCount %>&times;</span><% } %>
+        </li>
+      <% } %>
+    </ul>
+  <% } %>
+</section>
