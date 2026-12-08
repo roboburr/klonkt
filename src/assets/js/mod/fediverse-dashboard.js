@@ -251,7 +251,8 @@ function wireHubSyncPlayer(layout) {
       coverEl.style.backgroundImage = curTrack.cover ? `url("${curTrack.cover}")` : '';
       coverEl.hidden = !curTrack.cover || showSlot || isTape;
     }
-    const showControls = !isAudio || isTape;
+    const isYouTube = !!(curTrack.embed && curTrack.embed.provider === 'youtube');
+    const showControls = (!isAudio || isTape) && !isYouTube;
     if (controlsEl) controlsEl.hidden = !showControls;
     if (seekEl) {
       seekEl.hidden = !showControls;
