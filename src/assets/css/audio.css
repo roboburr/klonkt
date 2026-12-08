@@ -218,18 +218,28 @@ body.on-auth .audio-player {
 
 .audio-player-cover {
   width: 48px; height: 48px;
-  border-radius: 4px;
+  border-radius: 8px;
   background:
-    linear-gradient(135deg,
+    radial-gradient(circle at 28% 24%, color-mix(in srgb, #fff 24%, var(--accent, #c2410c)), transparent 62%),
+    linear-gradient(145deg,
       var(--accent, #c2410c),
-      color-mix(in srgb, var(--accent, #c2410c) 55%, #000));
+      color-mix(in srgb, var(--accent, #c2410c) 46%, #12100e));
   background-size: cover; background-position: center;
   flex-shrink: 0; position: relative;
   display: flex; align-items: center; justify-content: center;
-  color: rgba(255,255,255,0.9);
+  color: rgba(255,255,255,0.92);
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,0.16);
+  overflow: hidden;
 }
-.audio-player-cover svg { width: 50%; height: 50%; }
+.audio-player-cover svg { width: 82%; height: 82%; }
 .audio-player-cover.has-image svg { display: none; }
+.audio-player.is-playing .audio-player-cover:not(.has-image) .audio-default-art {
+  animation: audio-vinyl-spin 12s linear infinite;
+}
+@keyframes audio-vinyl-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .audio-player.is-playing .audio-player-cover .audio-default-art { animation: none; }
+}
 
 .audio-player-meta { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .audio-player-title-wrap { overflow: hidden; white-space: nowrap; position: relative; }
@@ -504,17 +514,21 @@ body.audio-sheet-locked { overflow: hidden; }
   max-width: 320px;
   aspect-ratio: 1;
   margin: 0 auto;
-  border-radius: 12px;
+  border-radius: 16px;
   background:
-    linear-gradient(135deg,
+    radial-gradient(circle at 26% 22%, color-mix(in srgb, #fff 22%, var(--accent, #c2410c)), transparent 60%),
+    linear-gradient(145deg,
       var(--accent, #c2410c),
-      color-mix(in srgb, var(--accent, #c2410c) 55%, #000));
+      color-mix(in srgb, var(--accent, #c2410c) 44%, #110f0d));
   background-size: cover; background-position: center;
   display: flex; align-items: center; justify-content: center;
-  color: rgba(255,255,255,0.9);
-  box-shadow: 0 8px 32px rgba(0,0,0,0.18);
+  color: rgba(255,255,255,0.92);
+  box-shadow:
+    inset 0 0 0 1px rgba(255,255,255,0.16),
+    0 14px 36px rgba(0,0,0,0.22);
+  overflow: hidden;
 }
-.audio-sheet-cover svg { width: 30%; height: 30%; }
+.audio-sheet-cover svg { width: 74%; height: 74%; }
 .audio-sheet-cover.has-image svg { display: none; }
 
 .audio-sheet-info { text-align: center; min-width: 0; }
