@@ -1019,7 +1019,7 @@
         const curT = queue[currentIndex] || {};
         if (sheetTapeTitle) sheetTapeTitle.textContent = albumName || curT.title || 'Mixtape';
         if (sheetTapeArtist) sheetTapeArtist.textContent = curT.title || curT.artist || '';
-        if (sheetTapeSide) sheetTapeSide.textContent = dt.dur > 0 ? `SIDE A · ${fmt(dt.dur)}` : 'SIDE A';
+        if (sheetTapeSide) sheetTapeSide.textContent = dt.dur > 0 ? `SIDE A · ${formatTime(dt.dur)}` : 'SIDE A';
         const ratio = dt.dur > 0 ? Math.max(0, Math.min(1, dt.cur / dt.dur)) : 0;
         if (sheetTapePackL) sheetTapePackL.setAttribute('r', (33 - ratio * 14).toFixed(1));
         if (sheetTapePackR) sheetTapePackR.setAttribute('r', (19 + ratio * 14).toFixed(1));
