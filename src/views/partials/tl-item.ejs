@@ -1,11 +1,16 @@
 <li class="tl-item">
           <% const stamp = p.published || p.created_at; %>
-          <% if (stamp || p.reblog_name) { %>
+          <% if (stamp || p.reblog_name || p.is_reply) { %>
             <div class="tl-post-meta">
               <% if (p.reblog_name) { %>
                 <span class="tl-boost-by">
                   <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
                   <span><strong><%- emojiName(p.reblog_name, p.reblog_emoji_json) %></strong> <%= t('tl.boosted') %></span>
+                </span>
+              <% } else if (p.is_reply) { %>
+                <span class="tl-reply-by">
+                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 17 4 12 9 7"/><path d="M20 18v-2a4 4 0 0 0-4-4H4"/></svg>
+                  <span><%= t('tl.reply_to') %></span>
                 </span>
               <% } %>
               <% if (stamp) { %><time class="tl-time"><%= formatDateTime(stamp) %></time><% } %>

@@ -103,6 +103,10 @@
           <div class="audio-sheet-queue-label">Queue</div>
           <ol class="audio-sheet-queue-list" id="audio-sheet-queue-list"></ol>
         </div>
+        <div class="audio-sheet-recent" id="audio-sheet-recent" hidden>
+          <div class="audio-sheet-queue-label" id="audio-sheet-recent-label"></div>
+          <ul class="audio-sheet-recent-list" id="audio-sheet-recent-list"></ul>
+        </div>
       </div>
     </div>
   `;
@@ -171,6 +175,9 @@
   const sheetNext = $('audio-sheet-next');
   const sheetQueue = $('audio-sheet-queue');
   const sheetQueueList = $('audio-sheet-queue-list');
+  const sheetRecent = $('audio-sheet-recent');
+  const sheetRecentLabel = $('audio-sheet-recent-label');
+  const sheetRecentList = $('audio-sheet-recent-list');
   const dragZone = $('audio-sheet-drag-zone');
   const stageTitle = $('audio-embed-stage-title');
   const stageExpand = $('audio-embed-stage-expand');
@@ -612,6 +619,125 @@
     return null;
   }
 
+  function recentLabel(isHub) {
+    const lang = (document.documentElement.lang || 'en').toLowerCase().slice(0, 2);
+    if (isHub) {
+      if (lang === 'nl') return 'Recent gespeeld op de Hub';
+      if (lang === 'de') return 'Zuletzt im Hub gespielt';
+      return 'Recently played at the Hub';
+    }
+    if (lang === 'nl') return 'Recent door jou gespeeld';
+    if (lang === 'de') return 'Zuletzt von dir gespielt';
+    return 'Recently played by you';
+  }
+
+  function recordLocalRecentPlay(t) {
+    if (!t || (!t.url && !t.embed)) return;
+    try {
+      const key = 'klonkt.recent.plays';
+      const prev = JSON.parse(localStorage.getItem(key) || '[]');
+      const list = Array.isArray(prev) ? prev : [];
+      const badge = t.isVideo ? 'Video'
+        : (t.embed?.provider ? (t.embed.provider.charAt(0).toUpperCase() + t.embed.provider.slice(1)) : (tapeMode ? 'Mixtape' : 'Audio'));
+      const entry = {
+        id: t.id || '',
+        title: t.title || 'Untitled',
+        artist: t.artist || '',
+        album: albumName || t.album || '',
+        cover: t.cover || '',
+        url: t.url || '',
+        type: t.type || '',
+        isVideo: !!t.isVideo,
+        embed: t.embed || null,
+        postUrl: t.postUrl || '',
+        hubPlay: t.hubPlay || null,
+        tape: !!tapeMode,
+        badge,
+        playedAt: Date.now(),
+      };
+      const entrySig = entry.url || (entry.embed && (entry.embed.url || entry.embed.ref)) || entry.title;
+      const filtered = list.filter((x) => {
+        const sig = x && (x.url || (x.embed && (x.embed.url || x.embed.ref)) || x.title);
+        return sig && sig !== entrySig;
+      });
+      filtered.unshift(entry);
+      localStorage.setItem(key, JSON.stringify(filtered.slice(0, 15)));
+      window.dispatchEvent(new CustomEvent('pcms:recent-plays'));
+    } catch {}
+  }
+
+  let sheetRecentMode = '';
+  let sheetHubCache = null;
+  function renderSheetRecent(t) {
+    if (!sheetRecent || !sheetRecentLabel || !sheetRecentList) return;
+    const isHub = !!(t && t.hubPlay);
+    sheetRecentLabel.textContent = recentLabel(isHub);
+    if (isHub) {
+      const renderHubHtml = (html) => {
+        const doc = new DOMParser().parseFromString(html, 'text/html');
+        const items = [...doc.querySelectorAll('.hub-recent-item')].slice(0, 8);
+        if (!items.length) { sheetRecent.hidden = true; return; }
+        sheetRecentList.replaceChildren();
+        items.forEach((srcItem) => {
+          const li = document.createElement('li');
+          li.className = 'audio-sheet-recent-item';
+          const title = srcItem.querySelector('.hub-recent-title')?.textContent?.trim() || 'Audio';
+          const sub = srcItem.querySelector('.fd-handle')?.textContent?.trim() || '';
+          const badge = srcItem.querySelector('.hub-media-badge')?.textContent?.trim() || '';
+          li.innerHTML = `<span class="asr-meta"><span class="asr-title">${escapeHtml(title)}</span>`
+            + (sub ? `<span class="asr-sub">${escapeHtml(sub)}</span>` : '')
+            + `</span>`
+            + (badge ? `<span class="asr-badge">${escapeHtml(badge)}</span>` : '');
+          const qAttr = srcItem.getAttribute('data-hub-queue');
+          if (qAttr) {
+            li.addEventListener('click', () => {
+              try {
+                const payload = JSON.parse(qAttr);
+                if (Array.isArray(payload.tracks) && payload.tracks.length) {
+                  setQueue(payload.tracks, 0, { album: payload.album || '', tape: !!payload.tape });
+                }
+              } catch {}
+            });
+          }
+          sheetRecentList.appendChild(li);
+        });
+        sheetRecent.hidden = false;
+      };
+      if (sheetHubCache && sheetRecentMode === 'hub') {
+        renderHubHtml(sheetHubCache);
+      } else {
+        sheetRecentMode = 'hub';
+        fetch('/hub/recent', { credentials: 'same-origin' })
+          .then((r) => (r.ok ? r.text() : ''))
+          .then((html) => { if (html) { sheetHubCache = html; renderHubHtml(html); } })
+          .catch(() => {});
+      }
+      return;
+    }
+    sheetRecentMode = 'fedi';
+    let items = [];
+    try { items = JSON.parse(localStorage.getItem('klonkt.recent.plays') || '[]'); } catch {}
+    if (!Array.isArray(items) || !items.length) {
+      sheetRecent.hidden = true;
+      sheetRecentList.replaceChildren();
+      return;
+    }
+    sheetRecentList.replaceChildren();
+    items.slice(0, 8).forEach((item) => {
+      const li = document.createElement('li');
+      li.className = 'audio-sheet-recent-item';
+      li.innerHTML = `<span class="asr-meta"><span class="asr-title">${escapeHtml(item.title || 'Audio')}</span>`
+        + (item.artist ? `<span class="asr-sub">${escapeHtml(item.artist)}</span>` : '')
+        + `</span>`
+        + (item.badge ? `<span class="asr-badge">${escapeHtml(item.badge)}</span>` : '');
+      li.addEventListener('click', () => {
+        setQueue([item], 0, { album: item.album || '', tape: !!item.tape });
+      });
+      sheetRecentList.appendChild(li);
+    });
+    sheetRecent.hidden = false;
+  }
+
   function updateTrackChrome(t) {
     // In bandmodus staat het BANDJE op de speler. Wat er op dit moment klinkt
     // staat eronder, zoals een cassette een titel op het label heeft en de
@@ -628,7 +754,9 @@
     root.classList.toggle('has-jump', !!(t && (t.postUrl || t.id)));
     root.classList.remove('audio-player-hidden');
     document.body.classList.add('has-audio-player');
+    recordLocalRecentPlay(t);
     renderQueue();
+    renderSheetRecent(t);
     markPlaying(t.id);
     updateMediaMetadata(t);
   }

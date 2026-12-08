@@ -100,6 +100,60 @@ function normalizeContentImages(html, baseUrl, coverKeys) {
   });
 }
 
+function linkMatchesEmbed(href, embed) {
+  if (!href || !embed) return false;
+  let u;
+  try { u = new URL(href); } catch { return false; }
+  const host = u.hostname.toLowerCase().replace(/^www\./, '');
+  if (embed.url) {
+    try {
+      const eu = new URL(embed.url);
+      if (eu.hostname.toLowerCase().replace(/^www\./, '') === host && eu.pathname === u.pathname && eu.search === u.search) return true;
+    } catch {}
+  }
+  const ref = String(embed.ref || '');
+  if (embed.provider === 'youtube' && (host === 'youtube.com' || host === 'youtu.be' || host === 'm.youtube.com' || host === 'music.youtube.com')) {
+    const videoId = ref.startsWith('list:') ? '' : ref.split('?list=')[0];
+    const listId = ref.startsWith('list:') ? ref.slice(5) : (ref.split('?list=')[1] || '');
+    const hrefV = host === 'youtu.be' ? u.pathname.slice(1).split('/')[0] : (u.searchParams.get('v') || u.pathname.match(/^\/(?:embed|shorts|live)\/([^/?#]+)/)?.[1] || '');
+    const hrefList = u.searchParams.get('list') || '';
+    if (videoId && hrefV === videoId) return true;
+    if (listId && hrefList === listId) return true;
+  }
+  if (embed.provider === 'vimeo' && host.endsWith('vimeo.com')) {
+    const id = ref.replace(/[^0-9]/g, '');
+    if (id && u.pathname.includes('/' + id)) return true;
+  }
+  if (embed.provider === 'spotify' && host === 'open.spotify.com') {
+    const parts = ref.replace(/^spotify:/, '').split(/[:/]/);
+    if (parts.length >= 2 && u.pathname.includes(`/${parts[0]}/${parts[1]}`)) return true;
+  }
+  if (embed.provider === 'soundcloud' && host.endsWith('soundcloud.com') && embed.url) {
+    try { return new URL(embed.url).pathname === u.pathname; } catch {}
+  }
+  if ((embed.provider === 'applemusic' && host.endsWith('music.apple.com'))
+    || (embed.provider === 'tidal' && host.endsWith('tidal.com'))
+    || (embed.provider === 'deezer' && host.endsWith('deezer.com'))) {
+    try { return embed.url && new URL(embed.url).pathname === u.pathname; } catch {}
+  }
+  return false;
+}
+
+function stripEmbeddedLinks(html, embed) {
+  if (!html || !embed || !html.includes('<a')) return html;
+  let out = html.replace(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi, (match, attrs, inner) => {
+    const href = attrOf('<a' + attrs + '>', 'href');
+    if (!linkMatchesEmbed(href, embed)) return match;
+    const plain = inner.replace(/<[^>]+>/g, '').trim();
+    if (!plain || /^https?:\/\/\S+$/i.test(plain) || plain.replace(/^https?:\/\/(?:www\.)?/i, '') === href.replace(/^https?:\/\/(?:www\.)?/i, '')) {
+      return '';
+    }
+    return match;
+  });
+  out = out.replace(/<p>\s*(?:&nbsp;|\u00a0|<br\s*\/?>)*\s*<\/p>/gi, '');
+  return out;
+}
+
 function findDivEnd(html, openTagEnd) {
   const tagRe = /<\/?div\b[^>]*>/gi;
   tagRe.lastIndex = openTagEnd;
@@ -291,7 +345,7 @@ function mediaItem(item) {
   const images = collectImages(item, pageUrl);
   const coverKeys = new Set(images.map((img) => imageCompareKey(img.url)));
   const sanitized = HtmlSanitizerService.sanitize(text(item.content, 15000), { media: false, images: true });
-  const content = normalizeContentImages(sanitized, pageUrl, coverKeys);
+  const content = stripEmbeddedLinks(normalizeContentImages(sanitized, pageUrl, coverKeys), embed);
   const mapped = {
     id, title, tracks, embed, image: images[0]?.url || null, images,
     url: pageUrl, date: text(item.date, 80), album: text(item.album),

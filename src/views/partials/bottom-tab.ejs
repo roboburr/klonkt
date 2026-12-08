@@ -75,18 +75,16 @@ else if (_p.indexOf('/auth/login') === 0) _active = 'login';
     </a>
   <% } %>
 
-  <% if (user && locals.canManageFedi && locals.apEnabled) { %>
-    <button type="button" class="bottom-tab-item bottom-tab-connect<%= _active === 'connect' ? ' is-active' : '' %>"
-            data-connect-sheet-toggle
-            aria-label="<%= t('tl.tab_connect') %>" aria-haspopup="dialog"<% if (_active === 'connect') { %> aria-current="page"<% } %>>
-      <svg class="bottom-tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/>
-        <circle cx="9" cy="7" r="4"/>
-        <path d="M22 21v-2a4 4 0 0 0-3-3.87"/>
-        <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
-      </svg>
-      <span class="bottom-tab-label"><%= t('tl.tab_connect') %></span>
-    </button>
+  <% if (user && locals.canManageFedi && locals.apEnabled) {
+       const _fediTabHref = _siteUrlBase + '/news/preview'; %>
+    <a class="bottom-tab-item bottom-tab-connect<%= _active === 'connect' ? ' is-active' : '' %>"
+       href="<%= _fediTabHref %>"
+       hx-get="<%= _fediTabHref %>?partial=1" hx-target="#pcms-main" hx-swap="innerHTML"
+       hx-push-url="<%= _fediTabHref %>" hx-indicator="#pcms-loading"
+       aria-label="<%= t('nav.fediverse') %>"<% if (_active === 'connect') { %> aria-current="page"<% } %>>
+      <img class="bottom-tab-icon" src="/assets/img/fediverse.svg" width="22" height="22" alt="" aria-hidden="true">
+      <span class="bottom-tab-label"><%= t('nav.fediverse') %></span>
+    </a>
   <% } %>
 
   <!-- Profiel / Inloggen -->

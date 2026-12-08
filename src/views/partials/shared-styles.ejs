@@ -212,4 +212,21 @@ img.emoji { height: 1.3em; width: auto; margin: 0 .05em; vertical-align: -0.2em;
 .msg-note .tl-quote, .msg-note .tl-media, .msg-note .tl-media-video, .msg-note .tl-media-audio { margin-top: .5rem; }
 .msg-note .tl-media-img:has(img.is-loading) { min-height: 120px; }
 .msg-note .tl-media-video { max-height: 320px; }
+
+.load-more-wrap { display: flex; justify-content: center; margin: 1.5rem 0 2rem; }
+.load-more-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: .45rem;
+  padding: .62rem 1.55rem; min-height: 42px; border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--accent, #c2410c) 42%, var(--rule, rgba(128,128,128,.25)));
+  background: linear-gradient(180deg, color-mix(in srgb, var(--accent, #c2410c) 10%, var(--paper, #fff)), color-mix(in srgb, var(--accent, #c2410c) 4%, var(--paper-2, #f5f5f5)));
+  color: var(--ink, inherit); font-family: var(--font-ui, inherit); font-size: .88rem; font-weight: 650;
+  cursor: pointer; box-shadow: 0 2px 10px color-mix(in srgb, var(--ink, #000) 6%, transparent);
+  transition: transform .15s ease, border-color .15s ease, background .15s ease, color .15s ease, box-shadow .15s ease;
+}
+.load-more-btn:hover {
+  transform: translateY(-1px); border-color: var(--accent, #c2410c); color: var(--accent, #c2410c);
+  background: color-mix(in srgb, var(--accent, #c2410c) 14%, var(--paper, #fff));
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--accent, #c2410c) 18%, transparent);
+}
+.load-more-btn:active { transform: translateY(0) scale(.98); }
 </style>

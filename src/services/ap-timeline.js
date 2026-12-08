@@ -66,9 +66,68 @@ function withReactions(slug, rows) {
   return rows;
 }
 
+function dashboardReplies(slug, { actor, q }) {
+  const seen = new Set();
+  const out = [];
+  const push = (row) => {
+    if (!row || !row.id || seen.has(row.id)) return;
+    if (actor && row.author_uri !== actor) return;
+    if (q) {
+      const hay = `${row.content || ''} ${row.author_name || ''} ${row.author_handle || ''}`.toLowerCase();
+      if (!hay.includes(q.toLowerCase())) return;
+    }
+    seen.add(row.id);
+    out.push(row);
+  };
+  try {
+    const iRows = db.prepare(`
+      SELECT i.object_uri AS id, i.actor_uri AS author_uri, i.actor_name AS author_name,
+             i.actor_handle AS author_handle, i.actor_icon AS author_icon,
+             COALESCE(i.actor_url, i.actor_uri) AS author_url, i.content, i.object_uri AS url,
+             COALESCE(i.published, i.created_at) AS published, i.created_at,
+             COALESCE(i.media_json, '[]') AS media_json, i.emoji_json, i.actor_emoji_json,
+             i.quote_json, i.embed_json, i.parent_uri AS in_reply_to
+        FROM ap_interactions i
+        JOIN posts p ON p.id = i.post_id
+        JOIN sites s ON s.id = p.site_id
+       WHERE s.slug = ? AND i.kind = 'reply' AND COALESCE(i.visibility, 'public') != 'direct'
+         AND ${papActorVisible('i.actor_uri')}
+       ORDER BY ${STEMPEL('COALESCE(i.published, i.created_at)')} DESC LIMIT 120
+    `).all(slug);
+    for (const r of iRows) push({ ...r, is_reply: true });
+  } catch { /* oude database zonder kolom */ }
+  try {
+    const mRows = db.prepare(`
+      SELECT m.object_uri AS id, m.actor_uri AS author_uri, m.actor_name AS author_name,
+             m.actor_handle AS author_handle, m.actor_icon AS author_icon,
+             COALESCE(m.note_url, m.actor_uri) AS author_url, m.content,
+             COALESCE(m.note_url, m.object_uri) AS url,
+             COALESCE(m.published, m.created_at) AS published, m.created_at,
+             COALESCE(m.media_json, '[]') AS media_json, m.emoji_json, m.actor_emoji_json,
+             m.quote_json, m.embed_json, m.in_reply_to
+        FROM ap_mentions m
+       WHERE m.slug = ? AND m.in_reply_to IS NOT NULL AND m.in_reply_to != ''
+         AND COALESCE(m.visibility, 'public') != 'direct'
+         AND ${papActorVisible('m.actor_uri')}
+       ORDER BY ${STEMPEL('COALESCE(m.published, m.created_at)')} DESC LIMIT 120
+    `).all(slug);
+    for (const r of mRows) push({ ...r, is_reply: true });
+  } catch { /* oude database zonder kolom */ }
+  return out;
+}
+
 // Filter vóór het pagineren, ook als het eerste resultaat ver terug ligt.
 export function dashboardTimeline(slug, { filter, q, actor, offset, limit, timezone }) {
-  if (filter === 'latest' && !q && !actor) return getTimeline(slug, limit, offset);
+  const includeReplies = filter === 'latest' || filter === 'post';
+  if (filter === 'latest' && !q && !actor) {
+    const replies = dashboardReplies(slug, { actor, q });
+    if (!replies.length) return getTimeline(slug, limit, offset);
+    const baseRows = tlStmts().list.all(slug, (offset || 0) + (limit || 50) + replies.length, 0);
+    const seen = new Set(baseRows.map((r) => r.id));
+    const merged = [...baseRows, ...replies.filter((r) => !seen.has(r.id))];
+    merged.sort((a, b) => Date.parse(b.published || b.created_at || 0) - Date.parse(a.published || a.created_at || 0));
+    return withReactions(slug, merged.slice(offset || 0, (offset || 0) + (limit || 50)));
+  }
   const conditions = ['t.slug = ?'];
   const params = [slug];
   if (actor) {
@@ -114,8 +173,15 @@ export function dashboardTimeline(slug, { filter, q, actor, offset, limit, timez
     }
     return withReactions(slug, rows);
   }
-  return withReactions(slug, db.prepare(`SELECT t.* FROM ap_timeline t
-    WHERE ${conditions.join(' AND ')}${order} LIMIT ? OFFSET ?`).all(...params, limit, offset));
+  const tlRows = db.prepare(`SELECT t.* FROM ap_timeline t
+    WHERE ${conditions.join(' AND ')}${order} LIMIT ? OFFSET ?`).all(...params, includeReplies ? (offset + limit + 60) : limit, includeReplies ? 0 : offset);
+  if (!includeReplies) return withReactions(slug, tlRows);
+  const replies = dashboardReplies(slug, { actor, q });
+  if (!replies.length) return withReactions(slug, tlRows.slice(offset, offset + limit));
+  const seen = new Set(tlRows.map((r) => r.id));
+  const merged = [...tlRows, ...replies.filter((r) => !seen.has(r.id))];
+  merged.sort((a, b) => Date.parse(b.published || b.created_at || 0) - Date.parse(a.published || a.created_at || 0));
+  return withReactions(slug, merged.slice(offset, offset + limit));
 }
 
 /**

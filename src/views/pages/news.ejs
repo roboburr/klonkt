@@ -82,9 +82,9 @@
   <% if (inDashboard && (offset || hasMore)) { %>
   <nav class="fd-pager" aria-label="Krant doorbladeren" hx-target="#reader-feed" hx-swap="outerHTML">
     <% if (offset) { const prev = feedUrl({offset: Math.max(0, offset - pageSize)}); %>
-      <a href="<%= prev %>" hx-get="<%= prev %>">← Vorige</a><% } %>
+      <a class="btn fd-load-more-btn" href="<%= prev %>" hx-get="<%= prev %>">← Vorige</a><% } %>
     <% if (hasMore) { const next = feedUrl({offset: offset + pageSize}); %>
-      <a href="<%= next %>" hx-get="<%= next %>">Volgende →</a><% } %>
+      <a class="btn fd-load-more-btn" href="<%= next %>" hx-get="<%= next %>"><%= t('feed.load_more') %> ↓</a><% } %>
   </nav><% } %>
 
 <%- include('../partials/tl-styles') %>

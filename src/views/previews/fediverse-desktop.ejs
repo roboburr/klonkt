@@ -1,14 +1,16 @@
-<% const firstSection = messageSuccess || messageError ? 'berichten' : (locals.dashboardSection || 'krant'); %>
-<nav class="fd-jumps" aria-label="<%= t('nav.fediverse') %>">
-  <a href="#krant" id="fd-jump-content"<% if (firstSection === 'krant') { %> aria-current="location"<% } %>><%= t('tl.tab_feed') %></a>
+<% const firstSection = messageSuccess || messageError ? 'berichten' : (locals.dashboardSection || 'krant');
+   const _hubPath = (typeof siteUrlBase !== 'undefined' && siteUrlBase ? siteUrlBase : '') + '/hub'; %>
+<nav class="fd-jumps fd-jumps--4" aria-label="<%= t('nav.fediverse') %>">
   <a href="#connect"<% if (firstSection === 'connect') { %> aria-current="location"<% } %>><%= t('tl.tab_connect') %></a>
+  <a href="#krant" id="fd-jump-content"<% if (firstSection === 'krant') { %> aria-current="location"<% } %>><%= t('tl.tab_feed') %></a>
+  <a href="<%= _hubPath %>" hx-get="<%= _hubPath %>?partial=1" hx-target="#pcms-main" hx-swap="innerHTML" hx-push-url="<%= _hubPath %>" hx-indicator="#pcms-loading"><%= t('tl.hub_title') %></a>
   <a href="#berichten"<% if (firstSection === 'berichten') { %> aria-current="location"<% } %>><span><%= t('msg.title') %></span><span class="fd-jump-unread nav-dm-label"><%= t('nav.dm_new') %></span></a>
 </nav>
 <%# Een open tabblad met een oudere shell heeft de stylesheet nog niet geladen. %>
 <% if (fediverseCssFallback) { %>
   <link rel="stylesheet" href="/assets/css/fediverse-dashboard.css?v=<%= fediverseCssVersion %>">
 <% } %>
-<div class="fd-layout" data-fd-start="<%= firstSection %>"
+<div class="fd-layout fd-layout--fedi" data-fd-start="<%= firstSection %>"
      data-live-view="fediverse-dashboard" data-live-site="<%= site?.slug || '' %>"
      data-live-revisions-url="<%= dashboardUrl %>/revisions">
   <aside id="connect" class="fd-network" tabindex="0" aria-label="Connect"<% if (firstSection !== 'connect') { %> data-fd-inactive<% } %>>
@@ -16,7 +18,11 @@
   </aside>
   <div class="fd-divider" data-fd-divider="left" role="separator" aria-orientation="vertical" aria-label="<%= t('tl.resize_connect') %>" aria-controls="connect krant" tabindex="0"></div>
   <section id="krant" tabindex="0" aria-label="<%= t('tl.tab_feed') %>"<% if (firstSection !== 'krant') { %> data-fd-inactive<% } %>><%- include('../pages/news') %></section>
-  <div class="fd-divider" data-fd-divider="right" role="separator" aria-orientation="vertical" aria-label="<%= t('tl.resize_messages') %>" aria-controls="krant berichten" tabindex="0"></div>
+  <div class="fd-divider" data-fd-divider="player" role="separator" aria-orientation="vertical" aria-label="<%= t('tl.resize_player') %>" aria-controls="krant speler" tabindex="0"></div>
+  <aside id="speler" tabindex="0" aria-labelledby="fd-hub-player-title" data-fd-inactive>
+    <%- include('../partials/hub-player-pane', { playerMode: 'fedi', hubPlaybackAllowed: true }) %>
+  </aside>
+  <div class="fd-divider" data-fd-divider="right" role="separator" aria-orientation="vertical" aria-label="<%= t('tl.resize_messages') %>" aria-controls="speler berichten" tabindex="0"></div>
   <aside id="berichten" tabindex="0" aria-labelledby="fd-message-title"<% if (firstSection !== 'berichten') { %> data-fd-inactive<% } %>>
     <div class="fd-message-content">
       <div class="fd-message-head">

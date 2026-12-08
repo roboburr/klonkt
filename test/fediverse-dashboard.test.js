@@ -73,7 +73,8 @@ test('alleen de sitebeheerder ziet de echte krant, connecties en privéberichten
   assert.match(html, /name="recipient"[^>]+role="combobox"/);
   assert.doesNotMatch(html, /<select[^>]+name="to"/);
   assert.equal((html.match(/<dialog id="fd-lightbox"/g) || []).length, 1);
-  assert.equal((html.match(/class="fd-divider"/g) || []).length, 2);
+  assert.equal((html.match(/class="fd-divider"/g) || []).length, 3);
+  assert.match(html, /id="speler"[\s\S]*id="fd-hub-player-sync"[\s\S]*id="fedi-recent-plays"[\s\S]*Recent door jou gespeeld/);
   assert.doesNotMatch(html, /Huidige nieuwsfeed|Volledige inbox/);
   assert.ok(!html.includes('Andere tijdlijn'));
   assert.ok(!html.includes('met fictieve inhoud'));
@@ -197,7 +198,7 @@ test('de losse Hub-pagina toont Klonkts-kanalen, Hub-nieuws, recente plays en é
       }, {
         id: friend + '/winpoint', url: 'https://katwijk.test/posts/winpoint', title: 'WinPoint',
         image: 'https://katwijk.test/media/cover.png',
-        content: '<p>WinPoint beschrijving</p>',
+        content: '<p>WinPoint beschrijving</p><p><a href="https://www.youtube.com/watch?v=dQw4w9WgXcQ">https://www.youtube.com/watch?v=dQw4w9WgXcQ</a></p><p><a href="https://winpoint.nl">WinPoint</a></p>',
         author: { name: 'Radio Katwijk', url: friend },
         embed: { kind: 'yt', ref: 'dQw4w9WgXcQ' },
       }],
@@ -223,9 +224,10 @@ test('de losse Hub-pagina toont Klonkts-kanalen, Hub-nieuws, recente plays en é
   const response = await get(hub);
   assert.equal(response.status, 200);
   const html = await response.text();
-  assert.match(html, /<h1 class="tl-title">Latest Hub News<\/h1>/);
-  assert.match(html, /class="fd-jumps fd-jumps--hub"/);
-  assert.match(html, /href="#hub-feed"[\s\S]*href="#hub-channels"[\s\S]*href="#speler"/);
+  assert.match(html, /<h1 class="tl-title">Laatste van Klonkt Hub<\/h1>/);
+  assert.match(html, /class="fd-jumps fd-jumps--hub fd-jumps--4"/);
+  assert.match(html, /href="\/news\/preview\?panel=connect"[\s\S]*href="\/news\/preview"[\s\S]*href="#hub-feed"[\s\S]*href="\/news\/preview\?panel=messages"/);
+  assert.match(html, /class="fd-hub-mobile-subtabs"[\s\S]*href="#hub-feed"[\s\S]*href="#hub-channels"/);
   assert.match(html, /class="fd-layout fd-layout--hub" data-fd-start="hub-feed" data-fd-hub-page/);
   assert.match(html, /id="fd-hub-channels"[\s\S]*Alle klonkts[\s\S]*class="btn conn-hub-flashy"[^>]*data-hub-status-open[^>]*>[\s\S]*Klonkt op de Hub zetten[\s\S]*Radio Katwijk<span class="hub-verified-badge"[\s\S]*3 tracks/);
   assert.match(html, /id="hub-status-dialog" class="hub-status-dialog"/);
@@ -260,9 +262,9 @@ test('de losse Hub-pagina toont Klonkts-kanalen, Hub-nieuws, recente plays en é
   assert.match(html, /class="post-audio-track fd-hub-track"[\s\S]*class="pat-play"[^>]*data-hub-play="0"[\s\S]*De track/);
   assert.match(html, /class="post-album fd-hub-album"[\s\S]*Dubbelplaat[\s\S]*class="post-album-tracks post-album-tracks-compact"[\s\S]*class="pat-row" data-hub-play="0"[\s\S]*<span class="pat-num">1<\/span>[\s\S]*Kant A[\s\S]*class="pat-row" data-hub-play="1"[\s\S]*<span class="pat-num">2<\/span>[\s\S]*Kant B/);
   assert.match(html, /class="post-album fd-hub-album fd-hub-mixtape"[\s\S]*class="pat-play fd-hub-tape-play"/);
-  assert.match(html, /href="#speler">Mediaspeler<\/a>/);
+  assert.doesNotMatch(html, /href="#speler">Mediaspeler<\/a>/);
   assert.match(html, /id="hub-player-slot"[^>]*hidden/);
-  assert.match(html, /id="fd-hub-player-sync"[\s\S]*id="hub-recent-plays"[\s\S]*Recent gespeeld op de hub[\s\S]*class="btn hub-recent-play"[^>]*><svg width="16" height="16"[\s\S]*Laatst gedraaid[\s\S]*class="hub-media-badge">Audio<\/span>[\s\S]*7&times;/);
+  assert.match(html, /id="fd-hub-player-sync"[\s\S]*id="hub-recent-plays"[\s\S]*Recent gespeeld op de Hub[\s\S]*class="btn hub-recent-play"[^>]*><svg width="16" height="16"[\s\S]*Laatst gedraaid[\s\S]*class="hub-media-badge">Audio<\/span>[\s\S]*7&times;/);
   assert.doesNotMatch(html, /data-hub-player-frame|verborgen\.mp3/);
   assert.match(plaat, /<img[^>]+src="https:\/\/katwijk\.test\/extra-in-content\.png"[^>]*alt="Extra"/);
   const wpSlice = html.slice(html.indexOf('data-hub-post="https://katwijk.test/ap/users/radio/winpoint"'));
@@ -270,6 +272,8 @@ test('de losse Hub-pagina toont Klonkts-kanalen, Hub-nieuws, recente plays en é
   assert.match(wpSlice, /https:\/\/katwijk\.test\/media\/post-images\/shot1\.png/);
   assert.match(wpSlice, /https:\/\/katwijk\.test\/media\/post-images\/shot2\.png/);
   assert.doesNotMatch(wpSlice, /ignored-album\.png|related\.png|emoji\/1\.png/);
+  assert.doesNotMatch(wpSlice, /<a[^>]+youtube\.com\/watch\?v=dQw4w9WgXcQ/);
+  assert.match(wpSlice, /href="https:\/\/winpoint\.nl"/);
   assert.match(html, /\/hub\?[^"]*hubBefore=42/);
 
   // De audio-proxy haalt alleen bekende Hub-tracks op voor de sitebeheerder.
@@ -491,7 +495,7 @@ test('Connect opent de volledige krant en de lijst met blokkeringen vanuit de ko
   assert.match(blocks, /<h1 class="bl-title">Blokkeringen<\/h1>/);
   assert.match(blocks, /class="bl-back" href="\/news\/preview\?panel=connect"/);
   const back = await (await get('/news/preview?panel=connect')).text();
-  assert.match(back, /class="fd-layout" data-fd-start="connect"/);
+  assert.match(back, /class="fd-layout fd-layout--fedi" data-fd-start="connect"/);
   assert.match(back, /href="#connect" aria-current="location"/);
 });
 
@@ -803,8 +807,8 @@ test('Fediverse en Connect staan in de navigatie en alleen nieuwe privéberichte
   assert.match(nav, /class="user-dropdown"[\s\S]*?<a href="\/news\/preview\?panel=connect" role="menuitem" class="udi"/);
   assert.doesNotMatch(nav, /id="(?:theme-toggle|pwa-install-btn)"/);
   const bottom = connect.match(/<nav class="bottom-tab"[\s\S]*?<\/nav>/)?.[0];
-  assert.match(bottom, /href="\/posts\/new"[\s\S]*?class="bottom-tab-item bottom-tab-connect is-active"[\s\S]*?data-connect-sheet-toggle[\s\S]*?data-profile-sheet-toggle/);
-  assert.match(bottom, /<span class="bottom-tab-label">Connect<\/span>/);
+  assert.match(bottom, /href="\/posts\/new"[\s\S]*?class="bottom-tab-item bottom-tab-connect is-active"[\s\S]*?href="\/news\/preview"[\s\S]*?data-profile-sheet-toggle/);
+  assert.match(bottom, /<span class="bottom-tab-label">Fediverse<\/span>/);
   const connectSheet = connect.match(/id="connect-sheet"[\s\S]*?<\/ul>/)?.[0];
   assert.ok(connectSheet);
   assert.match(connectSheet, /href="\/news\/preview#krant"[\s\S]*?src="\/assets\/img\/fediverse\.svg"/);
@@ -818,16 +822,16 @@ test('Fediverse en Connect staan in de navigatie en alleen nieuwe privéberichte
   const partial = await get('/news/preview', 'owner', { 'HX-Request': 'true', 'HX-Target': 'pcms-main' });
   assert.match(JSON.parse(partial.headers.get('HX-Trigger-After-Settle')).pcmsNav.bodyClass, /\bon-fedi-desktop\b/);
   const fragment = await partial.text();
-  assert.match(fragment, /<nav class="fd-jumps"[^>]*>[\s\S]*?<\/nav>\s*<link rel="stylesheet" href="\/assets\/css\/fediverse-dashboard\.css/);
-  assert.match(fragment, /href="#krant"[\s\S]*?href="#connect"[\s\S]*?href="#berichten"/);
-  assert.match(fragment, /class="fd-layout" data-fd-start="krant"/);
+  assert.match(fragment, /<nav class="fd-jumps fd-jumps--4"[^>]*>[\s\S]*?<\/nav>\s*<link rel="stylesheet" href="\/assets\/css\/fediverse-dashboard\.css/);
+  assert.match(fragment, /href="#connect"[\s\S]*?href="#krant"[\s\S]*?href="\/hub"[\s\S]*?href="#berichten"/);
+  assert.match(fragment, /class="fd-layout fd-layout--fedi" data-fd-start="krant"/);
   assert.match(fragment, /<aside id="berichten"[^>]+data-fd-inactive/);
   const preloaded = await get('/news/preview', 'owner', {
     'HX-Request': 'true', 'HX-Target': 'pcms-main', 'X-Klonkt-Fediverse-CSS': shellCss[1],
   });
   assert.doesNotMatch(await preloaded.text(), /fediverse-dashboard\.css/);
   const feedback = await (await get('/news/preview?success=reply_sent')).text();
-  assert.match(feedback, /class="fd-layout" data-fd-start="berichten"/);
+  assert.match(feedback, /class="fd-layout fd-layout--fedi" data-fd-start="berichten"/);
   assert.match(feedback, /<section id="krant"[^>]+data-fd-inactive/);
 
   assert.equal(await addMention('direct-bericht', [owner]), 202);

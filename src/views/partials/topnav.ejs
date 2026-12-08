@@ -204,10 +204,102 @@ const _canPost     = !_papManagement && user && (typeof canMutate === 'undefined
    Desktop (≥768px): full v9 layout — brand left, action row right.
    ============================================================ */
 
+.masthead {
+  background: color-mix(in srgb, var(--paper) 88%, transparent);
+  backdrop-filter: blur(14px) saturate(140%);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  border-bottom: 1px solid color-mix(in srgb, var(--rule) 85%, transparent);
+}
 .masthead-inner {
   /* Override v9's flex-end → space-between so brand is on the left */
   justify-content: space-between !important;
+  align-items: center;
   gap: 1rem;
+  min-height: 54px;
+}
+.top-nav-desktop {
+  display: inline-flex;
+  align-items: center;
+  gap: .4rem;
+}
+.top-nav-desktop .nav-btn,
+.top-nav-desktop .nav-link,
+.top-nav-desktop .lang-toggle,
+.top-nav-desktop .nav-bell-toggle,
+.top-nav-desktop .user-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 38px;
+  min-height: 38px;
+  box-sizing: border-box;
+  border-radius: 11px;
+  border: 1px solid color-mix(in srgb, var(--rule) 85%, transparent);
+  background: color-mix(in srgb, var(--paper-2) 65%, transparent);
+  color: var(--ink);
+  text-decoration: none;
+  font-family: var(--font-ui);
+  font-size: .84rem;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  transition: background .15s ease, border-color .15s ease, color .15s ease, transform .12s ease, box-shadow .15s ease;
+}
+.top-nav-desktop .nav-btn:not(.lang-toggle),
+.top-nav-desktop .nav-bell-toggle,
+.top-nav-desktop .user-toggle {
+  width: 38px;
+  min-width: 38px;
+  padding: 0;
+}
+.top-nav-desktop .nav-link,
+.top-nav-desktop .lang-toggle {
+  padding: 0 .78rem;
+  gap: .4rem;
+  white-space: nowrap;
+}
+.top-nav-desktop .nav-btn .icon,
+.top-nav-desktop .nav-link .icon,
+.top-nav-desktop .nav-btn > img,
+.top-nav-desktop .nav-bell-toggle .icon {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  display: block;
+}
+.top-nav-desktop .lang-toggle .icon {
+  width: 17px;
+  height: 17px;
+}
+.top-nav-desktop .lang-toggle .lang-caret {
+  width: 13px;
+  height: 13px;
+  opacity: .7;
+}
+.top-nav-desktop .nav-btn:hover,
+.top-nav-desktop .nav-link:hover,
+.top-nav-desktop .lang-toggle:hover,
+.top-nav-desktop .nav-bell-toggle:hover,
+.top-nav-desktop .user-toggle:hover {
+  background: color-mix(in srgb, var(--accent) 10%, var(--paper-2));
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--rule));
+  color: var(--accent);
+  transform: translateY(-1px);
+  box-shadow: 0 3px 10px color-mix(in srgb, var(--ink) 8%, transparent);
+}
+.top-nav-desktop .nav-btn:active,
+.top-nav-desktop .nav-link:active,
+.top-nav-desktop .lang-toggle:active,
+.top-nav-desktop .nav-bell-toggle:active,
+.top-nav-desktop .user-toggle:active {
+  transform: translateY(0) scale(.97);
+}
+.top-nav-desktop .nav-btn.is-active,
+.top-nav-desktop .nav-link.is-active {
+  background: color-mix(in srgb, var(--accent) 16%, var(--paper-2));
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  color: var(--accent);
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--accent) 18%, transparent);
 }
 .masthead-brand .site-title,
 .masthead-brand .nav-link-admin {
@@ -262,16 +354,22 @@ const _canPost     = !_papManagement && user && (typeof canMutate === 'undefined
 
 /* ── Admin "back" link styling (inherited from v9 patterns) ── */
 .nav-link-admin {
+  display: inline-flex;
+  align-items: center;
+  height: 38px;
+  box-sizing: border-box;
   background: var(--accent);
   color: #fff !important;
-  padding: .5rem .85rem;
-  border-radius: 6px;
+  padding: 0 .92rem;
+  border-radius: 11px;
   text-decoration: none;
   font-family: var(--font-ui);
-  font-size: .875rem;
-  font-weight: 500;
+  font-size: .85rem;
+  font-weight: 600;
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--accent) 26%, transparent);
+  transition: opacity .15s ease, transform .12s ease;
 }
-.nav-link-admin:hover { opacity: .9; color: #fff !important; }
+.nav-link-admin:hover { opacity: .92; color: #fff !important; transform: translateY(-1px); }
 
 /* ── Tap-target enforcement for all nav buttons on touch ── */
 @media (hover: none) {
@@ -287,22 +385,15 @@ const _canPost     = !_papManagement && user && (typeof canMutate === 'undefined
 
 /* ── User dropdown (desktop only — mobile uses bottom-tab → /account) ── */
 .user-menu { position: relative; list-style: none; }
-.user-menu > summary {
-  list-style: none; cursor: pointer;
-  padding: .25rem; border-radius: 6px;
-  display: inline-flex; align-items: center;
-  border: 1px solid transparent;
-  transition: all var(--transition);
-}
+.user-menu > summary { list-style: none; }
 .user-menu > summary::-webkit-details-marker { display: none; }
 .user-menu > summary::marker { content: ''; }
-.user-menu > summary:hover { background: var(--paper-2); border-color: var(--rule); }
 .user-avatar {
   display: inline-flex; align-items: center; justify-content: center;
-  width: 28px; height: 28px; border-radius: 50%;
-  background: var(--paper-2);   /* neutral so transparent avatars blend */
-  color: var(--accent);          /* fallback initial color */
-  font-family: var(--font-ui); font-weight: 600; font-size: .8rem;
+  width: 26px; height: 26px; border-radius: 50%;
+  background: color-mix(in srgb, var(--accent) 14%, var(--paper));
+  color: var(--accent);
+  font-family: var(--font-ui); font-weight: 700; font-size: .78rem;
   pointer-events: none;
   overflow: hidden;
 }
@@ -407,11 +498,6 @@ const _canPost     = !_papManagement && user && (typeof canMutate === 'undefined
 }
 
 /* Het zoeken heeft zijn opmaak in partials/search-styles.ejs. */
-.top-nav-desktop .nav-btn.is-active {
-  background: color-mix(in srgb, var(--accent) 14%, var(--paper-2));
-  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 45%, transparent);
-}
-.nav-bell-menu > summary { padding: .4rem .7rem; min-height: 2rem; }
 .nav-bell-dropdown { width: min(320px, 90vw); max-height: min(70vh, 26rem); overflow-y: auto; }
 .nav-bell-head {
   display: flex; align-items: center; justify-content: space-between; gap: .5rem;

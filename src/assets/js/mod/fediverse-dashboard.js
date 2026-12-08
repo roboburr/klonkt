@@ -3,101 +3,139 @@ const wired = new WeakSet();
 let refreshWidths;
 let refreshSection;
 
-function storedWidths(key) {
+function storedWidths(key, keys) {
   try {
     const value = JSON.parse(localStorage.getItem(key));
-    if (value && ['left', 'right'].every(side => Number.isFinite(value[side]) && value[side] > 0 && value[side] < 1)) return value;
+    if (value && keys.every(k => Number.isFinite(value[k]) && value[k] > 0 && value[k] < 1)) return value;
   } catch { /* De standaardbreedtes werken ook zonder opslag. */ }
   return null;
 }
 
 function wireColumns(layout) {
   const isHub = layout.hasAttribute('data-fd-hub-page');
-  const storageKey = isHub ? 'klonkt.hub.columns' : 'klonkt.fediverse.columns';
-  const columns = isHub
-    ? { left: layout.querySelector('#hub-channels'), right: layout.querySelector('#speler') }
-    : { left: layout.querySelector('#connect'), right: layout.querySelector('#berichten') };
-  const dividers = layout.querySelectorAll('[data-fd-divider]');
-  if (!columns.left || !columns.right) return;
-  let preferences = storedWidths(storageKey);
+  const colDefs = isHub
+    ? [
+        { key: 'left', el: layout.querySelector('#hub-channels') },
+        { key: 'center', el: layout.querySelector('#hub-feed') },
+        { key: 'right', el: layout.querySelector('#speler') },
+      ]
+    : [
+        { key: 'left', el: layout.querySelector('#connect') },
+        { key: 'center', el: layout.querySelector('#krant') },
+        { key: 'player', el: layout.querySelector('#speler') },
+        { key: 'right', el: layout.querySelector('#berichten') },
+      ];
+  if (colDefs.some(c => !c.el)) return;
+  const colKeys = colDefs.map(c => c.key);
+  const storageKey = isHub ? 'klonkt.hub.columns.v2' : 'klonkt.fediverse.columns.v2';
+  const dividers = [...layout.querySelectorAll('[data-fd-divider]')];
+  const dividerPairs = isHub
+    ? { left: ['left', 'center'], right: ['center', 'right'] }
+    : { left: ['left', 'center'], player: ['center', 'player'], right: ['player', 'right'] };
+  let preferences = storedWidths(storageKey, colKeys);
   let drag = null;
-  const widths = () => Object.fromEntries(Object.entries(columns).map(([side, el]) => [side, el.getBoundingClientRect().width]));
+  const widths = () => Object.fromEntries(colDefs.map(c => [c.key, c.el.getBoundingClientRect().width]));
   const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 
   function space() {
     const css = getComputedStyle(layout);
     const number = name => parseFloat(css.getPropertyValue('--fd-' + name));
+    const dividerSize = number('divider-size') || 14;
+    const mins = Object.fromEntries(colKeys.map(k => [k, number(k + '-min') || 180]));
     return {
-      total: layout.clientWidth - 2 * number('divider-size'),
-      left: number('left-min'),
-      right: number('right-min'),
-      center: number('center-min'),
+      total: layout.clientWidth - dividers.length * dividerSize,
+      mins,
     };
+  }
+
+  function applyAll(pxMap) {
+    for (const k of colKeys) {
+      if (Number.isFinite(pxMap[k])) layout.style.setProperty('--fd-' + k, pxMap[k] + 'px');
+    }
+    updateLabels();
+    window.pcmsAudioPlayer?.syncStage?.();
   }
 
   function fit() {
     if (!layout.isConnected || !desktop.matches || drag) return;
-    const { total, left, right, center } = space();
-    if (!Number.isFinite(total)) return;
+    const { total, mins } = space();
+    if (!Number.isFinite(total) || total <= 0) return;
     if (preferences) {
-      const desiredLeft = Math.max(left, preferences.left * total);
-      const desiredRight = Math.max(right, preferences.right * total);
-      const required = desiredLeft - left + desiredRight - right;
-      const share = required ? Math.min(1, (total - left - right - center) / required) : 1;
-      layout.style.setProperty('--fd-left', left + (desiredLeft - left) * share + 'px');
-      layout.style.setProperty('--fd-right', right + (desiredRight - right) * share + 'px');
+      const minSum = colKeys.reduce((s, k) => s + mins[k], 0);
+      const avail = Math.max(0, total - minSum);
+      const desired = Object.fromEntries(colKeys.map(k => [k, Math.max(mins[k], preferences[k] * total)]));
+      const extraSum = colKeys.reduce((s, k) => s + (desired[k] - mins[k]), 0);
+      const scale = extraSum > 0 ? Math.min(1, avail / extraSum) : 1;
+      const out = Object.fromEntries(colKeys.map(k => [k, mins[k] + (desired[k] - mins[k]) * scale]));
+      // Keep exact total by absorbing rounding into center.
+      const sum = colKeys.reduce((s, k) => s + out[k], 0);
+      out.center = Math.max(mins.center, out.center + (total - sum));
+      applyAll(out);
+      return;
     }
     updateLabels();
     window.pcmsAudioPlayer?.syncStage?.();
   }
 
   function bounds(side) {
-    const limits = space();
-    const other = side === 'left' ? 'right' : 'left';
-    const current = widths();
-    return [limits[side], Math.max(limits[side], limits.total - limits.center - current[other])];
+    const pair = dividerPairs[side];
+    if (!pair) return [180, 600];
+    const [a, b] = pair;
+    const { mins } = space();
+    const cur = widths();
+    const pairSum = cur[a] + cur[b];
+    const minA = mins[a];
+    const maxA = Math.max(minA, pairSum - mins[b]);
+    return [minA, maxA];
   }
 
   function updateLabels() {
     const current = widths();
     for (const handle of dividers) {
       const side = handle.dataset.fdDivider;
+      const pair = dividerPairs[side];
+      if (!pair) continue;
       const [min, max] = bounds(side);
-      for (const [name, value] of Object.entries({ min, max, now: current[side] })) {
+      for (const [name, value] of Object.entries({ min, max, now: current[pair[0]] })) {
         handle.setAttribute('aria-value' + name, Math.round(value));
       }
     }
   }
 
-  function apply(side, value) {
-    const [min, max] = bounds(side);
-    const other = side === 'left' ? 'right' : 'left';
-    layout.style.setProperty('--fd-' + other, widths()[other] + 'px');
-    layout.style.setProperty('--fd-' + side, clamp(value, min, max) + 'px');
-    updateLabels();
-    window.pcmsAudioPlayer?.syncStage?.();
+  function applyPair(side, newLeftWidth) {
+    const pair = dividerPairs[side];
+    if (!pair) return;
+    const [a, b] = pair;
+    const cur = widths();
+    const pairSum = cur[a] + cur[b];
+    const [minA, maxA] = bounds(side);
+    const clampedA = clamp(newLeftWidth, minA, maxA);
+    const next = { ...cur, [a]: clampedA, [b]: Math.max(0, pairSum - clampedA) };
+    applyAll(next);
   }
 
   function save() {
     const { total } = space();
-    const { left, right } = widths();
-    preferences = { left: left / total, right: right / total };
+    if (!Number.isFinite(total) || total <= 0) return;
+    const cur = widths();
+    preferences = Object.fromEntries(colKeys.map(k => [k, cur[k] / total]));
     try { localStorage.setItem(storageKey, JSON.stringify(preferences)); } catch { /* Geen opslagtoegang. */ }
   }
 
   for (const handle of dividers) {
     const side = handle.dataset.fdDivider;
-    const direction = side === 'left' ? 1 : -1;
+    const pair = dividerPairs[side];
+    if (!pair) continue;
     handle.addEventListener('pointerdown', event => {
       if (!desktop.matches || drag || event.button !== 0) return;
-      drag = { id: event.pointerId, x: event.clientX, start: widths()[side] };
+      drag = { id: event.pointerId, x: event.clientX, start: widths()[pair[0]] };
       handle.setPointerCapture(event.pointerId);
       layout.classList.add('is-resizing');
       handle.classList.add('is-dragging');
     });
     handle.addEventListener('pointermove', event => {
       if (drag?.id === event.pointerId && handle.hasPointerCapture(event.pointerId)) {
-        apply(side, drag.start + (event.clientX - drag.x) * direction);
+        applyPair(side, drag.start + (event.clientX - drag.x));
       }
     });
     function finish(event, persist) {
@@ -107,8 +145,7 @@ function wireColumns(layout) {
       handle.classList.remove('is-dragging');
       if (persist && desktop.matches) save();
       else if (!preferences) {
-        layout.style.removeProperty('--fd-left');
-        layout.style.removeProperty('--fd-right');
+        for (const k of colKeys) layout.style.removeProperty('--fd-' + k);
       }
       fit();
     }
@@ -118,8 +155,8 @@ function wireColumns(layout) {
       if (!desktop.matches || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
       event.preventDefault();
       const [min, max] = bounds(side);
-      const delta = (event.key === 'ArrowLeft' ? -1 : 1) * direction * (event.shiftKey ? 40 : 16);
-      apply(side, event.key === 'Home' ? min : event.key === 'End' ? max : widths()[side] + delta);
+      const delta = (event.key === 'ArrowLeft' ? -1 : 1) * (event.shiftKey ? 40 : 16);
+      applyPair(side, event.key === 'Home' ? min : event.key === 'End' ? max : widths()[pair[0]] + delta);
       save();
     });
   }
@@ -303,9 +340,129 @@ function wireHubSyncPlayer(layout) {
   };
 }
 
+function wireFediRecentPlays(layout) {
+  const section = layout.querySelector('#fedi-recent-plays');
+  if (!section) return;
+  const listEl = section.querySelector('[data-fedi-recent-list]');
+  const emptyEl = section.querySelector('[data-fedi-recent-empty-el]');
+  const playLabel = section.dataset.fediRecentPlay || 'Play';
+  const readRecent = () => {
+    try {
+      const raw = JSON.parse(localStorage.getItem('klonkt.recent.plays') || '[]');
+      return Array.isArray(raw) ? raw : [];
+    } catch { return []; }
+  };
+  const render = () => {
+    if (!section.isConnected) return;
+    const items = readRecent();
+    if (!items.length) {
+      if (emptyEl) emptyEl.hidden = false;
+      if (listEl) { listEl.hidden = true; listEl.replaceChildren(); }
+      return;
+    }
+    if (emptyEl) emptyEl.hidden = true;
+    if (!listEl) return;
+    listEl.hidden = false;
+    listEl.replaceChildren();
+    items.slice(0, 12).forEach((item, idx) => {
+      const li = document.createElement('li');
+      li.className = 'hub-recent-item';
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn hub-recent-play';
+      btn.setAttribute('aria-label', playLabel);
+      btn.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4l12 8-12 8z" fill="currentColor"/></svg>';
+      btn.addEventListener('click', () => {
+        if (!window.pcmsAudioPlayer?.setQueue) return;
+        window.pcmsAudioPlayer.setQueue([item], 0, {
+          album: item.album || '',
+          tape: !!item.tape,
+        });
+      });
+      const meta = document.createElement('div');
+      meta.className = 'hub-recent-meta';
+      const title = document.createElement('span');
+      title.className = 'hub-recent-title';
+      title.textContent = item.title || item.artist || 'Audio';
+      meta.appendChild(title);
+      if (item.artist || item.album) {
+        const sub = document.createElement('small');
+        sub.className = 'fd-handle';
+        sub.textContent = [item.artist, item.album].filter(Boolean).join(' — ');
+        meta.appendChild(sub);
+      }
+      li.append(btn, meta);
+      if (item.badge) {
+        const aside = document.createElement('div');
+        aside.className = 'hub-recent-aside';
+        const badge = document.createElement('span');
+        badge.className = 'hub-media-badge';
+        badge.textContent = item.badge;
+        aside.appendChild(badge);
+        li.appendChild(aside);
+      }
+      li.dataset.recentIdx = String(idx);
+      listEl.appendChild(li);
+    });
+  };
+  const onUpdate = () => render();
+  window.addEventListener('pcms:recent-plays', onUpdate);
+  window.addEventListener('storage', (e) => { if (e.key === 'klonkt.recent.plays') render(); });
+  render();
+}
+
+function wireViewState(layout) {
+  const isHub = layout.hasAttribute('data-fd-hub-page');
+  const key = isHub ? 'klonkt.viewstate.hub' : 'klonkt.viewstate.fedi';
+  const paneIds = isHub ? ['hub-channels', 'hub-feed', 'speler'] : ['connect', 'krant', 'speler', 'berichten'];
+  const read = () => {
+    try { return JSON.parse(sessionStorage.getItem(key) || '{}') || {}; } catch { return {}; }
+  };
+  const save = () => {
+    if (!layout.isConnected) return;
+    const scrolls = {};
+    for (const id of paneIds) {
+      const el = layout.querySelector('#' + id);
+      if (el) scrolls[id] = el.scrollTop;
+    }
+    const snap = { url: location.pathname + location.search + location.hash, scrolls, winY: window.scrollY };
+    try { sessionStorage.setItem(key, JSON.stringify(snap)); } catch {}
+  };
+  const restore = () => {
+    const snap = read();
+    if (!snap.scrolls) return;
+    requestAnimationFrame(() => {
+      for (const id of paneIds) {
+        const el = layout.querySelector('#' + id);
+        if (el && Number.isFinite(snap.scrolls[id]) && snap.scrolls[id] > 0) el.scrollTop = snap.scrolls[id];
+      }
+      if (!desktop.matches && Number.isFinite(snap.winY) && snap.winY > 0) {
+        window.scrollTo({ top: snap.winY, behavior: 'instant' });
+      }
+    });
+  };
+  let timer = 0;
+  const scheduleSave = () => {
+    if (timer) return;
+    timer = setTimeout(() => { timer = 0; save(); }, 180);
+  };
+  for (const id of paneIds) {
+    const el = layout.querySelector('#' + id);
+    el?.addEventListener('scroll', scheduleSave, { passive: true });
+  }
+  window.addEventListener('scroll', scheduleSave, { passive: true });
+  layout.addEventListener('htmx:afterSwap', save);
+  save();
+  restore();
+}
+
 function wireSections(layout) {
   const nav = layout.parentElement.querySelector('.fd-jumps');
-  const links = [...nav.querySelectorAll('a[href^="#"]')];
+  const subNav = layout.parentElement.querySelector('.fd-hub-mobile-subtabs');
+  const links = [
+    ...(nav ? [...nav.querySelectorAll('a[href^="#"]')] : []),
+    ...(subNav ? [...subNav.querySelectorAll('a[href^="#"]')] : []),
+  ];
   const sections = new Map(links.map(link => {
     const id = link.hash.slice(1);
     return [id, layout.querySelector('#' + id)];
@@ -336,14 +493,18 @@ function wireSections(layout) {
     show(id, reset);
   }
 
-  nav.addEventListener('click', event => {
+  const onNavClick = event => {
     const link = event.target.closest('a');
     if (!links.includes(link) || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
     open(link.hash.slice(1));
-  });
+  };
+  nav?.addEventListener('click', onNavClick);
+  subNav?.addEventListener('click', onNavClick);
 
   wireHubSyncPlayer(layout);
+  wireFediRecentPlays(layout);
+  wireViewState(layout);
 
   const connectDetails = new WeakMap();
   layout.addEventListener('htmx:beforeSwap', ({ detail }) => {

@@ -30,13 +30,61 @@
   document.body.addEventListener('pcmsNav', function () {
     const connectTab = document.querySelector('.bottom-tab-connect');
     const dashboard = document.body.classList.contains('on-fedi-desktop');
-    if (!connectTab || (!dashboard && !connectTab.classList.contains('is-active'))) return;
-    for (const item of connectTab.parentElement.querySelectorAll('.bottom-tab-item')) {
-      const active = dashboard ? item === connectTab : item.pathname === location.pathname;
-      item.classList.toggle('is-active', active);
-      if (active) item.setAttribute('aria-current', 'page');
-      else item.removeAttribute('aria-current');
+    if (connectTab && (dashboard || connectTab.classList.contains('is-active'))) {
+      for (const item of connectTab.parentElement.querySelectorAll('.bottom-tab-item')) {
+        const active = dashboard ? item === connectTab : item.pathname === location.pathname;
+        item.classList.toggle('is-active', active);
+        if (active) item.setAttribute('aria-current', 'page');
+        else item.removeAttribute('aria-current');
+      }
     }
+    if (!dashboard) {
+      try {
+        const saved = JSON.parse(sessionStorage.getItem('klonkt.viewstate.home') || '{}');
+        if (saved.path === location.pathname + location.search && Number.isFinite(saved.winY) && saved.winY > 0) {
+          requestAnimationFrame(() => window.scrollTo({ top: saved.winY, behavior: 'instant' }));
+        }
+      } catch {}
+    }
+  });
+
+  // Onthoud scrollpositie op frontpage/contentpagina's en herstel laatste Hub/Fedi-URL bij terugschakelen.
+  let homeScrollTimer = 0;
+  window.addEventListener('scroll', function () {
+    if (document.body.classList.contains('on-fedi-desktop') || homeScrollTimer) return;
+    homeScrollTimer = setTimeout(function () {
+      homeScrollTimer = 0;
+      try {
+        sessionStorage.setItem('klonkt.viewstate.home', JSON.stringify({
+          path: location.pathname + location.search,
+          winY: window.scrollY,
+        }));
+      } catch {}
+    }, 180);
+  }, { passive: true });
+
+  document.addEventListener('click', function (e) {
+    const a = e.target.closest && e.target.closest('a[href]');
+    if (!a || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    const href = a.getAttribute('href') || '';
+    const isHubNav = /\/hub$/.test(href) && !a.closest('#reader-feed, #fd-hub-channels');
+    const isFediNav = /\/news\/preview$/.test(href) && !a.closest('#reader-feed, #fd-contacts');
+    if (!isHubNav && !isFediNav) return;
+    const key = isHubNav ? 'klonkt.viewstate.hub' : 'klonkt.viewstate.fedi';
+    try {
+      const snap = JSON.parse(sessionStorage.getItem(key) || '{}');
+      if (snap.url && snap.url !== href && snap.url.startsWith(href)) {
+        e.preventDefault();
+        if (window.htmx) {
+          const sep = snap.url.includes('?') ? '&' : '?';
+          const noHash = snap.url.split('#')[0];
+          window.htmx.ajax('GET', noHash + sep + 'partial=1', { target: '#pcms-main', swap: 'innerHTML' });
+          history.pushState({}, '', snap.url);
+        } else {
+          location.href = snap.url;
+        }
+      }
+    } catch {}
   });
 
   document.addEventListener('click', event => {

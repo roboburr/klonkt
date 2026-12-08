@@ -136,7 +136,7 @@
     <% for (const [cursor, label] of [[hubBefore ? '' : null, t('tl.hub_latest')], [hubNews?.before || null, t('feed.load_more')]]) {
       if (cursor === null) continue;
       const link = hubFeedUrl({ hubBefore: cursor || undefined }); %>
-      <a class="btn" href="<%= link %>" hx-get="<%= link %>" hx-target="#reader-feed" hx-sync="#reader-feed:replace" hx-swap="outerHTML scroll:#hub-feed:top"><%= label %></a>
+      <a class="btn fd-load-more-btn" href="<%= link %>" hx-get="<%= link %>" hx-target="#reader-feed" hx-sync="#reader-feed:replace" hx-swap="outerHTML scroll:#hub-feed:top"><%= label %></a>
     <% } %>
   </nav><% } %>
   <%- include('tl-styles') %>

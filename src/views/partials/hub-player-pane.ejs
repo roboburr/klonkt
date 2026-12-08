@@ -1,6 +1,7 @@
-<section id="fd-hub-player-sync" class="hub-player-sync" aria-labelledby="fd-hub-player-title">
+<% const _playerMode = typeof playerMode !== 'undefined' ? playerMode : 'hub'; %>
+<section id="fd-hub-player-sync" class="hub-player-sync" data-player-mode="<%= _playerMode %>" aria-labelledby="fd-hub-player-title">
   <h2 id="fd-hub-player-title"><%= t('tl.hub_player') %></h2>
-  <% if (!hubPlaybackAllowed) { %>
+  <% if (typeof hubPlaybackAllowed !== 'undefined' && !hubPlaybackAllowed) { %>
     <p class="conn-unreach-lead"><%= t('tl.hub_playback_disabled') %></p>
   <% } %>
   <div id="hub-player-slot" class="hub-player-slot" hidden></div>
@@ -28,4 +29,14 @@
   </div>
 </section>
 
-<%- include('hub-recent-plays') %>
+<% if (_playerMode === 'fedi') { %>
+  <section id="fedi-recent-plays" class="hub-recent-plays" aria-labelledby="fedi-recent-title"
+           data-fedi-recent-empty="<%= t('tl.hub_recent_empty') %>"
+           data-fedi-recent-play="<%= t('tl.hub_play') %>">
+    <h2 id="fedi-recent-title"><%= t('tl.fedi_recent') %></h2>
+    <p class="conn-unreach-lead" data-fedi-recent-empty-el><%= t('tl.hub_recent_empty') %></p>
+    <ul class="hub-recent-list" data-fedi-recent-list hidden></ul>
+  </section>
+<% } else { %>
+  <%- include('hub-recent-plays') %>
+<% } %>
