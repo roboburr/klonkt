@@ -15,10 +15,12 @@ function webUrl(value) {
 
 const text = (value, limit = 300) => typeof value === 'string' ? value.slice(0, limit) : '';
 
+const lookupKey = (id, tape = false) => (tape ? 'tape:' : 'post:') + id;
+
 function rememberItem(id, entry) {
   if (!id || (!entry.tracks.length && !entry.rawEmbed && !entry.mixtape)) return;
   if (itemLookup.size >= 500) itemLookup.delete(itemLookup.keys().next().value);
-  itemLookup.set(id, entry);
+  itemLookup.set(lookupKey(id, entry.mixtape), entry);
 }
 
 const PROVIDER_MAP = { yt: 'youtube', sc: 'soundcloud', sp: 'spotify', vimeo: 'vimeo', peertube: 'peertube' };
@@ -162,9 +164,15 @@ export function hubChannel(actor, before = '') {
   });
 }
 
-export function hubRecentPlays() {
+export function invalidateHubRecentPlays() {
+  cache.delete(JSON.stringify(['recent', hubUrl()]));
+}
+
+export function hubRecentPlays({ fresh = false } = {}) {
   const base = hubUrl();
-  return cached(JSON.stringify(['recent', base]), async () => {
+  const key = JSON.stringify(['recent', base]);
+  if (fresh) cache.delete(key);
+  return cached(key, async () => {
     const data = await fetchJson(base + '/api/recent-plays');
     if (!Array.isArray(data?.items)) return null;
     return {
@@ -173,30 +181,42 @@ export function hubRecentPlays() {
   });
 }
 
-async function lookupItem(postId, before = '', actor = '') {
+function findEntry(id, preferredTape = null) {
+  const keys = preferredTape === true
+    ? [lookupKey(id, true), lookupKey(id, false)]
+    : [lookupKey(id, false), lookupKey(id, true)];
+  return keys.map(k => itemLookup.get(k)).filter(Boolean);
+}
+
+async function lookupEntries(postId, before = '', actor = '', preferredTape = null) {
   const id = webUrl(postId);
-  if (!id) return null;
-  let entry = itemLookup.get(id);
-  if (!entry) {
+  if (!id) return [];
+  let entries = findEntry(id, preferredTape);
+  if (!entries.length || (preferredTape !== null && !itemLookup.has(lookupKey(id, preferredTape)))) {
     if (actor) await hubChannel(actor, before); else await hubNews(before);
-    entry = itemLookup.get(id);
+    entries = findEntry(id, preferredTape);
   }
-  if (!entry) {
+  if (!entries.length || (preferredTape !== null && !itemLookup.has(lookupKey(id, preferredTape)))) {
     await hubRecentPlays();
-    entry = itemLookup.get(id);
+    entries = findEntry(id, preferredTape);
   }
-  return entry || null;
+  return entries;
 }
 
 export async function resolveHubTrack(postId, index, before = '', actor = '') {
   if (!Number.isSafeInteger(index) || index < 0 || index >= 100) return null;
-  const entry = await lookupItem(postId, before, actor);
-  return entry?.tracks?.find(track => track.index === index) || null;
+  const entries = await lookupEntries(postId, before, actor);
+  for (const entry of entries) {
+    const found = entry.tracks?.find(track => track.index === index);
+    if (found) return found;
+  }
+  return null;
 }
 
-export async function resolveHubPlayRef(postId, trackIndex = 0, before = '', actor = '') {
+export async function resolveHubPlayRef(postId, trackIndex = 0, before = '', actor = '', { tape = null } = {}) {
   if (!Number.isSafeInteger(trackIndex) || trackIndex < 0 || trackIndex >= 100) return null;
-  const entry = await lookupItem(postId, before, actor);
+  const entries = await lookupEntries(postId, before, actor, tape);
+  const entry = entries[0];
   if (!entry) return null;
   if (entry.mixtape) return 'tape:' + entry.id;
   const track = entry.tracks?.find(t => t.index === trackIndex);

@@ -737,7 +737,10 @@
         track: hp.track ?? 0,
         before: hp.before || '',
         actor: hp.actor || '',
+        tape: !!hp.tape,
       }),
+    }).then((res) => {
+      if (res && res.ok) window.dispatchEvent(new CustomEvent('pcms:hub-played'));
     }).catch(() => {});
   }
 

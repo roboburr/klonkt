@@ -259,9 +259,30 @@ function wireHubSyncPlayer(layout) {
     renderState(detail);
   };
   window.addEventListener('pcms:player-update', onUpdate);
+  const onHubPlayed = () => {
+    const curRecent = layout.querySelector('#hub-recent-plays');
+    const url = curRecent?.dataset?.hubRecentUrl;
+    if (!curRecent || !curRecent.isConnected || !url) {
+      window.removeEventListener('pcms:hub-played', onHubPlayed);
+      return;
+    }
+    fetch(url, { credentials: 'same-origin', cache: 'no-store' })
+      .then(res => (res.ok ? res.text() : ''))
+      .then(html => {
+        if (!html) return;
+        const tpl = document.createElement('template');
+        tpl.innerHTML = html.trim();
+        const nextSection = tpl.content.querySelector('#hub-recent-plays');
+        const target = layout.querySelector('#hub-recent-plays');
+        if (nextSection && target && target.isConnected) target.replaceWith(nextSection);
+      })
+      .catch(() => {});
+  };
+  window.addEventListener('pcms:hub-played', onHubPlayed);
   if (window.pcmsAudioPlayer?.getState) renderState(window.pcmsAudioPlayer.getState());
   return () => {
     window.removeEventListener('pcms:player-update', onUpdate);
+    window.removeEventListener('pcms:hub-played', onHubPlayed);
   };
 }
 

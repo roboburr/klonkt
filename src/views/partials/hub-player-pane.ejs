@@ -28,28 +28,4 @@
   </div>
 </section>
 
-<section id="hub-recent-plays" class="hub-recent-plays" aria-labelledby="hub-recent-title">
-  <h2 id="hub-recent-title"><%= t('tl.hub_recent') %></h2>
-  <% const recentItems = hubRecent?.items || []; %>
-  <% if (!recentItems.length) { %>
-    <p class="conn-unreach-lead"><%= t('tl.hub_recent_empty') %></p>
-  <% } else { %>
-    <ul class="hub-recent-list">
-      <% for (const item of recentItems) {
-           const queueAttr = hubQueueJson(item); %>
-        <li class="hub-recent-item" data-hub-post="<%= item.id || '' %>"<% if (queueAttr) { %> data-hub-queue="<%= queueAttr %>"<% } %>>
-          <% if (queueAttr) { %>
-            <button type="button" class="btn hub-recent-play" data-hub-play="0" aria-label="<%= t('tl.hub_play') %>">▶</button>
-          <% } %>
-          <div class="hub-recent-meta">
-            <span class="hub-recent-title"><%= item.title || item.author.name || 'Audio' %></span>
-            <small class="fd-handle">
-              <%= item.author.name %><% if (item.album) { %> — <%= item.album %><% } else if (item.tracks.length > 1) { %> — <%= t('tl.hub_tracks_many', { n: item.tracks.length }) %><% } %>
-            </small>
-          </div>
-          <% if (item.playCount > 0) { %><span class="hub-recent-count"><%= item.playCount %>&times;</span><% } %>
-        </li>
-      <% } %>
-    </ul>
-  <% } %>
-</section>
+<%- include('hub-recent-plays') %>

@@ -110,7 +110,10 @@ test('de losse Hub-pagina toont Klonkts-kanalen, Hub-nieuws, recente plays en é
       return Response.json({
         items: [{
           id: friend + '/laatste', title: 'Laatst gedraaid', author: { name: 'Radio Katwijk', url: friend },
-          play_count: 7, tracks: [{ url: 'https://katwijk.test/plaat.mp3', title: 'Laatst gedraaid', type: 'audio/mpeg' }],
+          play_count: 7 + playedBodies.length, tracks: [{ url: 'https://katwijk.test/plaat.mp3', title: 'Laatst gedraaid', type: 'audio/mpeg' }],
+        }, {
+          id: friend + '/bandje', title: 'Los bandnummer', mixtape: false, author: { name: 'Radio Katwijk', url: friend },
+          play_count: 2, tracks: [{ url: 'https://katwijk.test/tape-track.mp3', title: 'Tape-nummer', type: 'audio/mpeg' }],
         }],
       });
     }
@@ -225,7 +228,8 @@ test('de losse Hub-pagina toont Klonkts-kanalen, Hub-nieuws, recente plays en é
   assert.equal((await postPlayed({ post: friend + '/plaat', track: 0 }, 'peer')).status, 403);
   assert.equal((await postPlayed({ post: 'https://evil.test/track.mp3', track: 0 })).status, 404);
   assert.equal((await postPlayed({ post: friend + '/plaat', track: 0 })).status, 204);
-  assert.equal((await postPlayed({ post: friend + '/bandje', track: 0 })).status, 204);
+  assert.equal((await postPlayed({ post: friend + '/bandje', track: 0, tape: true })).status, 204);
+  assert.equal((await postPlayed({ post: friend + '/bandje', track: 0, tape: false })).status, 204);
   assert.equal((await postPlayed({ post: 'https://anders.test/notes/video', track: 0 })).status, 204);
   assert.equal((await postPlayed({ post: friend + '/kanaalplaat', track: 0, actor: friend })).status, 204);
   assert.equal((await postPlayed({ post: friend + '/spot', track: 0, actor: friend })).status, 204);
@@ -234,11 +238,16 @@ test('de losse Hub-pagina toont Klonkts-kanalen, Hub-nieuws, recente plays en é
     [
       'audio:https://katwijk.test/plaat.mp3',
       'tape:' + friend + '/bandje',
+      'audio:https://katwijk.test/tape-track.mp3',
       'embed:vimeo:42',
       'audio:https://katwijk.test/kanaal.mp3',
       'embed:sp:track/xyz',
     ],
   );
+  const recentFrag = await get('/hub/recent');
+  assert.equal(recentFrag.status, 200);
+  assert.match(recentFrag.headers.get('cache-control') || '', /no-store/);
+  assert.match(await recentFrag.text(), /id="hub-recent-plays"[\s\S]*data-hub-recent-url="\/hub\/recent"[\s\S]*13&times;/);
 
   const chPane = await get(hub + '?q=katwijk', 'owner', { 'HX-Request': 'true', 'HX-Target': 'fd-hub-channels' });
   assert.equal(chPane.headers.get('X-Klonkt-Pane'), 'channels');

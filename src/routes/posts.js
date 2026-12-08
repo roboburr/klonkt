@@ -26,7 +26,7 @@ import { deletePost } from '../services/PostDeletion.js';
 import { normalizeAccountHandle, safeUrl } from '../services/ap-core.js';
 import * as Guardianship from '../services/guardianship/index.js';
 import * as HubInvite from '../services/hub-invite.js';
-import { hubNews, hubChannels, hubChannel, hubRecentPlays, resolveHubTrack, resolveHubPlayRef } from '../services/HubCatalog.js';
+import { hubNews, hubChannels, hubChannel, hubRecentPlays, invalidateHubRecentPlays, resolveHubTrack, resolveHubPlayRef } from '../services/HubCatalog.js';
 import { safeFetch } from '../services/ap-transport.js';
 import { premiumUnlocked } from '../services/PatreonService.js';
 import { requiredCents as paidRequiredCents, patreonUrl as paidPatronUrl } from '../services/PaidPatreonService.js';
@@ -1629,6 +1629,22 @@ router.get('/hub/audio', requireSiteManager, async (req, res) => {
   }
 });
 
+router.get('/hub/recent', requireSiteManager, async (req, res) => {
+  const site = res.locals.site;
+  const moreBase = res.locals.siteUrlBase || '';
+  const hubUrl = moreBase + '/hub';
+  const allowed = playbackAllowedFor(site);
+  const hubRecent = await hubRecentPlays({ fresh: true });
+  res.set('Cache-Control', 'private, no-store');
+  return renderPage(req, res, 'partials/hub-recent-plays', {
+    fragmentOnly: true,
+    privatePage: true,
+    hubUrl,
+    hubRecent,
+    hubQueueJson: (item) => hubQueueJson(item, { allowed, moreBase, hubBefore: '', actor: '', postUrl: hubUrl }),
+  });
+});
+
 // Telt een vanuit een normale Klonkt afgespeeld Hub-nummer of bandje ook mee
 // in de speelcijfers van hub.klonkt.com, via een server-side proxy zodat
 // ruwe bron-URL's nooit in de browser belanden.
@@ -1639,8 +1655,9 @@ router.post('/hub/played', requireSiteManager, express.json({ limit: '4kb' }), a
   const trackIdx = Number(req.body?.track ?? 0);
   const before = typeof req.body?.before === 'string' && /^[\w-]{1,160}$/.test(req.body.before) ? req.body.before : '';
   const actor = typeof req.body?.actor === 'string' ? req.body.actor.trim().slice(0, 2048) : '';
+  const tape = typeof req.body?.tape === 'boolean' ? req.body.tape : null;
   if (!post || !Number.isSafeInteger(trackIdx) || trackIdx < 0 || trackIdx >= 100) return res.sendStatus(400);
-  const ref = await resolveHubPlayRef(post, trackIdx, before, actor);
+  const ref = await resolveHubPlayRef(post, trackIdx, before, actor, { tape });
   if (!ref) return res.sendStatus(404);
   try {
     const upstream = await safeFetch(HubInvite.hubUrl() + '/played', {
@@ -1650,6 +1667,7 @@ router.post('/hub/played', requireSiteManager, express.json({ limit: '4kb' }), a
       signal: AbortSignal.timeout(8000),
     }, 0);
     if (!upstream.ok && upstream.status !== 429) return res.sendStatus(502);
+    invalidateHubRecentPlays();
     return res.sendStatus(204);
   } catch {
     return res.sendStatus(502);
