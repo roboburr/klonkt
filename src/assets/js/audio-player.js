@@ -715,6 +715,11 @@
         playedAt: Date.now(),
       };
       const entrySig = entry.url || (entry.embed && (entry.embed.url || entry.embed.ref)) || entry.title;
+      const existing = list.find((x) => {
+        const sig = x && (x.url || (x.embed && (x.embed.url || x.embed.ref)) || x.title);
+        return sig && sig === entrySig;
+      });
+      entry.playCount = (Number(existing?.playCount) || 0) + 1;
       const filtered = list.filter((x) => {
         const sig = x && (x.url || (x.embed && (x.embed.url || x.embed.ref)) || x.title);
         return sig && sig !== entrySig;
@@ -758,10 +763,14 @@
           const title = srcItem.querySelector('.hub-recent-title')?.textContent?.trim() || 'Audio';
           const sub = srcItem.querySelector('.fd-handle')?.textContent?.trim() || '';
           const badge = srcItem.querySelector('.hub-media-badge')?.textContent?.trim() || '';
+          const count = srcItem.querySelector('.hub-recent-count')?.textContent?.trim() || '';
           li.innerHTML = `<span class="asr-meta"><span class="asr-title">${escapeHtml(title)}</span>`
             + (sub ? `<span class="asr-sub">${escapeHtml(sub)}</span>` : '')
             + `</span>`
-            + (badge ? `<span class="asr-badge">${escapeHtml(badge)}</span>` : '');
+            + ((badge || count) ? `<span class="asr-aside">`
+              + (badge ? `<span class="asr-badge">${escapeHtml(badge)}</span>` : '')
+              + (count ? `<span class="asr-count">${escapeHtml(count)}</span>` : '')
+              + `</span>` : '');
           const qAttr = srcItem.getAttribute('data-hub-queue');
           if (qAttr) {
             li.addEventListener('click', () => {
@@ -799,10 +808,14 @@
     items.slice(0, 8).forEach((item) => {
       const li = document.createElement('li');
       li.className = 'audio-sheet-recent-item';
+      const count = `${Number(item.playCount) || 1}\u00d7`;
       li.innerHTML = `<span class="asr-meta"><span class="asr-title">${escapeHtml(item.title || 'Audio')}</span>`
         + (item.artist ? `<span class="asr-sub">${escapeHtml(item.artist)}</span>` : '')
         + `</span>`
-        + (item.badge ? `<span class="asr-badge">${escapeHtml(item.badge)}</span>` : '');
+        + `<span class="asr-aside">`
+        + (item.badge ? `<span class="asr-badge">${escapeHtml(item.badge)}</span>` : '')
+        + `<span class="asr-count">${escapeHtml(count)}</span>`
+        + `</span>`;
       li.addEventListener('click', () => {
         setQueue([item], 0, { album: item.album || '', tape: !!item.tape });
       });

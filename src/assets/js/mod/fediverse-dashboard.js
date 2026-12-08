@@ -417,15 +417,19 @@ function wireFediRecentPlays(layout) {
         meta.appendChild(sub);
       }
       li.append(btn, meta);
+      const aside = document.createElement('div');
+      aside.className = 'hub-recent-aside';
       if (item.badge) {
-        const aside = document.createElement('div');
-        aside.className = 'hub-recent-aside';
         const badge = document.createElement('span');
         badge.className = 'hub-media-badge';
         badge.textContent = item.badge;
         aside.appendChild(badge);
-        li.appendChild(aside);
       }
+      const count = document.createElement('span');
+      count.className = 'hub-recent-count';
+      count.textContent = `${Number(item.playCount) || 1}\u00d7`;
+      aside.appendChild(count);
+      li.appendChild(aside);
       li.dataset.recentIdx = String(idx);
       listEl.appendChild(li);
     });
