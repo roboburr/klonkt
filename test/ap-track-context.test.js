@@ -102,3 +102,24 @@ test('en de outbox draagt de context ook', () => {
   const c = ob.orderedItems.find((x) => (x.object || {}).name === 'Losse track');
   assert.equal(c.object.context, 'https://test.example/ap/notes/p-los');
 });
+
+test('een nieuwere mixtape kaapt de context van een album- of playlist-track niet', () => {
+  insM.run('m-t-only-tape', 's1', 't-only-tape.mp3', 'audio/t-only-tape.mp3', 'audio/mpeg');
+  insT.run('t-only-tape', 's1', 'Alleen op bandje', 45, 'm-t-only-tape', null);
+  db.prepare("INSERT INTO playlists (id, site_id, title, kind) VALUES ('bandje','s1','Het Bandje','mixtape')").run();
+  db.prepare("INSERT INTO playlist_tracks (playlist_id, track_id, position) VALUES ('bandje','t-pl',0)").run();
+  db.prepare("INSERT INTO playlist_tracks (playlist_id, track_id, position) VALUES ('bandje','t-only-tape',1)").run();
+  insP.run('p-bandje', 's1', 'u1', 'het-bandje', 'Het Bandje', 'Bandje [[playlist:bandje]]', '2026-09-01T00:00:00Z');
+  try {
+    assert.equal(audioVoor('t-pl').context, 'https://test.example/ap/notes/p-pl',
+      'het oorspronkelijke album blijft de context van t-pl ondanks de nieuwere mixtape');
+    assert.equal(audioVoor('t-only-tape').context, 'https://test.example/ap/notes/p-bandje',
+      'een track die alleen in een mixtape staat valt terug op de mixtape-post');
+  } finally {
+    db.prepare("DELETE FROM posts WHERE id = 'p-bandje'").run();
+    db.prepare("DELETE FROM playlist_tracks WHERE playlist_id = 'bandje'").run();
+    db.prepare("DELETE FROM playlists WHERE id = 'bandje'").run();
+    db.prepare("DELETE FROM audio_tracks WHERE id = 't-only-tape'").run();
+    db.prepare("DELETE FROM media WHERE id = 'm-t-only-tape'").run();
+  }
+});

@@ -102,9 +102,11 @@ export function openTrack(siteId, trackId) {
  * scans. Nu is het er een, en de map gaat mee als optie.
  *
  * De rang bepaalt welke post wint als er meerdere zijn: rechtstreeks ingesloten
- * is specifieker dan via een playlist, en die weer specifieker dan via een
- * albumnaam. Bij gelijke rang de nieuwste post -- dat is waar iemand hem het
- * laatst heeft uitgebracht.
+ * is specifieker dan via een album-playlist, die weer voor een gewone playlist
+ * en een albumnaam gaat. Een mixtape bezit zijn nummers niet (een compilatie
+ * hergebruikt bestaande tracks en mag nooit de release-context kapen van het
+ * oorspronkelijke album), en geldt dus alleen als laatste terugval wanneer een
+ * track nergens anders gepubliceerd staat. Bij gelijke rang wint de nieuwste post.
  */
 export function trackHostPosts(siteId) {
   const rijen = db.prepare(`
@@ -116,14 +118,19 @@ export function trackHostPosts(siteId) {
                     AND p.content LIKE '%[[track:' || t.id || ']]%'
        WHERE t.site_id = ? AND t.fedi_open = 1
       UNION ALL
-      SELECT t.id, p.id, p.slug, 2, COALESCE(p.published_at, p.created_at)
+      SELECT t.id, p.id, p.slug,
+             CASE WHEN pl.kind = 'mixtape' THEN 5
+                  WHEN pl.kind = 'playlist' THEN 3
+                  ELSE 2 END,
+             COALESCE(p.published_at, p.created_at)
         FROM playlist_tracks pt
         JOIN audio_tracks t ON t.id = pt.track_id
+        LEFT JOIN playlists pl ON pl.id = pt.playlist_id AND pl.site_id = t.site_id
         JOIN posts p ON p.site_id = t.site_id AND p.status = 'published'
                     AND p.content LIKE '%[[playlist:' || pt.playlist_id || ']]%'
        WHERE t.site_id = ? AND t.fedi_open = 1
       UNION ALL
-      SELECT t.id, p.id, p.slug, 3, COALESCE(p.published_at, p.created_at)
+      SELECT t.id, p.id, p.slug, 4, COALESCE(p.published_at, p.created_at)
         FROM audio_tracks t
         JOIN posts p ON p.site_id = t.site_id AND p.status = 'published'
                     AND p.content LIKE '%[[album:' || t.album || ']]%'
