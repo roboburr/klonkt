@@ -313,7 +313,9 @@ html:has(.fd-message-reply[open]) { overflow: hidden; }
   display: inline-flex; align-items: center; gap: .55rem;
   margin-block: .4rem; min-block-size: 44px; padding: .3rem .6rem;
 }
-.conn-hub-button img, .conn-hub-dialog img, .fd-hub-heading img { flex: none; border-radius: .26rem; }
+.conn-hub-button img, .conn-hub-dialog img { flex: none; border-radius: .26rem; }
+.fd-hub-brand { display: flex; justify-content: center; padding-block: .35rem .2rem; }
+.fd-hub-brand img { display: block; border-radius: .5rem; }
 .conn-hub-dialog {
   box-sizing: border-box; inline-size: min(28rem, calc(100% - 2rem)); max-block-size: calc(100dvh - 2rem);
   margin: auto; padding: 1.15rem; border: 1px solid var(--rule); border-radius: .8rem;
