@@ -819,9 +819,12 @@ ${spoel('back', 'Terugspoelen', '<path d="M11 12l9-7v14zM2 12l9-7v14z"/>')}
               data-pcms-track-url="${firstUrl}"
               data-pcms-album-id="${domId}"
               data-tape-play
-              aria-label="Afspelen">
+              aria-label="Afspelen"
+              aria-pressed="false">
         <svg class="icon-play" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 4l12 8-12 8z"/></svg>
-        <svg class="icon-pause" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>
+      </button>
+      <button type="button" class="tape-btn tape-btn--stop" data-tape-stop aria-label="Stop" title="Stop">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1.5"/></svg>
       </button>
 ${spoel('fwd', 'Vooruitspoelen', '<path d="M13 12L4 5v14zM22 12l-9-7v14z"/>')}
     </div>

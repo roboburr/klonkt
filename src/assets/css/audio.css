@@ -601,11 +601,12 @@ body.audio-sheet-locked { overflow: hidden; }
   box-shadow: inset 0 2px 5px color-mix(in srgb, var(--ink, #111) 22%, transparent);
   margin-inline: auto;
 }
+.audio-sheet-stop[hidden] { display: none !important; }
 .audio-sheet.is-tape-mode .audio-sheet-btn,
 .audio-sheet.is-tape-mode .audio-sheet-play {
   position: relative;
-  width: 68px;
-  height: 44px;
+  width: 58px;
+  height: 42px;
   border-radius: 8px;
   border: 1px solid color-mix(in srgb, var(--accent, #c2410c) 70%, #000);
   background: linear-gradient(180deg,
@@ -619,6 +620,8 @@ body.audio-sheet-locked { overflow: hidden; }
     0 7px 14px color-mix(in srgb, var(--accent, #c2410c) 32%, transparent);
   transition: transform .07s ease, box-shadow .07s ease, filter .12s ease;
 }
+.audio-sheet.is-tape-mode .audio-sheet-play .icon-play { display: block !important; }
+.audio-sheet.is-tape-mode .audio-sheet-play .icon-pause { display: none !important; }
 .audio-sheet.is-tape-mode .audio-sheet-btn::after,
 .audio-sheet.is-tape-mode .audio-sheet-play::after {
   content: '';
@@ -633,26 +636,20 @@ body.audio-sheet-locked { overflow: hidden; }
 }
 .audio-sheet.is-tape-mode .audio-sheet-btn svg,
 .audio-sheet.is-tape-mode .audio-sheet-play svg {
-  width: 21px;
-  height: 21px;
+  width: 20px;
+  height: 20px;
   transform: translateY(-2px);
 }
 .audio-player.is-playing .audio-sheet.is-tape-mode .audio-sheet-play,
 .audio-player.is-playing ~ .audio-sheet.is-tape-mode .audio-sheet-play,
-.audio-sheet.is-tape-mode.is-playing .audio-sheet-play {
-  transform: translateY(3px);
-  box-shadow:
-    inset 0 2px 5px rgba(0, 0, 0, .3),
-    0 2px 0 color-mix(in srgb, #000 38%, var(--accent, #c2410c)),
-    0 3px 6px color-mix(in srgb, var(--accent, #c2410c) 26%, transparent);
-}
+.audio-sheet.is-tape-mode.is-playing .audio-sheet-play,
 .audio-sheet.is-tape-mode .audio-sheet-btn:active,
 .audio-sheet.is-tape-mode .audio-sheet-play:active,
 .audio-sheet.is-tape-mode.is-winding.is-winding-back #audio-sheet-prev,
 .audio-sheet.is-tape-mode.is-winding:not(.is-winding-back) #audio-sheet-next {
   transform: translateY(4px);
   box-shadow:
-    inset 0 2px 5px rgba(0, 0, 0, .32),
+    inset 0 2px 5px rgba(0, 0, 0, .34),
     0 1px 0 color-mix(in srgb, #000 38%, var(--accent, #c2410c)),
     0 2px 5px color-mix(in srgb, var(--accent, #c2410c) 24%, transparent);
 }

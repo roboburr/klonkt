@@ -812,7 +812,7 @@ html:has(.fd-message-reply[open]) { overflow: hidden; }
 .hub-sync-card.is-tape-mode .hub-sync-controls .btn,
 .hub-sync-card.is-tape-mode .hub-sync-controls .btn.btn-primary {
   position: relative;
-  width: 62px;
+  width: 52px;
   height: 38px;
   border-radius: 7px;
   border: 1px solid color-mix(in srgb, var(--accent) 70%, #000);
@@ -827,6 +827,7 @@ html:has(.fd-message-reply[open]) { overflow: hidden; }
     0 7px 14px color-mix(in srgb, var(--accent) 32%, transparent);
   transition: transform .07s ease, box-shadow .07s ease, filter .12s ease;
 }
+.hub-sync-controls .btn[hidden] { display: none; }
 .hub-sync-card.is-tape-mode .hub-sync-controls .btn::after {
   content: '';
   position: absolute;
@@ -845,18 +846,12 @@ html:has(.fd-message-reply[open]) { overflow: hidden; }
   color: #fff;
   filter: brightness(1.06);
 }
-.hub-sync-card.is-tape-mode .hub-sync-controls .btn.is-pauze {
-  transform: translateY(3px);
-  box-shadow:
-    inset 0 2px 5px rgba(0, 0, 0, .3),
-    0 2px 0 color-mix(in srgb, #000 38%, var(--accent)),
-    0 3px 6px color-mix(in srgb, var(--accent) 26%, transparent);
-}
+.hub-sync-card.is-tape-mode .hub-sync-controls .btn.is-pauze,
 .hub-sync-card.is-tape-mode .hub-sync-controls .btn:active,
 .hub-sync-card.is-tape-mode .hub-sync-controls .btn.is-winding {
   transform: translateY(4px);
   box-shadow:
-    inset 0 2px 5px rgba(0, 0, 0, .32),
+    inset 0 2px 5px rgba(0, 0, 0, .34),
     0 1px 0 color-mix(in srgb, #000 38%, var(--accent)),
     0 2px 5px color-mix(in srgb, var(--accent) 24%, transparent);
 }

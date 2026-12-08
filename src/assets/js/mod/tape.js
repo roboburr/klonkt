@@ -76,7 +76,8 @@ function tekenBand(tape) {
   const knop = tape.querySelector('[data-tape-play]');
   if (knop) {
     knop.classList.toggle('is-pauze', draait);
-    knop.setAttribute('aria-label', draait ? 'Pauzeren' : 'Afspelen');
+    knop.setAttribute('aria-pressed', draait ? 'true' : 'false');
+    knop.setAttribute('aria-label', 'Afspelen');
   }
 
   // Welk nummer loopt er. Bij een bandje is dat de enige plek waar je het leest,
@@ -177,20 +178,30 @@ function opKlik(e) {
     return;
   }
 
+  const stop = e.target.closest('[data-tape-stop]');
+  if (stop && p) {
+    e.preventDefault();
+    e.stopPropagation();
+    if (huidigeIndex(tape) >= 0 && p.isPlaying()) {
+      p.pause();
+      setTimeout(tekenAlles, 30);
+    }
+    return;
+  }
+
   const play = e.target.closest('[data-tape-play]');
   if (play && p) {
-    // Loopt dit bandje al, dan is deze knop een pauzeknop. De globale
-    // afhandelaar van audio-player.js zou hem anders opnieuw vanaf het begin
-    // starten, want die kent alleen "speel deze wachtrij".
+    // Loopt dit bandje al, dan blijft de play-knop ingedrukt (stop laat hem los).
+    // Staat hij gepauzeerd op dit bandje, dan hervat play vanaf de bewaarde positie.
     const i = huidigeIndex(tape);
     if (i >= 0) {
       e.preventDefault();
       e.stopPropagation();
-      if (p.isPlaying()) p.pause(); else p.play();
-      setTimeout(tekenAlles, 60);
+      if (!p.isPlaying()) p.play();
+      setTimeout(tekenAlles, 30);
     }
-    // Staat het bandje stil, dan laten we de klik doorlopen: de speler pakt de
-    // data-attributen op en zet de band op.
+    // Staat een ander bandje of niets op, dan laten we de klik doorlopen zodat
+    // audio-player.js de wachtrij van dit bandje laadt.
   }
 }
 

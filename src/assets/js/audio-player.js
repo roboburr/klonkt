@@ -152,6 +152,9 @@
           <button type="button" class="audio-btn audio-sheet-play" id="audio-sheet-play" aria-label="Afspelen">
             <span class="icon-play">${SVG.play}</span><span class="icon-pause">${SVG.pause}</span>
           </button>
+          <button type="button" class="audio-btn audio-sheet-btn audio-sheet-stop" id="audio-sheet-stop" aria-label="Stop" hidden>
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1.5"/></svg>
+          </button>
           <button type="button" class="audio-btn audio-sheet-btn" id="audio-sheet-next" aria-label="Volgende">${SVG.next}</button>
         </div>
         <div class="audio-sheet-queue" id="audio-sheet-queue" hidden>
@@ -236,6 +239,7 @@
   const sheetCurrent = $('audio-sheet-current');
   const sheetTotal = $('audio-sheet-total');
   const sheetPlay = $('audio-sheet-play');
+  const sheetStop = $('audio-sheet-stop');
   const sheetPrev = $('audio-sheet-prev');
   const sheetNext = $('audio-sheet-next');
   const sheetQueue = $('audio-sheet-queue');
@@ -986,6 +990,7 @@
       sheetCover.classList.toggle('is-video', isVisual);
     }
     const playingNow = livePlaying();
+    if (sheetStop) sheetStop.hidden = !showTape;
     if (sheet) {
       sheet.classList.toggle('is-tape-mode', showTape);
       sheet.classList.toggle('is-playing', showTape && playingNow);
@@ -1692,7 +1697,8 @@
   const TIK_SPOEL_S = 5;
   prevBtn.addEventListener('click', () => (tapeMode ? seekBy(-TIK_SPOEL_S) : prev()));
   nextBtn.addEventListener('click', () => (tapeMode ? seekBy(TIK_SPOEL_S) : next()));
-  sheetPlay.addEventListener('click', togglePlay);
+  sheetPlay.addEventListener('click', () => (tapeMode ? (!livePlaying() && play()) : togglePlay()));
+  if (sheetStop) sheetStop.addEventListener('click', () => pause());
   sheetPrev.addEventListener('click', () => (tapeMode ? seekBy(-TIK_SPOEL_S) : prev()));
   sheetNext.addEventListener('click', () => (tapeMode ? seekBy(TIK_SPOEL_S) : next()));
 
