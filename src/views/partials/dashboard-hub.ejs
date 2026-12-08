@@ -2,6 +2,15 @@
   <div class="fd-hub-brand">
     <img src="/assets/img/klonkt-hub.svg?v=2" width="56" height="56" alt="">
   </div>
+  <% if (selectedChannel) {
+       const allKlonktsHref = hubFeedUrl({ actor: '', hubBefore: '' }); %>
+    <div class="fd-hub-back-wrap">
+      <a class="fd-hub-back-btn" href="<%= allKlonktsHref %>"
+         hx-get="<%= allKlonktsHref %>" hx-target="#reader-feed" hx-sync="#reader-feed:replace"
+         hx-swap="outerHTML scroll:#hub-feed:top show:#hub-feed:top"
+         data-fd-hub-actor="">&larr; <%= t('tl.hub_all_channels') %></a>
+    </div>
+  <% } %>
   <div class="fd-hub-heading">
     <div>
       <h1 class="tl-title"><%= selectedChannel ? (selectedChannel.name || selectedChannel.handle) : t('tl.hub_news') %></h1>

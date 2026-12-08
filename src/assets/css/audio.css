@@ -597,6 +597,37 @@ body.audio-is-playing .audio-sheet-play .icon-pause { display: block; }
   border-top: 1px solid var(--rule, rgba(0, 0, 0, 0.1));
 }
 .audio-sheet-recent[hidden] { display: none; }
+.audio-sheet-recent-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.35rem;
+  padding: 0.25rem;
+  margin-bottom: 0.7rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--paper-2, #f5f5f5) 85%, var(--paper, #fff));
+  border: 1px solid var(--rule, rgba(0, 0, 0, 0.1));
+}
+.audio-sheet-tab {
+  border: 0;
+  background: transparent;
+  color: var(--ink-muted, rgba(0, 0, 0, 0.6));
+  font: 600 0.8rem/1.2 var(--font-ui, system-ui), sans-serif;
+  padding: 0.45rem 0.65rem;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+.audio-sheet-tab[aria-selected="true"] {
+  background: var(--accent, #c2410c);
+  color: #fff;
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--accent, #c2410c) 30%, transparent);
+}
+.audio-sheet-recent-empty {
+  font-size: 0.84rem;
+  color: var(--ink-muted, rgba(0, 0, 0, 0.55));
+  text-align: center;
+  padding: 0.75rem 0;
+}
 .audio-sheet-recent-list {
   list-style: none;
   margin: 0;

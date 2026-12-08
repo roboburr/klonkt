@@ -104,7 +104,10 @@
           <ol class="audio-sheet-queue-list" id="audio-sheet-queue-list"></ol>
         </div>
         <div class="audio-sheet-recent" id="audio-sheet-recent" hidden>
-          <div class="audio-sheet-queue-label" id="audio-sheet-recent-label"></div>
+          <div class="audio-sheet-recent-tabs" role="tablist">
+            <button type="button" class="audio-sheet-tab" id="audio-sheet-tab-you" role="tab" aria-selected="true" data-recent-tab="you">Played by You</button>
+            <button type="button" class="audio-sheet-tab" id="audio-sheet-tab-hub" role="tab" aria-selected="false" data-recent-tab="hub">Recently at Hub</button>
+          </div>
           <ul class="audio-sheet-recent-list" id="audio-sheet-recent-list"></ul>
         </div>
       </div>
@@ -176,7 +179,8 @@
   const sheetQueue = $('audio-sheet-queue');
   const sheetQueueList = $('audio-sheet-queue-list');
   const sheetRecent = $('audio-sheet-recent');
-  const sheetRecentLabel = $('audio-sheet-recent-label');
+  const sheetTabYou = $('audio-sheet-tab-you');
+  const sheetTabHub = $('audio-sheet-tab-hub');
   const sheetRecentList = $('audio-sheet-recent-list');
   const dragZone = $('audio-sheet-drag-zone');
   const stageTitle = $('audio-embed-stage-title');
@@ -619,16 +623,11 @@
     return null;
   }
 
-  function recentLabel(isHub) {
+  function recentTabLabels() {
     const lang = (document.documentElement.lang || 'en').toLowerCase().slice(0, 2);
-    if (isHub) {
-      if (lang === 'nl') return 'Recent gespeeld op de Hub';
-      if (lang === 'de') return 'Zuletzt im Hub gespielt';
-      return 'Recently played at the Hub';
-    }
-    if (lang === 'nl') return 'Recent door jou gespeeld';
-    if (lang === 'de') return 'Zuletzt von dir gespielt';
-    return 'Recently played by you';
+    if (lang === 'nl') return { you: 'Door jou gespeeld', hub: 'Recent op de Hub', empty: 'Nog niets afgespeeld.' };
+    if (lang === 'de') return { you: 'Von dir gespielt', hub: 'Zuletzt im Hub', empty: 'Noch nichts gespielt.' };
+    return { you: 'Played by You', hub: 'Recently at Hub', empty: 'Nothing played yet.' };
   }
 
   function recordLocalRecentPlay(t) {
@@ -666,18 +665,33 @@
     } catch {}
   }
 
-  let sheetRecentMode = '';
+  let sheetRecentMode = 'you';
   let sheetHubCache = null;
-  function renderSheetRecent(t) {
-    if (!sheetRecent || !sheetRecentLabel || !sheetRecentList) return;
-    const isHub = !!(t && t.hubPlay);
-    sheetRecentLabel.textContent = recentLabel(isHub);
-    if (isHub) {
+  function renderSheetRecentTab(mode) {
+    if (!sheetRecent || !sheetRecentList) return;
+    const labels = recentTabLabels();
+    sheetRecentMode = mode === 'hub' ? 'hub' : 'you';
+    if (sheetTabYou) {
+      sheetTabYou.textContent = labels.you;
+      sheetTabYou.setAttribute('aria-selected', String(sheetRecentMode === 'you'));
+    }
+    if (sheetTabHub) {
+      sheetTabHub.textContent = labels.hub;
+      sheetTabHub.setAttribute('aria-selected', String(sheetRecentMode === 'hub'));
+    }
+    sheetRecent.hidden = false;
+    if (sheetRecentMode === 'hub') {
       const renderHubHtml = (html) => {
         const doc = new DOMParser().parseFromString(html, 'text/html');
         const items = [...doc.querySelectorAll('.hub-recent-item')].slice(0, 8);
-        if (!items.length) { sheetRecent.hidden = true; return; }
         sheetRecentList.replaceChildren();
+        if (!items.length) {
+          const empty = document.createElement('li');
+          empty.className = 'audio-sheet-recent-empty';
+          empty.textContent = labels.empty;
+          sheetRecentList.appendChild(empty);
+          return;
+        }
         items.forEach((srcItem) => {
           const li = document.createElement('li');
           li.className = 'audio-sheet-recent-item';
@@ -701,28 +715,27 @@
           }
           sheetRecentList.appendChild(li);
         });
-        sheetRecent.hidden = false;
       };
-      if (sheetHubCache && sheetRecentMode === 'hub') {
+      if (sheetHubCache) {
         renderHubHtml(sheetHubCache);
       } else {
-        sheetRecentMode = 'hub';
         fetch('/hub/recent', { credentials: 'same-origin' })
           .then((r) => (r.ok ? r.text() : ''))
-          .then((html) => { if (html) { sheetHubCache = html; renderHubHtml(html); } })
+          .then((html) => { if (html) { sheetHubCache = html; if (sheetRecentMode === 'hub') renderHubHtml(html); } })
           .catch(() => {});
       }
       return;
     }
-    sheetRecentMode = 'fedi';
     let items = [];
     try { items = JSON.parse(localStorage.getItem('klonkt.recent.plays') || '[]'); } catch {}
+    sheetRecentList.replaceChildren();
     if (!Array.isArray(items) || !items.length) {
-      sheetRecent.hidden = true;
-      sheetRecentList.replaceChildren();
+      const empty = document.createElement('li');
+      empty.className = 'audio-sheet-recent-empty';
+      empty.textContent = labels.empty;
+      sheetRecentList.appendChild(empty);
       return;
     }
-    sheetRecentList.replaceChildren();
     items.slice(0, 8).forEach((item) => {
       const li = document.createElement('li');
       li.className = 'audio-sheet-recent-item';
@@ -735,8 +748,14 @@
       });
       sheetRecentList.appendChild(li);
     });
-    sheetRecent.hidden = false;
   }
+
+  function renderSheetRecent(t) {
+    renderSheetRecentTab(t && t.hubPlay ? 'hub' : 'you');
+  }
+
+  if (sheetTabYou) sheetTabYou.addEventListener('click', () => renderSheetRecentTab('you'));
+  if (sheetTabHub) sheetTabHub.addEventListener('click', () => renderSheetRecentTab('hub'));
 
   function updateTrackChrome(t) {
     // In bandmodus staat het BANDJE op de speler. Wat er op dit moment klinkt
