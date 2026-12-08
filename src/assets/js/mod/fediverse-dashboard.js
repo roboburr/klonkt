@@ -261,7 +261,7 @@ function wireHubSyncPlayer(layout) {
     if (controlsEl) controlsEl.hidden = !showControls;
     if (seekEl) {
       seekEl.hidden = !showControls;
-      seekEl.classList.toggle('is-readonly', isTape);
+      seekEl.classList.remove('is-readonly');
     }
     if (showControls) {
       if (stopBtn) stopBtn.hidden = !st.tapeMode;
@@ -352,7 +352,14 @@ function wireHubSyncPlayer(layout) {
         if (p.isTape?.()) { if (!p.isPlaying()) p.play(); }
         else { p.isPlaying() ? p.pause() : p.play(); }
       }
-      else if (act === 'stop') { p.pause(); }
+      else if (act === 'stop') {
+        p.pause();
+        if (playBtn) {
+          playBtn.classList.remove('is-pauze');
+          playBtn.setAttribute('aria-pressed', 'false');
+        }
+        if (tapeEl) tapeEl.classList.remove('is-playing', 'is-winding', 'is-winding-back');
+      }
       else if (act === 'prev') { p.isTape() ? p.seekBy(-5) : p.prev(); }
       else if (act === 'next') { p.isTape() ? p.seekBy(5) : p.next(); }
       return;

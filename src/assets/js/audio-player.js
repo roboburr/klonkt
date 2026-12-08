@@ -473,6 +473,9 @@
       ? Math.max(chain[chain.length - 1].end, buffered.length > 1 ? buffered.start(buffered.length - 1) : 0)
       : (buffered.length ? buffered.start(0) : 0);
     chain.push({ qIndex, start, end: chainEnd });
+    if (queue[qIndex] && !(Number(queue[qIndex].duration) > 0) && chainEnd > start) {
+      queue[qIndex].duration = chainEnd - start;
+    }
     // DE STREAM MOET DICHT ALS ER NIETS MEER KOMT, anders vuurt `ended` nooit.
     // Bij een wachtrij van een was dat al zo. Een BANDJE heeft nu hetzelfde
     // nodig: sinds hij niet meer rondloopt haakt de keten na het laatste nummer
@@ -489,12 +492,13 @@
     emitUpdate();
   }
 
-  // Keep exactly one full track appended ahead of the one playing.
+  // Keep one full track appended ahead for normal queues; in tapeMode append
+  // ALL tracks sequentially so the entire mixtape forms ONE continuous seekbar.
   function ensureNextAppended() {
     if (!useMse() || !sb || !ms || ms.readyState !== 'open' || chainFetching) return;
     if (queue.length < 2 || !chain.length) return;
     const seg = currentSegment();
-    if (!seg || chain.length - 1 - chain.indexOf(seg) >= 1) return;  // already one ahead
+    if (!tapeMode && (!seg || chain.length - 1 - chain.indexOf(seg) >= 1)) return;  // already one ahead
     // EEN BANDJE LOOPT NIET ROND (Robins eis, 22-8). Deze modulo is precies wat
     // een cassette eindeloos maakte: na het laatste nummer hing hij nummer een
     // er weer achter, en omdat het een doorlopende keten is merk je dat niet
@@ -520,12 +524,18 @@
       if (mySeq === loadSeq && ms && ms.readyState === 'open') {
         try { ms.endOfStream(); } catch (err) {}
       }
-    }).finally(() => { chainFetching = false; });
+    }).finally(() => {
+      chainFetching = false;
+      if (tapeMode && mySeq === loadSeq && ms && ms.readyState === 'open' && chain.length && chain[chain.length - 1].qIndex < queue.length - 1) {
+        ensureNextAppended();
+      }
+    });
   }
 
-  // Drop played-out data so the buffer holds ~2 tracks at most.
+  // Drop played-out data so the buffer holds ~2 tracks at most (skip in tapeMode
+  // so the whole mixtape remains one continuous seekable timeline).
   function pruneBuffer(curSeg) {
-    if (!useMse() || !sb || !ms || ms.readyState !== 'open') return;
+    if (tapeMode || !useMse() || !sb || !ms || ms.readyState !== 'open') return;
     const cut = curSeg.start - 0.5;
     if (cut <= 1) return;
     sbRun(() => sb.remove(0, cut)).catch(() => {});
@@ -640,6 +650,9 @@
     // naar nummer drie, dan begon de keten daar opnieuw op nul en stond de
     // teller weer aan het begin van de band.
     if (tapeMode) {
+      if (useMse() && chain.length && chain[0].qIndex === 0 && chain[chain.length - 1].qIndex === queue.length - 1) {
+        return { cur: audio.currentTime || 0, dur: chain[chain.length - 1].end };
+      }
       const totaal = bandDuur();
       if (totaal) return { cur: bandOffset(currentIndex) + (trackTijd().cur || 0), dur: totaal };
       if (useMse() && chain.length) return { cur: audio.currentTime || 0, dur: chain[chain.length - 1].end };
@@ -1289,14 +1302,13 @@
     }
   }
   function pause()      {
+    stopWind();
     if (activeEmbed) { activeEmbed.pause(); return; }
     audio.pause();
-    if (isPlaying || root.classList.contains('is-playing')) {
-      isPlaying = false;
-      root.classList.remove('is-playing');
-      if ('mediaSession' in navigator) { try { navigator.mediaSession.playbackState = 'paused'; } catch (e) {} }
-      emitUpdate();
-    }
+    isPlaying = false;
+    root.classList.remove('is-playing');
+    if ('mediaSession' in navigator) { try { navigator.mediaSession.playbackState = 'paused'; } catch (e) {} }
+    emitUpdate();
   }
   function togglePlay() {
     const t = queue[currentIndex];
@@ -1571,16 +1583,28 @@
       if (activeEmbed.seek && embedDur > 0) activeEmbed.seek(ratio * embedDur);
       return;
     }
+    if (tapeMode && useMse() && chain.length && chain[0].qIndex === 0 && chain[chain.length - 1].qIndex === queue.length - 1) {
+      const totalEnd = chain[chain.length - 1].end;
+      try { audio.currentTime = Math.max(0, Math.min(ratio * totalEnd, Math.max(0, totalEnd - 0.15))); } catch (er) {}
+      maybeCrossBoundary();
+      updatePositionState();
+      emitUpdate();
+      return;
+    }
     const plek = tapeMode ? bandPositie(ratio) : null;
     if (plek) {
-      if (plek.index === currentIndex) {
-        if (useMse() && chain.length) {
-          const seg = currentSegment();
-          if (seg) { try { audio.currentTime = seg.start + plek.binnen; } catch (er) {} }
-        } else {
-          try { audio.currentTime = plek.binnen; } catch (er) {}
-        }
+      const inChain = useMse() && chain.length ? chain.find((s) => s.qIndex === plek.index) : null;
+      if (inChain) {
+        try { audio.currentTime = inChain.start + plek.binnen; } catch (er) {}
+        maybeCrossBoundary();
         updatePositionState();
+        emitUpdate();
+        return;
+      }
+      if (plek.index === currentIndex) {
+        try { audio.currentTime = plek.binnen; } catch (er) {}
+        updatePositionState();
+        emitUpdate();
         return;
       }
       pendingSeek = plek.binnen;
@@ -1592,6 +1616,7 @@
       if (seg) {
         try { audio.currentTime = seg.start + ratio * (seg.end - seg.start); } catch (er) {}
         updatePositionState();
+        emitUpdate();
       }
       return;
     }
@@ -1602,48 +1627,8 @@
   function attachSeek(seekEl) {
     seekEl.addEventListener('click', (e) => {
       const rect = seekEl.getBoundingClientRect();
-      const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-
-      if (activeEmbed) {
-        if (activeEmbed.seek && embedDur > 0) activeEmbed.seek(ratio * embedDur);
-        return;
-      }
-
-      // BANDMODUS: de balk is de hele band, dus de klik ook.
-      const plek = tapeMode ? bandPositie(ratio) : null;
-      if (plek) {
-        if (plek.index === currentIndex) {
-          // Binnen het lopende nummer: gewoon verzetten, geen herlaadsprong.
-          if (useMse() && chain.length) {
-            const seg = currentSegment();
-            if (seg) { try { audio.currentTime = seg.start + plek.binnen; } catch (er) {} }
-          } else {
-            try { audio.currentTime = plek.binnen; } catch (er) {}
-          }
-          updatePositionState();
-          return;
-        }
-        // Een ander nummer: laden en er meteen in springen. pendingSeek is de
-        // bestaande weg daarvoor -- het sessieherstel doet precies dit -- en
-        // wordt toegepast zodra de metadata er is. Er valt een hoorbaar gat bij
-        // de sprong; dat hoort bij spoelen naar een plek die nog niet in de
-        // buffer zit, en is eerlijker dan een balk die daar niet komt.
-        pendingSeek = plek.binnen;
-        loadTrack(plek.index, !audio.paused);
-        return;
-      }
-
-      if (useMse() && chain.length) {
-        // Seek within the CURRENT track's segment of the chain timeline.
-        const seg = currentSegment();
-        if (seg) {
-          try { audio.currentTime = seg.start + ratio * (seg.end - seg.start); } catch (er) {}
-          updatePositionState();
-        }
-        return;
-      }
-      if (!audio.duration) return;
-      audio.currentTime = ratio * audio.duration;
+      if (!rect.width) return;
+      seekToRatio((e.clientX - rect.left) / rect.width);
     });
   }
   attachSeek(seek);

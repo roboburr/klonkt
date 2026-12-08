@@ -182,10 +182,14 @@ function opKlik(e) {
   if (stop && p) {
     e.preventDefault();
     e.stopPropagation();
-    if (huidigeIndex(tape) >= 0 && p.isPlaying()) {
-      p.pause();
-      setTimeout(tekenAlles, 30);
+    p.pause();
+    const playKnop = tape.querySelector('[data-tape-play]');
+    if (playKnop) {
+      playKnop.classList.remove('is-pauze');
+      playKnop.setAttribute('aria-pressed', 'false');
     }
+    tape.classList.remove('is-playing', 'is-winding', 'is-winding-back');
+    tekenAlles();
     return;
   }
 
