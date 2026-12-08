@@ -170,6 +170,14 @@ function fmtTime(s) {
   return m + ':' + (sec < 10 ? '0' : '') + sec;
 }
 
+function clipMediaLabel(raw, max = 80) {
+  const s = String(raw || '').replace(/\s+/g, ' ').trim();
+  if (s.length <= max) return s;
+  const cut = s.slice(0, max - 1);
+  const sp = cut.lastIndexOf(' ');
+  return (sp > max * 0.55 ? cut.slice(0, sp) : cut).trimEnd() + '\u2026';
+}
+
 function wireHubSyncPlayer(layout) {
   const syncRoot = layout.querySelector('#fd-hub-player-sync');
   if (!syncRoot) return;
@@ -215,6 +223,7 @@ function wireHubSyncPlayer(layout) {
     if (slot) {
       const changed = slot.hidden === showSlot;
       slot.hidden = !showSlot;
+      slot.classList.toggle('is-audio-embed', showSlot && !st.isVideo);
       if (changed) window.pcmsAudioPlayer?.syncStage?.();
     }
 
@@ -237,12 +246,15 @@ function wireHubSyncPlayer(layout) {
     if (tapeEl) {
       tapeEl.hidden = !isTape;
       tapeEl.classList.toggle('is-playing', isTape && !!st.isPlaying);
-      const windingNow = isTape && !!window.pcmsAudioPlayer?.isWinding?.();
+      const windDir = isTape ? (Number(st.windDir) || Number(window.pcmsAudioPlayer?.windDirection?.()) || 0) : 0;
+      const windingNow = windDir !== 0 || (isTape && !!window.pcmsAudioPlayer?.isWinding?.());
       tapeEl.classList.toggle('is-winding', windingNow);
-      if (!windingNow) tapeEl.classList.remove('is-winding-back');
+      tapeEl.classList.toggle('is-winding-back', windingNow && windDir < 0);
+      if (prevBtn) prevBtn.classList.toggle('is-winding', windingNow && windDir < 0);
+      if (nextBtn) nextBtn.classList.toggle('is-winding', windingNow && windDir > 0);
       if (isTape) {
-        if (tapeTitleEl) tapeTitleEl.textContent = st.albumName || curTrack.title || 'Mixtape';
-        if (tapeArtistEl) tapeArtistEl.textContent = curTrack.title || curTrack.artist || '';
+        if (tapeTitleEl) tapeTitleEl.textContent = clipMediaLabel(st.albumName || curTrack.title || 'Mixtape', 54);
+        if (tapeArtistEl) tapeArtistEl.textContent = clipMediaLabel(curTrack.title || curTrack.artist || '', 60);
         if (tapeSideEl) tapeSideEl.textContent = st.dur > 0 ? `SIDE A · ${fmtTime(st.dur)}` : 'SIDE A';
         const ratio = st.dur > 0 ? Math.max(0, Math.min(1, st.cur / st.dur)) : 0;
         if (tapePackL) tapePackL.setAttribute('r', (33 - ratio * 14).toFixed(1));
@@ -250,14 +262,19 @@ function wireHubSyncPlayer(layout) {
       }
     }
 
-    if (titleEl) titleEl.textContent = st.tapeMode ? (st.albumName || curTrack.title || 'Mixtape') : (curTrack.title || 'Untitled');
-    if (artistEl) artistEl.textContent = st.tapeMode ? (curTrack.title || curTrack.artist || '') : (curTrack.artist || st.albumName || '');
+    const displayTitle = clipMediaLabel(st.tapeMode ? (st.albumName || curTrack.title || 'Mixtape') : (curTrack.title || 'Untitled'), 80);
+    const rawSub = st.tapeMode
+      ? (curTrack.title || curTrack.artist || '')
+      : (curTrack.artist || (st.albumName && st.albumName !== curTrack.title ? st.albumName : ''));
+    if (titleEl) titleEl.textContent = displayTitle;
+    if (artistEl) artistEl.textContent = clipMediaLabel(rawSub, 68);
     if (coverEl) {
       coverEl.style.backgroundImage = curTrack.cover ? `url("${curTrack.cover}")` : '';
       coverEl.hidden = !curTrack.cover || showSlot || isTape;
     }
-    const isYouTube = !!(curTrack.embed && curTrack.embed.provider === 'youtube');
-    const showControls = (!isAudio || isTape) && !isYouTube;
+    const embedProvider = String(curTrack.embed?.provider || '').toLowerCase();
+    const isIframeVideo = embedProvider === 'youtube' || embedProvider === 'vimeo' || embedProvider === 'peertube';
+    const showControls = (!isAudio || isTape) && !isIframeVideo;
     if (controlsEl) controlsEl.hidden = !showControls;
     if (seekEl) {
       seekEl.hidden = !showControls;
@@ -291,7 +308,7 @@ function wireHubSyncPlayer(layout) {
           const num = document.createElement('span');
           num.textContent = `${idx + 1}.`;
           const name = document.createElement('span');
-          name.textContent = item.title || 'Untitled';
+          name.textContent = clipMediaLabel(item.title || 'Untitled', 72);
           li.append(num, name);
           queueList.appendChild(li);
         });
@@ -318,9 +335,19 @@ function wireHubSyncPlayer(layout) {
   });
 
   let windActive = false;
+  let windStartedAt = 0;
+  let lastWindReleaseAt = 0;
   const stopHubWind = () => {
+    if (!syncRoot.isConnected) {
+      window.removeEventListener('pointerup', stopHubWind);
+      window.removeEventListener('pointercancel', stopHubWind);
+      window.removeEventListener('blur', stopHubWind);
+      windActive = false;
+      return;
+    }
     if (!windActive) return;
     windActive = false;
+    if (Date.now() - windStartedAt >= 140) lastWindReleaseAt = Date.now();
     window.pcmsAudioPlayer?.stopWind?.();
     if (tapeEl) tapeEl.classList.remove('is-winding', 'is-winding-back');
     if (prevBtn) prevBtn.classList.remove('is-winding');
@@ -332,6 +359,7 @@ function wireHubSyncPlayer(layout) {
     if (!ctrl || !p || !p.isTape?.() || event.button !== 0) return;
     const dir = ctrl.dataset.hubCtrl === 'next' ? 1 : -1;
     windActive = true;
+    windStartedAt = Date.now();
     p.startWind?.(dir);
     ctrl.classList.add('is-winding');
     if (tapeEl) {
@@ -360,8 +388,14 @@ function wireHubSyncPlayer(layout) {
         }
         if (tapeEl) tapeEl.classList.remove('is-playing', 'is-winding', 'is-winding-back');
       }
-      else if (act === 'prev') { p.isTape() ? p.seekBy(-5) : p.prev(); }
-      else if (act === 'next') { p.isTape() ? p.seekBy(5) : p.next(); }
+      else if (act === 'prev') {
+        if (p.isTape()) { if (Date.now() - lastWindReleaseAt >= 260) p.seekBy(-5); }
+        else p.prev();
+      }
+      else if (act === 'next') {
+        if (p.isTape()) { if (Date.now() - lastWindReleaseAt >= 260) p.seekBy(5); }
+        else p.next();
+      }
       return;
     }
     if (event.target.closest('#hub-sync-tape') && p) {
@@ -380,6 +414,12 @@ function wireHubSyncPlayer(layout) {
       if (!p?.seekToRatio) return;
       const rect = seekEl.getBoundingClientRect();
       if (rect.width > 0) p.seekToRatio((event.clientX - rect.left) / rect.width);
+    });
+    seekEl.addEventListener('keydown', event => {
+      const p = window.pcmsAudioPlayer;
+      if (!p?.seekBy) return;
+      if (event.key === 'ArrowLeft') { event.preventDefault(); p.seekBy(-5); }
+      else if (event.key === 'ArrowRight') { event.preventDefault(); p.seekBy(5); }
     });
   }
 
@@ -453,21 +493,29 @@ function wireFediRecentPlays(layout) {
       btn.addEventListener('click', () => {
         if (!window.pcmsAudioPlayer?.setQueue) return;
         const tracks = Array.isArray(item.tracks) && item.tracks.length ? item.tracks : [item];
-        window.pcmsAudioPlayer.setQueue(tracks, 0, {
-          albumName: item.album || '',
+        const startIdx = (!item.tape && Number.isInteger(item.startIndex) && item.startIndex >= 0 && item.startIndex < tracks.length) ? item.startIndex : 0;
+        window.pcmsAudioPlayer.setQueue(tracks, startIdx, {
+          albumName: item.tape ? (item.album || item.title || 'Mixtape') : (item.album || ''),
           asTape: !!item.tape,
         });
       });
       const meta = document.createElement('div');
       meta.className = 'hub-recent-meta';
+      const titleText = clipMediaLabel(item.tape ? (item.album || item.title || 'Mixtape') : (item.title || item.artist || 'Audio'), 72);
       const title = document.createElement('span');
       title.className = 'hub-recent-title';
-      title.textContent = item.title || item.artist || 'Audio';
+      title.textContent = titleText;
       meta.appendChild(title);
-      if (item.artist || item.album) {
+      const trackCountPart = (item.tape && Array.isArray(item.tracks) && item.tracks.length > 1)
+        ? `${item.tracks.length} tracks` : '';
+      const albumPart = (!item.tape && item.album && item.album !== item.title && item.album !== item.artist)
+        ? clipMediaLabel(item.album, 48) : '';
+      const artistPart = item.artist ? clipMediaLabel(item.artist, 48) : '';
+      const subParts = [artistPart, trackCountPart || albumPart].filter(Boolean);
+      if (subParts.length) {
         const sub = document.createElement('small');
         sub.className = 'fd-handle';
-        sub.textContent = [item.artist, item.album].filter(Boolean).join(' — ');
+        sub.textContent = clipMediaLabel(subParts.join(' — '), 64);
         meta.appendChild(sub);
       }
       li.append(btn, meta);
@@ -488,9 +536,17 @@ function wireFediRecentPlays(layout) {
       listEl.appendChild(li);
     });
   };
-  const onUpdate = () => render();
+  const onUpdate = () => {
+    if (!section.isConnected) {
+      window.removeEventListener('pcms:recent-plays', onUpdate);
+      window.removeEventListener('storage', onStorage);
+      return;
+    }
+    render();
+  };
+  const onStorage = (e) => { if (e.key === 'klonkt.recent.plays') onUpdate(); };
   window.addEventListener('pcms:recent-plays', onUpdate);
-  window.addEventListener('storage', (e) => { if (e.key === 'klonkt.recent.plays') render(); });
+  window.addEventListener('storage', onStorage);
   render();
 }
 

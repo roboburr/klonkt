@@ -1446,6 +1446,14 @@ function playbackAllowedFor(site) {
   return Guardianship.externalPlaybackAllowed(site.external_playback, isWardSite(site));
 }
 
+function clipMediaText(raw, max = 80) {
+  const s = String(raw || '').replace(/\s+/g, ' ').trim();
+  if (s.length <= max) return s;
+  const cut = s.slice(0, max - 1);
+  const sp = cut.lastIndexOf(' ');
+  return (sp > max * 0.55 ? cut.slice(0, sp) : cut).trimEnd() + '\u2026';
+}
+
 function parseIsoDuration(raw) {
   if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) return Math.round(raw);
   if (typeof raw !== 'string') return 0;
@@ -1456,7 +1464,19 @@ function parseIsoDuration(raw) {
   return Math.round((Number(m[1] || 0) * 3600) + (Number(m[2] || 0) * 60) + Number(m[3] || 0));
 }
 
-function extractTimelineEmbed(html, embedJson) {
+function extractContentTitle(html) {
+  if (!html) return '';
+  const m = String(html).match(/<p>\s*<(?:strong|b)>([\s\S]*?)<\/(?:strong|b)>\s*<\/p>/i)
+    || String(html).match(/<(?:h[1-3]|strong|b)>([\s\S]*?)<\/(?:h[1-3]|strong|b)>/i);
+  if (!m) return '';
+  const plain = m[1]
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'")
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&nbsp;/g, ' ');
+  return clipMediaText(plain, 80);
+}
+
+function extractTimelineEmbed(html, embedJson, extraUrls = []) {
   const candidates = [];
   if (html) {
     const re = /href=["']([^"']+)["']/gi;
@@ -1468,6 +1488,10 @@ function extractTimelineEmbed(html, embedJson) {
     try { embMeta = typeof embedJson === 'string' ? JSON.parse(embedJson) : embedJson; } catch { embMeta = null; }
     if (embMeta && typeof embMeta.url === 'string') candidates.push(embMeta.url);
   }
+  if (Array.isArray(extraUrls)) {
+    for (const u of extraUrls) if (typeof u === 'string' && u) candidates.push(u);
+  }
+  const fallbackTitle = embMeta?.title || extractContentTitle(html);
   const seen = new Set();
   for (const raw of candidates) {
     const u = String(raw || '').trim();
@@ -1478,35 +1502,35 @@ function extractTimelineEmbed(html, embedJson) {
     if (p) {
       if (p.provider === 'youtube') {
         const ref = p.ref || (p.isPlaylist ? 'list:' + p.id : p.id);
-        return { provider: 'youtube', ref, url: u, rawUrl: u, title: embMeta?.title || '', cover: embMeta?.media?.[0]?.url || '' };
+        return { provider: 'youtube', ref, url: u, rawUrl: u, title: fallbackTitle, cover: embMeta?.media?.[0]?.url || '' };
       }
       if (p.provider === 'spotify') {
-        return { provider: 'spotify', ref: `spotify:${p.type}:${p.id}`, url: u, rawUrl: u, title: embMeta?.title || '', cover: embMeta?.media?.[0]?.url || '' };
+        return { provider: 'spotify', ref: `spotify:${p.type}:${p.id}`, url: u, rawUrl: u, title: fallbackTitle, cover: embMeta?.media?.[0]?.url || '' };
       }
       if (p.provider === 'soundcloud') {
-        return { provider: 'soundcloud', ref: p.url || u, url: p.url || u, rawUrl: u, title: embMeta?.title || '', cover: embMeta?.media?.[0]?.url || '' };
+        return { provider: 'soundcloud', ref: p.url || u, url: p.url || u, rawUrl: u, title: fallbackTitle, cover: embMeta?.media?.[0]?.url || '' };
       }
       if (p.provider === 'vimeo') {
-        return { provider: 'vimeo', ref: p.id, url: u, rawUrl: u, title: embMeta?.title || '', cover: embMeta?.media?.[0]?.url || '' };
+        return { provider: 'vimeo', ref: p.id, url: u, rawUrl: u, title: fallbackTitle, cover: embMeta?.media?.[0]?.url || '' };
       }
       if (p.provider === 'applemusic') {
-        return { provider: 'applemusic', ref: u, url: u, rawUrl: u, title: embMeta?.title || '', cover: embMeta?.media?.[0]?.url || '' };
+        return { provider: 'applemusic', ref: u, url: u, rawUrl: u, title: fallbackTitle, cover: embMeta?.media?.[0]?.url || '' };
       }
       if (p.provider === 'bandcamp') {
-        return { provider: 'bandcamp', ref: u, url: u, rawUrl: u, title: embMeta?.title || '', cover: embMeta?.media?.[0]?.url || '' };
+        return { provider: 'bandcamp', ref: u, url: u, rawUrl: u, title: fallbackTitle, cover: embMeta?.media?.[0]?.url || '' };
       }
     }
     const td = u.match(/^https?:\/\/(?:listen\.)?tidal\.com\/(?:browse\/)?(track|album|playlist|video)\/([A-Za-z0-9_-]+)/i);
     if (td) {
-      return { provider: 'tidal', ref: `tidal:${td[1].toLowerCase()}:${td[2]}`, url: u, rawUrl: u, title: embMeta?.title || '', cover: embMeta?.media?.[0]?.url || '' };
+      return { provider: 'tidal', ref: `tidal:${td[1].toLowerCase()}:${td[2]}`, url: u, rawUrl: u, title: fallbackTitle, cover: embMeta?.media?.[0]?.url || '' };
     }
     const dz = u.match(/^https?:\/\/(?:www\.)?deezer\.com\/(?:[a-z-]+\/)?(track|album|playlist|episode)\/(\d+)/i);
     if (dz) {
-      return { provider: 'deezer', ref: `deezer:${dz[1].toLowerCase()}:${dz[2]}`, url: u, rawUrl: u, title: embMeta?.title || '', cover: embMeta?.media?.[0]?.url || '' };
+      return { provider: 'deezer', ref: `deezer:${dz[1].toLowerCase()}:${dz[2]}`, url: u, rawUrl: u, title: fallbackTitle, cover: embMeta?.media?.[0]?.url || '' };
     }
     const pt = u.match(/^https?:\/\/([\w.-]+(?::\d+)?)\/(?:w|videos\/watch)\/([\w-]{6,})/i);
     if (pt) {
-      return { provider: 'peertube', ref: pt[2], url: `https://${pt[1]}/videos/embed/${pt[2]}`, rawUrl: u, title: embMeta?.title || '', cover: embMeta?.media?.[0]?.url || '' };
+      return { provider: 'peertube', ref: pt[2], url: `https://${pt[1]}/videos/embed/${pt[2]}`, rawUrl: u, title: fallbackTitle, cover: embMeta?.media?.[0]?.url || '' };
     }
   }
   return null;
@@ -1518,11 +1542,11 @@ function extractTimelineMedia(row) {
   if (!Array.isArray(list)) list = [];
   const imgs = list.filter((m) => m && m.url && /^https?:\/\//i.test(m.url) && (!m.type || /^image\//i.test(m.type)));
   const fallbackCover = imgs[0]?.url || '';
-  const authorName = String(row?.author_name || '').trim();
+  const authorName = clipMediaText(row?.author_name || '', 60);
   const mix = list.find((m) => m && m.mixtape && Array.isArray(m.mixtape.orderedItems) && m.mixtape.orderedItems.length)?.mixtape;
   if (mix) {
     const cover = (typeof mix.image?.url === 'string' && /^https?:\/\//i.test(mix.image.url)) ? mix.image.url : fallbackCover;
-    const credit = String(mix.artist_credit?.[0]?.credit || authorName || '').trim();
+    const credit = clipMediaText(mix.artist_credit?.[0]?.credit || authorName || '', 60);
     const tracks = [];
     for (const item of mix.orderedItems.slice(0, 100)) {
       if (!item || typeof item.url !== 'string' || !/^https?:\/\//i.test(item.url)) continue;
@@ -1531,7 +1555,7 @@ function extractTimelineMedia(row) {
       const dur = parseIsoDuration(item.duration);
       tracks.push({
         index: tracks.length,
-        title: String(item.name || item.title || '').trim() || `Track ${tracks.length + 1}`,
+        title: clipMediaText(item.name || item.title || '', 80) || `Track ${tracks.length + 1}`,
         artist: credit || authorName,
         cover,
         type: /^(?:audio|video)\//i.test(type) ? type : 'audio/mpeg',
@@ -1541,10 +1565,11 @@ function extractTimelineMedia(row) {
       });
     }
     if (tracks.length) {
+      const mixTitle = clipMediaText(mix.name || '', 80) || 'Mixtape';
       return {
         mixtape: true,
-        title: String(mix.name || '').trim() || 'Mixtape',
-        album: String(mix.name || '').trim() || 'Mixtape',
+        title: mixTitle,
+        album: mixTitle,
         artist: credit || authorName,
         cover,
         tracks,
@@ -1559,7 +1584,7 @@ function extractTimelineMedia(row) {
     const cover = (typeof m.poster === 'string' && /^https?:\/\//i.test(m.poster)) ? m.poster : fallbackCover;
     return {
       index: i,
-      title: String(m.name || '').trim() || (isVideo ? 'Video' : `Track ${i + 1}`),
+      title: clipMediaText(m.name || '', 80) || (isVideo ? 'Video' : `Track ${i + 1}`),
       artist: authorName,
       cover,
       type: m.type,
@@ -1597,17 +1622,17 @@ function fediMediaForRow(row, { allowed, moreBase, postUrl, t }) {
     return {
       fediMedia: { ...media, badge, embed: null, stripUrl: null },
       fediQueueJson: JSON.stringify({
-        albumName: media.album || media.title || media.artist || '',
+        albumName: (media.mixtape || media.tracks.length > 1) ? (media.album || media.title || '') : '',
         asTape: !!media.mixtape,
         tracks,
       }),
     };
   }
   if (!allowed) return { fediMedia: null, fediQueueJson: '' };
-  const emb = extractTimelineEmbed(row.content, row.embed_json);
+  const emb = extractTimelineEmbed(row.content, row.embed_json, [row.url, row.id]);
   if (!emb) return { fediMedia: null, fediQueueJson: '' };
   const badge = hubMediaBadge({ embed: emb, tracks: [] }, t);
-  const title = emb.title || badge || emb.provider;
+  const title = clipMediaText(emb.title || badge || emb.provider, 80);
   const cover = emb.cover || media.cover || '';
   return {
     fediMedia: {
@@ -1736,13 +1761,16 @@ function hubQueueJson(item, { allowed, moreBase, hubBefore, actor, postUrl }) {
     ...(item.mixtape ? { tape: true } : {}),
   });
   if (item.tracks?.length) {
+    const cleanAlbum = (item.mixtape || item.tracks.length > 1)
+      ? clipMediaText(item.album || item.title || item.author?.name || '', 80)
+      : clipMediaText(item.album || '', 80);
     return JSON.stringify({
-      albumName: item.album || item.title || item.author?.name || '',
+      albumName: cleanAlbum,
       asTape: !!item.mixtape,
       tracks: item.tracks.map(track => ({
         index: track.index,
-        title: track.title || item.title || 'Untitled',
-        artist: track.artist || item.author?.name || '',
+        title: clipMediaText(track.title || item.title || 'Untitled', 80),
+        artist: clipMediaText(track.artist || item.author?.name || '', 60),
         cover: item.image || '',
         type: track.type || '',
         isVideo: !!track.isVideo,
@@ -1758,12 +1786,12 @@ function hubQueueJson(item, { allowed, moreBase, hubBefore, actor, postUrl }) {
   }
   if (item.embed?.provider) {
     return JSON.stringify({
-      albumName: item.album || '',
+      albumName: clipMediaText(item.album || '', 80),
       asTape: false,
       tracks: [{
         index: 0,
-        title: item.title || item.embed.provider,
-        artist: item.author?.name || '',
+        title: clipMediaText(item.title || item.embed.provider, 80),
+        artist: clipMediaText(item.author?.name || '', 60),
         cover: item.image || '',
         embed: item.embed,
         hubPlay: hubPlay(0),
@@ -1912,12 +1940,38 @@ router.get('/hub/audio', requireSiteManager, async (req, res) => {
   return proxySafeMedia(req, res, resolved);
 });
 
+function lookupTimelineMediaRow(siteSlug, noteId) {
+  let row = db.prepare('SELECT media_json, author_name FROM ap_timeline WHERE slug = ? AND id = ?').get(siteSlug, noteId);
+  if (row) return row;
+  try {
+    row = db.prepare('SELECT media_json, actor_name AS author_name FROM ap_mentions WHERE slug = ? AND object_uri = ?').get(siteSlug, noteId);
+    if (row) return row;
+  } catch { /* oude database zonder kolom */ }
+  try {
+    row = db.prepare(`
+      SELECT i.media_json, i.actor_name AS author_name
+        FROM ap_interactions i
+        JOIN posts p ON p.id = i.post_id
+        JOIN sites s ON s.id = p.site_id
+       WHERE s.slug = ? AND i.kind = 'reply' AND i.object_uri = ?
+       LIMIT 1
+    `).get(siteSlug, noteId);
+    if (row) return row;
+  } catch { /* oude database zonder kolom */ }
+  return null;
+}
+
 router.get('/news/media', requireSiteManager, async (req, res) => {
   const site = res.locals.site;
   const noteId = typeof req.query.note === 'string' ? req.query.note.trim() : '';
   const trackIdx = Number(req.query.track ?? 0);
   if (!site || !noteId || !Number.isSafeInteger(trackIdx) || trackIdx < 0 || trackIdx >= 100) return res.sendStatus(400);
-  const row = db.prepare('SELECT media_json, author_name FROM ap_timeline WHERE site_slug = ? AND id = ?').get(site.slug, noteId);
+  let row = null;
+  try {
+    row = lookupTimelineMediaRow(site.slug, noteId);
+  } catch {
+    return res.sendStatus(500);
+  }
   if (!row) return res.sendStatus(404);
   const media = extractTimelineMedia(row);
   const resolved = media.tracks.find((tr) => tr.index === trackIdx);

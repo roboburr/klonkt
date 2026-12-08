@@ -298,7 +298,9 @@
   // ── MSE chain state ──
   const MSE_SUPPORTED = !!(window.MediaSource && MediaSource.isTypeSupported && MediaSource.isTypeSupported('audio/mpeg'));
   let mseFailed = false;               // runtime bail → blob engine for the rest of this session
+  const isMpegTrack = (t) => !t?.type || /^audio\/(?:mpeg|mp3)$/i.test(String(t.type).split(';')[0].trim());
   const useMse = () => MSE_SUPPORTED && !mseFailed;
+  const useMseForTrack = (t) => useMse() && isMpegTrack(t) && (!tapeMode || queue.every(isMpegTrack));
   let ms = null;                       // MediaSource
   let sb = null;                       // SourceBuffer
   let chain = [];                      // appended segments: { qIndex, start, end } (timeline seconds)
@@ -350,9 +352,10 @@
   }
 
   // Blob fallback engine: wrap the bytes in an objectURL and swap audio.src.
-  function applyBlobBytes(bytes, autoplay, mySeq) {
+  function applyBlobBytes(bytes, autoplay, mySeq, mimeType) {
     if (mySeq !== loadSeq) return;  // superseded
-    const objUrl = URL.createObjectURL(new Blob([bytes], { type: 'audio/mpeg' }));
+    const mime = (mimeType && /^audio\//i.test(mimeType)) ? mimeType : 'audio/mpeg';
+    const objUrl = URL.createObjectURL(new Blob([bytes], { type: mime }));
     root.classList.remove('audio-loading');
     // Free the previously-playing track's blob — otherwise each track leaks a
     // copy. Never the same handle as objUrl (createObjectURL is unique), so this
@@ -557,7 +560,7 @@
     const t = queue[currentIndex];
     if (t) {
       console.log('[pcms-audio] gapless auto-advance →', t.title);
-      updateTrackChrome(t);
+      updateTrackChrome(t, { fromBoundary: true });
       reportHubPlay(t);
     }
     ensureNextAppended();
@@ -584,7 +587,7 @@
       console.warn('[pcms-audio] MSE unavailable, using blob playback', e);
       mseFailed = true;
       teardownChain();
-      if (mySeq === loadSeq) applyBlobBytes(bytes, autoplay, mySeq);
+      if (mySeq === loadSeq) applyBlobBytes(bytes, autoplay, mySeq, queue[index]?.type);
     };
     ms.addEventListener('sourceopen', () => {
       if (mySeq !== loadSeq || !ms) return;
@@ -596,7 +599,7 @@
         // Session-restore: land at the saved in-track position.
         if (pendingSeek > 0 && chain.length) {
           const seg = chain[0];
-          try { audio.currentTime = Math.min(pendingSeek, (seg.end - seg.start) - 0.25); } catch (e) {}
+          try { audio.currentTime = Math.min(pendingSeek, Math.max(0, (seg.end - seg.start) - 0.25)); } catch (e) {}
           pendingSeek = 0;
         }
         ensureNextAppended();
@@ -717,39 +720,60 @@
     return { you: 'Played by You', hub: 'Recently at Hub', empty: 'Nothing played yet.' };
   }
 
-  function recordLocalRecentPlay(t) {
+  function clipText(raw, max = 80) {
+    const s = String(raw || '').replace(/\s+/g, ' ').trim();
+    if (s.length <= max) return s;
+    const cut = s.slice(0, max - 1);
+    const sp = cut.lastIndexOf(' ');
+    return (sp > max * 0.55 ? cut.slice(0, sp) : cut).trimEnd() + '\u2026';
+  }
+
+  function recordLocalRecentPlay(t, { fromBoundary = false } = {}) {
     if (!t || (!t.url && !t.embed)) return;
+    if (fromBoundary && tapeMode) return;
     try {
       const key = 'klonkt.recent.plays';
       const prev = JSON.parse(localStorage.getItem(key) || '[]');
       const list = Array.isArray(prev) ? prev : [];
       const badge = t.isVideo ? 'Video'
         : (t.embed?.provider ? (t.embed.provider.charAt(0).toUpperCase() + t.embed.provider.slice(1)) : (tapeMode ? 'Mixtape' : 'Audio'));
+      const cleanTitle = clipText(tapeMode ? (albumName || t.title || 'Mixtape') : (t.title || 'Untitled'), 80);
+      const cleanArtist = clipText(t.artist || '', 60);
+      const rawAlbum = tapeMode
+        ? (albumName || t.title || 'Mixtape')
+        : (queue.length > 1 ? (albumName || t.album || '') : '');
+      const cleanAlbum = (tapeMode || (rawAlbum && rawAlbum !== t.title)) ? clipText(rawAlbum, 60) : '';
       const entry = {
         id: t.id || '',
-        title: t.title || 'Untitled',
-        artist: t.artist || '',
-        album: albumName || t.album || '',
+        title: cleanTitle,
+        artist: cleanArtist,
+        album: cleanAlbum,
         cover: t.cover || '',
-        url: t.url || '',
+        url: tapeMode ? (queue[0]?.url || t.url || '') : (t.url || ''),
         type: t.type || '',
         isVideo: !!t.isVideo,
         embed: t.embed || null,
         postUrl: t.postUrl || '',
         hubPlay: t.hubPlay || null,
         tape: !!tapeMode,
-        tracks: tapeMode ? queue.slice() : null,
+        tracks: (tapeMode || queue.length > 1) ? queue.slice() : null,
+        startIndex: (!tapeMode && queue.length > 1) ? currentIndex : 0,
         badge,
         playedAt: Date.now(),
       };
-      const entrySig = entry.url || (entry.embed && (entry.embed.url || entry.embed.ref)) || entry.title;
+      const sigFor = (x) => {
+        if (!x) return '';
+        if (x.tape) return 'tape:' + (x.tracks?.[0]?.url || x.url || x.album || x.title);
+        return x.url || (x.embed && (x.embed.url || x.embed.ref)) || x.title;
+      };
+      const entrySig = sigFor(entry);
       const existing = list.find((x) => {
-        const sig = x && (x.url || (x.embed && (x.embed.url || x.embed.ref)) || x.title);
+        const sig = sigFor(x);
         return sig && sig === entrySig;
       });
       entry.playCount = (Number(existing?.playCount) || 0) + 1;
       const filtered = list.filter((x) => {
-        const sig = x && (x.url || (x.embed && (x.embed.url || x.embed.ref)) || x.title);
+        const sig = sigFor(x);
         return sig && sig !== entrySig;
       });
       filtered.unshift(entry);
@@ -788,8 +812,8 @@
         items.forEach((srcItem) => {
           const li = document.createElement('li');
           li.className = 'audio-sheet-recent-item';
-          const title = srcItem.querySelector('.hub-recent-title')?.textContent?.trim() || 'Audio';
-          const sub = srcItem.querySelector('.fd-handle')?.textContent?.trim() || '';
+          const title = clipText(srcItem.querySelector('.hub-recent-title')?.textContent?.trim() || 'Audio', 72);
+          const sub = clipText(srcItem.querySelector('.fd-handle')?.textContent?.trim() || '', 64);
           const badge = srcItem.querySelector('.hub-media-badge')?.textContent?.trim() || '';
           const count = srcItem.querySelector('.hub-recent-count')?.textContent?.trim() || '';
           li.innerHTML = `<span class="asr-meta"><span class="asr-title">${escapeHtml(title)}</span>`
@@ -837,8 +861,10 @@
       const li = document.createElement('li');
       li.className = 'audio-sheet-recent-item';
       const count = `${Number(item.playCount) || 1}\u00d7`;
-      li.innerHTML = `<span class="asr-meta"><span class="asr-title">${escapeHtml(item.title || 'Audio')}</span>`
-        + (item.artist ? `<span class="asr-sub">${escapeHtml(item.artist)}</span>` : '')
+      const dispTitle = clipText(item.title || 'Audio', 72);
+      const dispArtist = item.artist ? clipText(item.artist, 54) : '';
+      li.innerHTML = `<span class="asr-meta"><span class="asr-title">${escapeHtml(dispTitle)}</span>`
+        + (dispArtist ? `<span class="asr-sub">${escapeHtml(dispArtist)}</span>` : '')
         + `</span>`
         + `<span class="asr-aside">`
         + (item.badge ? `<span class="asr-badge">${escapeHtml(item.badge)}</span>` : '')
@@ -846,7 +872,11 @@
         + `</span>`;
       li.addEventListener('click', () => {
         const list = Array.isArray(item.tracks) && item.tracks.length ? item.tracks : [item];
-        setQueue(list, 0, { albumName: item.album || '', asTape: !!item.tape });
+        const startIdx = (!item.tape && Number.isInteger(item.startIndex) && item.startIndex >= 0 && item.startIndex < list.length) ? item.startIndex : 0;
+        setQueue(list, startIdx, {
+          albumName: item.tape ? (item.album || item.title || 'Mixtape') : (item.album || ''),
+          asTape: !!item.tape,
+        });
       });
       sheetRecentList.appendChild(li);
     });
@@ -859,23 +889,24 @@
   if (sheetTabYou) sheetTabYou.addEventListener('click', () => renderSheetRecentTab('you'));
   if (sheetTabHub) sheetTabHub.addEventListener('click', () => renderSheetRecentTab('hub'));
 
-  function updateTrackChrome(t) {
+  function updateTrackChrome(t, opts) {
     // In bandmodus staat het BANDJE op de speler. Wat er op dit moment klinkt
     // staat eronder, zoals een cassette een titel op het label heeft en de
     // nummers op het doosje.
-    const hoofd = tapeMode ? (albumName || 'Mixtape') : (t.title || 'Untitled');
-    const onder = tapeMode ? (t.title || '') : (t.artist || '');
+    const hoofd = clipText(tapeMode ? (albumName || 'Mixtape') : (t.title || 'Untitled'), 80);
+    const onder = clipText(tapeMode ? (t.title || '') : (t.artist || ''), 64);
+    const albumLabel = (albumName && albumName !== t.title) ? clipText(albumName, 64) : '';
     titleEl.textContent  = hoofd;
     artistEl.textContent = onder;
     sheetTitle.textContent  = hoofd;
     sheetArtist.textContent = onder;
-    sheetAlbum.textContent  = albumName || '';
+    sheetAlbum.textContent  = albumLabel;
     setCoverImage(cover,      t.cover);
     setCoverImage(sheetCover, t.cover);
     root.classList.toggle('has-jump', !!(t && (t.postUrl || t.id)));
     root.classList.remove('audio-player-hidden');
     document.body.classList.add('has-audio-player');
-    recordLocalRecentPlay(t);
+    recordLocalRecentPlay(t, opts);
     renderQueue();
     renderSheetRecent(t);
     markPlaying(t.id);
@@ -1017,8 +1048,8 @@
       sheetTape.classList.toggle('is-winding-back', showTape && !!(winder && winder.richting < 0));
       if (showTape) {
         const curT = queue[currentIndex] || {};
-        if (sheetTapeTitle) sheetTapeTitle.textContent = albumName || curT.title || 'Mixtape';
-        if (sheetTapeArtist) sheetTapeArtist.textContent = curT.title || curT.artist || '';
+        if (sheetTapeTitle) sheetTapeTitle.textContent = clipText(albumName || curT.title || 'Mixtape', 54);
+        if (sheetTapeArtist) sheetTapeArtist.textContent = clipText(curT.title || curT.artist || '', 60);
         if (sheetTapeSide) sheetTapeSide.textContent = dt.dur > 0 ? `SIDE A · ${formatTime(dt.dur)}` : 'SIDE A';
         const ratio = dt.dur > 0 ? Math.max(0, Math.min(1, dt.cur / dt.dur)) : 0;
         if (sheetTapePackL) sheetTapePackL.setAttribute('r', (33 - ratio * 14).toFixed(1));
@@ -1047,6 +1078,7 @@
         isPlaying: playingNow,
         albumName,
         tapeMode,
+        windDir: winder ? winder.richting : 0,
         isEmbed: em.isEmbed,
         isVideo: em.isVideo,
         cur: dt.cur,
@@ -1230,8 +1262,8 @@
     bytesP.then((bytes) => {
       if (mySeq !== loadSeq) return;
       root.classList.remove('audio-loading');
-      if (useMse()) chainStart(index, autoplay, mySeq, bytes);
-      else applyBlobBytes(bytes, autoplay, mySeq);
+      if (useMseForTrack(t)) chainStart(index, autoplay, mySeq, bytes);
+      else applyBlobBytes(bytes, autoplay, mySeq, t.type);
     }).catch((err) => onLoadError(err, mySeq));
   }
 
@@ -1364,8 +1396,8 @@
       const li = document.createElement('li');
       li.className = 'audio-sheet-queue-item' + (i === currentIndex ? ' is-current' : '');
       li.dataset.idx = String(i);
-      li.innerHTML = `<span class="aqi-num">${i + 1}.</span> <span class="aqi-title">${escapeHtml(t.title || 'Untitled')}</span>`
-                  + (t.artist ? `<span class="aqi-artist">${escapeHtml(t.artist)}</span>` : '');
+      li.innerHTML = `<span class="aqi-num">${i + 1}.</span> <span class="aqi-title">${escapeHtml(clipText(t.title || 'Untitled', 72))}</span>`
+                  + (t.artist ? `<span class="aqi-artist">${escapeHtml(clipText(t.artist, 48))}</span>` : '');
       sheetQueueList.appendChild(li);
     });
     // OP EEN BANDJE KIES JE NIET. De lijst blijft staan -- je mag zien wat
@@ -1680,12 +1712,17 @@
   // is er voor toetsenbord en schermlezer, want vasthouden is met een
   // spatiebalk geen gebaar.
   const TIK_SPOEL_S = 5;
-  prevBtn.addEventListener('click', () => (tapeMode ? seekBy(-TIK_SPOEL_S) : prev()));
-  nextBtn.addEventListener('click', () => (tapeMode ? seekBy(TIK_SPOEL_S) : next()));
+  let lastWindStepAt = 0;
+  const tapSpoel = (dir) => {
+    if (Date.now() - lastWindStepAt < 260) return;
+    seekBy(dir * TIK_SPOEL_S);
+  };
+  prevBtn.addEventListener('click', () => (tapeMode ? tapSpoel(-1) : prev()));
+  nextBtn.addEventListener('click', () => (tapeMode ? tapSpoel(1) : next()));
   sheetPlay.addEventListener('click', () => (tapeMode ? (!livePlaying() && play()) : togglePlay()));
   if (sheetStop) sheetStop.addEventListener('click', () => pause());
-  sheetPrev.addEventListener('click', () => (tapeMode ? seekBy(-TIK_SPOEL_S) : prev()));
-  sheetNext.addEventListener('click', () => (tapeMode ? seekBy(TIK_SPOEL_S) : next()));
+  sheetPrev.addEventListener('click', () => (tapeMode ? tapSpoel(-1) : prev()));
+  sheetNext.addEventListener('click', () => (tapeMode ? tapSpoel(1) : next()));
 
   // VASTHOUDEN spoelt door. Op de knop zelf indrukken, maar loslaten op
   // document: glijdt je vinger van de knop af, dan hoort de band te stoppen en
@@ -2015,13 +2052,19 @@
     const d = Number(seconden) || 0;
     if (!d || !audio) return;
     if (useMse() && chain.length) {
+      const firstSeg = chain[0];
       const lastSeg = chain[chain.length - 1];
       const eind = lastSeg.end;
       const nu = audio.currentTime || 0;
+      if (d < 0 && nu + d < 0 && firstSeg.qIndex > 0) {
+        pendingSeek = Number.MAX_SAFE_INTEGER;
+        loadTrack(firstSeg.qIndex - 1, !audio.paused);
+        return;
+      }
       if (d > 0 && nu + d >= eind - 0.2 && lastSeg.qIndex < queue.length - 1) {
-        if (!chainFetching) ensureNextAppended();
-        if (nu >= eind - 0.35 && !chainFetching) {
-          next();
+        if (!chainFetching && ms && ms.readyState === 'open') ensureNextAppended();
+        if ((nu >= eind - 0.35 || !ms || ms.readyState !== 'open') && !chainFetching) {
+          loadTrack(lastSeg.qIndex + 1, !audio.paused);
           return;
         }
       }
@@ -2078,6 +2121,7 @@
     let stil = 0;
     const timer = setInterval(() => {
       snelheid = Math.min(WIND_MAX, snelheid * WIND_VERSNELLING);
+      lastWindStepAt = Date.now();
       seekBy(r * snelheid * (WIND_STAP_MS / 1000));
       emitUpdate();
       // AAN DE KOP EN DE STAART STOPPEN. De positie wordt afgeklemd, dus daar
@@ -2105,6 +2149,7 @@
       isPlaying: livePlaying(),
       albumName,
       tapeMode,
+      windDir: winder ? winder.richting : 0,
       isEmbed: em.isEmbed,
       isVideo: em.isVideo,
       cur: dt.cur,
@@ -2121,6 +2166,7 @@
     },
     isTape: () => tapeMode,
     isWinding: () => !!winder,
+    windDirection: () => (winder ? winder.richting : 0),
     isPlaying: () => livePlaying(),
     currentTrack: () => queue[currentIndex] || null,
   };

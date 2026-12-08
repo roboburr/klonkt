@@ -794,6 +794,11 @@ html:has(.fd-message-reply[open]) { overflow: hidden; }
   width: 100%; aspect-ratio: 16 / 9; border-radius: .65rem; overflow: hidden;
   background: #000; border: 1px solid var(--rule); margin-bottom: .75rem;
 }
+.hub-player-slot.is-audio-embed {
+  aspect-ratio: auto;
+  height: 156px;
+  background: transparent;
+}
 .hub-player-slot[hidden] { display: none; }
 .hub-sync-card {
   border: 1px solid var(--rule); border-radius: .75rem; padding: .75rem;
@@ -803,17 +808,24 @@ html:has(.fd-message-reply[open]) { overflow: hidden; }
 .hub-sync-tape { margin: 0; max-width: 100%; border: 0; background: transparent; box-shadow: none; border-radius: 0; cursor: pointer; }
 .hub-sync-tape .tape-shell { padding: .15rem 0 .2rem; }
 .hub-sync-card.is-tape-mode .hub-sync-controls {
-  justify-content: center;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: stretch;
   gap: 5px;
+  width: min(100%, 248px);
+  margin-inline: auto;
+  box-sizing: border-box;
   padding: 6px 7px 10px;
   border-radius: 12px;
   background: color-mix(in srgb, var(--ink) 14%, var(--paper-2, #e5e5e5));
   box-shadow: inset 0 2px 5px color-mix(in srgb, var(--ink) 22%, transparent);
 }
+.hub-sync-card.is-tape-mode .hub-sync-controls[hidden] { display: none; }
 .hub-sync-card.is-tape-mode .hub-sync-controls .btn,
 .hub-sync-card.is-tape-mode .hub-sync-controls .btn.btn-primary {
   position: relative;
-  width: 52px;
+  width: 100%;
+  min-width: 0;
   height: 38px;
   border-radius: 7px;
   border: 1px solid color-mix(in srgb, var(--accent) 70%, #000);
@@ -857,7 +869,7 @@ html:has(.fd-message-reply[open]) { overflow: hidden; }
     0 2px 5px color-mix(in srgb, var(--accent) 24%, transparent);
 }
 .hub-sync-card.is-tape-mode .hub-sync-time {
-  flex: 1 0 100%;
+  grid-column: 1 / -1;
   text-align: center;
   margin-left: 0;
   margin-top: 4px;
@@ -871,8 +883,14 @@ html:has(.fd-message-reply[open]) { overflow: hidden; }
 }
 .hub-sync-cover[hidden] { display: none; }
 .hub-sync-meta { min-width: 0; flex: 1 1 auto; }
-.hub-sync-title { font-weight: 650; font-size: .92rem; line-height: 1.25; overflow-wrap: anywhere; }
-.hub-sync-artist { font-size: .8rem; color: var(--ink-soft); margin-top: 2px; overflow-wrap: anywhere; }
+.hub-sync-title {
+  font-weight: 650; font-size: .92rem; line-height: 1.25; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+}
+.hub-sync-artist {
+  font-size: .8rem; color: var(--ink-soft); margin-top: 2px; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden;
+}
 .hub-sync-card.is-audio-large .hub-sync-now { flex-direction: column; align-items: center; text-align: center; gap: .75rem; }
 .hub-sync-card.is-audio-large .hub-sync-cover {
   width: 100%; max-width: 22rem; height: auto; aspect-ratio: 1; flex: 0 0 auto; border-radius: .6rem; margin-inline: auto;
@@ -931,7 +949,19 @@ html:has(.fd-message-reply[open]) { overflow: hidden; }
   border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent);
 }
 .hub-recent-meta { min-width: 0; flex: 1 1 auto; display: flex; flex-direction: column; }
-.hub-recent-title { font-weight: 600; font-size: .85rem; line-height: 1.25; overflow-wrap: anywhere; }
+.hub-recent-title {
+  font-weight: 600; font-size: .85rem; line-height: 1.25; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+}
+.hub-recent-meta .fd-handle {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden;
+}
+.fd-hub-track .pat-title {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+}
+.fd-hub-track .pat-artist {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden;
+}
 .hub-recent-count { flex: 0 0 auto; font-size: .78rem; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
 @media (min-width: 1000px) {
   .fd-layout > #speler { display: flex; flex-direction: column; gap: 1.25rem; padding-inline: clamp(8px, .9vw, 14px); }

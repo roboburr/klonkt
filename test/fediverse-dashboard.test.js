@@ -859,3 +859,96 @@ test('Fediverse en Connect staan in de navigatie en alleen nieuwe privéberichte
   ap.markMessageThreadRead('owner', received);
   assert.doesNotMatch(bell(await messages()), /is-unread/);
 });
+
+test('Fediverse-media (mixtape, audio met lange titel, video, PeerTube) speelt via /news/media en de centrale speler', async (t) => {
+  const fetchLocal = globalThis.fetch;
+  t.mock.method(globalThis, 'fetch', async (url, opts) => {
+    const u = String(url);
+    if (u === 'https://katwijk.test/tape1.mp3' || u === 'https://katwijk.test/tape2.mp3' || u === 'https://katwijk.test/lyrics.mp3') {
+      return new Response(Buffer.from('ID3fedimp3'), { status: 200, headers: { 'Content-Type': 'audio/mpeg' } });
+    }
+    if (u === 'https://katwijk.test/fedi.mp4') {
+      const hasRange = opts?.headers && (opts.headers.range || opts.headers.Range);
+      return new Response(Buffer.from('MP4FEDI'), {
+        status: hasRange ? 206 : 200,
+        headers: {
+          'Content-Type': 'video/mp4',
+          ...(hasRange ? { 'Content-Range': 'bytes 0-6/7' } : {}),
+        },
+      });
+    }
+    return fetchLocal(url, opts);
+  });
+
+  const mixId = 'https://katwijk.test/ap/notes/fedi-mix';
+  const lyricsId = 'https://katwijk.test/ap/notes/fedi-lyrics';
+  const vidId = 'https://katwijk.test/ap/notes/fedi-vid';
+  const ptId = 'https://katwijk.test/videos/watch/pt-uuid-1';
+  const longLyrics = 'Song "Thorns" by Unwoman LYRICS: ' + 'All around the castle the queen once sent men '.repeat(25);
+  const insTl = db.prepare('INSERT INTO ap_timeline (slug,id,url,author_uri,author_name,content,media_json,published) VALUES (?,?,?,?,?,?,?,?)');
+  const stamp = new Date(Date.now() + 60000).toISOString();
+  insTl.run('owner', mixId, 'https://katwijk.test/mix', actor, 'Peer Studio',
+    '<p><strong>Avondbandje</strong></p><p>🎵 <a href="https://katwijk.test/mix">listen</a></p>',
+    JSON.stringify([
+      { url: 'https://katwijk.test/tape1.mp3', type: 'audio/mpeg', name: 'Kant A' },
+      { url: 'https://katwijk.test/tape2.mp3', type: 'audio/mpeg', name: 'Kant B' },
+      { mixtape: {
+        type: 'Mixtape', name: 'Avondbandje', duration: 'PT371S',
+        orderedItems: [
+          { type: 'Audio', name: 'Kant A', duration: 'PT286S', mediaType: 'audio/mpeg', url: 'https://katwijk.test/tape1.mp3' },
+          { type: 'Audio', name: 'Kant B', duration: 'PT85S', mediaType: 'audio/mpeg', url: 'https://katwijk.test/tape2.mp3' },
+        ],
+      } },
+    ]), stamp);
+  insTl.run('owner', lyricsId, 'https://katwijk.test/lyrics', actor, 'Trana Del Rey',
+    '<p>THORNS</p>',
+    JSON.stringify([{ url: 'https://katwijk.test/lyrics.mp3', type: 'audio/mpeg', name: longLyrics }]), stamp);
+  insTl.run('owner', vidId, 'https://katwijk.test/vid', actor, 'Peer Studio',
+    '<p>Video clip</p>',
+    JSON.stringify([{ url: 'https://katwijk.test/fedi.mp4', type: 'video/mp4', name: 'Clip' }]), stamp);
+  insTl.run('owner', ptId, 'https://katwijk.test/w/n9T46C12fyXvhzBcriRUrs', actor, 'Laslo Jott',
+    '<p><strong>Funky PeerTube Jam</strong></p><p>Live jam</p>',
+    '[]', stamp);
+
+  try {
+    const html = await (await get('/news/preview')).text();
+    assert.match(html, /class="post-album fd-hub-album fd-hub-mixtape"[\s\S]*Avondbandje/);
+    assert.doesNotMatch(html, /🎵 <a href="https:\/\/katwijk\.test\/mix"/);
+
+    // Wachtrij van de mixtape draagt asTape: true, trackduren en /news/media-URL's.
+    const queues = [...html.matchAll(/data-hub-queue="([^"]+)"/g)]
+      .map((m) => JSON.parse(m[1].replace(/&#34;/g, '"').replace(/&quot;/g, '"').replace(/&amp;/g, '&')));
+    const mixQ = queues.find((q) => q.asTape && q.albumName === 'Avondbandje');
+    assert.ok(mixQ, 'Fediverse-mixtape zit in de spelerwachtrij');
+    assert.deepEqual(mixQ.tracks.map((tr) => tr.duration), [286, 85]);
+    assert.match(mixQ.tracks[0].url, /^\/news\/media\?note=/);
+
+    // Lange audiobeschrijving wordt begrensd en niet dubbel als album opgeslagen.
+    const lyricsQ = queues.find((q) => q.tracks?.[0]?.artist === 'Trana Del Rey');
+    assert.ok(lyricsQ, 'lange audio-track zit in de wachtrij');
+    assert.ok(lyricsQ.tracks[0].title.length <= 80, 'titel mag niet meer dan 80 tekens zijn');
+    assert.ok(lyricsQ.tracks[0].title.endsWith('\u2026'));
+    assert.equal(lyricsQ.albumName, '');
+
+    // PeerTube-post uit row.url wordt als peertube-embed opgepakt met titel uit de inhoud.
+    const ptQ = queues.find((q) => q.tracks?.[0]?.embed?.provider === 'peertube');
+    assert.ok(ptQ, 'PeerTube-URL in row.url wordt herkend');
+    assert.equal(ptQ.tracks[0].title, 'Funky PeerTube Jam');
+    assert.equal(ptQ.tracks[0].embed.url, 'https://katwijk.test/videos/embed/n9T46C12fyXvhzBcriRUrs');
+
+    // /news/media streamt mixtape-audio en Range-video veilig alleen voor de eigenaar.
+    assert.equal((await get('/news/media?note=' + encodeURIComponent(mixId) + '&track=0', 'peer')).status, 403);
+    assert.equal((await get('/news/media?note=' + encodeURIComponent('https://evil.test/x') + '&track=0')).status, 404);
+    const mp3Res = await get('/news/media?note=' + encodeURIComponent(mixId) + '&track=0');
+    assert.equal(mp3Res.status, 200);
+    assert.equal(mp3Res.headers.get('content-type'), 'audio/mpeg');
+    assert.equal(await mp3Res.text(), 'ID3fedimp3');
+    const mp4Res = await get('/news/media?note=' + encodeURIComponent(vidId) + '&track=0', 'owner', { Range: 'bytes=0-6' });
+    assert.equal(mp4Res.status, 206);
+    assert.equal(mp4Res.headers.get('content-type'), 'video/mp4');
+    assert.equal(await mp4Res.text(), 'MP4FEDI');
+  } finally {
+    const del = db.prepare('DELETE FROM ap_timeline WHERE slug = ? AND id = ?');
+    for (const id of [mixId, lyricsId, vidId, ptId]) del.run('owner', id);
+  }
+});
