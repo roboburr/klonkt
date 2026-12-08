@@ -78,7 +78,19 @@ printf '\n%sKlonkt%s\n' "$B" "$R"
 
 # ── The code ───────────────────────────────────────────────────────────────
 G=(git -c safe.directory="$KLONKT_DIR" -C "$KLONKT_DIR")
-moved=0
+# Does a unit started at $1 run older code than the checkout? Find what HEAD
+# was then (the reflog), and only count files the server runs: a pull that
+# only touched scripts or docs needs no restart.
+runs_old_code() {
+  local at=$1 hash ts was=""
+  while read -r hash ts; do
+    ts=$(printf '%s' "$ts" | tr -dc 0-9)
+    [ -n "$ts" ] && [ "$ts" -le "$at" ] && { was=$hash; break; }
+  done < <("${G[@]}" log -g --format='%H %gd' --date=unix HEAD 2>/dev/null)
+  [ -n "$was" ] || return 1
+  ! "${G[@]}" diff --quiet "$was" HEAD -- . ':(exclude)scripts' ':(exclude)deploy' \
+      ':(exclude)test' ':(exclude)*.md' ':(exclude).beads' 2>/dev/null
+}
 if [ -d "$KLONKT_DIR/.git" ] && have git; then
   branch=$("${G[@]}" symbolic-ref -q --short HEAD 2>/dev/null || echo detached)
   head=$("${G[@]}" log -1 --format='%h %ct' 2>/dev/null)
@@ -93,8 +105,6 @@ if [ -d "$KLONKT_DIR/.git" ] && have git; then
       [ "$n" -gt 0 ] && warn "$n commit(s) behind $ref (as of the fetch $(ago $((now - fetched))) ago): git pull ${ref%%/*} $branch"
     done
   fi
-  # When HEAD last moved: the newest reflog entry.
-  moved=$("${G[@]}" log -g -1 --format=%gd --date=unix HEAD 2>/dev/null | tr -dc 0-9)
 fi
 
 # ── Sites: memory and disk ─────────────────────────────────────────────────
@@ -118,7 +128,7 @@ while IFS='|' read -r u state mem since; do
   bytes=$(dir_bytes "$data_dir"); disk_total=$((disk_total + ${bytes:-0}))
   printf '  %-11s %-9s %7s %7s\n' "$slug" "$state" "$(human "$mem")" "$(human "$bytes")"
   started=$(date -d "$since" +%s 2>/dev/null || echo 0)
-  [ "$state" = active ] && [ "${moved:-0}" -gt "$started" ] && stale+=("$slug")
+  [ "$state" = active ] && [ -d "$KLONKT_DIR/.git" ] && runs_old_code "$started" && stale+=("$slug")
 done < <([ -n "$units" ] && cat "$CACHE/units.now")
 
 # Memory from the container's cgroup, disk from its mounts, version from the
@@ -138,7 +148,7 @@ while read -r id name image proj; do
     "$D" "${rev:+ $rev}" "$(ago $((now - built)))" "$R"
 done <<< "$kc"
 [ -n "$units$kc" ] && printf '  %-11s %-9s %7s %7s\n' total '' "$(human "$mem_total")" "$(human "$disk_total")"
-[ ${#stale[@]} -gt 0 ] && warn "the code moved after ${stale[*]} started: systemctl restart 'klonkt@*'"
+[ ${#stale[@]} -gt 0 ] && warn "${stale[*]} still run(s) older code: systemctl restart 'klonkt@*'"
 
 # ── Other containers and their versions ────────────────────────────────────
 if have docker; then

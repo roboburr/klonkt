@@ -413,6 +413,9 @@ export function buildActor(base, site) {
     // list is the source of truth for Shaer's "in Orbit"; clients keep no
     // separate state.
     blocked: `${id}/blocked`,
+    // AP §5.5: wat dit account leuk vond (shaer-4wvb). Ook alleen voor de
+    // eigenaar: wat iemand leuk vindt zegt iets over hem.
+    liked: `${id}/liked`,
     // FEP-1580: de vertaaltabel van een verhuizing plus de Moves die hem
     // rechtvaardigen. Deze twee staan er ALTIJD, ook leeg, en dat is met opzet:
     // de FEP wijst er apart op dat "een verhuizing zonder objecten" en "een
@@ -614,6 +617,10 @@ export function buildNote(base, site, post, opts = {}) {
       type: 'Note',
       attributedTo: meR,
       inReplyTo: post.in_reply_to || undefined,
+      // Wat er onder DIT antwoord hangt (shaer-jw2y): zonder deze link kon
+      // geen server en geen lezer er een niveau dieper in. Niet op een DM:
+      // daar hangt in een openbare lijst niets onder.
+      replies: post.visibility === 'direct' ? undefined : `${id}/replies`,
       // FEP-7888 (shaer-mbji): het gesprek waar dit bij hoort, in AS2 dat
       // andere servers ook lezen. Alleen op wat er een heeft -- oude rijen en
       // gewone antwoorden blijven precies zoals ze waren.
@@ -957,19 +964,52 @@ export function buildNote(base, site, post, opts = {}) {
 
 // Alleen openbare links in de replies-collectie. Ook een privéantwoord dat
 // in Berichten onder deze post staat, hoort daar niet in.
-export function getReplyUris(base, postId) {
+//
+// Met één uitzondering (Barts besluit, 8-12, shaer-sajc): wie ondertekend
+// vraagt (`viewer`, een geverifieerde actor-uri) en een friends-only antwoord
+// van HIER ook los mag lezen, ziet het ook in de lijst. Dezelfde poort als
+// /ap/notes/:id (mayReadSentNote), dus de lijst belooft nooit iets dat de note
+// zelf weigert -- en andersom valt er niets stil weg. De schrijver telt mee:
+// die volgt zichzelf niet, maar zijn eigen antwoord hoort er wel bij.
+// Inkomende friends-only antwoorden van andere servers blijven buiten: of de
+// vrager die mag zien, weet alleen hun eigen server.
+//
+// ALLEEN DE DIRECTE ANTWOORDEN (shaer-jw2y). Een replies-collectie is in AS2
+// wat er direct onder een note hangt, en zo leest Shaer hem ook: per niveau,
+// en wie een antwoord openvouwt vraagt DIENS lijst. Hier stond de hele thread
+// plat onder de post (alles met dezelfde post_id), terwijl de lijst van een
+// antwoord altijd leeg was -- een antwoord op een antwoord stond zo onder de
+// verkeerde, en kon nooit onder de juiste komen. Nu: een antwoord hoort onder
+// zijn ouder als die ouder een van ONZE antwoorden is. Onder de post blijft
+// de rest staan, ook wat onder een vreemd antwoord hangt (dat kennen we, maar
+// de lijst daarvan is van die andere server) en oude rijen zonder ouder.
+export function getReplyUris(base, postId, { viewer = null } = {}) {
   const out = [];
   try {
-    const incoming = db.prepare(`SELECT object_uri FROM ap_interactions i
-      WHERE kind = 'reply' AND post_id = ? AND object_uri != ''
+    const isRoot = localPostExists(postId);
+    const seg = (uri) => (uri ? postIdFromNoteUrl(uri, base) : null);
+    const onderEenAntwoord = (uri) => { const s = seg(uri); return !!(s && s !== postId && getSentRow(s)); };
+    const hoortHier = isRoot ? (uri) => !onderEenAntwoord(uri) : (uri) => seg(uri) === postId;
+    // De post: zijn thread (post_id), gefilterd. Een antwoord: wat naar hem
+    // wijst -- ook een antwoord op iets van een andere server heeft hier rijen
+    // onder zich, en die dragen geen post_id van ons.
+    const arg = isRoot ? postId : `/ap/notes/${postId}`;
+    const incoming = db.prepare(`SELECT object_uri, parent_uri FROM ap_interactions i
+      WHERE kind = 'reply' AND ${isRoot ? 'post_id = ?' : 'instr(parent_uri, ?) > 0'} AND object_uri != ''
         AND COALESCE(visibility, 'public') NOT IN ('direct', 'followers', 'onbekend')
         AND ${papActorVisible('i.actor_uri')}
-      ORDER BY created_at`).all(postId);
-    const sent = db.prepare(`SELECT id FROM ap_outbox o WHERE post_id = ?
-      AND COALESCE(visibility, 'public') NOT IN ('direct', 'friends')
-      AND ${papSiteVisible('o.site_slug')} ORDER BY rowid`).all(postId);
-    for (const r of incoming) out.push(r.object_uri);
-    for (const r of sent) out.push(noteId(base, r.id));
+      ORDER BY created_at`).all(arg);
+    const sent = db.prepare(`SELECT id, site_slug, visibility, to_actor, in_reply_to FROM ap_outbox o
+      WHERE ${isRoot ? 'post_id = ?' : 'instr(in_reply_to, ?) > 0'}
+      AND COALESCE(visibility, 'public') != 'direct'
+      AND ${papSiteVisible('o.site_slug')} ORDER BY rowid`).all(arg);
+    for (const r of incoming) if (hoortHier(r.parent_uri)) out.push(r.object_uri);
+    for (const r of sent) {
+      if (!hoortHier(r.in_reply_to)) continue;
+      if (r.visibility === 'friends'
+        && !(viewer && (viewer === actorId(base, r.site_slug) || mayReadSentNote(r, viewer)))) continue;
+      out.push(noteId(base, r.id));
+    }
   } catch { /* non-fatal */ }
   return out;
 }
@@ -3082,6 +3122,77 @@ export async function getObject(slug, objectUri) {
 }
 
 /**
+ * De keten BOVEN een note, ondertekend (shaer-5ng4, Barts besluit 8-12).
+ *
+ * De app liep de inReplyTo-keten zelf af, met een kale GET: een ouder die
+ * friends-only is, of op een server in secure mode staat, was dan een gat --
+ * terwijl die server ons hem ondertekend wél had gegeven. Alleen de bron weet
+ * wie hij mag antwoorden, dus we vragen het hem met onze naam erop, per stap
+ * via getObject (de lokale kortsluiting, de blokkade, de byline).
+ *
+ * Begint BIJ `objectUri` (de ouder van wat de lezer open heeft) en gaat
+ * omhoog; oudste eerst terug. Begrensd en cyclusvrij, net als de wandeling in
+ * de app. Een ouder die niet komt, beëindigt de keten: wat erboven ligt is
+ * zonder hem niet te vinden. `keep` is de kring van een ward: de keten stopt
+ * bij de eerste note daarbuiten in plaats van eroverheen te springen -- een
+ * grootouder zonder de ouder ertussen leest als een ander gesprek -- en dat
+ * wordt geteld, niet verzwegen.
+ */
+// ── Liked (AP §5.5, shaer-4wvb) ────────────────────────────────────
+//
+// Wat dit account leuk vond, nieuwste eerst, uit de tussentabel: de bron van
+// waarheid voor elke like, of het nu een post, een antwoord of een bericht was.
+// De cursor is de rowid. created_at is op de seconde, en twee likes in
+// dezelfde seconde zouden dan tussen twee pagina's door kunnen vallen; een
+// opnieuw gegeven like is een nieuwe rij en staat dus weer bovenaan.
+export function likedPage(slug, { before = null, limit = 30 } = {}) {
+  const n = Math.min(Math.max(parseInt(limit, 10) || 30, 1), 100);
+  const cursor = parseInt(before, 10);
+  const metCursor = Number.isFinite(cursor);
+  try {
+    const rows = db.prepare(`SELECT rowid AS rid, target_uri, created_at FROM ap_my_reactions
+      WHERE site_slug = ? AND kind = 'like' ${metCursor ? 'AND rowid < ?' : ''}
+      ORDER BY rowid DESC LIMIT ?`).all(...(metCursor ? [slug, cursor, n + 1] : [slug, n + 1]));
+    const more = rows.length > n;
+    return { rows: rows.slice(0, n), more, oldest: more ? rows[n - 1].rid : null };
+  } catch { return { rows: [], more: false, oldest: null }; }
+}
+
+/**
+ * Een note van deze server voor de liked-lijst -- maar alleen als deze lezer
+ * hem mocht zien. Een like zegt niets over toegang: een uri liken kan iedereen,
+ * en de lijst mag geen achterdeur zijn naar wat iemand nooit ontving.
+ */
+export function likedLocalNote(base, slug, uri) {
+  if (!isOwnUrl(uri)) return null;
+  const pid = postIdFromNoteUrl(uri, base);
+  if (!pid) return null;
+  const row = getSentRow(pid);
+  if (row) return (row.site_slug === slug || mayReadSentNote(row, actorId(base, slug))) ? getOutboxNote(base, pid) : null;
+  return localNoteObject(uri, slug);
+}
+
+export async function getChain(slug, objectUri, { limit = 20, keep = null } = {}) {
+  const notes = [];
+  const seen = new Set();
+  let uri = objectUri;
+  let hidden = 0;
+  while (uri && !seen.has(uri) && notes.length < limit) {
+    seen.add(uri);
+    const r = await getObject(slug, uri);
+    if (!r.found) {
+      if (!notes.length) return { notes, found: false, sourceStatus: r.sourceStatus, hidden };
+      break;
+    }
+    if (keep && !keep(r.note)) { hidden = 1; break; }
+    notes.unshift(r.note);
+    seen.add(r.note.id);
+    uri = r.note.inReplyTo;
+  }
+  return { notes, found: true, hidden };
+}
+
+/**
  * De thread gefilterd op de kring die de guardians al kennen (gevolgd of
  * volgend) -- de dichte stand van shaer:externalThreads. PER VERZOEK, buiten de
  * threadcache om: een poort die de guardians net dichtzetten mag niet nog twee
@@ -5052,7 +5163,7 @@ export default {
   autoBoostCount, boostedCount, setReaction, getReaction, getReactionsFor, canonicalReactionUri, migrateReactions, upsertBoostedNote, getCirkelPosts, getCirkelMembers, recheckCirkelOnce, selfHealTimeline,
   getNotifications, getBellNotifications, listBlocks, isBlockedAny, blockTarget, unblock,
   deliverWithRetry, enqueueDelivery, processDeliveryQueue, startDeliveryWorker,
-  sendMaybe304, etagFor, onGuardian, wakeGuardian, onGuardianshipEvent, proposeGate, getReplyUris, getThread, getObject, filterThreadToCircle, gateAttachments, stripEmojiTags, actorObject, previewObject, quoteObject, markNotificationsSeen, countUnseenNotifications, hasPlayableAudio,
+  sendMaybe304, etagFor, onGuardian, wakeGuardian, onGuardianshipEvent, proposeGate, getReplyUris, getThread, getObject, getChain, likedPage, likedLocalNote, filterThreadToCircle, gateAttachments, stripEmojiTags, actorObject, previewObject, quoteObject, markNotificationsSeen, countUnseenNotifications, hasPlayableAudio,
   linkifyBody, bakePostContent, bakePostContentWithMentions, listFollowers, removeFollower, listConnections,
   noteVisibility, belongsInTimeline, playerUrlFor, isRejectedObject, rejectInteraction, interactionReportTarget,
   getMessages, notificationsSeenAt, markMessageThreadRead, ingestOutboxActivity, c2sVisibility, actorDisplay, buildActorRef, prefersEnriched, selfAuthor, getReplyMessages, onNews, wakeNews,

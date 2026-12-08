@@ -714,6 +714,15 @@ function conversationItems(req, auth, refs) {
     obj['shaer:conversation'] = head.other;
     obj['shaer:participants'] = ConversationKey.participantsOfKey(head.other);
   }
+  // WAT JIJ ERMEE DEED (shaer-wc5y). Een bericht kan sinds de long-press in
+  // Shaer een like krijgen, en de server onthield die ook -- maar deze lezing
+  // zei het niet, dus was het hartje bij elke herlezing weer weg. Dezelfde
+  // per-lezer-stand als op de tijdlijn, uit dezelfde tussentabel, in EEN query.
+  const reacties = AP.getReactionsFor(auth.site.slug, pairs.map(({ item }) => item && item.object && item.object.id));
+  for (const { item } of pairs) {
+    const obj = item && item.object;
+    if (obj && (reacties.get(obj.id) || {}).liked) obj['shaer:liked'] = true;
+  }
   return pairs;
 }
 
@@ -755,6 +764,68 @@ router.get('/ap/users/:slug/conversations', (req, res) => {
     totalItems: items.length,
     orderedItems: items,
     'shaer:cursor': AP.feedCursor(auth.site.slug),
+  }, 'private, no-store');
+});
+
+// ── Liked (AP §5.5, shaer-4wvb) ───────────────────────────────────
+//
+// Een plek om terug te zien wat je leuk vond, en het opnieuw te wegen of erop
+// te antwoorden. Alleen voor de eigenaar. De items in dezelfde vorm als de
+// inbox- en gesprekslezingen, zodat de app er geen tweede parser voor nodig
+// heeft; een bericht zegt bij welk gesprek het hoort, want daar opent het.
+// Wat deze server niet (meer) kent, staat er als kale link: AS2 staat dat toe,
+// en de client haalt hem dan zelf -- geen netwerkronde per like in deze lezing.
+router.get('/ap/users/:slug/liked', (req, res) => {
+  const auth = OAuth.verifyBearer(req.headers.authorization, OAuth.needFor(req));
+  if (!auth || auth.site.slug !== req.params.slug) return res.status(403).end();
+  const base = baseUrl(req);
+  const slug = auth.site.slug;
+  const P = gatesFor(auth.site);
+  const me = AP.actorId(base, slug);
+  const ctx = { base, me, myHandle: ownHandle(base, slug), p: P };
+  const mine = AP.selfAuthor(base, auth.site);
+  const guardianUris = (() => { try { return new Set(Guardianship.listGuardians(slug).map((g) => g.other_uri)); } catch { return new Set(); } })();
+  const page = AP.likedPage(slug, { before: req.query.before, limit: req.query.limit });
+  const uris = page.rows.map((r) => r.target_uri);
+  const tl = new Map(AP.timelineRowsByIds(slug, uris).map((r) => [r.id, r]));
+  const mn = new Map(AP.messageRowsByUri(slug, uris).map((r) => [r.object_uri, r]));
+  const rp = new Map(AP.replyRowsByUri(slug, uris).map((r) => [r.object_uri, r]));
+  const reacties = AP.getReactionsFor(slug, uris);
+  const items = uris.map((uri) => {
+    let item = null;
+    if (tl.has(uri)) {
+      item = timelineItem(tl.get(uri), { p: P, reactions: reacties });
+    } else if (mn.has(uri)) {
+      // Dezelfde poort als de gesprekslezingen: een dichte berichtenpoort
+      // houdt vreemden buiten, ook hier.
+      const m = mn.get(uri);
+      if (P.messagesAllowed || m.help_request || guardianUris.has(m.actor_uri)) {
+        item = messageItem(m, ctx);
+        const gesprek = m.conv || m.actor_uri;
+        item.object['shaer:conversation'] = gesprek;
+        item.object['shaer:participants'] = ConversationKey.participantsOfKey(gesprek);
+      }
+    } else if (rp.has(uri)) {
+      item = replyItem(rp.get(uri), ctx);
+    } else {
+      const n = AP.likedLocalNote(base, slug, uri);
+      const door = n && (typeof n.attributedTo === 'string' ? n.attributedTo : me);
+      if (n && door === me) item = sentItem(n, { me, mine });
+      else if (n) item = { id: `${n.id}#create`, type: 'Create', actor: door, published: n.published, object: { ...n, content: AP.stripLeadingMentions(n.content) } };
+    }
+    if (!item) return uri;
+    item.object['shaer:liked'] = true;
+    return item;
+  });
+  const self = `${base}/ap/users/${encodeURIComponent(slug)}/liked`;
+  const size = req.query.limit ? `&limit=${encodeURIComponent(String(req.query.limit))}` : '';
+  AP.sendAP(res, {
+    '@context': AP.AP_CONTEXT,
+    id: req.query.before ? `${self}?before=${encodeURIComponent(String(req.query.before))}${size}` : self,
+    type: req.query.before ? 'OrderedCollectionPage' : 'OrderedCollection',
+    partOf: req.query.before ? self : undefined,
+    orderedItems: items,
+    next: page.more ? `${self}?before=${page.oldest}${size}` : undefined,
   }, 'private, no-store');
 });
 
@@ -1885,11 +1956,60 @@ router.get('/ap/users/:slug/object', async (req, res) => {
   AP.sendAP(res, { '@context': AP.AP_CONTEXT, ...readerGates(auth.site, isWard)(uit.note) }, 'private, no-store');
 });
 
-router.get('/ap/notes/:id/replies', (req, res) => {
+// ── De keten boven een note, in één keer (shaer-5ng4) ──────────────
+//
+// Wat de app eerst zelf deed, ongetekend en ouder voor ouder: hier, met de
+// sleutel van deze account, zodat elke bron zelf beslist of hij deze lezer
+// antwoordt. `object` is de OUDER van wat de lezer open heeft; terug komt die
+// ouder plus alles erboven, oudste eerst. Bearer-only, niets bewaren, en
+// dezelfde poorten en dezelfde weigering-of-storing als /thread en /object.
+router.get('/ap/users/:slug/chain', async (req, res) => {
+  const auth = OAuth.verifyBearer(req.headers.authorization, OAuth.needFor(req));
+  if (!auth || auth.site.slug !== req.params.slug) return res.status(403).end();
+  const objectUri = String(req.query.object || '');
+  if (!/^https:\/\//i.test(objectUri)) return res.status(400).json({ error: 'object must be an https URI' });
+  const isWard = (() => { try { return Guardianship.listGuardians(auth.site.slug).length > 0; } catch { return false; } })();
+  const threadsOpen = Guardianship.wardGateAllowed(auth.site.external_threads, isWard);
+  const keep = threadsOpen ? null : (n) => AP.filterThreadToCircle(auth.site.slug, [n]).notes.length > 0;
+  const uit = await AP.getChain(auth.site.slug, objectUri, { keep });
+  if (!uit.found) {
+    const geweigerd = [401, 403, 404, 410].includes(uit.sourceStatus);
+    return res.status(geweigerd ? 404 : 502)
+      .json({ error: geweigerd ? 'not shared by source' : 'source unreachable', sourceStatus: uit.sourceStatus || undefined });
+  }
+  if (!uit.notes.length) return res.status(404).json({ error: 'outside the circle', 'shaer:hidden': uit.hidden || 1 });
+  const notes = uit.notes.map(readerGates(auth.site, isWard));
+  const reacties = AP.getReactionsFor(auth.site.slug, notes.map((n) => n.id));
+  AP.sendAP(res, {
+    '@context': AP.AP_CONTEXT,
+    id: `${baseUrl(req)}/ap/users/${encodeURIComponent(auth.site.slug)}/chain?object=${encodeURIComponent(objectUri)}`,
+    type: 'OrderedCollection',
+    totalItems: notes.length,
+    orderedItems: notes.map((n) => ({
+      ...n,
+      'shaer:liked': !!(reacties.get(n.id) || {}).liked,
+      'shaer:boosted': !!(reacties.get(n.id) || {}).boosted,
+    })),
+    'shaer:hidden': uit.hidden || undefined,
+  }, 'private, no-store');
+});
+
+router.get('/ap/notes/:id/replies', async (req, res) => {
   const base = baseUrl(req);
   if (papNoteSuspended(req.params.id)) return res.set('Cache-Control', 'no-store').sendStatus(404);
-  const items = AP.getReplyUris(base, req.params.id);
-  AP.sendAP(res, AP.pagedCollection(`${base}/ap/notes/${req.params.id}/replies`, items));
+  // Wie ondertekend vraagt, krijgt ook de friends-only antwoorden die hij los
+  // mag lezen (shaer-sajc) -- zo ziet een volger in de thread wat hij in zijn
+  // inbox al kreeg. Een geblokkeerde vrager telt als ongetekend: de publieke
+  // lijst, zoals altijd. De .catch is geen sier: Express 4 vangt geen
+  // afgewezen async-route, en dan hangt het verzoek in plaats van te falen.
+  let viewer = null;
+  if (req.headers['signature']) {
+    const wie = await AP.verifyRequest(req).catch(() => null);
+    if (wie && wie.id && !AP.isBlockedAny(wie.id)) viewer = wie.id;
+  }
+  const items = AP.getReplyUris(base, req.params.id, { viewer });
+  // Een lijst per vrager mag geen gedeelde cache in.
+  AP.sendAP(res, AP.pagedCollection(`${base}/ap/notes/${req.params.id}/replies`, items), viewer ? 'private, no-store' : undefined);
 });
 
 // ── NodeInfo ── standard instance metadata so fediverse tools recognise Klonkt.

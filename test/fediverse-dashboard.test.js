@@ -178,7 +178,10 @@ test('de losse Hub-pagina toont Klonkts-kanalen, Hub-nieuws, recente plays en é
       }, {
         id: friend + '/bandje', title: 'Een bandje', mixtape: true,
         author: { name: 'Radio Katwijk', url: friend },
-        tracks: [{ url: 'https://katwijk.test/tape-track.mp3', title: 'Tape-nummer', type: 'audio/mpeg' }],
+        tracks: [
+          { url: 'https://katwijk.test/tape-track.mp3', title: 'Tape-nummer', type: 'audio/mpeg', duration: 286 },
+          { url: 'https://katwijk.test/tape-track-2.mp3', title: 'Kant B', type: 'audio/mpeg', duration: 'PT1M25S' },
+        ],
       }, {
         id: friend + '/clip', title: 'Een videoclip',
         author: { name: 'Radio Katwijk', url: friend },
@@ -257,6 +260,14 @@ test('de losse Hub-pagina toont Klonkts-kanalen, Hub-nieuws, recente plays en é
   assert.match(html, /class="hub-media-badge">Vimeo · Video<\/span>/);
   assert.match(html, /class="tl-bare-url"[^>]*>youtube\.com\/watch\?v=sK3oyv8zZo0/);
   assert.match(html, /class="hub-media-badge">Mixtape<\/span>/);
+  // De lengte van elk nummer reist mee naar de speler, als getal of als
+  // ISO-duur: zonder die lengtes telt de bandteller alleen wat gebufferd is
+  // (shaer-dype).
+  const bandje = html.slice(html.indexOf('data-hub-post="https://katwijk.test/ap/users/radio/bandje"'));
+  const queue = bandje.match(/data-hub-queue="([^"]*)"/);
+  assert.ok(queue, 'het bandje heeft een wachtrij');
+  const tracks = JSON.parse(queue[1].replace(/&#34;/g, '"').replace(/&quot;/g, '"').replace(/&amp;/g, '&')).tracks;
+  assert.deepEqual(tracks.map((t) => t.duration), [286, 85]);
   assert.match(html, /class="hub-media-badge">Video<\/span>/);
   assert.match(html, /class="hub-media-badge">Apple Music<\/span>/);
   assert.match(html, /class="post-audio-track fd-hub-track"[\s\S]*class="pat-play"[^>]*data-hub-play="0"[\s\S]*De track/);

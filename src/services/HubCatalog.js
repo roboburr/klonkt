@@ -367,13 +367,28 @@ function normalizeEmbed(raw) {
   return { provider, kind, ref: normalizedRef, url };
 }
 
+// De lengte van een nummer in seconden (shaer-dype). De Hub mag hem als getal
+// sturen of als ISO-8601-duur (PT4M46S), de vorm waarin een Mixtape-object hem
+// draagt. Zonder lengte kent de speler het bandje niet: het totaal groeit dan
+// mee met wat er gebufferd is (6:10 voor een tape van 41 minuten, 8-12).
+export function trackSeconds(raw) {
+  if (typeof raw === 'number') return Number.isFinite(raw) && raw > 0 ? raw : null;
+  const s = String(raw ?? '').trim();
+  if (/^\d+(\.\d+)?$/.test(s)) return Number(s) > 0 ? Number(s) : null;
+  const m = s.match(/^PT(?:(\d+(?:\.\d+)?)H)?(?:(\d+(?:\.\d+)?)M)?(?:(\d+(?:\.\d+)?)S)?$/i);
+  if (!m || !(m[1] || m[2] || m[3])) return null;
+  const t = (Number(m[1]) || 0) * 3600 + (Number(m[2]) || 0) * 60 + (Number(m[3]) || 0);
+  return t > 0 ? t : null;
+}
+
 function mediaItem(item) {
   const id = webUrl(item.id);
   const title = text(item.title);
   const tracks = Array.isArray(item.tracks) ? item.tracks.slice(0, 100).flatMap((track, index) => {
     const url = webUrl(track?.url);
     const type = text(track?.type, 80);
-    return url ? [{ title: text(track.title) || title, artist: text(track.artist), type, isVideo: /^video\//i.test(type), url, index }] : [];
+    const duration = trackSeconds(track?.duration);
+    return url ? [{ title: text(track.title) || title, artist: text(track.artist), type, isVideo: /^video\//i.test(type), url, index, ...(duration ? { duration } : {}) }] : [];
   }) : [];
   const embed = normalizeEmbed(item.embed);
   const mixtape = item.mixtape === true;
