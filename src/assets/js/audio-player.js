@@ -465,7 +465,9 @@
     if (mySeq !== loadSeq || !sb) return;
     const buffered = sb.buffered;
     const chainEnd = buffered.length ? buffered.end(buffered.length - 1) : 0;
-    const start = chain.length ? chain[chain.length - 1].end : (buffered.length ? buffered.start(0) : 0);
+    const start = chain.length
+      ? Math.max(chain[chain.length - 1].end, buffered.length > 1 ? buffered.start(buffered.length - 1) : 0)
+      : (buffered.length ? buffered.start(0) : 0);
     chain.push({ qIndex, start, end: chainEnd });
     // DE STREAM MOET DICHT ALS ER NIETS MEER KOMT, anders vuurt `ended` nooit.
     // Bij een wachtrij van een was dat al zo. Een BANDJE heeft nu hetzelfde
@@ -480,6 +482,7 @@
       // hem juist, want next() pauzeert daar aan het eind.
       try { ms.endOfStream(); } catch (e) {}
     }
+    emitUpdate();
   }
 
   // Keep exactly one full track appended ahead of the one playing.
@@ -508,6 +511,11 @@
       return appendSegment(nextIdx, bytes, mySeq);
     }).catch((e) => {
       console.warn('[pcms-audio] next-track append failed', e);
+      // Sluit de huidige MSE-stream zodat `ended` wél vuurt aan het eind van
+      // dit nummer en `next()` het volgende nummer vers kan laden.
+      if (mySeq === loadSeq && ms && ms.readyState === 'open') {
+        try { ms.endOfStream(); } catch (err) {}
+      }
     }).finally(() => { chainFetching = false; });
   }
 
@@ -1456,12 +1464,39 @@
       setTimeout(next, 400);
     }
   });
-  audio.addEventListener('stalled', () => console.warn('[pcms-audio] stalled at', audio.currentTime));
+  function bridgeMseGapOrAdvance() {
+    if (!useMse() || !chain.length) return;
+    const cur = audio.currentTime || 0;
+    if (sb && sb.buffered.length > 1) {
+      for (let r = 0; r < sb.buffered.length - 1; r++) {
+        const rangeEnd = sb.buffered.end(r);
+        const nextStart = sb.buffered.start(r + 1);
+        if (cur >= rangeEnd - 0.2 && cur < nextStart) {
+          try { audio.currentTime = nextStart + 0.01; } catch (e) {}
+          maybeCrossBoundary();
+          return;
+        }
+      }
+    }
+    const lastSeg = chain[chain.length - 1];
+    if (!chainFetching && lastSeg && cur >= lastSeg.end - 0.15 && lastSeg.qIndex <= currentIndex) {
+      const hasMore = tapeMode ? currentIndex < queue.length - 1 : queue.length > 1;
+      if (hasMore) next();
+    }
+  }
+  audio.addEventListener('waiting', () => bridgeMseGapOrAdvance());
+  audio.addEventListener('stalled', () => {
+    console.warn('[pcms-audio] stalled at', audio.currentTime);
+    bridgeMseGapOrAdvance();
+  });
   audio.addEventListener('volumechange', () => { root.classList.toggle('is-muted', audio.muted || audio.volume === 0); });
   audio.addEventListener('timeupdate', () => {
     // Gapless boundary: in MSE mode a track change is just the timeline
     // flowing past a segment edge — detect it here and update the chrome.
-    if (useMse() && chain.length) maybeCrossBoundary();
+    if (useMse() && chain.length) {
+      maybeCrossBoundary();
+      bridgeMseGapOrAdvance();
+    }
     const dt = displayTimes();
     if (!dt.dur || isNaN(dt.dur) || !isFinite(dt.dur)) return;
     const pct = (dt.cur / dt.dur) * 100;
@@ -1983,9 +2018,19 @@
     const d = Number(seconden) || 0;
     if (!d || !audio) return;
     if (useMse() && chain.length) {
-      const eind = chain[chain.length - 1].end;
-      const doel = Math.max(0, Math.min((audio.currentTime || 0) + d, Math.max(0, eind - 0.25)));
+      const lastSeg = chain[chain.length - 1];
+      const eind = lastSeg.end;
+      const nu = audio.currentTime || 0;
+      if (d > 0 && nu + d >= eind - 0.2 && lastSeg.qIndex < queue.length - 1) {
+        if (!chainFetching) ensureNextAppended();
+        if (nu >= eind - 0.35 && !chainFetching) {
+          next();
+          return;
+        }
+      }
+      const doel = Math.max(0, Math.min(nu + d, Math.max(0, eind - 0.25)));
       try { audio.currentTime = doel; } catch (e) { /* buffer nog niet zover */ }
+      maybeCrossBoundary();
       updatePositionState();
       return;
     }
