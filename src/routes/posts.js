@@ -1,4 +1,4 @@
-﻿import express from 'express';
+import express from 'express';
 import { v4 as uuid } from 'uuid';
 import path from 'path';
 import fs from 'fs';
@@ -26,7 +26,8 @@ import { deletePost } from '../services/PostDeletion.js';
 import { normalizeAccountHandle, safeUrl } from '../services/ap-core.js';
 import * as Guardianship from '../services/guardianship/index.js';
 import * as HubInvite from '../services/hub-invite.js';
-import { hubNews } from '../services/HubCatalog.js';
+import { hubNews, resolveHubTrack } from '../services/HubCatalog.js';
+import { safeFetch } from '../services/ap-transport.js';
 import { premiumUnlocked } from '../services/PatreonService.js';
 import { requiredCents as paidRequiredCents, patreonUrl as paidPatronUrl } from '../services/PaidPatreonService.js';
 import { verifyBlob } from '../services/CryptoBox.js';
@@ -1486,16 +1487,84 @@ router.get('/news/preview/revisions', requireSiteManager, (req, res) => {
   res.json(dashboardRevisions(db, site.slug));
 });
 
-router.get('/news/preview', requireSiteManager, async (req, res) => {
+async function loadHubData(site, hubBefore) {
+  const news = await hubNews(hubBefore);
+  const mine = news && site ? ActivityPubService.getReactionsFor(site.slug, news.items.map(item => item.id)) : new Map();
+  return {
+    hub: hubConnectData(site),
+    hubBefore,
+    hubNews: news && { ...news, items: news.items.map(item => ({ ...item, ...mine.get(item.id) })) },
+    hubPlayerUrl: playbackAllowedFor(site) ? safeUrl(HubInvite.hubUrl() + '/embed/player') : null,
+  };
+}
+
+router.get('/hub', requireSiteManager, async (req, res) => {
   const site = res.locals.site;
-  const filter = dashboardFilters.includes(req.query.filter) ? req.query.filter : 'latest';
-  const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 250) : '';
-  const hubMode = req.query.hub === '1';
-  const actor = !hubMode && typeof req.query.actor === 'string' ? req.query.actor.slice(0, 2048) : '';
-  const rawOffset = Number(req.query.offset);
-  const offset = Number.isSafeInteger(rawOffset) && rawOffset > 0 ? rawOffset : 0;
   const hubBefore = typeof req.query.hubBefore === 'string' && /^[1-9]\d{0,17}$/.test(req.query.hubBefore) ? req.query.hubBefore : '';
   const moreBase = res.locals.siteUrlBase || '';
+  const hubUrl = moreBase + '/hub';
+  const common = {
+    dashboard: true, hubPage: true, privatePage: true, hubUrl, moreBase,
+    movedTo: ActivityPubService.movedLock(site).movedTo || res.locals.movedTo || null,
+    ...(await loadHubData(site, hubBefore)),
+  };
+  res.set('X-Robots-Tag', 'noindex, nofollow');
+  if (req.get('HX-Request') === 'true' && req.get('HX-Target') === 'reader-feed') {
+    res.set('X-Klonkt-Pane', 'feed');
+    return renderPage(req, res, 'partials/dashboard-hub', { ...common, fragmentOnly: true });
+  }
+  return renderPage(req, res, 'previews/hub-desktop', {
+    ...common, pageTitleKey: 'tl.hub_title', bodyClass: 'on-special on-fedi-desktop on-klonkt-hub',
+    pageJs: 'news feed-photos fediverse-dashboard', mayReply: res.locals.mayReply,
+  });
+});
+
+// Veilige stream-proxy voor Hub-audio: alleen bekende HTTPS-tracks uit de
+// Hub-catalogus worden opgehaald, zodat Klonkt's eigen audio-player ze zonder
+// CORS-blokkade kan afspelen en op de achtergrond laat doorlopen.
+const MAX_HUB_AUDIO_BYTES = 100 * 1024 * 1024;
+router.get('/hub/audio', requireSiteManager, async (req, res) => {
+  const site = res.locals.site;
+  if (!playbackAllowedFor(site)) return res.sendStatus(403);
+  const post = typeof req.query.post === 'string' ? req.query.post.trim() : '';
+  const trackIdx = Number(req.query.track ?? 0);
+  const before = typeof req.query.before === 'string' && /^[1-9]\d{0,17}$/.test(req.query.before) ? req.query.before : '';
+  if (!post || !Number.isSafeInteger(trackIdx) || trackIdx < 0 || trackIdx >= 100) return res.sendStatus(400);
+  const resolved = await resolveHubTrack(post, trackIdx, before);
+  if (!resolved) return res.sendStatus(404);
+  try {
+    const upstream = await safeFetch(resolved.url, {
+      headers: { Accept: 'audio/*, */*' },
+      signal: AbortSignal.timeout(30000),
+    });
+    if (!upstream.ok) return res.sendStatus(502);
+    const len = Number(upstream.headers.get('content-length') || 0);
+    if (len > MAX_HUB_AUDIO_BYTES) return res.sendStatus(413);
+    const rawCt = String(upstream.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+    const okCt = !rawCt || rawCt.startsWith('audio/') || rawCt === 'application/ogg' || rawCt === 'application/octet-stream';
+    if (!okCt) return res.sendStatus(502);
+    const buf = Buffer.from(await upstream.arrayBuffer());
+    if (buf.length > MAX_HUB_AUDIO_BYTES) return res.sendStatus(413);
+    const ct = rawCt.startsWith('audio/') || rawCt === 'application/ogg' ? rawCt : (resolved.type || 'audio/mpeg');
+    res.set({ 'Content-Type': ct, 'Cache-Control': 'private, max-age=300', 'X-Content-Type-Options': 'nosniff' });
+    return res.send(buf);
+  } catch {
+    return res.sendStatus(502);
+  }
+});
+
+router.get('/news/preview', requireSiteManager, async (req, res) => {
+  const site = res.locals.site;
+  const moreBase = res.locals.siteUrlBase || '';
+  const hubBefore = typeof req.query.hubBefore === 'string' && /^[1-9]\d{0,17}$/.test(req.query.hubBefore) ? req.query.hubBefore : '';
+  if (req.query.hub === '1') {
+    return res.redirect(302, moreBase + '/hub' + (hubBefore ? '?hubBefore=' + encodeURIComponent(hubBefore) : ''));
+  }
+  const filter = dashboardFilters.includes(req.query.filter) ? req.query.filter : 'latest';
+  const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 250) : '';
+  const actor = typeof req.query.actor === 'string' ? req.query.actor.slice(0, 2048) : '';
+  const rawOffset = Number(req.query.offset);
+  const offset = Number.isSafeInteger(rawOffset) && rawOffset > 0 ? rawOffset : 0;
   const dashboardUrl = moreBase + '/news/preview';
   const feedUrl = (changes = {}) => {
     const params = new URLSearchParams();
@@ -1508,7 +1577,7 @@ router.get('/news/preview', requireSiteManager, async (req, res) => {
   const pane = req.get('HX-Request') === 'true' && Object.hasOwn(dashboardTargets, target) ? dashboardTargets[target] : '';
   const revisions = dashboardRevisions(db, site?.slug);
   const common = {
-    dashboard: true, privatePage: true, filter, q, actor, offset, hubMode, pageSize: FEED_PAGE,
+    dashboard: true, privatePage: true, filter, q, actor, offset, pageSize: FEED_PAGE,
     dashboardUrl, feedUrl, moreBase, revisions, success: null, error: null, movedTo: res.locals.movedTo || null,
   };
   res.set('X-Robots-Tag', 'noindex, nofollow');
@@ -1519,31 +1588,21 @@ router.get('/news/preview', requireSiteManager, async (req, res) => {
     common.connectError = connectPanel && typeof req.query.error === 'string' ? req.query.error : null;
   }
   if (!pane || pane === 'feed') {
-    if (hubMode) {
-      common.hub ||= hubConnectData(site);
-      common.hubBefore = hubBefore;
-      // Wat heb ik al geliket of geboost? Op een kopie: de Hub-cache is van iedereen.
-      const news = await hubNews(hubBefore);
-      const mine = news && site ? ActivityPubService.getReactionsFor(site.slug, news.items.map(item => item.id)) : new Map();
-      common.hubNews = news && { ...news, items: news.items.map(item => ({ ...item, ...mine.get(item.id) })) };
-      common.hubPlayerUrl = playbackAllowedFor(site) ? safeUrl(HubInvite.hubUrl() + '/embed/player') : null;
-    } else {
-      const contact = site && actor && (common.connections || ActivityPubService.listConnections(site.slug, { includePending: true }))
-        .find(person => person.actor_uri === actor);
-      const rows = site ? dashboardTimeline(site.slug, {
-        filter, q, actor, offset, limit: FEED_PAGE + 1, timezone: getSetting('timezone') || undefined,
-      }) : [];
-      Object.assign(common, pageTimeline(site, res, rows));
-      if (actor) {
-        const post = rows.find(row => row.author_uri === actor);
-        if (contact || post) {
-          const handle = contact ? contactHandle(contact) : post.author_handle || ActivityPubService.deriveHandle(actor);
-          common.selectedActor = {
-            handle, name: contact?.name || post?.author_name || handle,
-            icon: contact?.icon || post?.author_icon,
-            url: safeUrl(contact?.url || post?.author_url || actor),
-          };
-        }
+    const contact = site && actor && (common.connections || ActivityPubService.listConnections(site.slug, { includePending: true }))
+      .find(person => person.actor_uri === actor);
+    const rows = site ? dashboardTimeline(site.slug, {
+      filter, q, actor, offset, limit: FEED_PAGE + 1, timezone: getSetting('timezone') || undefined,
+    }) : [];
+    Object.assign(common, pageTimeline(site, res, rows));
+    if (actor) {
+      const post = rows.find(row => row.author_uri === actor);
+      if (contact || post) {
+        const handle = contact ? contactHandle(contact) : post.author_handle || ActivityPubService.deriveHandle(actor);
+        common.selectedActor = {
+          handle, name: contact?.name || post?.author_name || handle,
+          icon: contact?.icon || post?.author_icon,
+          url: safeUrl(contact?.url || post?.author_url || actor),
+        };
       }
     }
   }
@@ -1558,7 +1617,7 @@ router.get('/news/preview', requireSiteManager, async (req, res) => {
   }
   if (pane) {
     res.set('X-Klonkt-Pane', pane);
-    const views = { contacts: 'partials/dashboard-contacts', feed: hubMode ? 'partials/dashboard-hub' : 'pages/news', messages: 'partials/dashboard-messages' };
+    const views = { contacts: 'partials/dashboard-contacts', feed: 'pages/news', messages: 'partials/dashboard-messages' };
     return renderPage(req, res, views[pane], { ...common, fragmentOnly: true, messageBellOob: pane === 'messages' });
   }
   if (site) ActivityPubService.refreshStaleDisplaysSoon(site.slug);

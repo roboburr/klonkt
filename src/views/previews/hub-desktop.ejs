@@ -1,0 +1,21 @@
+<nav class="fd-jumps fd-jumps--hub" aria-label="<%= t('tl.hub_title') %>">
+  <a href="#hub-feed" id="fd-jump-content" aria-current="location"><%= t('tl.hub_news') %></a>
+  <a href="#speler"><%= t('tl.hub_player') %></a>
+</nav>
+<%# Een open tabblad met een oudere shell heeft de stylesheet nog niet geladen. %>
+<% if (fediverseCssFallback) { %>
+  <link rel="stylesheet" href="/assets/css/fediverse-dashboard.css?v=<%= fediverseCssVersion %>">
+<% } %>
+<div class="fd-layout fd-layout--hub" data-fd-start="hub-feed" data-fd-hub-page>
+  <section id="hub-feed" tabindex="0" aria-label="<%= t('tl.hub_news') %>"><%- include('../partials/dashboard-hub') %></section>
+  <div class="fd-divider" data-fd-divider="hub" role="separator" aria-orientation="vertical" aria-label="<%= t('tl.hub_player') %>" aria-controls="hub-feed speler" tabindex="0"></div>
+  <aside id="speler" tabindex="0" aria-labelledby="fd-hub-player-title" data-fd-inactive>
+    <section id="fd-hub-player" aria-labelledby="fd-hub-player-title">
+      <h2 id="fd-hub-player-title" hidden><%= t('tl.hub_player') %></h2>
+      <p data-hub-player-note<%= hubPlayerUrl ? ' hidden' : '' %>><%= t('tl.hub_playback_disabled') %></p>
+      <div data-hub-player-frame></div>
+    </section>
+  </aside>
+</div>
+<%- include('../partials/fd-lightbox') %>
+<%- include('../partials/post-reply-dialog') %>

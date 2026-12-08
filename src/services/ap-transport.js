@@ -107,7 +107,7 @@ export async function safeFetch(url, opts = {}, maxRedirects = 3) {
       ...opts,
       headers: { 'User-Agent': KLONKT_UA, ...(opts.headers || {}) },
       redirect: 'manual',
-      signal: AbortSignal.timeout(8000),
+      signal: opts.signal || AbortSignal.timeout(8000),
     });
     const loc = (r.status >= 300 && r.status < 400) ? r.headers.get('location') : null;
     if (loc && hop < maxRedirects) { target = new URL(loc, target).toString(); continue; }

@@ -3,7 +3,7 @@
 //
 // Tabs:
 //   logged-out:  Home · Zoek · Inloggen        (3 tabs)
-//   logged-in:   Home · Zoek · [Plus] · [Fediverse] · Profiel
+//   logged-in:   Home · Zoek · [Plus] · Connect · Profiel
 //   The Plus tab is a FAB-style center action (accent bg, slightly raised).
 //   It only appears for users with create-post permission.
 
@@ -13,7 +13,6 @@ const _canPost     = !!(user && (typeof canMutate === 'undefined' || canMutate)
                         && permissions && permissions.canCreatePost && permissions.canCreatePost(user, site));
 const _ownProfile  = user ? ('/users/' + user.username) : null;
 const _homeHref    = _siteUrlBase + '/';
-const _fediHref    = _siteUrlBase + '/news/preview';
 
 // Strip site prefix for cleaner matching
 function _normalize(p) {
@@ -26,7 +25,7 @@ let _active = null;
 if (_p === '/' || _p === '') _active = 'home';
 else if (_p.indexOf('/search') === 0 || _p.indexOf('/tag/') === 0 || _p.indexOf('/type/') === 0) _active = 'search';
 else if (_p === '/posts/new' || /^\/posts\/[^/]+\/edit$/.test(_p)) _active = 'create';
-else if (locals.dashboard) _active = 'fediverse';
+else if (locals.dashboard || _p.indexOf('/news/preview') === 0 || _p.indexOf('/hub') === 0 || _p.indexOf('/connect') === 0 || _p.indexOf('/messages') === 0 || _p.indexOf('/blocking') === 0) _active = 'connect';
 else if (_p.indexOf('/account') === 0 || (_ownProfile && _p.indexOf(_ownProfile) === 0)) _active = 'profile';
 else if (_p.indexOf('/auth/login') === 0) _active = 'login';
 %>
@@ -77,13 +76,17 @@ else if (_p.indexOf('/auth/login') === 0) _active = 'login';
   <% } %>
 
   <% if (user && locals.canManageFedi && locals.apEnabled) { %>
-    <a class="bottom-tab-item bottom-tab-fediverse<%= _active === 'fediverse' ? ' is-active' : '' %>"
-       href="<%= _fediHref %>#krant" hx-get="<%= _fediHref %>?partial=1" hx-target="#pcms-main"
-       hx-swap="innerHTML" hx-push-url="<%= _fediHref %>#krant" hx-indicator="#pcms-loading"
-       aria-label="<%= t('nav.fediverse') %>"<% if (_active === 'fediverse') { %> aria-current="page"<% } %>>
-      <img class="bottom-tab-icon" src="/assets/img/fediverse.svg" width="24" height="24" alt="">
-      <span class="bottom-tab-label">Fedi</span>
-    </a>
+    <button type="button" class="bottom-tab-item bottom-tab-connect<%= _active === 'connect' ? ' is-active' : '' %>"
+            data-connect-sheet-toggle
+            aria-label="<%= t('tl.tab_connect') %>" aria-haspopup="dialog"<% if (_active === 'connect') { %> aria-current="page"<% } %>>
+      <svg class="bottom-tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/>
+        <circle cx="9" cy="7" r="4"/>
+        <path d="M22 21v-2a4 4 0 0 0-3-3.87"/>
+        <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
+      </svg>
+      <span class="bottom-tab-label"><%= t('tl.tab_connect') %></span>
+    </button>
   <% } %>
 
   <!-- Profiel / Inloggen -->

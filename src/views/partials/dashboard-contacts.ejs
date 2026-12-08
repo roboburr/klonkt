@@ -5,7 +5,7 @@
     <h2><%= t('tl.connect') %></h2>
     <div class="fd-connect-actions">
       <a class="btn" href="<%= allPostsUrl %>" hx-get="<%= allPostsUrl %>" hx-target="#reader-feed" hx-sync="#reader-feed:replace" hx-swap="outerHTML scroll:#krant:top show:#krant:top"
-         data-fd-actor=""<% if (!actor && !hubMode) { %> aria-current="true"<% } %>><%= t('tl.connect_all_posts') %></a>
+         data-fd-actor=""<% if (!actor) { %> aria-current="true"<% } %>><%= t('tl.connect_all_posts') %></a>
       <a class="fd-connect-blocking" href="<%= blockingUrl %>" hx-get="<%= blockingUrl %>"
          hx-target="#pcms-main" hx-swap="innerHTML" hx-push-url="<%= blockingUrl %>" hx-indicator="#pcms-loading">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m6 6 12 12"/></svg>

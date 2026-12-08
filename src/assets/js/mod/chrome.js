@@ -28,11 +28,11 @@
   window.__chromeMod = true;
 
   document.body.addEventListener('pcmsNav', function () {
-    const fediverse = document.querySelector('.bottom-tab-fediverse');
+    const connectTab = document.querySelector('.bottom-tab-connect');
     const dashboard = document.body.classList.contains('on-fedi-desktop');
-    if (!fediverse || (!dashboard && !fediverse.classList.contains('is-active'))) return;
-    for (const item of fediverse.parentElement.querySelectorAll('.bottom-tab-item')) {
-      const active = dashboard ? item === fediverse : item.pathname === location.pathname;
+    if (!connectTab || (!dashboard && !connectTab.classList.contains('is-active'))) return;
+    for (const item of connectTab.parentElement.querySelectorAll('.bottom-tab-item')) {
+      const active = dashboard ? item === connectTab : item.pathname === location.pathname;
       item.classList.toggle('is-active', active);
       if (active) item.setAttribute('aria-current', 'page');
       else item.removeAttribute('aria-current');
@@ -308,87 +308,93 @@ function toggleTheme() {
   });
 })();
 
-// ── het profielblad ────────────────────────────────────────────
-// Zat inline in partials/profile-sheet.ejs, dat de shell opneemt.
+// ── de mobiele bladen (profiel & connect) ─────────────────────
+// Gedeelde bottom-sheet bediening (slide-up, backdrop, drag-to-dismiss).
 (function() {
-  const sheet = document.getElementById('profile-sheet');
-  if (!sheet) return;
+  const sheets = [];
 
-  const backdrop  = document.getElementById('profile-sheet-backdrop');
-  const panel     = sheet.querySelector('.profile-sheet-panel');
-  const closeBtn  = document.getElementById('profile-sheet-close');
-  const dragZone  = document.getElementById('profile-sheet-drag-zone');
-  const themeBtn  = document.getElementById('profile-sheet-theme');
-  const themeLbl  = document.getElementById('profile-sheet-theme-state');
-
-  function openSheet() {
-    sheet.classList.add('is-open');
-    sheet.setAttribute('aria-hidden', 'false');
-    document.body.classList.add('profile-sheet-locked');
-    syncTheme();
-  }
-  function closeSheet() {
-    sheet.classList.remove('is-open');
-    sheet.setAttribute('aria-hidden', 'true');
-    document.body.classList.remove('profile-sheet-locked');
-    panel.style.removeProperty('--pcms-drag-y');
-  }
-
-  // Open: any element with [data-profile-sheet-toggle]
-  document.addEventListener('click', function(e) {
-    const trigger = e.target.closest('[data-profile-sheet-toggle]');
-    if (trigger) {
-      e.preventDefault();
-      openSheet();
+  function closeAllSheets(except) {
+    for (const close of sheets) {
+      if (close !== except) close();
     }
-  });
-
-  // Close: backdrop tap, handle tap, ESC, or any [data-close-sheet] item
-  if (backdrop) backdrop.addEventListener('click', closeSheet);
-  if (closeBtn) closeBtn.addEventListener('click', closeSheet);
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && sheet.classList.contains('is-open')) closeSheet();
-  });
-
-  // Menu items that navigate: close synchronously before nav fires
-  sheet.querySelectorAll('[data-close-sheet]').forEach((el) => {
-    el.addEventListener('click', closeSheet);
-  });
-
-  // Drag-down-to-close on touch.
-  // Uses --pcms-drag-y custom property rather than overwriting the panel's
-  // transform string. This composes correctly with any horizontal centering
-  // (currently none here, but the pattern matches audio-sheet for safety).
-  let startY = 0, lastY = 0, dragging = false;
-  function onDown(e) {
-    if (e.pointerType !== 'touch') return;
-    if (panel.scrollTop > 0) return;
-    startY = lastY = e.clientY;
-    dragging = true;
-    panel.classList.add('is-dragging');
-  }
-  function onMove(e) {
-    if (!dragging) return;
-    lastY = e.clientY;
-    const dy = Math.max(0, lastY - startY);
-    panel.style.setProperty('--pcms-drag-y', dy + 'px');
-  }
-  function onUp() {
-    if (!dragging) return;
-    dragging = false;
-    panel.classList.remove('is-dragging');
-    const dy = lastY - startY;
-    if (dy > 80) closeSheet();
-    else panel.style.removeProperty('--pcms-drag-y');
-  }
-  if (window.PointerEvent && dragZone) {
-    dragZone.addEventListener('pointerdown', onDown);
-    document.addEventListener('pointermove', onMove);
-    document.addEventListener('pointerup', onUp);
-    document.addEventListener('pointercancel', onUp);
   }
 
-  // Theme toggle inside sheet — syncs label
+  function wireSheet({ sheetId, backdropId, closeId, dragZoneId, toggleAttr, onOpen }) {
+    const sheet = document.getElementById(sheetId);
+    if (!sheet) return;
+
+    const backdrop = document.getElementById(backdropId);
+    const panel    = sheet.querySelector('.profile-sheet-panel');
+    const closeBtn = document.getElementById(closeId);
+    const dragZone = document.getElementById(dragZoneId);
+
+    function openSheet() {
+      closeAllSheets(closeSheet);
+      sheet.classList.add('is-open');
+      sheet.setAttribute('aria-hidden', 'false');
+      document.body.classList.add('profile-sheet-locked');
+      if (onOpen) onOpen();
+    }
+    function closeSheet() {
+      sheet.classList.remove('is-open');
+      sheet.setAttribute('aria-hidden', 'true');
+      if (!document.querySelector('.profile-sheet.is-open')) {
+        document.body.classList.remove('profile-sheet-locked');
+      }
+      if (panel) panel.style.removeProperty('--pcms-drag-y');
+    }
+    sheets.push(closeSheet);
+
+    document.addEventListener('click', function(e) {
+      const trigger = e.target.closest('[' + toggleAttr + ']');
+      if (trigger) {
+        e.preventDefault();
+        openSheet();
+      }
+    });
+
+    if (backdrop) backdrop.addEventListener('click', closeSheet);
+    if (closeBtn) closeBtn.addEventListener('click', closeSheet);
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && sheet.classList.contains('is-open')) closeSheet();
+    });
+
+    sheet.querySelectorAll('[data-close-sheet]').forEach((el) => {
+      el.addEventListener('click', closeSheet);
+    });
+
+    let startY = 0, lastY = 0, dragging = false;
+    function onDown(e) {
+      if (e.pointerType !== 'touch') return;
+      if (panel && panel.scrollTop > 0) return;
+      startY = lastY = e.clientY;
+      dragging = true;
+      if (panel) panel.classList.add('is-dragging');
+    }
+    function onMove(e) {
+      if (!dragging) return;
+      lastY = e.clientY;
+      const dy = Math.max(0, lastY - startY);
+      if (panel) panel.style.setProperty('--pcms-drag-y', dy + 'px');
+    }
+    function onUp() {
+      if (!dragging) return;
+      dragging = false;
+      if (panel) panel.classList.remove('is-dragging');
+      const dy = lastY - startY;
+      if (dy > 80) closeSheet();
+      else if (panel) panel.style.removeProperty('--pcms-drag-y');
+    }
+    if (window.PointerEvent && dragZone) {
+      dragZone.addEventListener('pointerdown', onDown);
+      document.addEventListener('pointermove', onMove);
+      document.addEventListener('pointerup', onUp);
+      document.addEventListener('pointercancel', onUp);
+    }
+  }
+
+  const themeBtn = document.getElementById('profile-sheet-theme');
+  const themeLbl = document.getElementById('profile-sheet-theme-state');
   function syncTheme() {
     if (!themeLbl) return;
     const t = document.documentElement.getAttribute('data-theme') || 'dark';
@@ -402,4 +408,20 @@ function toggleTheme() {
       syncTheme();
     });
   }
+
+  wireSheet({
+    sheetId: 'profile-sheet',
+    backdropId: 'profile-sheet-backdrop',
+    closeId: 'profile-sheet-close',
+    dragZoneId: 'profile-sheet-drag-zone',
+    toggleAttr: 'data-profile-sheet-toggle',
+    onOpen: syncTheme,
+  });
+  wireSheet({
+    sheetId: 'connect-sheet',
+    backdropId: 'connect-sheet-backdrop',
+    closeId: 'connect-sheet-close',
+    dragZoneId: 'connect-sheet-drag-zone',
+    toggleAttr: 'data-connect-sheet-toggle',
+  });
 })();

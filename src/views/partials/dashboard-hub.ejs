@@ -11,8 +11,20 @@
       het beeld naast de tekst en dezelfde actiebalk. Wat alleen de Hub heeft --
       een titel en de afspeelknoppen -- komt erbij. %>
   <ol class="tl-feed">
-  <% for (const item of hubNews?.items || []) { %>
-    <li class="tl-item fd-hub-item" data-hub-post="<%= item.id || '' %>">
+  <% for (const item of hubNews?.items || []) {
+       const audioQueue = (hubPlayerUrl && item.id && item.tracks.length) ? JSON.stringify({
+         albumName: item.title || item.author.name || '',
+         asTape: !!item.mixtape,
+         tracks: item.tracks.map(track => ({
+           index: track.index,
+           title: track.title || item.title || 'Untitled',
+           artist: track.artist || item.author.name || '',
+           cover: item.image ? thumb(item.image, 480) : '',
+           url: moreBase + '/hub/audio?post=' + encodeURIComponent(item.id) + '&track=' + track.index + (hubBefore ? '&before=' + encodeURIComponent(hubBefore) : ''),
+           postUrl: hubUrl,
+         })),
+       }) : ''; %>
+    <li class="tl-item fd-hub-item" data-hub-post="<%= item.id || '' %>"<% if (audioQueue) { %> data-hub-audio="<%= audioQueue %>"<% } %>>
       <% if (item.date) { %><div class="tl-post-meta"><time class="tl-time" datetime="<%= item.date %>"><%= formatDateTime(item.date) %></time></div><% } %>
       <% if (item.author.name) { %>
         <div class="tl-head">
@@ -52,8 +64,8 @@
   <% if (hubBefore || hubNews?.before) { %><nav class="fd-hub-pagination" aria-label="<%= t('tl.hub_title') %>">
     <% for (const [cursor, label] of [[hubBefore ? '' : null, t('tl.hub_latest')], [hubNews?.before || null, t('feed.load_more')]]) {
       if (cursor === null) continue;
-      const link = dashboardUrl + '?hub=1' + (cursor ? '&hubBefore=' + encodeURIComponent(cursor) : ''); %>
-      <a class="btn" href="<%= link %>" hx-get="<%= link %>" hx-target="#reader-feed" hx-sync="#reader-feed:replace" hx-swap="outerHTML scroll:#krant:top"><%= label %></a>
+      const link = hubUrl + (cursor ? '?hubBefore=' + encodeURIComponent(cursor) : ''); %>
+      <a class="btn" href="<%= link %>" hx-get="<%= link %>" hx-target="#reader-feed" hx-sync="#reader-feed:replace" hx-swap="outerHTML scroll:#hub-feed:top"><%= label %></a>
     <% } %>
   </nav><% } %>
   <%- include('tl-styles') %>

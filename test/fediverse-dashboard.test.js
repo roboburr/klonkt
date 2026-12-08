@@ -4,7 +4,7 @@ import express from 'express';
 
 process.env.DATABASE_PATH = ':memory:';
 process.env.PUBLIC_BASE_URL = 'https://dashboard.example';
-process.env.AP_ALLOW_HOSTS = 'slow.test,hub.test';
+process.env.AP_ALLOW_HOSTS = 'slow.test,hub.test,katwijk.test';
 process.env.KLONKT_HUB_URL = 'https://hub.test';
 const { default: db, initializeDatabase } = await import('../src/config/database.js');
 initializeDatabase();
@@ -80,14 +80,18 @@ test('alleen de sitebeheerder ziet de echte krant, connecties en privéberichten
   assert.equal(ap.notificationsSeenAt('owner'),0);
 });
 
-test('de Hub-knop kiest de outbox met de gedeelde speler, vrienden houden hun eigen Krant', async (t) => {
+test('de losse Hub-pagina toont het Hub-nieuws, de speler en de audio-proxy, terwijl Fedi los blijft', async (t) => {
   const friend = 'https://katwijk.test/ap/users/radio';
   const hubActor = 'https://hub.test/ap/actor';
   const fetchLocal = globalThis.fetch;
   const calls = [];
   t.mock.method(globalThis, 'fetch', async (url, opts) => {
-    if (!String(url).startsWith('https://hub.test/api/')) return fetchLocal(url, opts);
-    calls.push(String(url));
+    const u = String(url);
+    if (u === 'https://katwijk.test/plaat.mp3') {
+      return new Response(Buffer.from('ID3mockaudio'), { status: 200, headers: { 'Content-Type': 'audio/mpeg' } });
+    }
+    if (!u.startsWith('https://hub.test/api/')) return fetchLocal(url, opts);
+    calls.push(u);
     return Response.json({
       before: '42',
       items: [{
@@ -111,14 +115,21 @@ test('de Hub-knop kiest de outbox met de gedeelde speler, vrienden houden hun ei
   assert.doesNotMatch(contactHTML, /data-fd-hub-feed/);
   assert.deepEqual(calls, []);
 
-  const hub = '/news/preview?hub=1';
+  // Oude Hub-bookmarks op /news/preview?hub=1 verwijzen netjes door naar /hub.
+  const legacyHub = await get('/news/preview?hub=1&hubBefore=42');
+  assert.equal(legacyHub.status, 302);
+  assert.equal(legacyHub.headers.get('location'), '/hub?hubBefore=42');
+
+  const hub = '/hub';
+  assert.equal((await get(hub, null)).status, 302);
+  assert.equal((await get(hub, 'peer')).status, 403);
   const response = await get(hub);
   assert.equal(response.status, 200);
   const html = await response.text();
   assert.match(html, /<h1 class="tl-title">Latest Hub News<\/h1>/);
-  assert.ok(html.indexOf('class="fd-connect-head"') < html.indexOf('data-fd-hub-link'));
-  assert.ok(html.indexOf('data-fd-hub-link') < html.indexOf('<details class="conn-settings"'));
-  assert.match(html, /href="\/news\/preview\?hub=1" data-fd-hub-link[^>]+aria-current="true"/);
+  assert.match(html, /class="fd-jumps fd-jumps--hub"/);
+  assert.match(html, /href="#hub-feed"[\s\S]*href="#speler"/);
+  assert.match(html, /class="fd-layout fd-layout--hub" data-fd-start="hub-feed" data-fd-hub-page/);
   assert.match(html, /data-hub-consent aria-haspopup="dialog"/);
   assert.match(html, /id="connect-hub-consent"[^>]+aria-labelledby="connect-hub-title"/);
   assert.match(html, /method="post" action="\/connect\/add-to-hub\?dashboard=1"[^>]+data-hub-approve/);
@@ -128,6 +139,9 @@ test('de Hub-knop kiest de outbox met de gedeelde speler, vrienden houden hun ei
   // Een Hub-bericht is een Krant-kaart, met dezelfde actiebalk (shaer-zemu).
   const plaat = html.slice(html.indexOf('data-hub-post="https://katwijk.test/ap/users/radio/plaat"'), html.indexOf('data-hub-post="https://anders.test/notes/video"'));
   assert.match(plaat, /class="tl-item fd-hub-item"/);
+  assert.match(plaat, /data-hub-audio=/);
+  assert.match(plaat, /\/hub\/audio\?post=/);
+  assert.doesNotMatch(plaat, /katwijk\.test\/plaat\.mp3/);
   assert.match(plaat, /action="\/news\/like"[\s\S]*name="note" value="https:\/\/katwijk\.test\/ap\/users\/radio\/plaat"/);
   assert.match(plaat, /action="\/news\/boost"/);
   assert.match(plaat, /action="\/blocking\/add"[\s\S]*name="target" value="https:\/\/katwijk\.test\/ap\/users\/radio"/);
@@ -136,19 +150,29 @@ test('de Hub-knop kiest de outbox met de gedeelde speler, vrienden houden hun ei
   assert.match(html, /Een post van een tweede kanaal/);
   assert.match(html, /aria-labelledby="fd-hub-player-title"/);
   assert.doesNotMatch(html, /verborgen\.mp3/);
-  assert.match(html, /\?hub=1&amp;hubBefore=42/);
+  assert.match(html, /\/hub\?hubBefore=42/);
+
+  // De audio-proxy haalt alleen bekende Hub-tracks op voor de sitebeheerder.
+  const audioPath = '/hub/audio?post=' + encodeURIComponent(friend + '/plaat') + '&track=0';
+  assert.equal((await get(audioPath, 'peer')).status, 403);
+  assert.equal((await get('/hub/audio?post=' + encodeURIComponent('https://evil.test/track.mp3') + '&track=0')).status, 404);
+  const proxied = await get(audioPath);
+  assert.equal(proxied.status, 200);
+  assert.equal(proxied.headers.get('content-type'), 'audio/mpeg');
+  assert.equal(await proxied.text(), 'ID3mockaudio');
+
   const partial = await get(hub, 'owner', paneHeaders);
   assert.equal(partial.headers.get('X-Klonkt-Pane'), 'feed');
   assert.match(await partial.text(), /data-fd-hub-feed/);
   assert.deepEqual(calls, ['https://hub.test/api/outbox']);
 
-  await get(hub + '&hubBefore=42', 'owner', paneHeaders);
+  await get(hub + '?hubBefore=42', 'owner', paneHeaders);
   assert.deepEqual(calls, ['https://hub.test/api/outbox', 'https://hub.test/api/outbox?before=42']);
-  assert.doesNotMatch(await (await get('/news/preview', 'owner', paneHeaders)).text(), /data-fd-hub-feed/);
+  const fediHtml = await (await get('/news/preview')).text();
+  assert.doesNotMatch(fediHtml, /data-fd-hub-feed|data-fd-hub-link|id="fd-hub-player"/);
 
   db.prepare("INSERT INTO ap_followers (slug, actor_uri) VALUES ('owner', ?)").run(hubActor);
   const connected = await (await get(hub)).text();
-  assert.match(connected, /data-fd-hub-link/);
   assert.doesNotMatch(connected, /id="connect-hub-consent"/);
   db.prepare("DELETE FROM ap_followers WHERE slug='owner' AND actor_uri=?").run(hubActor);
 });
@@ -559,15 +583,22 @@ test('Fediverse en Connect staan in de navigatie en alleen nieuwe privéberichte
   const nav = connect.match(/<nav class="top-nav top-nav-desktop"[\s\S]*?<\/nav>/)?.[0];
   assert.match(nav, /id="nav-direct-messages"[\s\S]*?<\/span>\s*<\/span>\s*<\/span>\s*<a class="nav-btn" href="\/news\/preview"/);
   assert.match(nav, /<a class="nav-btn" href="\/news\/preview"\s+aria-label="Fediverse"[^>]*>\s*<img src="\/assets\/img\/fediverse\.svg"[^>]*>\s*<\/a>/);
+  assert.match(nav, /<a class="nav-btn" href="\/hub"\s+aria-label="Klonkt Hub"[^>]*>\s*<img src="\/assets\/img\/klonkt-hub\.svg"[^>]*>\s*<\/a>/);
   assert.match(nav, /class="user-dropdown"[\s\S]*?<a href="\/news\/preview\?panel=connect" role="menuitem" class="udi"/);
   assert.doesNotMatch(nav, /id="(?:theme-toggle|pwa-install-btn)"/);
   const bottom = connect.match(/<nav class="bottom-tab"[\s\S]*?<\/nav>/)?.[0];
-  assert.match(bottom, /href="\/posts\/new"[\s\S]*?class="bottom-tab-item bottom-tab-fediverse"[\s\S]*?href="\/news\/preview#krant"[\s\S]*?data-profile-sheet-toggle/);
-  assert.match(bottom, /src="\/assets\/img\/fediverse\.svg"[^>]*>\s*<span class="bottom-tab-label">Fedi<\/span>/);
-  const profile = connect.match(/<div class="profile-sheet"[\s\S]*?<\/ul>/)?.[0];
-  assert.doesNotMatch(profile, /href="\/news\/preview"/);
+  assert.match(bottom, /href="\/posts\/new"[\s\S]*?class="bottom-tab-item bottom-tab-connect is-active"[\s\S]*?data-connect-sheet-toggle[\s\S]*?data-profile-sheet-toggle/);
+  assert.match(bottom, /<span class="bottom-tab-label">Connect<\/span>/);
+  const connectSheet = connect.match(/id="connect-sheet"[\s\S]*?<\/ul>/)?.[0];
+  assert.ok(connectSheet);
+  assert.match(connectSheet, /href="\/news\/preview#krant"[\s\S]*?src="\/assets\/img\/fediverse\.svg"/);
+  assert.match(connectSheet, /href="\/hub"[\s\S]*?src="\/assets\/img\/klonkt-hub\.svg"/);
+  const profile = connect.match(/id="profile-sheet"[\s\S]*?<\/ul>/)?.[0];
+  assert.doesNotMatch(profile, /href="\/news\/preview\?panel=connect"/);
   assert.doesNotMatch(nav, /href="\/notifications"/);
   assert.doesNotMatch(bell(nav), /is-unread/);
+  const partialHub = await get('/hub', 'owner', { 'HX-Request': 'true', 'HX-Target': 'pcms-main' });
+  assert.match(JSON.parse(partialHub.headers.get('HX-Trigger-After-Settle')).pcmsNav.bodyClass, /\bon-fedi-desktop on-klonkt-hub\b/);
   const partial = await get('/news/preview', 'owner', { 'HX-Request': 'true', 'HX-Target': 'pcms-main' });
   assert.match(JSON.parse(partial.headers.get('HX-Trigger-After-Settle')).pcmsNav.bodyClass, /\bon-fedi-desktop\b/);
   const fragment = await partial.text();

@@ -1,13 +1,3 @@
-<% if (hub) { const hubFeedUrl = (locals.siteUrlBase || '') + '/news/preview?hub=1'; %>
-  <a class="btn conn-hub-button" href="<%= hubFeedUrl %>" data-fd-hub-link
-     <% if (locals.dashboard) { %>hx-get="<%= hubFeedUrl %>" hx-target="#reader-feed" hx-sync="#reader-feed:replace"
-     hx-swap="outerHTML scroll:#krant:top show:#krant:top" hx-indicator="#pcms-loading"<% } %>
-     <% if (locals.hubMode) { %>aria-current="true"<% } %>>
-    <img src="/assets/img/klonkt-hub.svg" width="30" height="30" alt="">
-    <span><%= t('tl.hub_title') %></span>
-  </a>
-<% } %>
-
 <% if (locals.dashboard && (canMutate && !myGuardians.length)) { %>
   <details class="conn-settings" data-fd-connect-key="settings">
     <summary><%= t('tl.connect_settings') %></summary>

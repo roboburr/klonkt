@@ -11,7 +11,10 @@ const _isSpecial   = typeof bodyClass !== 'undefined' && bodyClass.indexOf('on-s
 const _dashboard   = !!locals.dashboard;
 const _fedi        = user && locals.canManageFedi && apEnabled;
 const _fediUrl     = _siteUrlBase + '/news/preview';
+const _hubUrl      = _siteUrlBase + '/hub';
 const _connectUrl  = _fediUrl + '?panel=connect';
+const _isHubPage   = typeof bodyClass !== 'undefined' && bodyClass.indexOf('on-klonkt-hub') >= 0;
+const _isFediPage  = typeof bodyClass !== 'undefined' && bodyClass.indexOf('on-fedi-desktop') >= 0 && !_isHubPage;
 // In de wardmodus is zoeken dicht voor een bezoeker: geen knop naar een deur op slot.
 const _hasSearch   = !_papManagement && (!site || site.show_search === undefined || site.show_search)
                      && !(typeof wardProfile !== 'undefined' && wardProfile);
@@ -79,10 +82,15 @@ const _canPost     = !_papManagement && user && (typeof canMutate === 'undefined
 
       <% if (_fedi) { %>
         <%- include('./direct-message-bell', { messageBellOob: false }) %>
-        <a class="nav-btn" href="<%= _dashboard ? '#krant' : _fediUrl %>"
+        <a class="nav-btn<%= _isFediPage ? ' is-active' : '' %>" href="<%= _isFediPage ? '#krant' : _fediUrl %>"
            aria-label="<%= t('nav.fediverse') %>" title="<%= t('nav.fediverse') %>"
-           <% if (!_dashboard) { %>hx-get="<%= _fediUrl %>?partial=1" hx-target="#pcms-main" hx-swap="innerHTML" hx-push-url="<%= _fediUrl %>" hx-indicator="#pcms-loading"<% } %>>
+           <% if (_isFediPage) { %>aria-current="page"<% } else { %>hx-get="<%= _fediUrl %>?partial=1" hx-target="#pcms-main" hx-swap="innerHTML" hx-push-url="<%= _fediUrl %>" hx-indicator="#pcms-loading"<% } %>>
           <img src="/assets/img/fediverse.svg" width="22" height="22" alt="">
+        </a>
+        <a class="nav-btn<%= _isHubPage ? ' is-active' : '' %>" href="<%= _isHubPage ? '#hub-feed' : _hubUrl %>"
+           aria-label="<%= t('tl.hub_title') %>" title="<%= t('tl.hub_title') %>"
+           <% if (_isHubPage) { %>aria-current="page"<% } else { %>hx-get="<%= _hubUrl %>?partial=1" hx-target="#pcms-main" hx-swap="innerHTML" hx-push-url="<%= _hubUrl %>" hx-indicator="#pcms-loading"<% } %>>
+          <img src="/assets/img/klonkt-hub.svg" width="22" height="22" alt="">
         </a>
       <% } %>
 
@@ -399,6 +407,10 @@ const _canPost     = !_papManagement && user && (typeof canMutate === 'undefined
 }
 
 /* Het zoeken heeft zijn opmaak in partials/search-styles.ejs. */
+.top-nav-desktop .nav-btn.is-active {
+  background: color-mix(in srgb, var(--accent) 14%, var(--paper-2));
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 45%, transparent);
+}
 .nav-dm-indicator { display: inline-flex; position: relative; align-items: center; color: var(--ink-soft); }
 .nav-dm-indicator .icon { width: 18px; height: 18px; }
 .nav-dm-indicator.is-unread { color: var(--ink); }

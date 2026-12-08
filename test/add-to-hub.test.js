@@ -153,16 +153,19 @@ test('wacht er al een verzoek van de hub, dan IS de klik het ja', async () => {
   assert.equal(wacht('wachtend', HUB), false);
 });
 
-test('de Connect-pagina opent het Hub-nieuws voor aangesloten en nieuwe kanalen', async () => {
+test('Connect blijft los van Hub en het Hub-nieuws toont het aanmeldformulier alleen voor nieuwe kanalen', async () => {
   const ejs = (await import('ejs')).default;
-  const basis = { t: (k) => k, avatar: (x) => x, canMutate: true, connectAction: path => path, connectFormAttrs: '', connections: [], myGuardians: [], followRequests: [],
-    approveFollowers: true, movedTo: null, success: null, error: null, siteUrlBase: '', site: { slug: 'x' }, safeSite: {} };
-  const render = (hub, extra = {}) => ejs.renderFile('src/views/pages/connect.ejs', { ...basis, ...extra, hub });
+  const basis = { t: (k) => k, avatar: (x) => x, thumb: (x) => x, formatDateTime: (x) => x, canMutate: true, connectAction: path => path, connectFormAttrs: '', connections: [], myGuardians: [], followRequests: [],
+    approveFollowers: true, movedTo: null, success: null, error: null, siteUrlBase: '', moreBase: '', hubUrl: '/hub', hubBefore: '', hubNews: { items: [], before: null }, hubPlayerUrl: 'https://hub.test/embed/player', site: { slug: 'x' }, safeSite: {} };
+  const renderConnect = (hub, extra = {}) => ejs.renderFile('src/views/pages/connect.ejs', { ...basis, ...extra, hub });
+  const renderHub = (hub, extra = {}) => ejs.renderFile('src/views/partials/dashboard-hub.ejs', { ...basis, ...extra, hub });
 
   for (const [onHub, movedTo] of [[false, null], [true, null], [false, 'https://elders.test/ap/users/x']]) {
-    const page = await render({ url: 'https://hub.test', onHub, ward: false }, { movedTo });
-    assert.match(page, /href="\/news\/preview\?hub=1" data-fd-hub-link/);
-    assert.doesNotMatch(page, /add-to-hub/);
+    const connectPage = await renderConnect({ url: 'https://hub.test', onHub, ward: false }, { movedTo });
+    assert.doesNotMatch(connectPage, /data-fd-hub-link|add-to-hub/);
+    const hubPage = await renderHub({ url: 'https://hub.test', onHub, ward: false }, { movedTo });
+    if (!onHub && !movedTo) assert.match(hubPage, /action="\/connect\/add-to-hub\?dashboard=1"/);
+    else assert.doesNotMatch(hubPage, /add-to-hub/);
   }
 });
 

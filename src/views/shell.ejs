@@ -131,7 +131,7 @@ if (typeof post !== 'undefined' && post && post.slug) {
 // Ophogen bij ELKE wijziging in assets/js/mod -- /assets wordt buiten
 // ontwikkeling een jaar gecachet, dus zonder bump bereikt een reparatie
 // iedereen behalve wie de fout al heeft.
-const MOD_V = 88;
+const MOD_V = 89;
 const assetSuffix = locals.assetVersion ? '-' + locals.assetVersion : '';
 const fediAssets = !inPapManagement && (locals.canManageFedi || locals.isViewer || locals.dashboard);
 %><!DOCTYPE html>
@@ -446,9 +446,12 @@ const _embedUrl = _postAudio
 <%- include('partials/bottom-tab') %>
 <% } %>
 
-<!-- Mobile profile sheet (auto-hidden ≥768px; only rendered when logged in) -->
+<!-- Mobile profile & connect sheets (auto-hidden ≥768px; only rendered when logged in) -->
 <% if (user) { %>
 <%- include('partials/profile-sheet') %>
+<% if (locals.canManageFedi && apEnabled) { %>
+<%- include('partials/connect-sheet') %>
+<% } %>
 <% } %>
 
 <!-- Audio player: load on every page (admin + public) so window.pcmsAudioPlayer
@@ -491,7 +494,7 @@ const _embedUrl = _postAudio
   // staat wordt bij een htmx-navigatie stilletjes weggefilterd.
   var PAGE_CLASSES = ['on-home','on-post','on-special','on-fedi-desktop','on-archive','on-search','on-admin','on-auth',
     'on-shows','on-downloads','on-download','on-epk','on-linkbio','on-newsletter',
-    'on-tag','on-type','on-user','on-cirkel','on-hub','on-chat'];
+    'on-tag','on-type','on-user','on-cirkel','on-hub','on-klonkt-hub','on-chat'];
 
   document.body.addEventListener('pcmsNav', function(ev) {
     var d = ev.detail || {};
@@ -848,8 +851,8 @@ const _embedUrl = _postAudio
       var u = node.getAttribute('hx-push-url');
       if (!u || u === 'false') return;
       var dest = new URL(u, location.href);
-      if (node.matches('.bottom-tab-fediverse') && dest.pathname === location.pathname &&
-          document.querySelector('#pcms-main .fd-layout')) {
+      if (node.matches('[data-connect-fedi]') && dest.pathname === location.pathname &&
+          document.querySelector('#pcms-main .fd-layout:not([data-fd-hub-page])')) {
         // De sectienavigatie laat de Krant zien via dezelfde hash als de tab bovenin.
         evt.preventDefault();
         if (location.hash !== dest.hash) location.hash = dest.hash;
@@ -863,7 +866,7 @@ const _embedUrl = _postAudio
   document.body.addEventListener('htmx:afterRequest', function (evt) {
     var detail = evt.detail;
     var link = detail.requestConfig?.elt;
-    if (detail.failed && link?.matches('.bottom-tab-fediverse') && link.href === location.href) location.reload();
+    if (detail.failed && link?.matches('[data-connect-fedi], [data-connect-hub]') && link.href === location.href) location.reload();
   });
 
   // Spring naar boven na ELKE navigatie-swap van #pcms-main. De boost hierboven
