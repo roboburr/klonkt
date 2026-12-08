@@ -23,11 +23,20 @@ function rememberItem(id, entry) {
   itemLookup.set(lookupKey(id, entry.mixtape), entry);
 }
 
-const PROVIDER_MAP = { yt: 'youtube', sc: 'soundcloud', sp: 'spotify', vimeo: 'vimeo', peertube: 'peertube' };
+const PROVIDER_MAP = {
+  yt: 'youtube',
+  sc: 'soundcloud',
+  sp: 'spotify',
+  am: 'applemusic',
+  tidal: 'tidal',
+  dz: 'deezer',
+  vimeo: 'vimeo',
+  peertube: 'peertube',
+};
 
 function normalizeEmbed(raw) {
   const kind = text(raw?.kind, 32).toLowerCase();
-  const ref = text(raw?.ref, 300);
+  const ref = text(raw?.ref || raw?.url, 300);
   if (!kind || !ref) return null;
   const provider = PROVIDER_MAP[kind] || kind;
   let url = null;
@@ -40,6 +49,12 @@ function normalizeEmbed(raw) {
   } else if (provider === 'spotify') {
     const parts = ref.split('/');
     url = parts.length === 2 ? `https://open.spotify.com/${encodeURIComponent(parts[0])}/${encodeURIComponent(parts[1])}` : null;
+  } else if (provider === 'applemusic') {
+    url = webUrl(ref) || (/^[a-z]{2,3}\//i.test(ref) ? 'https://music.apple.com/' + ref.replace(/^\/+/, '') : null);
+  } else if (provider === 'tidal') {
+    url = webUrl(ref) || (/^[a-z]+\/[A-Za-z0-9-]+$/i.test(ref) ? 'https://tidal.com/' + ref.replace(/^(track|album|playlist|video)s\//i, '$1/') : null);
+  } else if (provider === 'deezer') {
+    url = webUrl(ref) || (/^[a-z]+\/\d+$/i.test(ref) ? 'https://www.deezer.com/' + ref.replace(/^\/+/, '') : null);
   } else if (provider === 'vimeo') {
     url = 'https://vimeo.com/' + encodeURIComponent(ref.replace(/[^0-9]/g, ''));
   } else if (webUrl(ref)) {
@@ -54,7 +69,8 @@ function mediaItem(item) {
   const title = text(item.title);
   const tracks = Array.isArray(item.tracks) ? item.tracks.slice(0, 100).flatMap((track, index) => {
     const url = webUrl(track?.url);
-    return url ? [{ title: text(track.title) || title, artist: text(track.artist), type: text(track.type, 80), url, index }] : [];
+    const type = text(track?.type, 80);
+    return url ? [{ title: text(track.title) || title, artist: text(track.artist), type, isVideo: /^video\//i.test(type), url, index }] : [];
   }) : [];
   const embed = normalizeEmbed(item.embed);
   const mixtape = item.mixtape === true;

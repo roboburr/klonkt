@@ -129,9 +129,30 @@
     if (provider === 'peertube') {
       return { src: url || '', ratio: true, fs: true };
     }
+    if (provider === 'applemusic') {
+      let src = String(url || '');
+      if (/^https?:\/\/music\.apple\.com\//i.test(src)) {
+        src = src.replace(/^https?:\/\/music\.apple\.com\//i, 'https://embed.music.apple.com/');
+      }
+      return { src, h: '175px' };
+    }
+    if (provider === 'tidal') {
+      const m = String(ref || '').match(/^tidal:(track|album|playlist|video):([A-Za-z0-9_-]+)/i)
+        || String(url || '').match(/tidal\.com\/(?:browse\/)?(track|album|playlist|video)\/([A-Za-z0-9_-]+)/i);
+      const kind = m ? (m[1].toLowerCase() + 's') : '';
+      const src = m ? `https://embed.tidal.com/${kind}/${m[2]}` : String(url || '');
+      const isVid = !!(m && m[1].toLowerCase() === 'video');
+      return { src, h: isVid ? undefined : '152px', ratio: isVid };
+    }
+    if (provider === 'deezer') {
+      const m = String(ref || '').match(/^deezer:(track|album|playlist|episode):(\d+)/i)
+        || String(url || '').match(/deezer\.com\/(?:[a-z-]+\/)?(track|album|playlist|episode)\/(\d+)/i);
+      const src = m ? `https://widget.deezer.com/widget/auto/${m[1].toLowerCase()}/${m[2]}` : String(url || '');
+      return { src, h: '152px' };
+    }
     return { src: url || '' };
   }
-  const VIDEO_PROVIDERS = new Set(['youtube', 'vimeo', 'peertube']);
+  const VIDEO_PROVIDERS = new Set(['youtube', 'vimeo', 'peertube', 'video']);
   const isVideoProvider = (provider) => VIDEO_PROVIDERS.has(String(provider || '').toLowerCase());
 
   // ============================================================
@@ -189,7 +210,17 @@
     volume: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6h4l5 5V4L7 9H3z" fill="currentColor"/><path d="M16 8a5 5 0 010 8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
     muted: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6h4l5 5V4L7 9H3z" fill="currentColor"/><path d="M16 9l5 6M21 9l-5 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
   };
-  const LABEL = { youtube: 'YouTube', soundcloud: 'SoundCloud', spotify: 'Spotify' };
+  const LABEL = {
+    youtube: 'YouTube',
+    soundcloud: 'SoundCloud',
+    spotify: 'Spotify',
+    applemusic: 'Apple Music',
+    tidal: 'Tidal',
+    deezer: 'Deezer',
+    vimeo: 'Vimeo',
+    peertube: 'PeerTube',
+    video: 'Video',
+  };
 
   // Touch / coarse-pointer (phones, most tablets): the custom JS-mounted card is
   // fragile — Safari tracking-protection blocks the platform API scripts AND the
@@ -429,10 +460,13 @@
       const YT = await ytApi();
       const id = ytId(ref, url);
       const list = ytList(ref, url);
+      const host = document.createElement('div');
+      host.style.cssText = 'width:100%;height:100%;';
+      mountEl.replaceChildren(host);
       return new Promise((resolve, reject) => {
         let pollTimer = null;
         let endTimer = null;       // see onStateChange: a list "ends" between items
-        const player = new YT.Player(mountEl, {
+        const player = new YT.Player(host, {
           // With a video AND a list, `list` makes the player continue into the
           // playlist after this song. Without a video it is the playlist
           // itself, and then listType says so -- videoId must stay absent, or
@@ -457,6 +491,7 @@
                   if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
                   if (endTimer) { clearTimeout(endTimer); endTimer = null; }
                   try { player.destroy(); } catch (e) {}
+                  mountEl.replaceChildren();
                 },
               });
             },
@@ -573,6 +608,66 @@
         setTimeout(() => { if (!resolved) reject(new Error('Spotify timeout')); }, 12000);
       });
     },
+
+    // ---- Directe HTML5-video (o.a. PeerTube/spectra.video MP4 via /hub/audio) ----
+    async video(mountEl, { url, cover }, hooks) {
+      if (!url) throw new Error('no video url');
+      const v = document.createElement('video');
+      v.controls = true;
+      v.playsInline = true;
+      v.setAttribute('playsinline', '');
+      v.preload = 'metadata';
+      if (cover) v.poster = cover;
+      v.style.cssText = 'width:100%;height:100%;object-fit:contain;background:#000;display:block;';
+      v.src = url;
+      mountEl.replaceChildren(v);
+
+      const notifyReady = () => {
+        const d = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : 0;
+        hooks.onReady({ duration: d });
+      };
+      const onPlay = () => hooks.onPlay();
+      const onPause = () => hooks.onPause();
+      const onEnded = () => hooks.onEnded();
+      const onTime = () => {
+        const d = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : 0;
+        hooks.onProgress(v.currentTime || 0, d);
+      };
+      v.addEventListener('loadedmetadata', notifyReady);
+      v.addEventListener('durationchange', notifyReady);
+      v.addEventListener('play', onPlay);
+      v.addEventListener('pause', onPause);
+      v.addEventListener('ended', onEnded);
+      v.addEventListener('timeupdate', onTime);
+      hooks.onReady({ duration: 0 });
+      return {
+        play() {
+          try {
+            const p = v.play();
+            if (p && typeof p.catch === 'function') p.catch(() => {});
+          } catch (e) {}
+        },
+        pause() { try { v.pause(); } catch (e) {} },
+        seek(sec) { try { v.currentTime = Math.max(0, Number(sec) || 0); } catch (e) {} },
+        setVolume(pct) {
+          const n = Math.max(0, Math.min(100, Number(pct) || 0));
+          try {
+            v.muted = n <= 0;
+            if (n > 0) v.volume = n / 100;
+          } catch (e) {}
+        },
+        destroy() {
+          v.removeEventListener('loadedmetadata', notifyReady);
+          v.removeEventListener('durationchange', notifyReady);
+          v.removeEventListener('play', onPlay);
+          v.removeEventListener('pause', onPause);
+          v.removeEventListener('ended', onEnded);
+          v.removeEventListener('timeupdate', onTime);
+          try { v.pause(); v.removeAttribute('src'); v.load(); } catch (e) {}
+          mountEl.replaceChildren();
+        },
+      };
+    },
   };
 
   // ============================================================
@@ -620,7 +715,7 @@
    * Monteer een embed (YouTube/SoundCloud/Spotify of iframe-terugval) in een
    * opgegeven container voor de centrale Klonkt-speler.
    */
-  async function mount(mountEl, { provider, ref, url }, hooks = {}) {
+  async function mount(mountEl, { provider, ref, url, cover }, hooks = {}) {
     const p = String(provider || '').toLowerCase();
     const safeHooks = {
       onReady: hooks.onReady || (() => {}),
@@ -660,11 +755,11 @@
       };
     };
 
-    if (!MOUNTERS[p] || p === 'spotify' || IS_TOUCH) {
+    if (!MOUNTERS[p] || (p !== 'video' && (p === 'spotify' || IS_TOUCH))) {
       return mountFallback();
     }
     try {
-      const adapter = await MOUNTERS[p](mountEl, { ref, url }, safeHooks);
+      const adapter = await MOUNTERS[p](mountEl, { ref, url, cover }, safeHooks);
       return {
         ...adapter,
         provider: p,

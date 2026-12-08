@@ -88,19 +88,6 @@ const _base = (typeof siteUrlBase !== 'undefined' && siteUrlBase) ? siteUrlBase 
 
     <div class="profile-sheet-divider" role="separator"></div>
 
-    <!-- Group 2: preferences (inline toggles) -->
-    <ul class="profile-sheet-menu" role="menu">
-      <li role="none">
-        <button type="button" class="profile-sheet-item" id="profile-sheet-theme" role="menuitemcheckbox">
-          <svg class="psi-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
-          <span class="psi-label"><%= t('nav.theme_label') %></span>
-          <span class="psi-meta" id="profile-sheet-theme-state" data-dark="<%= t('nav.dark') %>" data-light="<%= t('nav.light') %>"><%= t('nav.dark') %></span>
-        </button>
-      </li>
-    </ul>
-
-    <div class="profile-sheet-divider" role="separator"></div>
-
     <!-- Group 3: destructive actions -->
     <ul class="profile-sheet-menu" role="menu">
       <li role="none">

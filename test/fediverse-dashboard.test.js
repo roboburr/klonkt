@@ -77,6 +77,10 @@ test('alleen de sitebeheerder ziet de echte krant, connecties en privéberichten
   assert.doesNotMatch(html, /Huidige nieuwsfeed|Volledige inbox/);
   assert.ok(!html.includes('Andere tijdlijn'));
   assert.ok(!html.includes('met fictieve inhoud'));
+  assert.match(html, /class="msg-chip is-on" data-show="conv"/);
+  assert.match(html, /<ul class="msg-list" data-show="conv" id="msg-list"/);
+  assert.match(html, /class="btn fd-compose"[^>]*aria-label="Nieuw privébericht"[^>]*>\s*<svg/);
+  assert.doesNotMatch(html, /id="(?:profile-sheet-theme|theme-toggle-footer)"/);
   assert.equal(ap.notificationsSeenAt('owner'),0);
 });
 
@@ -90,6 +94,16 @@ test('de losse Hub-pagina toont Klonkts-kanalen, Hub-nieuws, recente plays en é
     const u = String(url);
     if (u === 'https://katwijk.test/plaat.mp3' || u === 'https://katwijk.test/kanaal.mp3') {
       return new Response(Buffer.from('ID3mockaudio'), { status: 200, headers: { 'Content-Type': 'audio/mpeg' } });
+    }
+    if (u === 'https://katwijk.test/clip.mp4') {
+      const hasRange = opts?.headers && (opts.headers.range || opts.headers.Range);
+      return new Response(Buffer.from('MP4MOCK'), {
+        status: hasRange ? 206 : 200,
+        headers: {
+          'Content-Type': 'video/mp4',
+          ...(hasRange ? { 'Content-Range': 'bytes 0-6/7' } : {}),
+        },
+      });
     }
     if (u === 'https://hub.test/played') {
       playedBodies.push(String(opts?.body || ''));
@@ -145,6 +159,14 @@ test('de losse Hub-pagina toont Klonkts-kanalen, Hub-nieuws, recente plays en é
         id: friend + '/bandje', title: 'Een bandje', mixtape: true,
         author: { name: 'Radio Katwijk', url: friend },
         tracks: [{ url: 'https://katwijk.test/tape-track.mp3', title: 'Tape-nummer', type: 'audio/mpeg' }],
+      }, {
+        id: friend + '/clip', title: 'Een videoclip',
+        author: { name: 'Radio Katwijk', url: friend },
+        tracks: [{ url: 'https://katwijk.test/clip.mp4', title: 'Clipje', type: 'video/mp4' }],
+      }, {
+        id: friend + '/apple', title: 'Apple-tip',
+        author: { name: 'Radio Katwijk', url: friend },
+        embed: { kind: 'am', url: 'https://music.apple.com/nl/album/test/1' },
       }],
     });
   });
@@ -183,6 +205,7 @@ test('de losse Hub-pagina toont Klonkts-kanalen, Hub-nieuws, recente plays en é
   // Een Hub-bericht is een Krant-kaart, met dezelfde actiebalk (shaer-zemu).
   const plaat = html.slice(html.indexOf('data-hub-post="https://katwijk.test/ap/users/radio/plaat"'), html.indexOf('data-hub-post="https://anders.test/notes/video"'));
   assert.match(plaat, /class="tl-item fd-hub-item"/);
+  assert.match(plaat, /class="hub-media-badge">Audio<\/span>/);
   assert.match(plaat, /data-hub-queue=/);
   assert.match(plaat, /hubPlay/);
   assert.match(plaat, /\/hub\/played/);
@@ -195,8 +218,13 @@ test('de losse Hub-pagina toont Klonkts-kanalen, Hub-nieuws, recente plays en é
   assert.doesNotMatch(html, /class="tl-orig"/);
   assert.match(html, /Een post van een tweede kanaal/);
   assert.match(html, /data-hub-post="https:\/\/anders\.test\/notes\/video"[^>]+data-hub-queue="[^"]*vimeo/);
+  assert.match(html, /class="hub-media-badge">Vimeo · Video<\/span>/);
+  assert.match(html, /class="hub-media-badge">Mixtape<\/span>/);
+  assert.match(html, /class="hub-media-badge">Video<\/span>/);
+  assert.match(html, /class="hub-media-badge">Apple Music<\/span>/);
+  assert.match(html, /href="#speler">Mediaspeler<\/a>/);
   assert.match(html, /id="hub-player-slot"[^>]*hidden/);
-  assert.match(html, /id="fd-hub-player-sync"[\s\S]*id="hub-recent-plays"[\s\S]*Laatst gedraaid[\s\S]*7&times;/);
+  assert.match(html, /id="fd-hub-player-sync"[\s\S]*id="hub-recent-plays"[\s\S]*Recent gespeeld op de hub[\s\S]*class="btn hub-recent-play"[^>]*><svg width="16" height="16"[\s\S]*Laatst gedraaid[\s\S]*class="hub-media-badge">Audio<\/span>[\s\S]*7&times;/);
   assert.doesNotMatch(html, /data-hub-player-frame|verborgen\.mp3/);
   assert.match(html, /\/hub\?[^"]*hubBefore=42/);
 
@@ -208,6 +236,10 @@ test('de losse Hub-pagina toont Klonkts-kanalen, Hub-nieuws, recente plays en é
   assert.equal(proxied.status, 200);
   assert.equal(proxied.headers.get('content-type'), 'audio/mpeg');
   assert.equal(await proxied.text(), 'ID3mockaudio');
+  const videoRes = await get('/hub/audio?post=' + encodeURIComponent(friend + '/clip') + '&track=0', 'owner', { Range: 'bytes=0-6' });
+  assert.equal(videoRes.status, 206);
+  assert.equal(videoRes.headers.get('content-type'), 'video/mp4');
+  assert.equal(await videoRes.text(), 'MP4MOCK');
 
   // Kanaal kiezen laadt het specifieke kanaal en de audio-proxy ondersteunt het.
   const chFeed = await get(hub + '?actor=' + encodeURIComponent(friend), 'owner', paneHeaders);
@@ -673,7 +705,7 @@ test('Fediverse en Connect staan in de navigatie en alleen nieuwe privéberichte
   const shellCss = connect.match(/<head>[\s\S]*?<link rel="stylesheet" href="\/assets\/css\/fediverse-dashboard\.css\?v=([^"]+)"/);
   assert.ok(shellCss, 'de stylesheet is al aanwezig voordat de beheerder de krant opent');
   const nav = connect.match(/<nav class="top-nav top-nav-desktop"[\s\S]*?<\/nav>/)?.[0];
-  assert.match(nav, /id="nav-direct-messages"[\s\S]*?<\/span>\s*<\/span>\s*<\/span>\s*<a class="nav-btn" href="\/news\/preview"/);
+  assert.match(nav, /<details id="nav-bell" class="user-menu nav-bell-menu">[\s\S]*?id="nav-direct-messages"[\s\S]*?<div class="user-dropdown nav-bell-dropdown" role="menu">[\s\S]*?noemde je in een post[\s\S]*?<\/details>\s*<a class="nav-btn" href="\/news\/preview"/);
   assert.match(nav, /<a class="nav-btn" href="\/news\/preview"\s+aria-label="Fediverse"[^>]*>\s*<img src="\/assets\/img\/fediverse\.svg"[^>]*>\s*<\/a>/);
   assert.match(nav, /<a class="nav-btn" href="\/hub"\s+aria-label="Klonkt Hub"[^>]*>\s*<img src="\/assets\/img\/klonkt-hub\.svg(?:\?v=\d+)?"[^>]*>\s*<\/a>/);
   assert.match(nav, /class="user-dropdown"[\s\S]*?<a href="\/news\/preview\?panel=connect" role="menuitem" class="udi"/);
@@ -710,8 +742,10 @@ test('Fediverse en Connect staan in de navigatie en alleen nieuwe privéberichte
   assert.equal(visibility('direct-bericht'), 'direct');
   const html = await dashboard();
   assert.match(bell(html), /role="status"[\s\S]*is-unread/);
+  assert.match(html, /<details id="nav-bell"[\s\S]*?direct-bericht/);
   assert.match(html, /id="msg-newest">Nieuwste<\/div>\s*<ul[^>]+id="msg-list"/);
-  assert.match(bell(await messages()), /hx-swap-oob="innerHTML"[\s\S]*is-unread/);
+  assert.match(await messages(), /<details id="nav-bell"[^>]*hx-swap-oob="outerHTML"/);
+  assert.match(bell(await messages()), /is-unread/);
 
   const received = ap.getNotifications('owner', 100).find(message => message.objectUri === sender + '/direct-bericht');
   assert.ok(received);

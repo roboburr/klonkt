@@ -4521,9 +4521,9 @@ export function getNotifications(slug, limit, { unreadOnly = false } = {}) {
   } catch { /* ignore */ }
   try {
     for (const r of db.prepare(`SELECT id, actor_uri, actor_handle, created_at
-      ${unreadOnly ? '' : ', object_uri, note_url, actor_name, actor_icon, actor_url, content, wave, help_request, published, emoji_json, actor_emoji_json, media_json, quote_json, embed_json'}
+      ${unreadOnly ? '' : ', visibility, object_uri, note_url, actor_name, actor_icon, actor_url, content, wave, help_request, published, emoji_json, actor_emoji_json, media_json, quote_json, embed_json'}
       FROM ap_mentions WHERE slug = ? ORDER BY created_at DESC, id DESC LIMIT ?`).all(slug, L)) {
-      add({ type: 'mention', mentionId: r.id, name: r.actor_name, handle: r.actor_handle, url: r.actor_url || r.actor_uri, icon: r.actor_icon, content: stripLeadingMentions(r.content), note_url: r.note_url || r.object_uri, objectUri: r.object_uri, wave: r.wave ? 1 : 0, help_request: r.help_request ? 1 : 0, actorUri: r.actor_uri, created_at: r.created_at, published: r.published,
+      add({ type: 'mention', mentionId: r.id, name: r.actor_name, handle: r.actor_handle, url: r.actor_url || r.actor_uri, icon: r.actor_icon, content: stripLeadingMentions(r.content), note_url: r.note_url || r.object_uri, objectUri: r.object_uri, visibility: r.visibility || 'public', wave: r.wave ? 1 : 0, help_request: r.help_request ? 1 : 0, actorUri: r.actor_uri, created_at: r.created_at, published: r.published,
         // Same trimmings a Krant row has, so Berichten renders the post identically.
         emoji_json: r.emoji_json, actor_emoji_json: r.actor_emoji_json, media_json: r.media_json, quote_json: r.quote_json, embed_json: r.embed_json });
     }
@@ -4554,6 +4554,49 @@ export function getNotifications(slug, limit, { unreadOnly = false } = {}) {
   return out.slice(0, limit || 60);
 }
 function _msgTs(x) { const t = Date.parse((x && x.created_at) || ''); return Number.isFinite(t) ? t : 0; }
+
+const bellText = (html) => String(html || '')
+  .replace(/<[^>]*>/g, ' ')
+  .replace(/&nbsp;|&#160;/gi, ' ')
+  .replace(/&amp;/g, '&')
+  .replace(/&lt;/g, '<')
+  .replace(/&gt;/g, '>')
+  .replace(/\s+/g, ' ')
+  .trim()
+  .slice(0, 96);
+
+export function getBellNotifications(slug, limit = 8) {
+  if (!slug) return [];
+  const seen = notificationsSeenAt(slug);
+  const rows = getNotifications(slug, Math.max(24, limit * 3));
+  const items = rows
+    .filter((item) => !item.wave && !item.help_request)
+    .map((item) => {
+      const isDirect = item.visibility === 'direct';
+      const isUnread = !item.readInThread && _msgTs(item) > seen;
+      const key = (isDirect || item.type === 'reply' || item.type === 'mention') ? threadKey(item) : '';
+      return {
+        type: item.type,
+        isDirect,
+        isUnread,
+        actor: item.name || item.handle || '',
+        handle: item.handle || '',
+        preview: bellText(item.content),
+        postSlug: item.post_slug || '',
+        postTitle: item.post_title || '',
+        threadKey: key || '',
+        created_at: item.created_at || '',
+        ts: _msgTs(item),
+      };
+    });
+  items.sort((a, b) => {
+    const pa = a.isUnread && a.isDirect ? 2 : (a.isUnread ? 1 : 0);
+    const pb = b.isUnread && b.isDirect ? 2 : (b.isUnread ? 1 : 0);
+    if (pb !== pa) return pb - pa;
+    return b.ts - a.ts;
+  });
+  return items.slice(0, limit);
+}
 
 // ── Blocking / defederation ───────────────────────────────────────
 // Extracted to BlocklistService (shared: Klonkt's Block tab + Shaer's "in
@@ -4981,7 +5024,7 @@ export default {
   gateOutgoingFollow, performApprovedFollow, recordGuardianEvent, listGuardianEvents, GUARDIAN_EVENT_KEEP,
   parseOwnPoll, pollTally, ownPollView, deliverPollUpdate, maybeCrawlThread, sendReport, localMentionSlugs, previewCard,
   autoBoostCount, boostedCount, setReaction, getReaction, getReactionsFor, canonicalReactionUri, migrateReactions, upsertBoostedNote, getCirkelPosts, getCirkelMembers, recheckCirkelOnce, selfHealTimeline,
-  getNotifications, listBlocks, isBlockedAny, blockTarget, unblock,
+  getNotifications, getBellNotifications, listBlocks, isBlockedAny, blockTarget, unblock,
   deliverWithRetry, enqueueDelivery, processDeliveryQueue, startDeliveryWorker,
   sendMaybe304, etagFor, onGuardian, wakeGuardian, onGuardianshipEvent, proposeGate, getReplyUris, getThread, getObject, filterThreadToCircle, gateAttachments, stripEmojiTags, actorObject, previewObject, quoteObject, markNotificationsSeen, countUnseenNotifications, hasPlayableAudio,
   linkifyBody, bakePostContent, bakePostContentWithMentions, listFollowers, removeFollower, listConnections,

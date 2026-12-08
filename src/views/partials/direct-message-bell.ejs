@@ -1,7 +1,60 @@
-<% const label = t(locals.directMessageUnread ? 'nav.dm_new' : 'nav.dm_clear'); %>
-<span id="nav-direct-messages"<% if (locals.messageBellOob) { %> hx-swap-oob="innerHTML"<% } else { %> role="status"<% } %>>
-  <span class="nav-dm-indicator<%= locals.directMessageUnread ? ' is-unread' : '' %>" title="<%= label %>">
-    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
-    <span class="nav-dm-label"><%= label %></span>
-  </span>
-</span>
+<%
+  const label = t(locals.directMessageUnread ? 'nav.dm_new' : 'nav.dm_clear');
+  const bellBase = (typeof siteUrlBase !== 'undefined' && siteUrlBase) ? siteUrlBase : '';
+  const bellItems = Array.isArray(locals.bellNotifications) ? locals.bellNotifications : [];
+  const messagesHref = bellBase + '/news/preview?panel=messages';
+%>
+<details id="nav-bell" class="user-menu nav-bell-menu"<% if (locals.messageBellOob) { %> hx-swap-oob="outerHTML"<% } %>>
+  <summary class="nav-btn nav-bell-toggle" aria-label="<%= label %>" title="<%= label %>">
+    <span id="nav-direct-messages"<% if (!locals.messageBellOob) { %> role="status"<% } %>>
+      <span class="nav-dm-indicator<%= locals.directMessageUnread ? ' is-unread' : '' %>" title="<%= label %>">
+        <svg class="icon" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+        <span class="nav-dm-label"><%= label %></span>
+      </span>
+    </span>
+  </summary>
+  <div class="user-dropdown nav-bell-dropdown" role="menu">
+    <div class="nav-bell-head">
+      <span><%= t('nav.notifications') %></span>
+      <% if (typeof notifUnread !== 'undefined' && notifUnread > 0) { %>
+        <span class="nav-bell-count"><%= notifUnread > 99 ? '99+' : notifUnread %></span>
+      <% } %>
+    </div>
+    <% if (!bellItems.length) { %>
+      <p class="nav-bell-empty"><%= t('nav.bell_empty') %></p>
+    <% } else { %>
+      <div class="user-dropdown-list nav-bell-list">
+        <% for (const item of bellItems) {
+             const who = item.actor || t('notif.someone');
+             const verb = item.isDirect ? t('nav.bell_dm')
+               : item.type === 'follow' ? t('notif.followed')
+               : item.type === 'like' ? t('notif.liked')
+               : item.type === 'boost' ? t('notif.boosted')
+               : item.type === 'reply' ? t('notif.replied')
+               : item.type === 'mention' ? t('notif.mentioned')
+               : item.type === 'report' ? t('notif.reported')
+               : item.type === 'poll_done' ? t('nav.bell_poll')
+               : '';
+             const href = item.threadKey
+               ? (bellBase + '/news/preview?panel=messages&openThread=' + encodeURIComponent(item.threadKey))
+               : messagesHref;
+        %>
+          <a class="udi nav-bell-item<%= item.isUnread ? ' is-unread-item' : '' %>" role="menuitem" href="<%= href %>">
+            <span class="nav-bell-row">
+              <strong><%= who %></strong>
+              <% if (item.isUnread) { %><span class="nav-bell-badge"><%= t('nav.bell_new') %></span><% } %>
+            </span>
+            <% if (verb || item.postTitle) { %>
+              <span class="nav-bell-sub"><%= verb %><% if (item.postTitle) { %> · <%= item.postTitle %><% } %></span>
+            <% } %>
+            <% if (item.preview) { %>
+              <span class="nav-bell-preview"><%= item.preview %></span>
+            <% } %>
+          </a>
+        <% } %>
+      </div>
+    <% } %>
+    <div class="user-dropdown-divider"></div>
+    <a class="udi nav-bell-all" role="menuitem" href="<%= messagesHref %>"><%= t('nav.bell_all') %></a>
+  </div>
+</details>

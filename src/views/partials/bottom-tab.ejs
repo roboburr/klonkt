@@ -135,6 +135,8 @@ else if (_p.indexOf('/auth/login') === 0) _active = 'login';
   bottom: 0;
   left: 0;
   right: 0;
+  transform: translate3d(0, 0, 0);
+  will-change: transform;
   /* z-index 1050: above mini-player (1000), below open sheet (1100).
      This makes the FAB (Schrijven knop) overlay the mini-player when
      they overlap visually. */

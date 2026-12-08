@@ -189,7 +189,7 @@ export async function renderPage(req, res, viewName, data = {}) {
   const canManageFedi = !isPap && !_isViewer && PermissionsService.canAdminSite(_u, _site);
   const federationEnabled = apEnabled();
   const assetVersion = buildRevision?.slice(0, 12) || '';
-  const fediverseCssVersion = assetVersion || '18';
+  const fediverseCssVersion = assetVersion || '20';
 
   // Interface language: session choice (this session) → logged-in user's own preference
   // (users.lang) → admin-set default (Admin → Settings) → env → browser → nl.
@@ -210,6 +210,9 @@ export async function renderPage(req, res, viewName, data = {}) {
     notifUnread: (canManageFedi && _site) ? ActivityPubService.countUnseenNotifications(_site.slug) : 0,
     directMessageUnread: canManageFedi && federationEnabled && (!data.fragmentOnly || data.messageBellOob)
       && hasUnreadDirectMessages(_site.slug),
+    bellNotifications: (canManageFedi && federationEnabled && (!data.fragmentOnly || data.messageBellOob))
+      ? ActivityPubService.getBellNotifications(_site.slug, 8)
+      : [],
     userOwnsSite,
     canSeeBeheer,
     canManageFedi,

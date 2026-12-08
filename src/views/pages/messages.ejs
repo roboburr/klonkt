@@ -23,12 +23,13 @@
     <% }); %>
   <% } %>
 
+  <% var _defaultKind = locals.dashboard ? 'conv' : 'all'; %>
   <div class="msg-filters" role="tablist" aria-label="<%= t('msg.title') %>">
     <%# Vier chips, geen zes: Berichten, Gesprekken en Verzonden gingen op in
         een enkele Gesprekken-view, waarin verzonden en ontvangen in dezelfde
         draad staan. Activiteit en Moderatie blijven wat ze waren. %>
-    <button type="button" class="msg-chip is-on" data-show="all"><%= t('msg.filter_all') %></button>
-    <button type="button" class="msg-chip" data-show="conv"><%= t('msg.filter_conv') %></button>
+    <button type="button" class="msg-chip<%= _defaultKind === 'all' ? ' is-on' : '' %>" data-show="all"><%= t('msg.filter_all') %></button>
+    <button type="button" class="msg-chip<%= _defaultKind === 'conv' ? ' is-on' : '' %>" data-show="conv"><%= t('msg.filter_conv') %></button>
     <button type="button" class="msg-chip" data-show="act"><%= t('msg.filter_act') %></button>
     <button type="button" class="msg-chip" data-show="mod"><%= t('msg.filter_mod') %></button>
   </div>
@@ -42,7 +43,7 @@
     <p class="msg-empty"><%= t('msg.empty') %></p>
   <% } else { %>
     <div class="msg-newest" id="msg-newest"><%= t('msg.newest') %></div>
-    <ul class="msg-list" data-show="all" id="msg-list" aria-labelledby="msg-newest">
+    <ul class="msg-list" data-show="<%= _defaultKind %>" id="msg-list" aria-labelledby="msg-newest">
       <% items.forEach(function(n){ %><%- include('../partials/msg-item', { n: n, seen: _seen }) %><% }); %>
     </ul>
     <p class="msg-nomatch" hidden><%= t('msg.no_match') %></p>

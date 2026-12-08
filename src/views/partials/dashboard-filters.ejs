@@ -1,7 +1,11 @@
 <nav class="fd-filters" aria-label="<%= t('tl.dashboard_filters') %>" hx-target="#reader-feed" hx-swap="outerHTML">
-  <% for (const key of ['latest', 'today', 'yesterday', 'likes', 'video', 'audio', 'post']) {
-       const url = feedUrl({filter:key}); %>
-    <a href="<%= url %>" hx-get="<%= url %>" <% if(filter === key){ %>aria-current="true"<% } %>><%= t('tl.dashboard_' + key) %></a>
+  <% for (const row of [['latest', 'today', 'yesterday'], ['likes', 'video', 'audio', 'post']]) { %>
+    <span class="fd-filter-row">
+      <% for (const key of row) {
+           const url = feedUrl({filter:key}); %>
+        <a href="<%= url %>" hx-get="<%= url %>" <% if(filter === key){ %>aria-current="true"<% } %>><%= t('tl.dashboard_' + key) %></a>
+      <% } %>
+    </span>
   <% } %>
 </nav>
 <form class="fd-search search-bar-form" role="search" method="get" action="<%= moreBase %>/news/preview"

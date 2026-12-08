@@ -205,11 +205,15 @@ body.on-auth .audio-player {
 .audio-player-expand-trigger:hover {
   background: color-mix(in srgb, var(--ink, #000) 6%, transparent);
 }
-/* DESKTOP (≥1200px): geen full player — de expand-trigger opent niets (JS),
-   dus 'm niet als klikbaar laten ogen. */
+/* DESKTOP (≥1200px): geen full player — de expand-trigger opent niets tenzij
+   er een track/Hub-bestemming (.has-jump) is om naartoe terug te springen. */
 @media (min-width: 1200px) {
   .audio-player-expand-trigger { cursor: default; }
   .audio-player-expand-trigger:hover { background: none; }
+  .audio-player.has-jump .audio-player-expand-trigger { cursor: pointer; }
+  .audio-player.has-jump .audio-player-expand-trigger:hover {
+    background: color-mix(in srgb, var(--ink, #000) 6%, transparent);
+  }
 }
 
 .audio-player-cover {
@@ -878,6 +882,10 @@ body.audio-is-playing .audio-sheet-play .icon-pause { display: block; }
 .audio-embed-stage-btn:hover { background: var(--paper); color: var(--ink); }
 .audio-embed-stage-body { position: relative; width: 100%; height: 100%; }
 .audio-embed-stage-body iframe { width: 100%; height: 100%; border: 0; display: block; }
+.audio-embed-stage-body video {
+  width: 100%; height: 100%; border: 0; display: block;
+  background: #000; object-fit: contain;
+}
 @media (max-width: 767px) {
   body.has-bottom-tab .audio-embed-stage[data-mode="pip"] {
     right: 12px;

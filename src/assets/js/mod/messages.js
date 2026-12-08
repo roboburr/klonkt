@@ -420,7 +420,12 @@ import { initForm as initReplyEditor } from './reply-editor.js';
       });
   });
 
-  function start() { reindex(); apply(); wireBookmarklet(); }
+  function syncKindFromDom() {
+    var l = list();
+    var initial = l && l.getAttribute('data-show');
+    kind = initial || 'all';
+  }
+  function start() { syncKindFromDom(); reindex(); apply(); wireBookmarklet(); }
   start();
   // Kom je hier via een link binnen de site, dan is de lijst er pas na de swap.
   document.body.addEventListener('pcmsNav', start);

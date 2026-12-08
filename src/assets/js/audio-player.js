@@ -601,6 +601,17 @@
 
   // All the visible per-track chrome: titles, covers, queue highlight, media
   // session metadata. Called from loadTrack AND from the gapless boundary-cross.
+  function isVideoTrack(t) {
+    return !!(t && (t.isVideo || /^video\//i.test(t.type || '')));
+  }
+
+  function trackEmbed(t) {
+    if (!t) return null;
+    if (t.embed && t.embed.provider) return t.embed;
+    if (isVideoTrack(t) && t.url) return { provider: 'video', url: t.url, cover: t.cover || '' };
+    return null;
+  }
+
   function updateTrackChrome(t) {
     // In bandmodus staat het BANDJE op de speler. Wat er op dit moment klinkt
     // staat eronder, zoals een cassette een titel op het label heeft en de
@@ -614,6 +625,7 @@
     sheetAlbum.textContent  = albumName || '';
     setCoverImage(cover,      t.cover);
     setCoverImage(sheetCover, t.cover);
+    root.classList.toggle('has-jump', !!(t && (t.postUrl || t.id)));
     root.classList.remove('audio-player-hidden');
     document.body.classList.add('has-audio-player');
     renderQueue();
@@ -640,10 +652,11 @@
   function syncStagePosition() {
     if (!activeEmbed || stageDismissed) {
       stage.hidden = true;
+      stage.style.clipPath = '';
       return;
     }
     const provider = activeEmbed.provider;
-    const isVisual = window.pcmsEmbedPlayer?.isVideoProvider?.(provider) || (provider === 'spotify' && activeEmbed.isFallback);
+    const isVisual = !!(window.pcmsEmbedPlayer?.isVideoProvider?.(provider) || activeEmbed?.isFallback);
     if (!isVisual) {
       stage.hidden = false;
       stage.classList.add('is-audio-only');
@@ -651,10 +664,10 @@
       stage.style.cssText = '';
       return;
     }
-    stage.classList.remove('is-audio-only');
     stage.hidden = false;
 
     const applyRect = (mode, rect) => {
+      stage.classList.remove('is-audio-only');
       stage.dataset.mode = mode;
       stage.style.left = Math.round(rect.left) + 'px';
       stage.style.top = Math.round(rect.top) + 'px';
@@ -664,7 +677,11 @@
 
     if (sheet.classList.contains('is-open')) {
       const r = sheetCover.getBoundingClientRect();
-      if (r.width > 40 && r.height > 40) { applyRect('sheet', r); return; }
+      if (r.width > 40 && r.height > 40) {
+        applyRect('sheet', r);
+        stage.style.clipPath = '';
+        return;
+      }
     }
     const slot = document.getElementById('hub-player-slot');
     if (slot) {
@@ -678,20 +695,39 @@
       }
       const r = slot.getBoundingClientRect();
       if (slot.offsetParent !== null && r.width > 40 && r.height > 40) {
+        const host = slot.closest('#speler');
+        const hr = host ? host.getBoundingClientRect() : { top: 0, bottom: window.innerHeight, left: 0, right: window.innerWidth };
+        const visTop = Math.max(0, hr.top);
+        const visBottom = Math.min(window.innerHeight, hr.bottom);
+        const visLeft = Math.max(0, hr.left);
+        const visRight = Math.min(window.innerWidth, hr.right);
+        if (r.bottom <= visTop + 4 || r.top >= visBottom - 4 || r.right <= visLeft + 4 || r.left >= visRight - 4) {
+          stage.classList.add('is-audio-only');
+          stage.removeAttribute('data-mode');
+          stage.style.cssText = '';
+          return;
+        }
         applyRect('dock', r);
+        const ct = Math.max(0, Math.round(visTop - r.top));
+        const cb = Math.max(0, Math.round(r.bottom - visBottom));
+        const cl = Math.max(0, Math.round(visLeft - r.left));
+        const cr = Math.max(0, Math.round(r.right - visRight));
+        stage.style.clipPath = (ct || cb || cl || cr) ? `inset(${ct}px ${cr}px ${cb}px ${cl}px)` : '';
         return;
       }
     }
-    stage.dataset.mode = 'pip';
-    stage.style.left = '';
-    stage.style.top = '';
-    stage.style.width = '';
-    stage.style.height = '';
+    // Buiten de Hub (of bij ingeklapte mobiele sheet): speel audio-only op de
+    // achtergrond zonder zwevende PiP-box; tikken op de titelbalk brengt de
+    // video weer in beeld.
+    stage.classList.add('is-audio-only');
+    stage.removeAttribute('data-mode');
+    stage.style.cssText = '';
   }
 
   function currentEmbedMeta() {
     const cur = queue[currentIndex] || null;
-    const provider = String((activeEmbed && activeEmbed.provider) || (cur && cur.embed && cur.embed.provider) || '').toLowerCase();
+    const em = trackEmbed(cur);
+    const provider = String((activeEmbed && activeEmbed.provider) || (em && em.provider) || '').toLowerCase();
     return {
       isEmbed: !!(activeEmbed || provider),
       isVideo: !!(provider && window.pcmsEmbedPlayer?.isVideoProvider?.(provider)),
@@ -759,15 +795,17 @@
       console.error('[pcms-audio] pcmsEmbedPlayer niet beschikbaar');
       return;
     }
+    const em = trackEmbed(t);
+    if (!em || !em.provider) return;
     const trackUrl = t.url || '';
-    stageTitle.textContent = t.title || t.artist || t.embed.provider || 'Media';
-    const provider = String(t.embed?.provider || '').toLowerCase();
+    stageTitle.textContent = t.title || t.artist || em.provider || 'Media';
+    const provider = String(em.provider || '').toLowerCase();
     if (window.pcmsEmbedPlayer?.isVideoProvider?.(provider)) stage.classList.remove('is-audio-only');
     stageDismissed = false;
     root.classList.add('has-embed', 'audio-loading');
     emitUpdate();
     try {
-      const adapter = await window.pcmsEmbedPlayer.mount(embedMount, t.embed, {
+      const adapter = await window.pcmsEmbedPlayer.mount(embedMount, { ...em, cover: em.cover || t.cover || '' }, {
         onReady(meta) {
           if (mySeq !== loadSeq) return;
           root.classList.remove('audio-loading');
@@ -829,7 +867,7 @@
       if (adapter.setVolume) {
         try { adapter.setVolume(audio.muted ? 0 : Math.round(audio.volume * 100)); } catch (e) {}
       }
-      const visualActive = window.pcmsEmbedPlayer?.isVideoProvider?.(activeEmbed.provider) || (activeEmbed.provider === 'spotify' && activeEmbed.isFallback);
+      const visualActive = !!(window.pcmsEmbedPlayer?.isVideoProvider?.(activeEmbed.provider) || activeEmbed.isFallback);
       stage.classList.toggle('is-audio-only', !visualActive);
       emitUpdate();
       syncStagePosition();
@@ -849,11 +887,12 @@
     currentIndex = index;
     const t = queue[index];
     destroyActiveEmbed();
-    if (!t.url && !(t.embed && t.embed.provider)) {
+    const em = trackEmbed(t);
+    if (!t.url && !(em && em.provider)) {
       console.error('[pcms-audio] track has no url or embed', t);
       return;
     }
-    console.log('[pcms-audio] loading', t.title, t.url || t.embed?.provider, metaOnly ? '(meta only)' : '');
+    console.log('[pcms-audio] loading', t.title, t.url || em?.provider, metaOnly ? '(meta only)' : '');
     // Metadata + chrome update synchronously so the UI reacts instantly while
     // the bytes download.
     updateTrackChrome(t);
@@ -863,7 +902,7 @@
 
     const mySeq = ++loadSeq;
 
-    if (t.embed && t.embed.provider) {
+    if (em && em.provider) {
       dropPreload();
       teardownChain();
       try { audio.pause(); audio.removeAttribute('src'); audio.load(); } catch (e) {}
@@ -926,7 +965,8 @@
 
   function play() {
     const t = queue[currentIndex];
-    if (t && t.embed && t.embed.provider) {
+    const em = trackEmbed(t);
+    if (em && em.provider) {
       stageDismissed = false;
       if (!activeEmbed) {
         loadTrack(currentIndex, true);
@@ -962,7 +1002,8 @@
     audio.pause();
   }
   function togglePlay() {
-    if (activeEmbed || (queue[currentIndex] && queue[currentIndex].embed)) {
+    const t = queue[currentIndex];
+    if (activeEmbed || trackEmbed(t)) {
       isPlaying ? pause() : play();
       return;
     }
@@ -1395,15 +1436,16 @@
     el.classList.add('pat-flash');
     setTimeout(() => el.classList.remove('pat-flash'), 1600);
   }
-  function goToPost(url, trackId) {
-    const hash = trackId ? ('#track-' + trackId) : '';
+  function goToPost(url, trackId, isHub) {
+    const hash = (!isHub && trackId) ? ('#track-' + trackId) : '';
     if (window.htmx && url.charAt(0) === '/') {
       try {
         const p = window.htmx.ajax('GET', url, { target: '#pcms-main', swap: 'innerHTML' });
         history.pushState({}, '', url + hash);
-        // Scroll to the track after the swap (small delay so the global
-        // afterSwap scroll-to-top runs first); fall back to top if not found.
-        const go = () => setTimeout(() => scrollToTrack(trackId), 60);
+        const go = () => {
+          syncStagePosition();
+          if (!isHub) setTimeout(() => scrollToTrack(trackId), 60);
+        };
         if (p && typeof p.then === 'function') p.then(go); else setTimeout(go, 150);
         return;
       } catch (e) { /* fall back to full navigation */ }
@@ -1412,12 +1454,16 @@
   }
   expandTrigger.addEventListener('click', () => {
     const t = queue[currentIndex];
-    // Only on true desktop (≥1200, no full-player) do we jump to the post.
+    // Only on true desktop (≥1200, no full-player) do we jump to the post/hub.
     // Tablet + phone have a full-player → open it (same as mobile behaviour).
     const jumpToPost = !hasFullPlayer();
     if (jumpToPost && t) {
-      // 1) Track played from a post → we already know that URL.
-      if (t.postUrl) { goToPost(t.postUrl, t.id); return; }
+      // 1) Track played from a post or the Hub → return right to that view.
+      if (t.postUrl) {
+        const isHub = /^\/hub(?:$|[/?#])/.test(t.postUrl) || !!t.hubPlay;
+        goToPost(t.postUrl, t.id, isHub);
+        return;
+      }
       // 2) Site-wide track (no postUrl) → look up the post via the track id.
       if (t.id) {
         fetch('/audio/track/' + encodeURIComponent(t.id) + '/post')
@@ -1442,12 +1488,12 @@
   });
   document.addEventListener('htmx:afterSettle', () => syncStagePosition());
   document.body.addEventListener('pcmsNav', () => syncStagePosition());
-  window.addEventListener('scroll', () => { if (activeEmbed) syncStagePosition(); }, { passive: true });
+  document.addEventListener('scroll', () => { if (activeEmbed) syncStagePosition(); }, { passive: true, capture: true });
   stageClose.addEventListener('click', () => close());
   stageExpand.addEventListener('click', () => {
     const t = queue[currentIndex];
     if (hasFullPlayer()) openSheet();
-    else if (t?.postUrl) goToPost(t.postUrl, t.id);
+    else if (t?.postUrl) goToPost(t.postUrl, t.id, /^\/hub(?:$|[/?#])/.test(t.postUrl) || !!t.hubPlay);
   });
 
   // Fallback for mutual exclusion. For YouTube/SoundCloud/Spotify embeds the

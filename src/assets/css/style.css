@@ -392,6 +392,7 @@ html {
        document-scroller. De body mag GEEN overflow-x krijgen, want dan zou die een
        tweede scroll-container worden en zou de fixed bottom-tab meeschuiven. */
     overflow-x: hidden;
+    overflow-x: clip;
 }
 body {
     margin: 0;

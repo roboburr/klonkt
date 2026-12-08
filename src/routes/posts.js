@@ -1,4 +1,5 @@
 import express from 'express';
+import { Readable } from 'node:stream';
 import { v4 as uuid } from 'uuid';
 import path from 'path';
 import fs from 'fs';
@@ -1487,6 +1488,32 @@ router.get('/news/preview/revisions', requireSiteManager, (req, res) => {
   res.json(dashboardRevisions(db, site.slug));
 });
 
+const HUB_PROVIDER_LABELS = {
+  youtube: 'YouTube · Video',
+  vimeo: 'Vimeo · Video',
+  peertube: 'PeerTube · Video',
+  spotify: 'Spotify',
+  soundcloud: 'SoundCloud',
+  applemusic: 'Apple Music',
+  tidal: 'Tidal',
+  deezer: 'Deezer',
+};
+
+function hubMediaBadge(item, t) {
+  if (!item) return '';
+  const tr = typeof t === 'function' ? t : (k) => ({
+    'tl.hub_type_mixtape': 'Mixtape',
+    'tl.hub_type_video': 'Video',
+    'tl.hub_type_audio': 'Audio',
+  }[k] || k);
+  if (item.mixtape) return tr('tl.hub_type_mixtape');
+  if (item.tracks?.some(tr => tr.isVideo)) return tr('tl.hub_type_video');
+  if (item.tracks?.length) return tr('tl.hub_type_audio');
+  const p = String(item.embed?.provider || '').toLowerCase();
+  if (!p) return '';
+  return HUB_PROVIDER_LABELS[p] || (p.charAt(0).toUpperCase() + p.slice(1));
+}
+
 function hubQueueJson(item, { allowed, moreBase, hubBefore, actor, postUrl }) {
   if (!allowed || !item?.id) return '';
   const hubPlay = (trackIndex) => ({
@@ -1506,6 +1533,8 @@ function hubQueueJson(item, { allowed, moreBase, hubBefore, actor, postUrl }) {
         title: track.title || item.title || 'Untitled',
         artist: track.artist || item.author?.name || '',
         cover: item.image || '',
+        type: track.type || '',
+        isVideo: !!track.isVideo,
         url: moreBase + '/hub/audio?post=' + encodeURIComponent(item.id) + '&track=' + track.index
           + (hubBefore ? '&before=' + encodeURIComponent(hubBefore) : '')
           + (actor ? '&actor=' + encodeURIComponent(actor) : ''),
@@ -1569,6 +1598,7 @@ router.get('/hub', requireSiteManager, async (req, res) => {
   const common = {
     dashboard: true, hubPage: true, privatePage: true,
     actor, q, hubOffset, hubSeed, hubUrl, hubFeedUrl, moreBase, hubPlaybackAllowed: allowed,
+    hubMediaBadge: (item, trFn) => hubMediaBadge(item, trFn || res.locals.t),
     hubQueueJson: (item) => hubQueueJson(item, { allowed, moreBase, hubBefore, actor, postUrl }),
     movedTo: ActivityPubService.movedLock(site).movedTo || res.locals.movedTo || null,
   };
@@ -1594,10 +1624,9 @@ router.get('/hub', requireSiteManager, async (req, res) => {
   });
 });
 
-// Veilige stream-proxy voor Hub-audio: alleen bekende HTTPS-tracks uit de
-// Hub-catalogus worden opgehaald, zodat Klonkt's eigen audio-player ze zonder
-// CORS-blokkade kan afspelen en op de achtergrond laat doorlopen.
-const MAX_HUB_AUDIO_BYTES = 100 * 1024 * 1024;
+// Veilige stream-proxy voor Hub-audio en -video: alleen bekende HTTPS-media uit de
+// Hub-catalogus wordt opgehaald (incl. Range-requests voor vlot video-seeken).
+const MAX_HUB_MEDIA_BYTES = 250 * 1024 * 1024;
 router.get('/hub/audio', requireSiteManager, async (req, res) => {
   const site = res.locals.site;
   if (!playbackAllowedFor(site)) return res.sendStatus(403);
@@ -1609,21 +1638,34 @@ router.get('/hub/audio', requireSiteManager, async (req, res) => {
   const resolved = await resolveHubTrack(post, trackIdx, before, actor);
   if (!resolved) return res.sendStatus(404);
   try {
+    const reqHeaders = { Accept: 'audio/*, video/*, */*' };
+    if (typeof req.headers.range === 'string' && /^bytes=\d*-\d*$/i.test(req.headers.range.trim())) {
+      reqHeaders.Range = req.headers.range.trim();
+    }
     const upstream = await safeFetch(resolved.url, {
-      headers: { Accept: 'audio/*, */*' },
+      headers: reqHeaders,
       signal: AbortSignal.timeout(30000),
     });
-    if (!upstream.ok) return res.sendStatus(502);
+    if (!upstream.ok && upstream.status !== 206) return res.sendStatus(502);
     const len = Number(upstream.headers.get('content-length') || 0);
-    if (len > MAX_HUB_AUDIO_BYTES) return res.sendStatus(413);
+    if (len > MAX_HUB_MEDIA_BYTES) return res.sendStatus(413);
     const rawCt = String(upstream.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
-    const okCt = !rawCt || rawCt.startsWith('audio/') || rawCt === 'application/ogg' || rawCt === 'application/octet-stream';
+    const okCt = !rawCt || rawCt.startsWith('audio/') || rawCt.startsWith('video/') || rawCt === 'application/ogg' || rawCt === 'application/octet-stream';
     if (!okCt) return res.sendStatus(502);
-    const buf = Buffer.from(await upstream.arrayBuffer());
-    if (buf.length > MAX_HUB_AUDIO_BYTES) return res.sendStatus(413);
-    const ct = rawCt.startsWith('audio/') || rawCt === 'application/ogg' ? rawCt : (resolved.type || 'audio/mpeg');
-    res.set({ 'Content-Type': ct, 'Cache-Control': 'private, max-age=300', 'X-Content-Type-Options': 'nosniff' });
-    return res.send(buf);
+    const ct = rawCt.startsWith('audio/') || rawCt.startsWith('video/') || rawCt === 'application/ogg'
+      ? rawCt
+      : (resolved.type || 'audio/mpeg');
+    const outHeaders = { 'Content-Type': ct, 'Cache-Control': 'private, max-age=300', 'X-Content-Type-Options': 'nosniff' };
+    for (const h of ['content-range', 'accept-ranges', 'content-length']) {
+      const v = upstream.headers.get(h);
+      if (v) outHeaders[h] = v;
+    }
+    res.status(upstream.status === 206 ? 206 : 200).set(outHeaders);
+    if (!upstream.body) return res.end();
+    const stream = Readable.fromWeb(upstream.body);
+    req.on('close', () => { try { stream.destroy(); } catch {} });
+    stream.on('error', () => { if (!res.headersSent) res.sendStatus(502); else res.end(); });
+    return stream.pipe(res);
   } catch {
     return res.sendStatus(502);
   }
@@ -1641,6 +1683,7 @@ router.get('/hub/recent', requireSiteManager, async (req, res) => {
     privatePage: true,
     hubUrl,
     hubRecent,
+    hubMediaBadge: (item, trFn) => hubMediaBadge(item, trFn || res.locals.t),
     hubQueueJson: (item) => hubQueueJson(item, { allowed, moreBase, hubBefore: '', actor: '', postUrl: hubUrl }),
   });
 });

@@ -411,8 +411,32 @@ const _canPost     = !_papManagement && user && (typeof canMutate === 'undefined
   background: color-mix(in srgb, var(--accent) 14%, var(--paper-2));
   box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 45%, transparent);
 }
+.nav-bell-menu > summary { padding: .4rem .7rem; min-height: 2rem; }
+.nav-bell-dropdown { width: min(320px, 90vw); max-height: min(70vh, 26rem); overflow-y: auto; }
+.nav-bell-head {
+  display: flex; align-items: center; justify-content: space-between; gap: .5rem;
+  padding: .4rem .65rem .45rem; font-size: .78rem; font-weight: 700;
+  color: var(--ink-soft); text-transform: uppercase; letter-spacing: .04em;
+  border-bottom: 1px solid color-mix(in srgb, var(--rule) 65%, transparent); margin-bottom: .25rem;
+}
+.nav-bell-count {
+  background: var(--accent); color: #fff; font-size: .7rem; font-weight: 700;
+  padding: .1rem .4rem; border-radius: 999px; line-height: 1.2;
+}
+.nav-bell-empty { margin: 0; padding: .7rem .65rem; font-size: .84rem; color: var(--ink-soft); }
+.nav-bell-item { flex-direction: column; align-items: stretch !important; gap: .15rem !important; }
+.nav-bell-item.is-unread-item { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.nav-bell-row { display: flex; align-items: center; justify-content: space-between; gap: .4rem; font-size: .85rem; }
+.nav-bell-badge {
+  font-size: .68rem; font-weight: 700; text-transform: uppercase; letter-spacing: .03em;
+  color: var(--accent); flex: none;
+}
+.nav-bell-sub, .nav-bell-preview {
+  font-size: .78rem; color: var(--ink-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.nav-bell-all { justify-content: center; font-weight: 600; color: var(--accent) !important; }
 .nav-dm-indicator { display: inline-flex; position: relative; align-items: center; color: var(--ink-soft); }
-.nav-dm-indicator .icon { width: 18px; height: 18px; }
+.nav-dm-indicator .icon { width: 22px; height: 22px; }
 .nav-dm-indicator.is-unread { color: var(--ink); }
 .nav-dm-indicator.is-unread::after {
   content: ''; position: absolute; inset: 0 -2px auto auto; width: 7px; height: 7px;

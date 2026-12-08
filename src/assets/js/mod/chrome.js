@@ -168,9 +168,9 @@ function toggleTheme() {
     if (e.target.closest('#theme-toggle, #theme-toggle-footer')) { toggleTheme(); return; }
     if (e.target.closest('#search-toggle')) { openSearch(); return; }
     if (e.target.closest('#search-close')) { closeSearch(); return; }
-    // Close open dropdowns (user menu + language picker) on click outside.
-    document.querySelectorAll('.user-menu[open], .lang-menu[open]').forEach(function(d) {
-      if (!d.contains(e.target)) d.removeAttribute('open');
+    // Close open dropdowns (user menu + language picker + bell menu) on click outside or item selection.
+    document.querySelectorAll('.user-menu[open], .lang-menu[open], .nav-bell-menu[open]').forEach(function(d) {
+      if (!d.contains(e.target) || e.target.closest('.nav-bell-dropdown a, .user-dropdown a')) d.removeAttribute('open');
     });
   });
 
