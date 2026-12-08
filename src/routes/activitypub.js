@@ -714,6 +714,15 @@ function conversationItems(req, auth, refs) {
     obj['shaer:conversation'] = head.other;
     obj['shaer:participants'] = ConversationKey.participantsOfKey(head.other);
   }
+  // WAT JIJ ERMEE DEED (shaer-wc5y). Een bericht kan sinds de long-press in
+  // Shaer een like krijgen, en de server onthield die ook -- maar deze lezing
+  // zei het niet, dus was het hartje bij elke herlezing weer weg. Dezelfde
+  // per-lezer-stand als op de tijdlijn, uit dezelfde tussentabel, in EEN query.
+  const reacties = AP.getReactionsFor(auth.site.slug, pairs.map(({ item }) => item && item.object && item.object.id));
+  for (const { item } of pairs) {
+    const obj = item && item.object;
+    if (obj && (reacties.get(obj.id) || {}).liked) obj['shaer:liked'] = true;
+  }
   return pairs;
 }
 
