@@ -734,6 +734,7 @@ ${isAdmin ? `  <div class="post-album-actions" role="group" aria-label="Mixtape 
     </a>
   </div>
 ` : ''}  <div class="tape-shell">
+    <div class="tape-stage">
     <svg class="tape-svg" viewBox="0 0 340 216" role="img" aria-label="Cassette" preserveAspectRatio="xMidYMid meet">
       <defs>
         <clipPath id="tapewin-${domId}"><rect x="74" y="102" width="192" height="60" rx="8"/></clipPath>
@@ -754,8 +755,6 @@ ${isAdmin ? `  <div class="post-album-actions" role="group" aria-label="Mixtape 
       <!-- het labelvlak met accentbalk bovenin -->
       <rect class="tape-labelplate" x="24" y="21" width="292" height="70" rx="6"/>
       <path class="tape-label-stripe" d="M30 21 H310 A6 6 0 0 1 316 27 V31 H24 V27 A6 6 0 0 1 30 21 Z"/>
-      <line class="tape-label-rule" x1="34" y1="58" x2="306" y2="58"/>
-      <line class="tape-label-rule" x1="34" y1="74" x2="306" y2="74"/>
       <!-- vensterframe + bandvenster -->
       <rect class="tape-window-bezel" x="68" y="96" width="204" height="72" rx="11"/>
       <rect class="tape-glass" x="74" y="102" width="192" height="60" rx="8"/>
@@ -810,6 +809,7 @@ ${isAdmin ? `  <div class="post-album-actions" role="group" aria-label="Mixtape 
           <p class="tape-meta-line">${artistH ? `<span class="tape-artist">${artistH}</span>` : ''}${artistH && metaLine ? ' · ' : ''}<span class="tape-meta">${metaLine}</span></p>
         </div>
       </div>
+    </div>
     </div>
   </div>
   <div class="tape-deck">

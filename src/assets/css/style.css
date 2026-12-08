@@ -5091,6 +5091,10 @@ body:not(.has-audio-player) #pcms-audio-player.is-hidden {
     position: relative;
     padding: 1rem 1rem .45rem;
 }
+.tape-stage {
+    position: relative;
+    container-type: inline-size;
+}
 .tape-svg {
     display: block;
     width: 100%;
@@ -5178,16 +5182,17 @@ body:not(.has-audio-player) #pcms-audio-player.is-hidden {
     .post-tape.is-winding .tape-reel { animation: none; }
 }
 
-/* Labelvlak op de cassette (volgt de 340x216 viewBox-verhoudingen). */
+/* Labelvlak op de cassette: exact uitgelijnd op de sticker (340x216 viewBox) met cqi-schaal. */
 .tape-label {
     position: absolute;
-    left: 10.5%; right: 10.5%;
-    top: calc(1rem + 14.5%);
-    height: 25.5%;
+    left: 9.2%; right: 9.2%;
+    top: 15.2%;
+    height: 25.6%;
     display: flex;
     flex-direction: column;
     justify-content: space-between;
-    padding: .05rem .35rem .15rem;
+    padding: .8cqi 1.4cqi;
+    box-sizing: border-box;
     color: color-mix(in srgb, var(--ink) 92%, #111);
     font-family: var(--font-ui, system-ui), sans-serif;
     overflow: hidden;
@@ -5197,51 +5202,65 @@ body:not(.has-audio-player) #pcms-audio-player.is-hidden {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: .4rem;
+    gap: 1.5cqi;
+    padding-bottom: .6cqi;
+    border-bottom: 1px solid color-mix(in srgb, var(--ink) 12%, transparent);
+    line-height: 1;
 }
 .tape-kind {
     margin: 0;
-    font-size: clamp(.52rem, 1.5vw, .64rem);
+    font-size: 2.8cqi;
     font-weight: 750;
-    letter-spacing: .14em;
+    letter-spacing: .12em;
     text-transform: uppercase;
     color: var(--accent, #c2410c);
 }
 .tape-side {
-    font-size: clamp(.5rem, 1.4vw, .62rem);
+    font-size: 2.5cqi;
     font-weight: 700;
-    letter-spacing: .08em;
-    opacity: .6;
+    letter-spacing: .06em;
+    opacity: .62;
     font-variant-numeric: tabular-nums;
 }
 .tape-label-main {
     display: flex;
     align-items: center;
-    gap: .5rem;
+    gap: 2cqi;
     min-width: 0;
+    flex: 1 1 auto;
 }
 .tape-label-thumb {
-    width: clamp(24px, 6vw, 34px);
-    height: clamp(24px, 6vw, 34px);
-    border-radius: 5px;
+    width: 10cqi;
+    height: 10cqi;
+    border-radius: 1.4cqi;
     object-fit: cover;
     flex: none;
     border: 1px solid color-mix(in srgb, var(--ink) 15%, transparent);
 }
-.tape-label-text { min-width: 0; flex: 1; }
+.tape-label-text {
+    min-width: 0;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: .5cqi;
+}
 .tape-title {
     margin: 0;
+    padding-bottom: .45cqi;
+    border-bottom: 1px solid color-mix(in srgb, var(--ink) 10%, transparent);
     font-family: var(--font-display, var(--font-ui, sans-serif));
-    font-size: clamp(.85rem, 2.7vw, 1.15rem);
+    font-size: 4.9cqi;
     font-weight: 700;
-    line-height: 1.12;
+    line-height: 1.08;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
 }
 .tape-meta-line {
-    margin: .1rem 0 0;
-    font-size: clamp(.6rem, 1.7vw, .72rem);
+    margin: 0;
+    font-size: 3cqi;
+    line-height: 1.1;
     opacity: .72;
     white-space: nowrap;
     overflow: hidden;

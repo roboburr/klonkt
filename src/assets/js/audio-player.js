@@ -81,6 +81,7 @@
           <div class="audio-sheet-cover" id="audio-sheet-cover" aria-hidden="true">${SVG.musicNote}</div>
           <div class="audio-sheet-tape post-tape" id="audio-sheet-tape" hidden>
             <div class="tape-shell">
+              <div class="tape-stage">
               <svg class="tape-svg" viewBox="0 0 340 216" role="img" aria-label="Cassette" preserveAspectRatio="xMidYMid meet">
                 <defs>
                   <clipPath id="tapewin-sheet"><rect x="74" y="102" width="192" height="60" rx="8"/></clipPath>
@@ -92,8 +93,6 @@
                 <rect class="tape-body-inner" x="11" y="11" width="318" height="194" rx="9"/>
                 <rect class="tape-labelplate" x="24" y="21" width="292" height="70" rx="6"/>
                 <path class="tape-label-stripe" d="M30 21 H310 A6 6 0 0 1 316 27 V31 H24 V27 A6 6 0 0 1 30 21 Z"/>
-                <line class="tape-label-rule" x1="34" y1="58" x2="306" y2="58"/>
-                <line class="tape-label-rule" x1="34" y1="74" x2="306" y2="74"/>
                 <rect class="tape-window-bezel" x="68" y="96" width="204" height="72" rx="11"/>
                 <rect class="tape-glass" x="74" y="102" width="192" height="60" rx="8"/>
                 <g clip-path="url(#tapewin-sheet)">
@@ -130,6 +129,7 @@
                     <p class="tape-meta-line" id="audio-sheet-tape-artist"></p>
                   </div>
                 </div>
+              </div>
               </div>
             </div>
           </div>
@@ -713,6 +713,7 @@
         postUrl: t.postUrl || '',
         hubPlay: t.hubPlay || null,
         tape: !!tapeMode,
+        tracks: tapeMode ? queue.slice() : null,
         badge,
         playedAt: Date.now(),
       };
@@ -779,7 +780,7 @@
               try {
                 const payload = JSON.parse(qAttr);
                 if (Array.isArray(payload.tracks) && payload.tracks.length) {
-                  setQueue(payload.tracks, 0, { album: payload.album || '', tape: !!payload.tape });
+                  setQueue(payload.tracks, 0, { albumName: payload.albumName || payload.album || '', asTape: !!(payload.asTape || payload.tape) });
                 }
               } catch {}
             });
@@ -819,7 +820,8 @@
         + `<span class="asr-count">${escapeHtml(count)}</span>`
         + `</span>`;
       li.addEventListener('click', () => {
-        setQueue([item], 0, { album: item.album || '', tape: !!item.tape });
+        const list = Array.isArray(item.tracks) && item.tracks.length ? item.tracks : [item];
+        setQueue(list, 0, { albumName: item.album || '', asTape: !!item.tape });
       });
       sheetRecentList.appendChild(li);
     });
@@ -978,6 +980,8 @@
     if (sheetTape) {
       sheetTape.hidden = !showTape;
       sheetTape.classList.toggle('is-playing', showTape && !!isPlaying);
+      sheetTape.classList.toggle('is-winding', showTape && !!winder);
+      sheetTape.classList.toggle('is-winding-back', showTape && !!(winder && winder.richting < 0));
       if (showTape) {
         const curT = queue[currentIndex] || {};
         if (sheetTapeTitle) sheetTapeTitle.textContent = albumName || curT.title || 'Mixtape';
@@ -1987,7 +1991,7 @@
   let winder = null;
 
   function stopWind() {
-    if (winder) { clearInterval(winder.timer); winder = null; }
+    if (winder) { clearInterval(winder.timer); winder = null; emitUpdate(); }
   }
 
   function startWind(richting) {
@@ -1999,6 +2003,7 @@
     const timer = setInterval(() => {
       snelheid = Math.min(WIND_MAX, snelheid * WIND_VERSNELLING);
       seekBy(r * snelheid * (WIND_STAP_MS / 1000));
+      emitUpdate();
       // AAN DE KOP EN DE STAART STOPPEN. De positie wordt afgeklemd, dus daar
       // gebeurt niets meer -- maar zonder deze controle blijft de knop malen en
       // draaien de spoelen door alsof er nog band is.
@@ -2009,6 +2014,7 @@
       vorige = nu;
     }, WIND_STAP_MS);
     winder = { timer, richting: r };
+    emitUpdate();
   }
 
   /** Waar staat de teller, over het hele bandje. */

@@ -342,6 +342,10 @@ function wireHubSyncPlayer(layout) {
       else if (act === 'next') { p.isTape() ? p.seekBy(5) : p.next(); }
       return;
     }
+    if (event.target.closest('#hub-sync-tape') && p) {
+      p.isPlaying() ? p.pause() : p.play();
+      return;
+    }
     const li = event.target.closest('#hub-sync-queue li[data-idx]');
     if (li && p && !p.isTape()) {
       p.jumpTo(Number(li.dataset.idx));
@@ -426,9 +430,10 @@ function wireFediRecentPlays(layout) {
       btn.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4l12 8-12 8z" fill="currentColor"/></svg>';
       btn.addEventListener('click', () => {
         if (!window.pcmsAudioPlayer?.setQueue) return;
-        window.pcmsAudioPlayer.setQueue([item], 0, {
-          album: item.album || '',
-          tape: !!item.tape,
+        const tracks = Array.isArray(item.tracks) && item.tracks.length ? item.tracks : [item];
+        window.pcmsAudioPlayer.setQueue(tracks, 0, {
+          albumName: item.album || '',
+          asTape: !!item.tape,
         });
       });
       const meta = document.createElement('div');
