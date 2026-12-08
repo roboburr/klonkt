@@ -3,7 +3,7 @@ import { hubUrl } from './hub-invite.js';
 import HtmlSanitizerService from './HtmlSanitizerService.js';
 
 const cache = new Map();
-const trackLookup = new Map();
+const itemLookup = new Map();
 
 function webUrl(value) {
   try {
@@ -15,10 +15,10 @@ function webUrl(value) {
 
 const text = (value, limit = 300) => typeof value === 'string' ? value.slice(0, limit) : '';
 
-function rememberTracks(id, tracks) {
-  if (!id || !tracks.length) return;
-  if (trackLookup.size >= 500) trackLookup.delete(trackLookup.keys().next().value);
-  trackLookup.set(id, tracks);
+function rememberItem(id, entry) {
+  if (!id || (!entry.tracks.length && !entry.rawEmbed && !entry.mixtape)) return;
+  if (itemLookup.size >= 500) itemLookup.delete(itemLookup.keys().next().value);
+  itemLookup.set(id, entry);
 }
 
 const PROVIDER_MAP = { yt: 'youtube', sc: 'soundcloud', sp: 'spotify', vimeo: 'vimeo', peertube: 'peertube' };
@@ -54,12 +54,19 @@ function mediaItem(item) {
     const url = webUrl(track?.url);
     return url ? [{ title: text(track.title) || title, artist: text(track.artist), type: text(track.type, 80), url, index }] : [];
   }) : [];
-  rememberTracks(id, tracks);
+  const embed = normalizeEmbed(item.embed);
+  const mixtape = item.mixtape === true;
+  rememberItem(id, {
+    id,
+    mixtape,
+    tracks,
+    rawEmbed: embed ? { kind: text(item.embed?.kind, 32), ref: text(item.embed?.ref, 300) } : null,
+  });
   return {
-    id, title, tracks, embed: normalizeEmbed(item.embed), image: webUrl(item.image),
+    id, title, tracks, embed, image: webUrl(item.image),
     url: webUrl(item.url) || id, date: text(item.date, 80), album: text(item.album),
     playCount: Number(item.play_count) || 0,
-    warning: text(item.warning), sensitive: item.sensitive === true, mixtape: item.mixtape === true,
+    warning: text(item.warning), sensitive: item.sensitive === true, mixtape,
     author: { name: text(item.author?.name), url: webUrl(item.author?.url), icon: webUrl(item.author?.icon) },
     content: HtmlSanitizerService.sanitize(text(item.content, 15000), { media: false }),
   };
@@ -166,17 +173,36 @@ export function hubRecentPlays() {
   });
 }
 
-export async function resolveHubTrack(postId, index, before = '', actor = '') {
+async function lookupItem(postId, before = '', actor = '') {
   const id = webUrl(postId);
-  if (!id || !Number.isSafeInteger(index) || index < 0 || index >= 100) return null;
-  let tracks = trackLookup.get(id);
-  if (!tracks) {
-    const feed = actor ? await hubChannel(actor, before) : await hubNews(before);
-    tracks = trackLookup.get(id) || feed?.items?.find(item => item.id === id)?.tracks;
+  if (!id) return null;
+  let entry = itemLookup.get(id);
+  if (!entry) {
+    if (actor) await hubChannel(actor, before); else await hubNews(before);
+    entry = itemLookup.get(id);
   }
-  if (!tracks) {
-    const recent = await hubRecentPlays();
-    tracks = trackLookup.get(id) || recent?.items?.find(item => item.id === id)?.tracks;
+  if (!entry) {
+    await hubRecentPlays();
+    entry = itemLookup.get(id);
   }
-  return tracks?.find(track => track.index === index) || null;
+  return entry || null;
+}
+
+export async function resolveHubTrack(postId, index, before = '', actor = '') {
+  if (!Number.isSafeInteger(index) || index < 0 || index >= 100) return null;
+  const entry = await lookupItem(postId, before, actor);
+  return entry?.tracks?.find(track => track.index === index) || null;
+}
+
+export async function resolveHubPlayRef(postId, trackIndex = 0, before = '', actor = '') {
+  if (!Number.isSafeInteger(trackIndex) || trackIndex < 0 || trackIndex >= 100) return null;
+  const entry = await lookupItem(postId, before, actor);
+  if (!entry) return null;
+  if (entry.mixtape) return 'tape:' + entry.id;
+  const track = entry.tracks?.find(t => t.index === trackIndex);
+  if (track?.url) return 'audio:' + track.url;
+  if (entry.rawEmbed?.kind && entry.rawEmbed?.ref) {
+    return 'embed:' + entry.rawEmbed.kind + ':' + entry.rawEmbed.ref;
+  }
+  return null;
 }

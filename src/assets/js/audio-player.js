@@ -463,6 +463,7 @@
     if (t) {
       console.log('[pcms-audio] gapless auto-advance →', t.title);
       updateTrackChrome(t);
+      reportHubPlay(t);
     }
     ensureNextAppended();
     pruneBuffer(seg);
@@ -705,6 +706,41 @@
     }));
   }
 
+  // Rapporteer daadwerkelijk afgespeelde Hub-tracks/bandjes/embeds aan de eigen
+  // Klonkt-proxy, met dezelfde ontdubbeling als op hub.klonkt.com.
+  let lastHubPlayKey = '';
+  let lastHubPlayAt = 0;
+  let lastHubTapePost = '';
+  function reportHubPlay(t) {
+    const hp = t && t.hubPlay;
+    if (!hp || !hp.url || !hp.post) { lastHubTapePost = ''; return; }
+    const now = Date.now();
+    if (hp.tape) {
+      if (lastHubTapePost === hp.post) return;
+      if (now - lastHubPlayAt < 5000) return;
+      lastHubTapePost = hp.post;
+      lastHubPlayAt = now;
+    } else {
+      lastHubTapePost = '';
+      const key = hp.post + '#' + (hp.track ?? 0);
+      if (key === lastHubPlayKey && now - lastHubPlayAt < 60000) return;
+      if (now - lastHubPlayAt < 5000) return;
+      lastHubPlayKey = key;
+      lastHubPlayAt = now;
+    }
+    fetch(hp.url, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        post: hp.post,
+        track: hp.track ?? 0,
+        before: hp.before || '',
+        actor: hp.actor || '',
+      }),
+    }).catch(() => {});
+  }
+
   async function startEmbedTrack(t, mySeq) {
     if (!window.pcmsEmbedPlayer?.mount) {
       console.error('[pcms-audio] pcmsEmbedPlayer niet beschikbaar');
@@ -741,6 +777,7 @@
           root.classList.remove('audio-loading', 'audio-needs-tap');
           mediaRegistry().setActive(registrySelf);
           if ('mediaSession' in navigator) { try { navigator.mediaSession.playbackState = 'playing'; } catch (e) {} }
+          reportHubPlay(t);
           emitUpdate();
         },
         onPause() {
@@ -1068,6 +1105,7 @@
     consecutiveErrors = 0;
     if (useMse()) ensureNextAppended(); else preloadNext();
     updatePositionState();
+    reportHubPlay(queue[currentIndex]);
   });
   audio.addEventListener('pause', () => { isPlaying = false; root.classList.remove('is-playing'); if ('mediaSession' in navigator) { try { navigator.mediaSession.playbackState = 'paused'; } catch (e) {} } emitUpdate(); });
   audio.addEventListener('ended', next);

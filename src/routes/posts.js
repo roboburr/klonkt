@@ -26,7 +26,7 @@ import { deletePost } from '../services/PostDeletion.js';
 import { normalizeAccountHandle, safeUrl } from '../services/ap-core.js';
 import * as Guardianship from '../services/guardianship/index.js';
 import * as HubInvite from '../services/hub-invite.js';
-import { hubNews, hubChannels, hubChannel, hubRecentPlays, resolveHubTrack } from '../services/HubCatalog.js';
+import { hubNews, hubChannels, hubChannel, hubRecentPlays, resolveHubTrack, resolveHubPlayRef } from '../services/HubCatalog.js';
 import { safeFetch } from '../services/ap-transport.js';
 import { premiumUnlocked } from '../services/PatreonService.js';
 import { requiredCents as paidRequiredCents, patreonUrl as paidPatronUrl } from '../services/PaidPatreonService.js';
@@ -1489,6 +1489,14 @@ router.get('/news/preview/revisions', requireSiteManager, (req, res) => {
 
 function hubQueueJson(item, { allowed, moreBase, hubBefore, actor, postUrl }) {
   if (!allowed || !item?.id) return '';
+  const hubPlay = (trackIndex) => ({
+    url: moreBase + '/hub/played',
+    post: item.id,
+    track: trackIndex,
+    ...(hubBefore ? { before: hubBefore } : {}),
+    ...(actor ? { actor } : {}),
+    ...(item.mixtape ? { tape: true } : {}),
+  });
   if (item.tracks?.length) {
     return JSON.stringify({
       albumName: item.album || item.title || item.author?.name || '',
@@ -1501,6 +1509,7 @@ function hubQueueJson(item, { allowed, moreBase, hubBefore, actor, postUrl }) {
         url: moreBase + '/hub/audio?post=' + encodeURIComponent(item.id) + '&track=' + track.index
           + (hubBefore ? '&before=' + encodeURIComponent(hubBefore) : '')
           + (actor ? '&actor=' + encodeURIComponent(actor) : ''),
+        hubPlay: hubPlay(track.index),
         postUrl,
       })),
     });
@@ -1515,6 +1524,7 @@ function hubQueueJson(item, { allowed, moreBase, hubBefore, actor, postUrl }) {
         artist: item.author?.name || '',
         cover: item.image || '',
         embed: item.embed,
+        hubPlay: hubPlay(0),
         postUrl,
       }],
     });
@@ -1614,6 +1624,33 @@ router.get('/hub/audio', requireSiteManager, async (req, res) => {
     const ct = rawCt.startsWith('audio/') || rawCt === 'application/ogg' ? rawCt : (resolved.type || 'audio/mpeg');
     res.set({ 'Content-Type': ct, 'Cache-Control': 'private, max-age=300', 'X-Content-Type-Options': 'nosniff' });
     return res.send(buf);
+  } catch {
+    return res.sendStatus(502);
+  }
+});
+
+// Telt een vanuit een normale Klonkt afgespeeld Hub-nummer of bandje ook mee
+// in de speelcijfers van hub.klonkt.com, via een server-side proxy zodat
+// ruwe bron-URL's nooit in de browser belanden.
+router.post('/hub/played', requireSiteManager, express.json({ limit: '4kb' }), async (req, res) => {
+  const site = res.locals.site;
+  if (!playbackAllowedFor(site)) return res.sendStatus(403);
+  const post = typeof req.body?.post === 'string' ? req.body.post.trim() : '';
+  const trackIdx = Number(req.body?.track ?? 0);
+  const before = typeof req.body?.before === 'string' && /^[\w-]{1,160}$/.test(req.body.before) ? req.body.before : '';
+  const actor = typeof req.body?.actor === 'string' ? req.body.actor.trim().slice(0, 2048) : '';
+  if (!post || !Number.isSafeInteger(trackIdx) || trackIdx < 0 || trackIdx >= 100) return res.sendStatus(400);
+  const ref = await resolveHubPlayRef(post, trackIdx, before, actor);
+  if (!ref) return res.sendStatus(404);
+  try {
+    const upstream = await safeFetch(HubInvite.hubUrl() + '/played', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: 'ref=' + encodeURIComponent(ref),
+      signal: AbortSignal.timeout(8000),
+    }, 0);
+    if (!upstream.ok && upstream.status !== 429) return res.sendStatus(502);
+    return res.sendStatus(204);
   } catch {
     return res.sendStatus(502);
   }

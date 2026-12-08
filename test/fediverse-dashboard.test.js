@@ -85,10 +85,15 @@ test('de losse Hub-pagina toont Klonkts-kanalen, Hub-nieuws, recente plays en é
   const hubActor = 'https://hub.test/ap/actor';
   const fetchLocal = globalThis.fetch;
   const calls = [];
+  const playedBodies = [];
   t.mock.method(globalThis, 'fetch', async (url, opts) => {
     const u = String(url);
     if (u === 'https://katwijk.test/plaat.mp3' || u === 'https://katwijk.test/kanaal.mp3') {
       return new Response(Buffer.from('ID3mockaudio'), { status: 200, headers: { 'Content-Type': 'audio/mpeg' } });
+    }
+    if (u === 'https://hub.test/played') {
+      playedBodies.push(String(opts?.body || ''));
+      return new Response(null, { status: 204 });
     }
     if (!u.startsWith('https://hub.test/api/')) return fetchLocal(url, opts);
     calls.push(u);
@@ -116,6 +121,9 @@ test('de losse Hub-pagina toont Klonkts-kanalen, Hub-nieuws, recente plays en é
         items: [{
           id: friend + '/kanaalplaat', title: 'Kanaal-plaat',
           tracks: [{ url: 'https://katwijk.test/kanaal.mp3', title: 'Kanaaltrack', type: 'audio/mpeg' }],
+        }, {
+          id: friend + '/spot', title: 'Spotify-tip',
+          embed: { kind: 'sp', ref: 'track/xyz' },
         }],
       });
     }
@@ -130,6 +138,10 @@ test('de losse Hub-pagina toont Klonkts-kanalen, Hub-nieuws, recente plays en é
         id: 'https://anders.test/notes/video', title: 'Een post van een tweede kanaal',
         author: { name: 'Filmstudio', url: 'https://anders.test/users/film' },
         embed: { kind: 'vimeo', ref: '42' },
+      }, {
+        id: friend + '/bandje', title: 'Een bandje', mixtape: true,
+        author: { name: 'Radio Katwijk', url: friend },
+        tracks: [{ url: 'https://katwijk.test/tape-track.mp3', title: 'Tape-nummer', type: 'audio/mpeg' }],
       }],
     });
   });
@@ -169,6 +181,8 @@ test('de losse Hub-pagina toont Klonkts-kanalen, Hub-nieuws, recente plays en é
   const plaat = html.slice(html.indexOf('data-hub-post="https://katwijk.test/ap/users/radio/plaat"'), html.indexOf('data-hub-post="https://anders.test/notes/video"'));
   assert.match(plaat, /class="tl-item fd-hub-item"/);
   assert.match(plaat, /data-hub-queue=/);
+  assert.match(plaat, /hubPlay/);
+  assert.match(plaat, /\/hub\/played/);
   assert.match(plaat, /\/hub\/audio\?post=/);
   assert.doesNotMatch(plaat, /katwijk\.test\/plaat\.mp3/);
   assert.match(plaat, /action="\/news\/like"[\s\S]*name="note" value="https:\/\/katwijk\.test\/ap\/users\/radio\/plaat"/);
@@ -201,6 +215,30 @@ test('de losse Hub-pagina toont Klonkts-kanalen, Hub-nieuws, recente plays en é
   const chProxied = await get('/hub/audio?post=' + encodeURIComponent(friend + '/kanaalplaat') + '&track=0&actor=' + encodeURIComponent(friend));
   assert.equal(chProxied.status, 200);
   assert.equal(await chProxied.text(), 'ID3mockaudio');
+
+  // Afspelen vanuit een normale Klonkt telt via /hub/played mee op de Hub.
+  const postPlayed = (body, who = 'owner') => fetch(base + '/hub/played', {
+    method: 'POST',
+    headers: { ...(who ? { 'Test-Account': who } : {}), 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  assert.equal((await postPlayed({ post: friend + '/plaat', track: 0 }, 'peer')).status, 403);
+  assert.equal((await postPlayed({ post: 'https://evil.test/track.mp3', track: 0 })).status, 404);
+  assert.equal((await postPlayed({ post: friend + '/plaat', track: 0 })).status, 204);
+  assert.equal((await postPlayed({ post: friend + '/bandje', track: 0 })).status, 204);
+  assert.equal((await postPlayed({ post: 'https://anders.test/notes/video', track: 0 })).status, 204);
+  assert.equal((await postPlayed({ post: friend + '/kanaalplaat', track: 0, actor: friend })).status, 204);
+  assert.equal((await postPlayed({ post: friend + '/spot', track: 0, actor: friend })).status, 204);
+  assert.deepEqual(
+    playedBodies.map((b) => new URLSearchParams(b).get('ref')),
+    [
+      'audio:https://katwijk.test/plaat.mp3',
+      'tape:' + friend + '/bandje',
+      'embed:vimeo:42',
+      'audio:https://katwijk.test/kanaal.mp3',
+      'embed:sp:track/xyz',
+    ],
+  );
 
   const chPane = await get(hub + '?q=katwijk', 'owner', { 'HX-Request': 'true', 'HX-Target': 'fd-hub-channels' });
   assert.equal(chPane.headers.get('X-Klonkt-Pane'), 'channels');
