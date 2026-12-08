@@ -205,10 +205,19 @@ const _canPost     = !_papManagement && user && (typeof canMutate === 'undefined
    ============================================================ */
 
 .masthead {
+  position: relative;
+  background: transparent;
+  border-bottom: 1px solid color-mix(in srgb, var(--rule) 85%, transparent);
+}
+.masthead::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
   background: color-mix(in srgb, var(--paper) 88%, transparent);
   backdrop-filter: blur(14px) saturate(140%);
   -webkit-backdrop-filter: blur(14px) saturate(140%);
-  border-bottom: 1px solid color-mix(in srgb, var(--rule) 85%, transparent);
 }
 .masthead-inner {
   /* Override v9's flex-end → space-between so brand is on the left */
@@ -404,14 +413,16 @@ const _canPost     = !_papManagement && user && (typeof canMutate === 'undefined
   /* When the pill renders as <img> instead of <span>, fill it edge-to-edge. */
   object-fit: cover;
 }
+.user-dropdown,
+.lang-dropdown {
+  background: color-mix(in srgb, var(--paper) 60%, transparent);
+  backdrop-filter: blur(34px) saturate(190%);
+  -webkit-backdrop-filter: blur(34px) saturate(190%);
+}
 .user-dropdown {
   position: absolute; top: calc(100% + .55rem); right: 0;
   min-width: 220px;
   padding: .35rem;
-  /* Frosted glass: transparent + heavy blur so the frosted effect is clearly visible. */
-  background: color-mix(in srgb, var(--paper) 60%, transparent);
-  backdrop-filter: blur(34px) saturate(190%);
-  -webkit-backdrop-filter: blur(34px) saturate(190%);
   border: 1px solid var(--rule);
   border-radius: 12px;
   box-shadow:
