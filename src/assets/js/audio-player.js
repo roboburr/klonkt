@@ -1801,17 +1801,6 @@
     }
     openSheet();
   });
-  if (sheetTitle) {
-    sheetTitle.style.cursor = 'pointer';
-    sheetTitle.addEventListener('click', () => {
-      const t = queue[currentIndex];
-      const targetUrl = resolveTrackPostUrl(t);
-      if (!targetUrl) return;
-      const isHub = /^\/hub(?:$|[/?#])/.test(targetUrl) || !!t.hubPlay;
-      closeSheet();
-      goToPost(targetUrl, t.id, isHub);
-    });
-  }
   sheetClose.addEventListener('click', () => closeSheet());
   sheetBackdrop.addEventListener('click', () => closeSheet());
   document.addEventListener('keydown', (e) => {
