@@ -15,10 +15,15 @@
           <div class="hub-recent-meta">
             <span class="hub-recent-title"><%= item.title || item.author.name || 'Audio' %></span>
             <small class="fd-handle">
-              <% if (badge) { %><span class="hub-media-badge"><%= badge %></span> <% } %><%= item.author.name %><% if (item.album) { %> — <%= item.album %><% } else if (item.tracks.length > 1) { %> — <%= t('tl.hub_tracks_many', { n: item.tracks.length }) %><% } %>
+              <%= item.author.name %><% if (item.album) { %> — <%= item.album %><% } else if (item.tracks.length > 1) { %> — <%= t('tl.hub_tracks_many', { n: item.tracks.length }) %><% } %>
             </small>
           </div>
-          <% if (item.playCount > 0) { %><span class="hub-recent-count"><%= item.playCount %>&times;</span><% } %>
+          <% if (badge || item.playCount > 0) { %>
+            <div class="hub-recent-aside">
+              <% if (badge) { %><span class="hub-media-badge"><%= badge %></span><% } %>
+              <% if (item.playCount > 0) { %><span class="hub-recent-count"><%= item.playCount %>&times;</span><% } %>
+            </div>
+          <% } %>
         </li>
       <% } %>
     </ul>
