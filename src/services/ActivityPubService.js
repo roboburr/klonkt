@@ -3344,7 +3344,7 @@ function emojiJsonOf(map) { return (map && Object.keys(map).length) ? JSON.strin
 // note and refreshes content + media (recovers covers/edits that were delivered
 // during a flux window, e.g. a fleet-wide update), and drops notes that are gone
 // (404/410). Bump SELFHEAL_VERSION only on a release that warrants a re-sync.
-const SELFHEAL_VERSION = 22; // v22: summary is pas een waarschuwing MET sensitive, en een artikel houdt zijn titel
+const SELFHEAL_VERSION = 23; // v23: een bandje blijft een bandje, ook in rijen van voor 5-12 (shaer-iwcx)
 async function fetchNoteAP(url) {
   try {
     const r = await fetch(url, { headers: { Accept: 'application/activity+json' } });
@@ -3848,7 +3848,19 @@ export async function selfHealTimeline() {
       if (r.changes) console.log(`[AP] self-heal v21: ${r.changes} direct note(s) removed from the timeline`);
     } catch { /* table may predate the columns */ }
     let rows = [];
-    try { rows = db.prepare('SELECT id, slug, content, media_json, nsfw, cw, url, emoji_json, link_json, quote_json, author_uri, author_name, author_emoji_json, reblog_name, reblog_handle, reblog_emoji_json, embed_json FROM ap_timeline ORDER BY rowid DESC LIMIT 200').all(); } catch { /* no table */ }
+    // De nieuwste 200, plus (v23, shaer-iwcx) elke oudere rij met geluid maar
+    // zonder bandje. Sinds 7a291a3 bewaart de inname een Mixtape als geheel;
+    // wat daarvoor binnenkwam viel uiteen in losse nummers, en een bandje van
+    // augustus ligt ver buiten die 200 -- op koffieenraar.nl op plek 594. Een
+    // gewone post met geluid wordt hier ook opgehaald en blijft dan gewoon
+    // gelijk: zonder Mixtape bij de bron is er niets te herstellen. Met een dak,
+    // want elke rij is een verzoek naar een andere server.
+    try {
+      rows = db.prepare(`SELECT id, slug, content, media_json, nsfw, cw, url, emoji_json, link_json, quote_json, author_uri, author_name, author_emoji_json, reblog_name, reblog_handle, reblog_emoji_json, embed_json FROM ap_timeline
+        WHERE rowid IN (SELECT rowid FROM ap_timeline ORDER BY rowid DESC LIMIT 200)
+           OR rowid IN (SELECT rowid FROM ap_timeline WHERE media_json LIKE '%audio/%' AND media_json NOT LIKE '%"mixtape"%' ORDER BY rowid DESC LIMIT 500)
+        ORDER BY rowid DESC`).all();
+    } catch { /* no table */ }
     let healed = 0, failed = 0;
     for (const r of rows) {
       // Link previews first, and deliberately BEFORE the note re-fetch. A
