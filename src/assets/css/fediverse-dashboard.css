@@ -122,9 +122,11 @@
 }
 .fd-compose svg { width: 1.05rem; height: 1.05rem; display: block; }
 .fd-compose[hidden] { display: none; }
-.fd-layout .msg-item, .fd-layout .tl-item, .fd-layout .tl-item:hover {
+.fd-layout .tl-item, .fd-layout .tl-item:hover {
   border: 0; border-top: 1px solid var(--rule); border-radius: 0; background: transparent; box-shadow: none; padding: .7rem 0; }
-.fd-layout .msg-list { gap: .15rem; }
+.fd-layout .msg-item, .fd-layout .msg-item:hover {
+  border: 0; border-top: 0; border-radius: 0; background: transparent; box-shadow: none; padding: .45rem 0; }
+.fd-layout .msg-list { gap: .35rem; }
 .fd-layout .msg-main, .fd-layout .msg-thread-msgs, .fd-layout .re-form { min-width: 0; }
 .fd-layout .msg-thread-actions, .fd-layout .re-toolbar { flex-wrap: wrap; }
 .fd-layout .tl-feed { gap: 0; }
