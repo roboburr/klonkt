@@ -26,15 +26,17 @@
   // identical; only where they came from differs. An embed carries a title and
   // a thumbnail, never an iframe.
   var _quote = noteQuote(nb.quote_json);
-  if (!_quote) {
-    var _emb = noteQuote(nb.embed_json);
+  var _emb = null;
+  if (!_quote && !nb.suppressEmbedCard) {
+    _emb = noteQuote(nb.embed_json);
     // The title comes from a third-party oEmbed provider, so it is escaped
     // here: the quote card renders `content` as HTML (fine for AP content,
     // which we sanitise on the way in, but not for this).
     if (_emb) _quote = { url: _emb.url, author: _emb.author || (_emb.provider ? { name: _emb.provider } : null),
                          content: _emb.title ? ('<p>' + emojiName(_emb.title, null) + '</p>') : '', media: _emb.media || [] };
   }
-  var _noAudio = !!nb.suppressAudio;   // the Klonkt player iframe already covers these tracks
+  var _noAudio = !!nb.suppressAudio;   // the unified player / embed already covers these tracks
+  var _noVideo = !!nb.suppressVideo;   // the unified player already covers these videos
   function renderImages() { %>
     <div class="tl-media">
       <% _imgs.forEach(function (m) { %>
@@ -43,7 +45,7 @@
     </div>
 <% } %>
 <% var _renderContent = (typeof noteContentHtml === 'function') ? noteContentHtml : emojiHtml;
-   var _embedStripUrl = nb.embedUrl || (_emb && _emb.url) || null;
+   var _embedStripUrl = nb.embedStripUrl || nb.embedUrl || (_emb && _emb.url) || null;
    if (_wrapImages) { %>
   <div class="fd-story-body">
     <% renderImages(); %>
@@ -57,6 +59,6 @@
 <% if (_quote) { %><%- include('../partials/quote-card', { q: _quote }) %><% } %>
 <% if (_nsfwVisual) { %><div class="nsfw-media"><% } %>
 <% if (_imgs.length && !_wrapImages) { renderImages(); } %>
-<% _vids.forEach(function (m) { %><video class="tl-media-video" src="<%= m.url %>" poster="<%= thumb(m.url, 1280) %>" controls preload="metadata" playsinline></video><% }); %>
+<% if (!_noVideo) { _vids.forEach(function (m) { %><video class="tl-media-video" src="<%= m.url %>" poster="<%= thumb(m.url, 1280) %>" controls preload="metadata" playsinline></video><% }); } %>
 <% if (!_noAudio) { _auds.forEach(function (m) { %><audio class="tl-media-audio" src="<%= m.url %>" controls preload="none"></audio><% }); } %>
 <% if (_nsfwVisual) { %><div class="nsfw-veil"><%- include('../partials/nsfw-veil', { cw: nb.cw }) %></div></div><% } %>

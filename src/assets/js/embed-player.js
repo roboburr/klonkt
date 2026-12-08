@@ -150,6 +150,9 @@
       const src = m ? `https://widget.deezer.com/widget/auto/${m[1].toLowerCase()}/${m[2]}` : String(url || '');
       return { src, h: '152px' };
     }
+    if (provider === 'bandcamp') {
+      return { src: `https://bandcamp.com/EmbeddedPlayer/url=${encodeURIComponent(url || ref || '')}/size=large/bgcol=faf8f3/linkcol=c2410c/tracklist=false/transparent=true/`, h: '120px' };
+    }
     return { src: url || '' };
   }
   const VIDEO_PROVIDERS = new Set(['youtube', 'vimeo', 'peertube', 'video']);

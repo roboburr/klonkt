@@ -1,4 +1,6 @@
-<li class="tl-item">
+<% const _fediQ = p.fediQueueJson || '';
+   const _fediM = p.fediMedia || null; %>
+<li class="tl-item"<% if (_fediQ) { %> data-hub-queue="<%= _fediQ %>"<% } %>>
           <% const stamp = p.published || p.created_at; %>
           <% if (stamp || p.reblog_name || p.is_reply) { %>
             <div class="tl-post-meta">
@@ -29,10 +31,98 @@
                 suppressAudio: a Klonkt audio post carries an embed player below
                 that already covers these tracks, so don't ALSO render the raw
                 Audio attachments as bare players. */ %>
-          <%- include('../partials/note-body', { nb: Object.assign({}, p, { suppressAudio: !!(p.embedHtml || p.embedUrl) }), wrapTimelineImages: !!locals.dashboard }) %>
+          <%- include('../partials/note-body', {
+                nb: Object.assign({}, p, {
+                  suppressAudio: !!(_fediQ || p.embedHtml || p.embedUrl),
+                  suppressVideo: !!(_fediQ && _fediM?.tracks?.some(tr => tr.isVideo)),
+                  suppressEmbedCard: !!(_fediQ && _fediM?.embed),
+                  embedStripUrl: _fediM?.stripUrl || null,
+                }),
+                wrapTimelineImages: !!locals.dashboard,
+              }) %>
 
-          <% if (p.embedHtml) { %><div class="tl-embed"><%- p.embedHtml %></div><% } %>
-          <% if (p.embedUrl) { %><a class="tl-embed-open" href="<%= p.embedUrl %>" target="_blank" rel="noopener">▶ <%= t('tl.open_player') %></a><% } %>
+          <% if (_fediQ && _fediM) {
+               const _badge = _fediM.badge || '';
+               const _tracks = _fediM.tracks || []; %>
+            <% if (!_fediM.mixtape && _tracks.length > 1) { %>
+              <div class="post-album fd-hub-album">
+                <div class="post-album-header">
+                  <button type="button" class="post-album-cover-btn" data-hub-play="<%= _tracks[0].index %>" aria-label="<%= t('tl.hub_play') %> <%= _fediM.album || _fediM.title || '' %>">
+                    <% if (_fediM.cover) { %>
+                      <span class="post-album-cover" style="background-image:url('<%= thumb(_fediM.cover, 256) %>')"></span>
+                    <% } else { %>
+                      <span class="post-album-cover post-album-cover-empty">
+                        <svg class="audio-default-art" viewBox="0 0 120 120" fill="none" aria-hidden="true"><circle cx="60" cy="60" r="46" fill="currentColor" fill-opacity="0.14" stroke="currentColor" stroke-opacity="0.34" stroke-width="1.6"/><circle cx="60" cy="60" r="37" stroke="currentColor" stroke-opacity="0.22" stroke-width="1.2"/><circle cx="60" cy="60" r="29" stroke="currentColor" stroke-opacity="0.18" stroke-width="1"/><path d="M27 42 A38 38 0 0 1 78 27" stroke="currentColor" stroke-opacity="0.48" stroke-width="2.2" stroke-linecap="round"/><path d="M93 78 A38 38 0 0 1 42 93" stroke="currentColor" stroke-opacity="0.26" stroke-width="1.6" stroke-linecap="round"/><circle cx="60" cy="60" r="18" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-opacity="0.58" stroke-width="1.5"/><path d="M58 66 V51 L68 49 V62" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="55" cy="66" r="3.3" fill="currentColor"/><circle cx="65" cy="63.5" r="3.3" fill="currentColor"/></svg>
+                      </span>
+                    <% } %>
+                    <span class="post-album-cover-play" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 4l12 8-12 8z" fill="currentColor"/></svg></span>
+                  </button>
+                  <div class="post-album-info">
+                    <p class="post-album-label"><%= _badge || 'Album' %></p>
+                    <h3 class="post-album-title"><%= _fediM.album || _fediM.title || p.author_name || 'Album' %></h3>
+                    <% if (p.author_name) { %><p class="post-album-artist"><%= p.author_name %></p><% } %>
+                    <p class="post-album-meta"><%= t('tl.hub_tracks_many', { n: _tracks.length }) %></p>
+                  </div>
+                </div>
+                <ol class="post-album-tracks post-album-tracks-compact" data-album-kind="album">
+                  <% _tracks.forEach((track, i) => { %>
+                    <li class="post-album-track-compact">
+                      <button type="button" class="pat-row" data-hub-play="<%= track.index %>" aria-label="<%= t('tl.hub_play') %> <%= track.title || '' %>">
+                        <span class="pat-num"><%= i + 1 %></span>
+                        <span class="pat-meta">
+                          <span class="pat-title"><%= track.title || ('Track ' + (i + 1)) %></span>
+                          <% if (track.artist && track.artist !== p.author_name) { %><span class="pat-artist"><%= track.artist %></span><% } %>
+                        </span>
+                      </button>
+                    </li>
+                  <% }); %>
+                </ol>
+              </div>
+            <% } else if (_fediM.mixtape && _tracks.length) { %>
+              <div class="post-album fd-hub-album fd-hub-mixtape">
+                <div class="post-album-header">
+                  <button type="button" class="pat-play fd-hub-tape-play" data-hub-play="<%= _tracks[0].index %>" aria-label="<%= t('tl.hub_play_tape') %>">
+                    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 4l12 8-12 8z"/></svg>
+                  </button>
+                  <div class="post-album-info">
+                    <p class="post-album-label"><%= _badge || t('tl.hub_type_mixtape') %></p>
+                    <h3 class="post-album-title"><%= _fediM.album || _fediM.title || t('tl.hub_play_tape') %></h3>
+                    <% if (_fediM.artist || _tracks.length) { %>
+                      <p class="post-album-meta"><%= _fediM.artist %><% if (_fediM.artist && _tracks.length) { %> &middot; <% } %><% if (_tracks.length) { %><%= t('tl.hub_tracks_many', { n: _tracks.length }) %><% } %></p>
+                    <% } %>
+                  </div>
+                </div>
+                <ol class="post-album-tracks post-album-tracks-compact" data-album-kind="mixtape">
+                  <% _tracks.forEach((track, i) => { %>
+                    <li class="post-album-track-compact post-album-track-compact--static">
+                      <div class="pat-row pat-static">
+                        <span class="pat-num"><%= i + 1 %></span>
+                        <span class="pat-meta"><span class="pat-title"><%= track.title || ('Track ' + (i + 1)) %></span></span>
+                      </div>
+                    </li>
+                  <% }); %>
+                </ol>
+              </div>
+            <% } else if (_tracks.length || _fediM.embed) {
+              const _single = _tracks[0] || {};
+              const _singleIdx = Number.isInteger(_single.index) ? _single.index : 0;
+              const _singleTitle = _single.title || _fediM.title || _badge || t('tl.hub_play');
+              const _singleArtist = _single.artist || _fediM.artist || p.author_name || ''; %>
+              <div class="post-audio-track fd-hub-track">
+                <button type="button" class="pat-play" data-hub-play="<%= _singleIdx %>" aria-label="<%= t('tl.hub_play') %> <%= _singleTitle %>">
+                  <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 4l12 8-12 8z"/></svg>
+                </button>
+                <div class="pat-info">
+                  <div class="pat-title"><%= _singleTitle %></div>
+                  <% if (_singleArtist) { %><div class="pat-artist"><%= _singleArtist %></div><% } %>
+                </div>
+                <% if (_badge) { %><span class="hub-media-badge"><%= _badge %></span><% } %>
+              </div>
+            <% } %>
+          <% } else { %>
+            <% if (p.embedHtml) { %><div class="tl-embed"><%- p.embedHtml %></div><% } %>
+            <% if (p.embedUrl) { %><a class="tl-embed-open" href="<%= p.embedUrl %>" target="_blank" rel="noopener">▶ <%= t('tl.open_player') %></a><% } %>
+          <% } %>
 
           <% if (p.poll) { var _pl=p.poll; var _tot=_pl.options.reduce(function(s,o){return s+(o.count||0);},0); var _voteable=!_pl.closed&&!_pl.voted && locals.canMutate !== false; %>
           <div class="tl-poll">
