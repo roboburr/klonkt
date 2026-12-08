@@ -707,84 +707,132 @@ ${trackItems}
   static renderTape({ domId, id, titleH, artistH, coverH, metaLine, firstUrl, albumJson, tracks, isAdmin }) {
     // De nummers als tekst, niet als knoppen. Bewust geen data-pcms-track-url:
     // een aanklikbaar nummer is precies wat een bandje niet heeft.
+    const totalSec = tracks.reduce((s, t) => s + (t.duration > 0 ? t.duration : 0), 0);
+    const fmtDur = (sec) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
+    const totalLabel = totalSec > 0 ? fmtDur(totalSec) : '';
     const lijst = tracks.map((t, i) => {
       const tTitle = this.escape(t.title || ('Track ' + (i + 1)));
-      const dur = t.duration > 0
-        ? `${Math.floor(t.duration / 60)}:${String(t.duration % 60).padStart(2, '0')}`
-        : '—:—';
-      return `      <li class="tape-track" data-tape-index="${i}"><span class="tape-track-title">${tTitle}</span><span class="tape-track-dur">${dur}</span></li>`;
+      const dur = t.duration > 0 ? fmtDur(t.duration) : '—:—';
+      return `      <li class="tape-track" data-tape-index="${i}"><span class="tape-track-eq" aria-hidden="true"><i></i><i></i><i></i></span><span class="tape-track-title">${tTitle}</span><span class="tape-track-dur">${dur}</span></li>`;
     }).join('\n');
 
-    const spoel = (richting, label, pad) => `    <button type="button" class="tape-btn tape-btn--${richting}" data-tape-go="${richting}" aria-label="${label}">
+    const spoel = (richting, label, pad) => `    <button type="button" class="tape-btn tape-btn--${richting}" data-tape-go="${richting}" aria-label="${label}" title="${label}">
       <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">${pad}</svg>
     </button>`;
+
+    const screw = (cx, cy) => `<g class="tape-screw-group"><circle class="tape-screw" cx="${cx}" cy="${cy}" r="4.2"/><line class="tape-screw-slot" x1="${cx - 2.3}" y1="${cy - 1.2}" x2="${cx + 2.3}" y2="${cy + 1.2}"/></g>`;
 
     return `<div class="post-tape" id="${domId}"
      data-pcms-album='${albumJson}'
      data-pcms-album-title="${titleH}"
      data-pcms-album-kind="mixtape"
-     data-pcms-playlist-id="${this.escape(id)}">
+     data-pcms-playlist-id="${this.escape(id)}"
+     data-tape-total="${totalSec}">
 ${isAdmin ? `  <div class="post-album-actions" role="group" aria-label="Mixtape beheren">
     <a class="post-album-action" href="/admin/playlists?edit=${this.escape(id)}" title="Bewerk mixtape" aria-label="Bewerk mixtape">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z"/></svg>
     </a>
   </div>
 ` : ''}  <div class="tape-shell">
-    <svg class="tape-svg" viewBox="0 0 314 200" role="img" aria-label="Cassette" preserveAspectRatio="xMidYMid meet">
+    <svg class="tape-svg" viewBox="0 0 340 216" role="img" aria-label="Cassette" preserveAspectRatio="xMidYMid meet">
       <defs>
-        <clipPath id="tapewin-${domId}"><rect x="72" y="96" width="170" height="62" rx="6"/></clipPath>
+        <clipPath id="tapewin-${domId}"><rect x="74" y="102" width="192" height="60" rx="8"/></clipPath>
+        <linearGradient id="tapebody-${domId}" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="currentColor" stop-opacity="0.16"/>
+          <stop offset="100%" stop-color="currentColor" stop-opacity="0.02"/>
+        </linearGradient>
+        <linearGradient id="tapeglass-${domId}" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#ffffff" stop-opacity="0.14"/>
+          <stop offset="45%" stop-color="#ffffff" stop-opacity="0.02"/>
+          <stop offset="100%" stop-color="#000000" stop-opacity="0.18"/>
+        </linearGradient>
       </defs>
-      <!-- de behuizing -->
-      <rect class="tape-body" x="3" y="3" width="308" height="194" rx="9"/>
-      <rect class="tape-body-inner" x="12" y="12" width="290" height="176" rx="6"/>
-      <!-- het labelvlak: hier komt de HTML-tekst overheen te staan -->
-      <rect class="tape-labelplate" x="24" y="22" width="266" height="62" rx="3"/>
-      <!-- het venster waardoor je de band ziet lopen -->
-      <rect class="tape-glass" x="72" y="96" width="170" height="62" rx="6"/>
+      <!-- de behuizing met subtiele afschuining -->
+      <rect class="tape-body" x="3" y="3" width="334" height="210" rx="13"/>
+      <rect x="3" y="3" width="334" height="210" rx="13" fill="url(#tapebody-${domId})"/>
+      <rect class="tape-body-inner" x="11" y="11" width="318" height="194" rx="9"/>
+      <!-- het labelvlak met accentbalk bovenin -->
+      <rect class="tape-labelplate" x="24" y="21" width="292" height="70" rx="6"/>
+      <path class="tape-label-stripe" d="M30 21 H310 A6 6 0 0 1 316 27 V31 H24 V27 A6 6 0 0 1 30 21 Z"/>
+      <line class="tape-label-rule" x1="34" y1="58" x2="306" y2="58"/>
+      <line class="tape-label-rule" x1="34" y1="74" x2="306" y2="74"/>
+      <!-- vensterframe + bandvenster -->
+      <rect class="tape-window-bezel" x="68" y="96" width="204" height="72" rx="11"/>
+      <rect class="tape-glass" x="74" y="102" width="192" height="60" rx="8"/>
       <g clip-path="url(#tapewin-${domId})">
-        <!-- de bandpakketten om de spoelen; links loopt vol terwijl rechts leegloopt -->
-        <circle class="tape-pack tape-pack--left" cx="112" cy="127" r="30"/>
-        <circle class="tape-pack tape-pack--right" cx="202" cy="127" r="22"/>
-        <rect class="tape-ribbon" x="112" y="150" width="90" height="3"/>
+        <!-- bandpakketten om de spoelen; links loopt leeg terwijl rechts volloopt -->
+        <circle class="tape-pack tape-pack--left" cx="118" cy="132" r="33"/>
+        <circle class="tape-pack tape-pack--right" cx="222" cy="132" r="19"/>
+        <rect class="tape-ribbon" x="118" y="156" width="104" height="3.2" rx="1"/>
+        <!-- meetstreepjes middenin het venster -->
+        <g class="tape-scale">
+          <line x1="154" y1="126" x2="154" y2="138"/>
+          <line x1="162" y1="129" x2="162" y2="135"/>
+          <line x1="170" y1="124" x2="170" y2="140"/>
+          <line x1="178" y1="129" x2="178" y2="135"/>
+          <line x1="186" y1="126" x2="186" y2="138"/>
+        </g>
       </g>
-      <!-- de spoelen zelf: deze twee draaien -->
-      <g class="tape-reel tape-reel--left" style="transform-origin:112px 127px">
-        <circle class="tape-hub" cx="112" cy="127" r="15"/>
-        ${[0, 60, 120, 180, 240, 300].map((a) => `<rect class="tape-tooth" x="109.5" y="112" width="5" height="9" rx="1" transform="rotate(${a} 112 127)"/>`).join('')}
+      <!-- de twee spoelen met 6 tandjes -->
+      <g class="tape-reel tape-reel--left" style="transform-origin:118px 132px">
+        <circle class="tape-hub-ring" cx="118" cy="132" r="16.5"/>
+        <circle class="tape-hub" cx="118" cy="132" r="13.5"/>
+        ${[0, 60, 120, 180, 240, 300].map((a) => `<rect class="tape-tooth" x="115.6" y="118.5" width="4.8" height="8" rx="1" transform="rotate(${a} 118 132)"/>`).join('')}
+        <circle class="tape-hub-core" cx="118" cy="132" r="5"/>
       </g>
-      <g class="tape-reel tape-reel--right" style="transform-origin:202px 127px">
-        <circle class="tape-hub" cx="202" cy="127" r="15"/>
-        ${[0, 60, 120, 180, 240, 300].map((a) => `<rect class="tape-tooth" x="199.5" y="112" width="5" height="9" rx="1" transform="rotate(${a} 202 127)"/>`).join('')}
+      <g class="tape-reel tape-reel--right" style="transform-origin:222px 132px">
+        <circle class="tape-hub-ring" cx="222" cy="132" r="16.5"/>
+        <circle class="tape-hub" cx="222" cy="132" r="13.5"/>
+        ${[0, 60, 120, 180, 240, 300].map((a) => `<rect class="tape-tooth" x="219.6" y="118.5" width="4.8" height="8" rx="1" transform="rotate(${a} 222 132)"/>`).join('')}
+        <circle class="tape-hub-core" cx="222" cy="132" r="5"/>
       </g>
-      <!-- de schroefjes in de hoeken, en de openingen voor de kop onderin -->
-      <circle class="tape-screw" cx="22" cy="22" r="3.5"/>
-      <circle class="tape-screw" cx="292" cy="22" r="3.5"/>
-      <circle class="tape-screw" cx="22" cy="178" r="3.5"/>
-      <circle class="tape-screw" cx="292" cy="178" r="3.5"/>
-      <rect class="tape-slot" x="128" y="168" width="26" height="14" rx="2"/>
-      <rect class="tape-slot" x="160" y="168" width="26" height="14" rx="2"/>
-      <rect class="tape-slot tape-slot--capstan" x="98" y="170" width="10" height="12" rx="2"/>
-      <rect class="tape-slot tape-slot--capstan" x="206" y="170" width="10" height="12" rx="2"/>
+      <!-- glasglans over het venster -->
+      <rect x="74" y="102" width="192" height="60" rx="8" fill="url(#tapeglass-${domId})" pointer-events="none"/>
+      <!-- klassieke koppenbrug onderaan de cassette -->
+      <polygon class="tape-bridge" points="80,213 94,176 246,176 260,213"/>
+      <circle class="tape-slot tape-slot--capstan" cx="114" cy="196" r="5.5"/>
+      <circle class="tape-slot tape-slot--capstan" cx="226" cy="196" r="5.5"/>
+      <circle class="tape-slot" cx="142" cy="198" r="4"/>
+      <circle class="tape-slot" cx="198" cy="198" r="4"/>
+      <rect class="tape-slot" x="157" y="189" width="26" height="14" rx="3"/>
+      <!-- schroefjes in de hoeken -->
+      ${screw(20, 20)}${screw(320, 20)}${screw(20, 196)}${screw(320, 196)}
     </svg>
     <div class="tape-label">
-      <p class="tape-kind">Mixtape</p>
-      <h3 class="tape-title">${titleH}</h3>
-      ${artistH ? `<p class="tape-artist">${artistH}</p>` : ''}
-      <p class="tape-meta">${metaLine}</p>
+      <div class="tape-label-top">
+        <span class="tape-kind">Mixtape</span>
+        <span class="tape-side">SIDE A${totalLabel ? ` · ${totalLabel}` : ''}</span>
+      </div>
+      <div class="tape-label-main">
+        ${coverH ? `<img class="tape-label-thumb" src="${coverH}" alt="" loading="lazy">` : ''}
+        <div class="tape-label-text">
+          <h3 class="tape-title">${titleH}</h3>
+          <p class="tape-meta-line">${artistH ? `<span class="tape-artist">${artistH}</span>` : ''}${artistH && metaLine ? ' · ' : ''}<span class="tape-meta">${metaLine}</span></p>
+        </div>
+      </div>
     </div>
   </div>
-  <div class="tape-controls" role="group" aria-label="Bandje bedienen">
+  <div class="tape-deck">
+    <div class="tape-controls" role="group" aria-label="Bandje bedienen">
 ${spoel('back', 'Terugspoelen', '<path d="M11 12l9-7v14zM2 12l9-7v14z"/>')}
-    <button type="button" class="tape-btn tape-btn--play"
-            data-pcms-track-url="${firstUrl}"
-            data-pcms-album-id="${domId}"
-            data-tape-play
-            aria-label="Afspelen">
-      <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 4l12 8-12 8z"/></svg>
-    </button>
+      <button type="button" class="tape-btn tape-btn--play"
+              data-pcms-track-url="${firstUrl}"
+              data-pcms-album-id="${domId}"
+              data-tape-play
+              aria-label="Afspelen">
+        <svg class="icon-play" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 4l12 8-12 8z"/></svg>
+        <svg class="icon-pause" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>
+      </button>
 ${spoel('fwd', 'Vooruitspoelen', '<path d="M13 12L4 5v14zM22 12l-9-7v14z"/>')}
+    </div>
+    <div class="tape-readout">
+      <div class="tape-readout-row">
+        <p class="tape-now" data-tape-now aria-live="polite"></p>
+        <span class="tape-counter mono" data-tape-counter>${totalLabel ? `0:00 / ${totalLabel}` : '0:00'}</span>
+      </div>
+      <div class="tape-meter" aria-hidden="true"><div class="tape-meter-fill" data-tape-fill></div></div>
+    </div>
   </div>
-  <p class="tape-now" data-tape-now aria-live="polite"></p>
   <ol class="tape-tracks">
 ${lijst}
   </ol>

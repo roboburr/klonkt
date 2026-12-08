@@ -131,7 +131,7 @@ if (typeof post !== 'undefined' && post && post.slug) {
 // Ophogen bij ELKE wijziging in assets/js/mod -- /assets wordt buiten
 // ontwikkeling een jaar gecachet, dus zonder bump bereikt een reparatie
 // iedereen behalve wie de fout al heeft.
-const MOD_V = 98;
+const MOD_V = 99;
 const assetSuffix = locals.assetVersion ? '-' + locals.assetVersion : '';
 const fediAssets = !inPapManagement && (locals.canManageFedi || locals.isViewer || locals.dashboard);
 %><!DOCTYPE html>
@@ -240,7 +240,7 @@ const _embedUrl = _postAudio
 <link rel="preload" href="/assets/fonts/fraunces-latin-full-normal.woff2" as="font" type="font/woff2" crossorigin>
 
 <!-- v9 stylesheet (full palette system) -->
-<link rel="stylesheet" href="/assets/css/style.css?v=113">
+<link rel="stylesheet" href="/assets/css/style.css?v=114">
 <% if (fediAssets) { %>
 <link rel="stylesheet" href="/assets/css/fediverse-dashboard.css?v=<%= locals.fediverseCssVersion %>">
 <link rel="modulepreload" href="/assets/js/mod/fediverse-dashboard.js?v=<%= MOD_V %><%= assetSuffix %>">

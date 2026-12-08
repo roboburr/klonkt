@@ -28,6 +28,14 @@
 const TIK_MS = 200;
 let tikker = null;
 let gebonden = null;   // de container waarop de klikafhandelaar hangt
+let activeWindTape = null;
+
+function fmtTime(s) {
+  if (!Number.isFinite(s) || s < 0) return '0:00';
+  const m = Math.floor(s / 60);
+  const sec = Math.floor(s % 60);
+  return `${m}:${sec < 10 ? '0' : ''}${sec}`;
+}
 
 /** De speler, of niets als hij (nog) niet geladen is. */
 const speler = () => window.pcmsAudioPlayer || null;
@@ -80,6 +88,29 @@ function tekenBand(tape) {
     const titel = i >= 0 && items[i] ? items[i].querySelector('.tape-track-title').textContent : '';
     nu.textContent = i >= 0 ? `${i + 1}. ${titel}` : '';
   }
+
+  // Live bandteller, voortgangsbalk en fysieke bandpakket-spoelen.
+  const counterEl = tape.querySelector('[data-tape-counter]');
+  const fillEl = tape.querySelector('[data-tape-fill]');
+  const packL = tape.querySelector('.tape-pack--left');
+  const packR = tape.querySelector('.tape-pack--right');
+  const totalAttr = Number(tape.dataset.tapeTotal) || 0;
+  let ratio = 0;
+  if (i >= 0 && p && p.getState) {
+    const st = p.getState();
+    const cur = Number(st?.cur) || 0;
+    const dur = Number(st?.dur) || totalAttr;
+    ratio = dur > 0 ? Math.max(0, Math.min(1, cur / dur)) : 0;
+    if (counterEl) counterEl.textContent = dur > 0 ? `${fmtTime(cur)} / ${fmtTime(dur)}` : fmtTime(cur);
+  } else if (counterEl) {
+    counterEl.textContent = totalAttr > 0 ? `0:00 / ${fmtTime(totalAttr)}` : '0:00';
+  }
+  if (fillEl) fillEl.style.width = `${(ratio * 100).toFixed(1)}%`;
+  if (packL && packR) {
+    // Links loopt leeg (33 -> 19), rechts loopt vol (19 -> 33).
+    packL.setAttribute('r', (33 - ratio * 14).toFixed(1));
+    packR.setAttribute('r', (19 + ratio * 14).toFixed(1));
+  }
 }
 
 function tekenAlles() {
@@ -104,16 +135,15 @@ const TIK_STAP_S = 5;        // een losse klik
 function stopWinden(tape) {
   const p = speler();
   if (p && p.stopWind) p.stopWind();
-  if (tape) tape.classList.remove('is-winding', 'is-winding-back');
+  const target = tape || activeWindTape;
+  activeWindTape = null;
+  if (target) target.classList.remove('is-winding', 'is-winding-back');
 }
 
 function startWinden(tape, richting) {
   const p = speler();
   if (!p || !p.startWind || huidigeIndex(tape) < 0) return;
-  // DE LUS STAAT IN DE SPELER. Hij stond hier, en toen kreeg de speler zelf ook
-  // spoelknoppen -- twee kopieen van dezelfde versnelling die uit elkaar lopen
-  // zodra iemand aan een getal draait. Deze module zet alleen nog het jasje:
-  // welke spoelen draaien en hoe hard.
+  activeWindTape = tape;
   p.startWind(richting);
   tape.classList.add('is-winding');
   if (richting < 0) tape.classList.add('is-winding-back');
@@ -128,7 +158,7 @@ function opPointerDown(e) {
 }
 
 function opPointerUp() {
-  if (winder) stopWinden(winder.tape);
+  if (activeWindTape) stopWinden(activeWindTape);
 }
 
 function opKlik(e) {

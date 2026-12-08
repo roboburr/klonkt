@@ -5071,41 +5071,103 @@ body:not(.has-audio-player) #pcms-audio-player.is-hidden {
    accent van de site volgen vanzelf. */
 .post-tape {
     position: relative;
-    border: 1px solid var(--rule, rgba(0,0,0,.1));
-    border-radius: 14px;
+    max-width: 520px;
+    border: 1px solid color-mix(in srgb, var(--ink) 12%, var(--rule, rgba(0,0,0,.1)));
+    border-radius: 18px;
     overflow: hidden;
-    margin: 1.25rem 0;
-    background: var(--paper-2, color-mix(in srgb, var(--ink) 3%, transparent));
+    margin: 1.5rem auto;
+    background: linear-gradient(180deg,
+      color-mix(in srgb, var(--paper-2, #f5f5f5) 90%, var(--paper, #fff)) 0%,
+      var(--paper, #fff) 100%);
+    box-shadow:
+      0 1px 2px color-mix(in srgb, var(--ink) 6%, transparent),
+      0 10px 28px color-mix(in srgb, var(--ink) 8%, transparent);
 }
 
-.tape-shell { position: relative; padding: .8rem .8rem .3rem; }
-.tape-svg { display: block; width: 100%; height: auto; }
+.tape-shell {
+    position: relative;
+    padding: 1rem 1rem .45rem;
+}
+.tape-svg {
+    display: block;
+    width: 100%;
+    height: auto;
+    filter: drop-shadow(0 8px 18px color-mix(in srgb, var(--ink) 18%, transparent));
+}
 
-/* De behuizing. Twee lagen zodat er een randje omheen zit, zoals bij een echt
-   doosje waar de bovenschaal iets uitsteekt. */
-.tape-body { fill: color-mix(in srgb, var(--ink) 82%, var(--paper, #fff)); }
-.tape-body-inner { fill: color-mix(in srgb, var(--ink) 70%, var(--paper, #fff)); }
-.tape-labelplate { fill: color-mix(in srgb, var(--paper, #fff) 92%, var(--accent)); }
-.tape-glass {
-    fill: color-mix(in srgb, var(--ink) 88%, transparent);
-    stroke: color-mix(in srgb, var(--paper, #fff) 25%, transparent);
+/* De behuizing: realistisch afgeschuinde cassette-shell met koppenbrug. */
+.tape-body {
+    fill: color-mix(in srgb, var(--ink) 86%, var(--paper, #fff));
+    stroke: color-mix(in srgb, var(--ink) 96%, transparent);
     stroke-width: 1.5;
 }
-.tape-pack { fill: color-mix(in srgb, var(--ink) 55%, var(--paper, #fff)); }
-.tape-ribbon { fill: color-mix(in srgb, var(--ink) 45%, var(--paper, #fff)); }
-.tape-hub { fill: var(--paper, #fff); }
-.tape-tooth { fill: color-mix(in srgb, var(--ink) 60%, var(--paper, #fff)); }
-.tape-screw { fill: color-mix(in srgb, var(--ink) 55%, var(--paper, #fff)); }
-.tape-slot { fill: color-mix(in srgb, var(--ink) 92%, transparent); }
-.tape-slot--capstan { fill: color-mix(in srgb, var(--ink) 96%, transparent); }
+.tape-body-inner {
+    fill: color-mix(in srgb, var(--ink) 76%, var(--paper, #fff));
+    stroke: color-mix(in srgb, var(--paper, #fff) 10%, transparent);
+    stroke-width: 1;
+}
+.tape-labelplate {
+    fill: color-mix(in srgb, var(--paper, #fff) 96%, var(--accent));
+    stroke: color-mix(in srgb, var(--ink) 18%, transparent);
+    stroke-width: .75;
+}
+.tape-label-stripe { fill: var(--accent, #c2410c); }
+.tape-label-rule {
+    stroke: color-mix(in srgb, var(--ink) 10%, transparent);
+    stroke-width: .8;
+}
+.tape-window-bezel {
+    fill: color-mix(in srgb, var(--ink) 90%, var(--paper, #fff));
+    stroke: color-mix(in srgb, var(--paper, #fff) 12%, transparent);
+    stroke-width: 1;
+}
+.tape-glass {
+    fill: color-mix(in srgb, #141210 92%, var(--ink));
+    stroke: color-mix(in srgb, var(--paper, #fff) 16%, transparent);
+    stroke-width: 1;
+}
+.tape-pack {
+    fill: #2f231b;
+    stroke: color-mix(in srgb, #8c6a4a 32%, transparent);
+    stroke-width: 1.2;
+    transition: r .35s ease;
+}
+.tape-ribbon { fill: #261b14; }
+.tape-scale line {
+    stroke: color-mix(in srgb, #fff 28%, transparent);
+    stroke-width: 1;
+    stroke-linecap: round;
+}
+.tape-hub-ring {
+    fill: none;
+    stroke: color-mix(in srgb, var(--paper, #fff) 35%, transparent);
+    stroke-width: 1.4;
+}
+.tape-hub { fill: color-mix(in srgb, var(--paper, #fff) 94%, #e5e5e5); }
+.tape-tooth { fill: color-mix(in srgb, var(--ink) 68%, var(--paper, #fff)); }
+.tape-hub-core { fill: color-mix(in srgb, var(--ink) 88%, #000); }
+.tape-bridge {
+    fill: color-mix(in srgb, var(--ink) 82%, var(--paper, #fff));
+    stroke: color-mix(in srgb, var(--paper, #fff) 12%, transparent);
+    stroke-width: 1;
+}
+.tape-screw {
+    fill: color-mix(in srgb, var(--ink) 50%, var(--paper, #fff));
+    stroke: color-mix(in srgb, var(--ink) 85%, transparent);
+    stroke-width: .7;
+}
+.tape-screw-slot {
+    stroke: color-mix(in srgb, var(--ink) 88%, transparent);
+    stroke-width: 1;
+    stroke-linecap: round;
+}
+.tape-slot { fill: color-mix(in srgb, var(--ink) 94%, #000); }
+.tape-slot--capstan { fill: color-mix(in srgb, var(--ink) 98%, #000); }
 
-/* Draaien. De tandjes zitten in dezelfde groep als de naaf, dus de hele spoel
-   draait als een geheel -- daar gaat het om, want aan die tandjes zie je pas
-   DAT hij draait. Het label blijft stil, anders wordt de titel onleesbaar. */
+/* Draaien van de spoelen + snelle spoelstand. */
 .post-tape.is-playing .tape-reel { animation: tape-spin 3s linear infinite; }
-.post-tape.is-playing .tape-reel--right { animation-duration: 2.2s; }
-/* Spoelen: veel sneller, en achteruit ook echt achteruit. */
-.post-tape.is-winding .tape-reel { animation-duration: .45s; }
+.post-tape.is-playing .tape-reel--right { animation-duration: 2.3s; }
+.post-tape.is-winding .tape-reel { animation: tape-spin .42s linear infinite; }
 .post-tape.is-winding-back .tape-reel { animation-direction: reverse; }
 @keyframes tape-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) {
@@ -5113,112 +5175,255 @@ body:not(.has-audio-player) #pcms-audio-player.is-hidden {
     .post-tape.is-winding .tape-reel { animation: none; }
 }
 
-/* De tekst staat OP het labelvlak van de cassette. Percentages volgen de
-   viewBox, dus het blijft kloppen op elke breedte. */
+/* Labelvlak op de cassette (volgt de 340x216 viewBox-verhoudingen). */
 .tape-label {
     position: absolute;
-    left: 8.4%; right: 8.4%;
-    top: calc(.8rem + 11%);
-    height: 31%;
-    padding: .1rem .4rem;
-    color: color-mix(in srgb, var(--ink) 92%, transparent);
+    left: 10.5%; right: 10.5%;
+    top: calc(1rem + 14.5%);
+    height: 25.5%;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: .05rem .35rem .15rem;
+    color: color-mix(in srgb, var(--ink) 92%, #111);
+    font-family: var(--font-ui, system-ui), sans-serif;
     overflow: hidden;
+    pointer-events: none;
+}
+.tape-label-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: .4rem;
 }
 .tape-kind {
     margin: 0;
-    font-size: clamp(.55rem, 1.6vw, .68rem);
+    font-size: clamp(.52rem, 1.5vw, .64rem);
+    font-weight: 750;
     letter-spacing: .14em;
     text-transform: uppercase;
-    opacity: .7;
+    color: var(--accent, #c2410c);
 }
+.tape-side {
+    font-size: clamp(.5rem, 1.4vw, .62rem);
+    font-weight: 700;
+    letter-spacing: .08em;
+    opacity: .6;
+    font-variant-numeric: tabular-nums;
+}
+.tape-label-main {
+    display: flex;
+    align-items: center;
+    gap: .5rem;
+    min-width: 0;
+}
+.tape-label-thumb {
+    width: clamp(24px, 6vw, 34px);
+    height: clamp(24px, 6vw, 34px);
+    border-radius: 5px;
+    object-fit: cover;
+    flex: none;
+    border: 1px solid color-mix(in srgb, var(--ink) 15%, transparent);
+}
+.tape-label-text { min-width: 0; flex: 1; }
 .tape-title {
     margin: 0;
-    font-size: clamp(.85rem, 2.6vw, 1.1rem);
-    line-height: 1.15;
+    font-family: var(--font-display, var(--font-ui, sans-serif));
+    font-size: clamp(.85rem, 2.7vw, 1.15rem);
+    font-weight: 700;
+    line-height: 1.12;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
 }
-.tape-artist { margin: 0; font-size: clamp(.65rem, 1.9vw, .8rem); opacity: .8; }
-.tape-meta { margin: 0; font-size: clamp(.6rem, 1.7vw, .72rem); opacity: .6; }
+.tape-meta-line {
+    margin: .1rem 0 0;
+    font-size: clamp(.6rem, 1.7vw, .72rem);
+    opacity: .72;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.tape-artist { font-weight: 600; }
 
-/* De knoppen: terugspoelen, spelen, vooruitspoelen. Meer heeft een cassette
-   niet, en dat is de bedoeling -- er is geen zoekbalk omdat je op een bandje
-   niet kunt zoeken, alleen spoelen. */
+/* Tactiel bedieningsdeck + live LCD-bandteller. */
+.tape-deck {
+    display: flex;
+    flex-direction: column;
+    gap: .65rem;
+    padding: .55rem 1rem .8rem;
+    border-top: 1px solid color-mix(in srgb, var(--rule, rgba(0,0,0,.1)) 75%, transparent);
+    background: color-mix(in srgb, var(--paper-2, #f5f5f5) 55%, var(--paper, #fff));
+}
 .tape-controls {
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: .6rem;
-    padding: .5rem 0 .6rem;
+    gap: .85rem;
 }
 .tape-btn {
     display: grid;
     place-items: center;
-    width: 40px; height: 40px;
-    border-radius: 50%;
-    border: 1px solid var(--rule, rgba(0,0,0,.15));
+    width: 44px; height: 44px;
+    border-radius: 13px;
+    border: 1px solid color-mix(in srgb, var(--ink) 14%, var(--rule, rgba(0,0,0,.15)));
     background: var(--paper, #fff);
     color: var(--ink);
     cursor: pointer;
     padding: 0;
-    touch-action: manipulation;   /* vasthouden mag geen zoom of scroll worden */
+    touch-action: manipulation;
     user-select: none;
+    box-shadow: 0 2px 6px color-mix(in srgb, var(--ink) 7%, transparent);
+    transition: transform .1s ease, border-color .15s ease, color .15s ease, box-shadow .15s ease, background .15s ease;
 }
-.tape-btn svg { width: 18px; height: 18px; }
-.tape-btn:hover { border-color: var(--accent); color: var(--accent); }
+.tape-btn svg { width: 19px; height: 19px; }
+.tape-btn:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+    transform: translateY(-1px);
+    box-shadow: 0 4px 12px color-mix(in srgb, var(--accent) 16%, transparent);
+}
+.tape-btn:active { transform: translateY(1px) scale(.96); }
 .tape-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .tape-btn--play {
-    width: 52px; height: 52px;
+    width: 54px; height: 54px;
+    border-radius: 50%;
     background: var(--accent);
     border-color: var(--accent);
-    color: var(--paper, #fff);
+    color: #fff;
+    box-shadow: 0 4px 16px color-mix(in srgb, var(--accent) 34%, transparent);
 }
+.tape-btn--play:hover { color: #fff; filter: brightness(1.06); }
 .tape-btn--play svg { width: 22px; height: 22px; }
+.tape-btn--play .icon-pause { display: none; }
+.tape-btn--play.is-pauze .icon-play { display: none; }
+.tape-btn--play.is-pauze .icon-pause { display: block; }
 .post-tape.is-winding .tape-btn--back,
-.post-tape.is-winding .tape-btn--fwd { border-color: var(--accent); color: var(--accent); }
+.post-tape.is-winding .tape-btn--fwd {
+    border-color: var(--accent);
+    color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 12%, var(--paper, #fff));
+}
 
-.tape-now {
-    margin: 0;
-    padding: 0 .8rem .4rem;
-    text-align: center;
-    font-size: .8rem;
-    opacity: .8;
+/* LCD-stijl bandteller + niet-klikbare positie-indicator. */
+.tape-readout {
+    display: flex;
+    flex-direction: column;
+    gap: .35rem;
+    padding: .5rem .7rem;
+    border-radius: 10px;
+    border: 1px solid color-mix(in srgb, var(--ink) 10%, transparent);
+    background: color-mix(in srgb, var(--ink) 5%, var(--paper, #fff));
+    font-family: var(--font-ui, system-ui), sans-serif;
+}
+.tape-readout-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: .6rem;
     min-height: 1.2em;
 }
+.tape-now {
+    margin: 0;
+    font-size: .8rem;
+    font-weight: 600;
+    color: var(--ink);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.tape-now:empty::before {
+    content: 'Klaar om af te spelen';
+    font-weight: 500;
+    opacity: .55;
+}
+.tape-counter {
+    flex: none;
+    font-size: .74rem;
+    color: var(--ink-soft, #666);
+    font-variant-numeric: tabular-nums;
+}
+.tape-meter {
+    height: 4px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--ink) 12%, transparent);
+    overflow: hidden;
+}
+.tape-meter-fill {
+    height: 100%;
+    width: 0%;
+    border-radius: inherit;
+    background: var(--accent, #c2410c);
+    transition: width .2s linear;
+}
 
-/* De nummers staan er als INHOUD, niet als knoppen. Geen cursor, geen hover,
-   geen aanwijzing dat je erop kunt drukken: op een cassette kun je dat niet. */
+/* J-card tracklist: strak, leesbaar, maar geen knoppenrij. */
 .tape-tracks {
     margin: 0;
-    padding: 0 .8rem .8rem;
+    padding: .65rem .85rem .9rem;
     list-style: none;
     counter-reset: tape;
     display: grid;
-    gap: .1rem;
+    gap: .15rem;
+    border-top: 1px dashed color-mix(in srgb, var(--rule, rgba(0,0,0,.12)) 90%, transparent);
+    font-family: var(--font-ui, system-ui), sans-serif;
 }
 .tape-track {
     counter-increment: tape;
     display: flex;
-    gap: .5rem;
-    align-items: baseline;
+    gap: .55rem;
+    align-items: center;
     font-size: .85rem;
-    padding: .18rem .3rem;
-    border-radius: 6px;
-    opacity: .75;
+    padding: .34rem .5rem;
+    border-radius: 8px;
+    color: color-mix(in srgb, var(--ink) 80%, transparent);
+    transition: background .15s ease, color .15s ease;
 }
 .tape-track::before {
-    content: counter(tape) ".";
-    opacity: .55;
-    min-width: 1.4em;
+    content: counter(tape, decimal-leading-zero);
+    font-size: .72rem;
+    font-weight: 700;
+    opacity: .5;
+    min-width: 1.5em;
     font-variant-numeric: tabular-nums;
 }
-.tape-track-title { flex: 1; }
-.tape-track-dur { opacity: .6; font-variant-numeric: tabular-nums; }
-.tape-track.is-current {
-    opacity: 1;
-    background: color-mix(in srgb, var(--accent) 12%, transparent);
+.tape-track-eq {
+    display: none;
+    align-items: flex-end;
+    gap: 2px;
+    height: 11px;
+    flex: none;
 }
+.tape-track-eq i {
+    display: block;
+    width: 2.5px;
+    height: 4px;
+    border-radius: 2px;
+    background: var(--accent, #c2410c);
+}
+.post-tape.is-playing .tape-track.is-current .tape-track-eq { display: inline-flex; }
+.post-tape.is-playing .tape-track.is-current .tape-track-eq i:nth-child(1) { animation: tape-eq .7s ease-in-out infinite alternate; }
+.post-tape.is-playing .tape-track.is-current .tape-track-eq i:nth-child(2) { animation: tape-eq .55s ease-in-out .15s infinite alternate; }
+.post-tape.is-playing .tape-track.is-current .tape-track-eq i:nth-child(3) { animation: tape-eq .8s ease-in-out .3s infinite alternate; }
+@keyframes tape-eq { from { height: 3px; } to { height: 11px; } }
+.tape-track-title {
+    flex: 1;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.tape-track-dur {
+    font-size: .76rem;
+    opacity: .6;
+    font-variant-numeric: tabular-nums;
+}
+.tape-track.is-current {
+    color: var(--ink);
+    font-weight: 650;
+    background: color-mix(in srgb, var(--accent) 13%, transparent);
+}
+.tape-track.is-current::before { color: var(--accent); opacity: 1; }
 
 
 /* ── De speler in bandmodus ────────────────────────────────────────────
