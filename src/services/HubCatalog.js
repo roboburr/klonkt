@@ -168,6 +168,7 @@ export function hubChannel(actor, before = '') {
       name: text(data.name),
       handle: text(data.handle),
       icon: webUrl(data.icon),
+      verified: !!data.verified,
       url: webUrl(channelPath),
     };
     return {

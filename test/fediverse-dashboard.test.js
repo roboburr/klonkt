@@ -206,7 +206,7 @@ test('de losse Hub-pagina toont Klonkts-kanalen, Hub-nieuws, recente plays en é
   assert.match(html, /class="fd-jumps fd-jumps--hub"/);
   assert.match(html, /href="#hub-feed"[\s\S]*href="#hub-channels"[\s\S]*href="#speler"/);
   assert.match(html, /class="fd-layout fd-layout--hub" data-fd-start="hub-feed" data-fd-hub-page/);
-  assert.match(html, /id="fd-hub-channels"[\s\S]*Alle klonkts[\s\S]*class="btn conn-hub-flashy"[^>]*data-hub-status-open[^>]*>[\s\S]*Klonkt op de Hub zetten[\s\S]*Radio Katwijk[\s\S]*3 tracks/);
+  assert.match(html, /id="fd-hub-channels"[\s\S]*Alle klonkts[\s\S]*class="btn conn-hub-flashy"[^>]*data-hub-status-open[^>]*>[\s\S]*Klonkt op de Hub zetten[\s\S]*Radio Katwijk<span class="hub-verified-badge"[\s\S]*3 tracks/);
   assert.match(html, /id="hub-status-dialog" class="hub-status-dialog"/);
   assert.doesNotMatch(html, /submit-form|add-channel|domain/);
   assert.match(html, /data-hub-consent aria-haspopup="dialog"/);

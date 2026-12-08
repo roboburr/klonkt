@@ -13,13 +13,15 @@
     </div>
     <% if (hub && !hub.onHub && canMutate && !movedTo) { %><%- include('hub-consent') %><% } %>
   </div>
-  <% if (selectedChannel) { %>
+  <% const _verifiedActors = new Set((locals.hubChannelsData?.channels || []).filter(c => c.verified).map(c => c.actor));
+     if (selectedChannel) {
+       const _selVerified = selectedChannel.verified || _verifiedActors.has(selectedChannel.actor); %>
     <div class="fd-actor-heading">
       <span class="fd-avatar" aria-hidden="true">
         <% if (selectedChannel.icon) { %><img src="<%= avatar(selectedChannel.icon, 96) %>" alt=""><% } else { %><%= (selectedChannel.name || '?').replace(/^@/, '').charAt(0).toUpperCase() %><% } %>
       </span>
       <div>
-        <h2><% if (selectedChannel.url) { %><a href="<%= selectedChannel.url %>" target="_blank" rel="noopener noreferrer"><%= selectedChannel.name %></a><% } else { %><%= selectedChannel.name %><% } %></h2>
+        <h2><% if (selectedChannel.url) { %><a href="<%= selectedChannel.url %>" target="_blank" rel="noopener noreferrer"><%= selectedChannel.name %></a><% } else { %><%= selectedChannel.name %><% } %><% if (_selVerified) { %><%- include('hub-verified-badge') %><% } %></h2>
         <% if (selectedChannel.handle) { %><small class="fd-handle">@<%= selectedChannel.handle.replace(/^@/, '') %></small><% } %>
       </div>
     </div>
@@ -38,7 +40,8 @@
         <div class="tl-head">
           <span class="tl-avatar"><% if (item.author.icon) { %><img src="<%= avatar(item.author.icon, 96) %>" alt="" loading="lazy"><% } else { %><%= item.author.name.charAt(0).toUpperCase() %><% } %></span>
           <span class="tl-id">
-            <% if (item.author.url) { %><a class="tl-author" href="<%= item.author.url %>" target="_blank" rel="noopener noreferrer"><%= item.author.name %></a>
+            <% const _authorVerified = !!(item.author.url && _verifiedActors.has(item.author.url)); %>
+            <% if (item.author.url) { %><a class="tl-author" href="<%= item.author.url %>" target="_blank" rel="noopener noreferrer"><%= item.author.name %><% if (_authorVerified) { %><%- include('hub-verified-badge') %><% } %></a>
               <span class="tl-handle"><%= new URL(item.author.url).host %></span>
             <% } else { %><span class="tl-author"><%= item.author.name %></span><% } %>
           </span>

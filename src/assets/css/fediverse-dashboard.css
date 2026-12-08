@@ -509,7 +509,47 @@ html:has(.fd-message-reply[open]) { overflow: hidden; }
   border: 1px solid var(--rule); background: var(--paper-2);
 }
 .hub-status-channel-meta { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.hub-status-verified { font-size: .76rem; font-weight: 600; color: #16a34a; }
+.hub-status-verified {
+  display: inline-flex; align-items: center; gap: .3rem; align-self: flex-start;
+  padding: .15rem .5rem; border-radius: 999px;
+  font-size: .74rem; font-weight: 700;
+  color: #b45309;
+  background: linear-gradient(135deg, rgba(251, 191, 36, .2), rgba(234, 88, 12, .12));
+  border: 1px solid rgba(245, 158, 11, .4);
+}
+[data-theme="dark"] .hub-status-verified { color: #fbbf24; }
+.hub-verified-badge {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  vertical-align: -3px;
+  width: 1.18em;
+  height: 1.18em;
+  min-width: 18px;
+  min-height: 18px;
+  margin-inline-start: .28rem;
+  filter: drop-shadow(0 2px 5px rgba(245, 158, 11, .45));
+  transition: transform 180ms cubic-bezier(.34, 1.56, .64, 1), filter 180ms ease;
+}
+.hub-verified-badge::before {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(251, 191, 36, .42) 0%, transparent 72%);
+  pointer-events: none;
+}
+.fd-contact-card:hover .hub-verified-badge,
+.hub-verified-badge:hover {
+  transform: scale(1.18) rotate(8deg);
+  filter: drop-shadow(0 3px 9px rgba(245, 158, 11, .7));
+}
+.hub-verified-badge svg { width: 100%; height: 100%; display: block; overflow: visible; }
+.hub-verified-badge .hvb-seal { fill: #f59e0b; }
+.hub-verified-badge .hvb-ring { fill: rgba(255, 255, 255, .18); }
+.hub-verified-badge .hvb-check { stroke: #fff; }
+.hub-status-verified .hub-verified-badge { margin-inline-start: 0; vertical-align: middle; min-width: 16px; min-height: 16px; width: 16px; height: 16px; }
 .hub-status-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; justify-content: flex-end; }
 .hub-status-actions [hidden] { display: none; }
 .hub-status-actions [data-hub-refresh-btn] svg { display: inline-block; vertical-align: -2px; }

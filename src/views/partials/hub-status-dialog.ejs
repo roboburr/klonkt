@@ -75,7 +75,7 @@
     <div class="hub-status-channel-card" data-hub-channel-card hidden>
       <div class="hub-status-channel-meta">
         <strong data-hub-channel-name></strong>
-        <span class="hub-status-verified" data-hub-channel-verified hidden>&#10003; <%= t('tl.hub_verified_artist') %></span>
+        <span class="hub-status-verified" data-hub-channel-verified hidden><%- include('hub-verified-badge') %><span><%= t('tl.hub_verified_artist') %></span></span>
       </div>
       <span class="hub-media-badge" data-hub-channel-tracks></span>
     </div>
