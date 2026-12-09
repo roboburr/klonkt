@@ -29,9 +29,58 @@ import * as Offers from '../services/guardianship/offers.js';
 import { carriesGuardians } from '../services/guardianship/context.js';
 import { t as i18nT, resolveLang } from '../services/i18n.js';
 import { injectCspNonce, renderNoteBody, formatDateTime } from '../middleware/render.js';
+import { imgProxyUrl } from '../services/ThumbnailService.js';
 
 const router = express.Router();
 const __dir = path.dirname(fileURLToPath(import.meta.url));
+
+/**
+ * Same-origin avatar-URL voor de Ward PWA (hemel-canvas, kaarten, vriendenkiezer,
+ * vangnet): lokale /media-paden via de lokale thumbnail-route, externe URLs via
+ * de ondertekende same-origin proxy zodat CORS of trage remote servers nooit
+ * een avatar in de hemel blokkeren.
+ */
+function wardAvatarUrl(url) {
+  if (!url || typeof url !== 'string') return null;
+  let u = url.trim();
+  if (!u) return null;
+  const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
+  if (base && u.startsWith(base + '/media/')) u = u.slice(base.length);
+  if (u.startsWith('/media/') && !u.startsWith('/media/thumb/')) return `/media/thumb/128/${u.slice(7)}`;
+  if (/^https?:\/\//i.test(u)) return imgProxyUrl(u, 128);
+  return u;
+}
+
+/** Zoek bekende avatars bij actor-URI's (connecties, tijdlijn, lokale sites). */
+function knownIconsFor(slug) {
+  const map = new Map();
+  try {
+    for (const c of AP.listConnections(slug)) {
+      if (c.actor_uri && c.icon && !map.has(c.actor_uri)) map.set(c.actor_uri, c.icon);
+    }
+  } catch { /* ignore */ }
+  try {
+    const rows = db.prepare(
+      `SELECT author_uri, author_icon FROM ap_timeline
+        WHERE slug = ? AND author_uri IS NOT NULL AND author_icon IS NOT NULL AND author_icon <> ''
+        ORDER BY rowid DESC LIMIT 400`,
+    ).all(slug);
+    for (const r of rows) {
+      if (!map.has(r.author_uri)) map.set(r.author_uri, r.author_icon);
+    }
+  } catch { /* ignore */ }
+  try {
+    const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
+    if (base) {
+      const localSites = db.prepare(`SELECT slug, profile_photo FROM sites WHERE profile_photo IS NOT NULL AND profile_photo <> ''`).all();
+      for (const s of localSites) {
+        const uri = AP.actorId(base, s.slug);
+        if (!map.has(uri)) map.set(uri, s.profile_photo);
+      }
+    }
+  } catch { /* ignore */ }
+  return map;
+}
 
 /** De handelende site: ?site=slug als je hem bezit, anders je eerste. */
 function siteForUser(req) {
@@ -59,6 +108,7 @@ function wardState(site, L) {
   const uris = guardianRows.map((g) => g.other_uri).filter(Boolean);
   const statuses = Guardianship.availability.statusesFor(site.slug, uris, Date.now());
   const byUri = new Map(statuses.map((s) => [s.id || s.uri, s]));
+  const iconMap = knownIconsFor(site.slug);
 
   return {
     me,
@@ -70,6 +120,7 @@ function wardState(site, L) {
       return {
         uri: g.other_uri,
         handle: g.other_handle || AP.deriveHandleFor?.(g.other_uri) || g.other_uri,
+        icon: wardAvatarUrl(iconMap.get(g.other_uri) || null),
         availability: st['shaer:availability'] || st.availability || 'active',
         awayUntil: st['shaer:awayUntil'] || st.awayUntil || null,
       };
@@ -200,7 +251,7 @@ router.get('/api/feed', requireAuth, (req, res) => {
     uri: p.object_uri || p.url,
     author: p.author_handle || p.author_name || p.author_uri,
     authorName: p.author_name,
-    authorIcon: p.author_icon,
+    authorIcon: wardAvatarUrl(p.author_icon),
     url: p.url,
     published: p.published || p.created_at,
     whenText: formatDateTime(p.published || p.created_at),
@@ -261,18 +312,22 @@ router.get('/api/conversations', requireAuth, (req, res) => {
   if (!site) return res.status(404).json({ error: 'no_site' });
   const now = Date.now();
   const byUri = new Map();
+  const iconMap = knownIconsFor(site.slug);
   for (const m of AP.getDirectMessages(site.slug, 200)) {
     if (!m.actor_uri) continue;
     const when = Date.parse(AP.isoStamp?.(m.published || m.created_at) || m.published || m.created_at || '') || now;
     const seen = byUri.get(m.actor_uri);
+    const rawIcon = m.actor_icon || seen?.rawIcon || iconMap.get(m.actor_uri) || null;
     if (!seen || when > seen.when) {
       byUri.set(m.actor_uri, {
         uri: m.actor_uri,
         name: m.actor_name || m.actor_handle || m.actor_uri,
         handle: m.actor_handle || m.actor_uri,
-        icon: m.actor_icon || null,
+        rawIcon,
         when,
       });
+    } else if (!seen.rawIcon && rawIcon) {
+      seen.rawIcon = rawIcon;
     }
   }
   // Ook uitgaande directe berichten meenemen (bijv. een gesprek gestart via de (+)),
@@ -295,13 +350,13 @@ router.get('/api/conversations', requireAuth, (req, res) => {
       uri,
       name: c?.name || handle,
       handle,
-      icon: c?.icon || null,
+      rawIcon: c?.icon || iconMap.get(uri) || null,
       when,
     });
   }
   const items = [...byUri.values()]
     .sort((a, b) => b.when - a.when)
-    .map((c) => ({ ...c, ageMs: Math.max(0, now - c.when) }));
+    .map(({ rawIcon, ...c }) => ({ ...c, icon: wardAvatarUrl(rawIcon), ageMs: Math.max(0, now - c.when) }));
   res.json({ items });
 });
 
@@ -392,13 +447,14 @@ router.post('/api/message', requireAuth, express.json({ limit: '8kb' }), async (
 router.get('/api/friends', requireAuth, (req, res) => {
   const site = siteForUser(req);
   if (!site) return res.status(404).json({ error: 'no_site' });
+  const iconMap = knownIconsFor(site.slug);
   const byUri = new Map();
   for (const c of AP.listConnections(site.slug)) {
     byUri.set(c.actor_uri, {
       uri: c.actor_uri,
       name: c.name || c.handle || c.actor_uri,
       handle: c.handle || c.actor_uri,
-      icon: c.icon || null,
+      icon: wardAvatarUrl(c.icon || iconMap.get(c.actor_uri) || null),
     });
   }
   // Je eigen guardians kun je altijd een bericht sturen, ook zonder volgrelatie.
@@ -409,7 +465,7 @@ router.get('/api/friends', requireAuth, (req, res) => {
       uri: g.other_uri,
       name: handle,
       handle,
-      icon: null,
+      icon: wardAvatarUrl(iconMap.get(g.other_uri) || null),
     });
   }
   res.json({ items: [...byUri.values()] });

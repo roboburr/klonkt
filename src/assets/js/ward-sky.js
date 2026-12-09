@@ -97,8 +97,16 @@ const CELL = 92;          // één avatarcel, zelfde maat als in de apps
 const FACE = 44;          // de tekening zelf
 const ATLAS_PAD = 4;
 
-/** Eén canvas met alle avatars naast elkaar, zodat tekenen één drawImage is. */
-async function buildAtlas(faces, accent) {
+/**
+ * Eén canvas met alle avatars naast elkaar, zodat tekenen één drawImage is.
+ *
+ * Tekent eerst direct voor elk gezicht de initiaal-schijf, en schildert elke
+ * foto er direct overheen zodra hij binnenkomt (zonder `crossOrigin`: we lezen
+ * nooit pixels terug uit de atlas, dus een remote server zonder CORS-header
+ * hoeft een avatar niet kapot te maken — en één trage server houdt de rest van
+ * de hemel niet meer op).
+ */
+function buildAtlas(faces, accent) {
   const size = FACE * 2;                       // retina-scherp
   const cols = Math.max(1, Math.ceil(Math.sqrt(faces.length || 1)));
   const rows = Math.max(1, Math.ceil((faces.length || 1) / cols));
@@ -107,43 +115,53 @@ async function buildAtlas(faces, accent) {
   atlas.height = rows * (size + ATLAS_PAD);
   const g = atlas.getContext('2d');
 
-  await Promise.all(faces.map((f, i) => new Promise((done) => {
+  const drawInitial = (f, x, y) => {
+    // Geen plaatje (of nog aan het laden)? Dan de eerste letter op een
+    // gekleurde schijf: een gezicht zonder foto is nog steeds een persoon.
+    g.save();
+    g.clearRect(x, y, size, size);
+    g.beginPath(); g.arc(x + size / 2, y + size / 2, size / 2, 0, Math.PI * 2); g.clip();
+    g.fillStyle = accent || '#5a32e6'; g.fillRect(x, y, size, size);
+    g.fillStyle = '#fff';
+    g.font = `600 ${size * 0.45}px system-ui, sans-serif`;
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText((f.name || '?').replace(/^@/, '').trim().charAt(0).toUpperCase() || '?', x + size / 2, y + size / 2);
+    g.restore();
+  };
+
+  const loads = faces.map((f, i) => {
     const col = i % cols;
     const row = Math.floor(i / cols);
     const x = col * (size + ATLAS_PAD);
     const y = row * (size + ATLAS_PAD);
     f.atlas = { x, y, size };
 
-    const drawInitial = () => {
-      // Geen plaatje? Dan de eerste letter op een gekleurde schijf, zoals de
-      // apps ook doen: een gezicht zonder foto is nog steeds een persoon.
-      g.save();
-      g.beginPath(); g.arc(x + size / 2, y + size / 2, size / 2, 0, Math.PI * 2); g.clip();
-      g.fillStyle = accent || '#5a32e6'; g.fillRect(x, y, size, size);
-      g.fillStyle = '#fff';
-      g.font = `600 ${size * 0.45}px system-ui, sans-serif`;
-      g.textAlign = 'center'; g.textBaseline = 'middle';
-      g.fillText((f.name || '?').trim().charAt(0).toUpperCase(), x + size / 2, y + size / 2);
-      g.restore();
-      done();
-    };
+    drawInitial(f, x, y);
+    if (!f.icon) return Promise.resolve();
 
-    if (!f.icon) return drawInitial();
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.onload = () => {
-      g.save();
-      g.beginPath(); g.arc(x + size / 2, y + size / 2, size / 2, 0, Math.PI * 2); g.clip();
-      g.drawImage(img, x, y, size, size);
-      g.restore();
-      done();
-    };
-    // Een avatar van een andere server kan weigeren; dan de letter, niet niets.
-    img.onerror = drawInitial;
-    img.src = f.icon;
-  })));
+    return new Promise((done) => {
+      const img = new Image();
+      img.decoding = 'async';
+      img.onload = () => {
+        const iw = img.naturalWidth || img.width || size;
+        const ih = img.naturalHeight || img.height || size;
+        // Center-crop (object-fit: cover) zodat niet-vierkante avatars niet vervormen.
+        const side = Math.min(iw, ih);
+        const sx = (iw - side) / 2;
+        const sy = (ih - side) / 2;
+        g.save();
+        g.clearRect(x, y, size, size);
+        g.beginPath(); g.arc(x + size / 2, y + size / 2, size / 2, 0, Math.PI * 2); g.clip();
+        g.drawImage(img, sx, sy, side, side, x, y, size, size);
+        g.restore();
+        done();
+      };
+      img.onerror = () => done();
+      img.src = f.icon;
+    });
+  });
 
-  return atlas;
+  return { atlas, ready: Promise.all(loads) };
 }
 
 export class SkyRenderer {
@@ -179,8 +197,10 @@ export class SkyRenderer {
   async setFaces(faces) {
     this.faces = faces;
     this.spots = orbitPlacement(faces.map((f) => f.ageMs));
-    this.atlas = await buildAtlas(faces, this._accent());
+    const built = buildAtlas(faces, this._accent());
+    this.atlas = built.atlas;
     this._resize();
+    await built.ready;
   }
 
   /** De themakleur uit de CSS-variabele, voor de placeholder-schijfjes. */
@@ -190,7 +210,10 @@ export class SkyRenderer {
 
   /** Het thema veranderde: de letters-op-schijf opnieuw in het nieuwe accent. */
   async reskin() {
-    if (this.faces.length) this.atlas = await buildAtlas(this.faces, this._accent());
+    if (!this.faces.length) return;
+    const built = buildAtlas(this.faces, this._accent());
+    this.atlas = built.atlas;
+    await built.ready;
   }
 
   /** Welk gezicht onder de zwaai-hand oplicht (of null). */
