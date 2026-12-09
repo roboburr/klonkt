@@ -684,8 +684,9 @@ import { initForm as initReplyEditor } from './reply-editor.js';
     chatKey = null;
     const open = chatPane()?.querySelector('.msg-list > .msg-thread:not(.is-collapsed)');
     if (open) openChat(open);
-    // Op de losse pagina: na een antwoord komt de pagina terug met dat gesprek
-    // open, en wat je stuurde staat onderaan. Laat dat zien.
+    // Op de losse pagina: na een zwaai zonder script (?openThread=) komt de
+    // pagina terug met dat gesprek open, en wat je stuurde staat onderaan.
+    // Laat dat zien. (Na een antwoord stuurt de route geen openThread mee.)
     else if (!chatPane()) {
       const thread = document.querySelector('.msg-list > .msg-thread:not(.is-collapsed)');
       if (thread) revealEnd(thread);
