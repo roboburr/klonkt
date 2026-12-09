@@ -617,6 +617,17 @@ test('privébericht vanuit het dashboard komt met de juiste ontvanger in de outb
   assert.match(sent.content,/Tot vrijdag/);
 });
 
+test('na een antwoord op de losse pagina komt het gesprek open terug, zonder dashboardanker', async () => {
+  const r = await fetch(base + '/messages/reply', { method: 'POST', redirect: 'manual',
+    headers: { 'Test-Account': 'owner' }, body: new URLSearchParams({ to: actor, text: 'Tot zaterdag' }) });
+  assert.equal(r.status, 302);
+  const back = new URL(r.headers.get('location'), base);
+  assert.equal(back.pathname, '/messages');
+  assert.equal(back.searchParams.get('success'), 'reply_sent');
+  assert.equal(back.searchParams.get('openThread'), 'actor:peer@dashboard.example');
+  assert.equal(back.hash, '');
+});
+
 const composeMessage = (recipient, text, to = '') => fetch(base + '/messages/reply?dashboard=1', {
   method: 'POST',
   headers: { 'Test-Account': 'owner', 'X-Requested-With': 'fetch' },

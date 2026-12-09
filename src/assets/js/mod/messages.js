@@ -51,10 +51,15 @@ import { initForm as initReplyEditor } from './reply-editor.js';
       (poll ? poll.textContent : '')).toLowerCase();
   }
 
+  // Waar een antwoord uit het gesprek zelf heen gaat: het NIEUWSTE ontvangen
+  // bericht, en anders je eigen nieuwste. In het dashboard staat het nieuwste
+  // sinds 9-12-2026 onderaan (de chat), dus de LAATSTE treffer.
   function conversationTarget(opener) {
     const thread = opener.closest('.msg-thread');
+    if (!thread) return null;
     const buttons = ':scope > .msg-thread-msgs > .msg-sub [data-msg-reply]';
-    return thread?.querySelector(buttons + ':not([data-msg-reply="sent"])') || thread?.querySelector(buttons);
+    const last = (selector) => [...thread.querySelectorAll(selector)].pop() || null;
+    return last(buttons + ':not([data-msg-reply="sent"])') || last(buttons);
   }
 
   function reindex() {
@@ -63,11 +68,225 @@ import { initForm as initReplyEditor } from './reply-editor.js';
     items.forEach(function (li) { if (!li._search) indexItem(li); });
     if (document.getElementById('fd-message-reply')?.showModal) {
       l?.querySelectorAll(':is([data-msg-reply], [data-msg-edit])[hidden]').forEach(button => { button.hidden = false; });
-      l?.querySelectorAll('[data-msg-thread-reply]').forEach(button => { button.hidden = !conversationTarget(button); });
       const compose = document.querySelector('[data-msg-compose]');
       if (compose) compose.hidden = false;
     }
+    // Het invoerveld van de chat verschijnt alleen als er een bericht is om op
+    // te antwoorden: zonder doel weet de route niet waar het heen moet.
+    l?.querySelectorAll('[data-msg-chat-compose]').forEach(form => { form.hidden = !conversationTarget(form); });
   }
+
+  /* ── De chat (dashboard) ────────────────────────────────────────────────
+     Een klik op een gesprek in de Berichten-kolom vervangt de lijst door dat
+     gesprek, als chat: oud boven, nieuw onder, het invoerveld eronder, en een
+     pijl terug (Robin, 9-12-2026). De stand leeft hier en niet in de markup:
+     live-views.js vervangt de hele kolom zodra er iets nieuws is, en dan zetten
+     we de chat op dezelfde plek terug. */
+  var chatKey = null;      // data-thread van het open gesprek
+  var listTop = 0;         // waar de lijst stond, voor de weg terug
+  var keepBottom = false;  // na een verversing onderaan blijven
+  var refocus = false;     // stond de cursor vóór de verversing in het veld
+  // Half getypte berichten, per gesprek. Een verborgen veld met tekst erin
+  // houdt live-views.js tegen (de kolom is dan 'bezig'), dus bij het sluiten
+  // gaat de tekst hierheen en het veld leeg; bij het openen komt hij terug.
+  var drafts = new Map();
+
+  function chatPane() { return document.getElementById('fd-message-pane'); }
+
+  // De kolom scrolt zelf op een breed scherm; op een telefoon scrolt het venster.
+  function scrollBox(el) {
+    for (let node = el.parentElement; node; node = node.parentElement) {
+      const overflow = getComputedStyle(node).overflowY;
+      if ((overflow === 'auto' || overflow === 'scroll') && node.scrollHeight > node.clientHeight) return node;
+    }
+    return document.scrollingElement;
+  }
+  // Hoe ver de onderkant van het gesprek onder de zichtbare onderrand ligt.
+  // Niet scrollHeight van het scrollvak: op een telefoon scrolt het venster en
+  // staat de voettekst van de pagina nog onder het gesprek. De invoerbalk plakt
+  // boven de vaste balken onderin; zijn 'bottom' is hoe hoog die samen zijn.
+  function belowFold(thread, box) {
+    const foot = thread.querySelector('.msg-chat-foot');
+    const dock = foot ? parseFloat(getComputedStyle(foot).bottom) || 0 : 0;
+    const edge = box === document.scrollingElement ? window.innerHeight : box.getBoundingClientRect().bottom;
+    return thread.getBoundingClientRect().bottom - (edge - dock);
+  }
+  function atBottom(thread, box) { return belowFold(thread, box) < 48; }
+  function toBottom(thread) { const box = scrollBox(thread); box.scrollTop += belowFold(thread, box); }
+
+  // Op een smal scherm plakt de tabbalk van het dashboard (.fd-jumps) bovenin;
+  // de kop van het gesprek plakt er direct onder. Op een breed scherm is die
+  // balk er niet en scrolt de kolom zelf: dan 0.
+  function stickyTop() {
+    const jumps = document.querySelector('.fd-jumps');
+    if (!jumps || !jumps.offsetParent) return 0;
+    const style = getComputedStyle(jumps);
+    return style.position === 'sticky' ? (parseFloat(style.top) || 0) + jumps.offsetHeight : 0;
+  }
+
+  // Het veld groeit mee met wat je typt, tot de maximale hoogte uit de CSS;
+  // pas daarna krijgt het een schuifbalk.
+  function sizeInput(textarea) {
+    textarea.style.height = 'auto';
+    const border = textarea.offsetHeight - textarea.clientHeight;
+    textarea.style.height = textarea.scrollHeight + border + 'px';
+    textarea.style.overflowY = textarea.scrollHeight > textarea.clientHeight + 1 ? 'auto' : 'hidden';
+  }
+
+  function chatInput(thread) { return thread.querySelector('[data-msg-chat-compose] textarea'); }
+  function restoreDraft(thread) {
+    const input = chatInput(thread);
+    if (!input || !drafts.has(thread.dataset.thread)) return;
+    input.value = drafts.get(thread.dataset.thread);
+    sizeInput(input);
+  }
+
+  function markChat(pane, thread) {
+    for (const other of pane.querySelectorAll('.msg-thread.is-chat')) {
+      if (other !== thread) other.classList.remove('is-chat');
+    }
+    pane.classList.add('is-chatting');
+    pane.style.setProperty('--msg-chat-top', stickyTop() + 'px');
+    thread.classList.add('is-chat');
+    thread.classList.remove('is-collapsed', 'is-search-open');
+    thread.querySelector('.msg-thread-who')?.setAttribute('aria-expanded', 'true');
+  }
+
+  function openChat(thread) {
+    const pane = thread.closest('#fd-message-pane');
+    if (!pane) return;
+    if (!chatKey) listTop = scrollBox(pane).scrollTop;
+    chatKey = thread.dataset.thread;
+    markChat(pane, thread);
+    restoreDraft(thread);
+    toBottom(thread);
+    // Op een toetsenbordscherm meteen kunnen typen. Op een telefoon niet: daar
+    // schuift het schermtoetsenbord dan over het gesprek dat je wilde lezen.
+    const input = thread.querySelector('[data-msg-chat-compose]:not([hidden]) textarea');
+    const target = input && window.matchMedia('(pointer: fine)').matches ? input : thread.querySelector('[data-msg-chat-back]');
+    target?.focus({ preventScroll: true });
+  }
+
+  function closeChat(pane) {
+    const thread = pane.querySelector('.msg-thread.is-chat');
+    chatKey = null;
+    pane.classList.remove('is-chatting');
+    if (!thread) return;
+    thread.classList.remove('is-chat');
+    thread.classList.add('is-collapsed');
+    const input = chatInput(thread);
+    if (input) { input.value = ''; input.style.height = ''; }
+    const who = thread.querySelector('.msg-thread-who');
+    who?.setAttribute('aria-expanded', 'false');
+    scrollBox(pane).scrollTop = listTop;
+    who?.focus({ preventScroll: true });
+  }
+
+  // Een verversing brengt een nieuwe kolom zonder chatstand. Vóór de wissel
+  // vastleggen waar je was; direct erna (afterSwap, nog vóór het tekenen, dus
+  // zonder flits van de lijst) de chat terugzetten.
+  var chatScroll = null;
+  document.addEventListener('htmx:beforeSwap', function (e) {
+    if (e.detail.target?.id !== 'fd-message-pane' || !chatKey) return;
+    const box = scrollBox(e.detail.target);
+    const open = e.detail.target.querySelector('.msg-thread.is-chat');
+    chatScroll = { top: box.scrollTop, bottom: !!open && atBottom(open, box) };
+    // De wissel vervangt het veld; stond de cursor erin, dan komt hij terug.
+    refocus = !!open && !!document.activeElement?.closest('.msg-thread.is-chat [data-msg-chat-compose]');
+  });
+  document.addEventListener('htmx:afterSwap', function (e) {
+    if (e.detail.target?.id !== 'fd-message-pane' || !chatKey) return;
+    const pane = chatPane();
+    const thread = pane && [...pane.querySelectorAll('.msg-thread[data-thread]')].find(li => li.dataset.thread === chatKey);
+    if (!thread) { chatKey = null; return; }   // het gesprek is er niet meer
+    markChat(pane, thread);
+    const box = scrollBox(pane);
+    if (keepBottom || chatScroll?.bottom) toBottom(thread);
+    else if (chatScroll) box.scrollTop = chatScroll.top;
+    keepBottom = false;
+    chatScroll = null;
+  });
+
+  // Elke eigen verzending in de chat (een bericht of een zwaai) hoort onderaan
+  // te staan als de kolom terugkomt.
+  document.addEventListener('fd:messages-changed', function () {
+    if (chatKey) keepBottom = true;
+  });
+
+  document.addEventListener('click', function (e) {
+    const back = e.target.closest && e.target.closest('[data-msg-chat-back]');
+    if (!back) return;
+    const pane = back.closest('#fd-message-pane');
+    if (pane) closeChat(pane);
+  });
+
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape' || e.isComposing || !chatKey || e.defaultPrevented || document.querySelector('dialog[open]')) return;
+    const pane = chatPane();
+    if (pane && (!e.target.closest || !e.target.closest('input, select, [contenteditable=true]'))) closeChat(pane);
+  });
+
+  // Enter verstuurt en Shift+Enter is een nieuwe regel, zoals in elke chat op
+  // een computer. Op een aanraakscherm is Enter een nieuwe regel (net als
+  // WhatsApp daar): versturen gaat met de knop.
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Enter' || e.shiftKey || e.isComposing) return;
+    const input = e.target.closest && e.target.closest('[data-msg-chat-compose] textarea');
+    if (!input || window.matchMedia('(pointer: coarse)').matches) return;
+    e.preventDefault();
+    input.form.requestSubmit();
+  });
+
+  document.addEventListener('input', function (e) {
+    if (!e.target.matches || !e.target.matches('[data-msg-chat-compose] textarea')) return;
+    sizeInput(e.target);
+    const key = e.target.closest('.msg-thread')?.dataset.thread;
+    if (key && e.target.value) drafts.set(key, e.target.value);
+    else if (key) drafts.delete(key);
+  });
+
+  // Een klik of tik op Verstuur haalt de focus niet uit het veld. Dan geldt
+  // voor de knop hetzelfde als voor Enter: na het versturen sta je weer in het
+  // veld, en op een telefoon blijft het toetsenbord zolang open.
+  document.addEventListener('mousedown', function (e) {
+    if (e.button === 0 && e.target.closest && e.target.closest('.msg-chat-send')) e.preventDefault();
+  });
+
+  document.addEventListener('submit', async function (e) {
+    const form = e.target.closest && e.target.closest('[data-msg-chat-compose]');
+    if (!form) return;
+    e.preventDefault();
+    const input = form.elements.text;
+    const error = form.querySelector('.msg-chat-error');
+    if (form.dataset.sending || !input.value.trim()) return;
+    const target = conversationTarget(form);
+    if (!target) { error.hidden = false; return; }
+    form.elements.message_type.value = target.dataset.msgReply;
+    form.elements.message_id.value = target.dataset.messageId;
+    const send = form.querySelector('.msg-chat-send');
+    form.dataset.sending = '1';
+    send.disabled = true;
+    error.hidden = true;
+    try {
+      const response = await fetch(form.action, {
+        method: 'POST', body: new URLSearchParams(new FormData(form)),
+        headers: { 'X-Requested-With': 'fetch' }, credentials: 'same-origin',
+      });
+      const result = await response.json();
+      if (!response.ok || !result.ok) throw new Error();
+      input.value = '';
+      sizeInput(input);
+      drafts.delete(form.closest('.msg-thread')?.dataset.thread);
+      // Het veld is weer leeg en dus niet 'bezig' (live-views.js): de
+      // verversing komt meteen, en de cursor blijft in het gesprek.
+      refreshMessages(form, result);
+    } catch {
+      error.hidden = false;
+    } finally {
+      delete form.dataset.sending;
+      send.disabled = false;
+    }
+  });
 
   function refreshMessages(source, change) {
     const pane = source.closest('#fd-message-pane');
@@ -113,7 +332,10 @@ import { initForm as initReplyEditor } from './reply-editor.js';
       if (search) search.value = '';
       apply();
     }
-    event.target.scrollIntoView({ block: 'nearest' });
+    // In de chat is wat je net stuurde het nieuwste, en dat staat onderaan.
+    const chat = event.target.closest('.msg-thread.is-chat');
+    if (chat) toBottom(chat);
+    else event.target.scrollIntoView({ block: 'nearest' });
   });
 
   // In- en uitklappen door op de tegenpartij te tikken. De stand leeft alleen in
@@ -121,15 +343,32 @@ import { initForm as initReplyEditor } from './reply-editor.js';
   // wens, 1-12, shaer-evoq), en na een herlading weer. Dat is bewust -- een
   // gesprek dat je gisteren openklapte openhouden is niet hetzelfde als lezen
   // wat er nu nieuw is.
+  //
+  // In het dashboard opent dezelfde tik het gesprek als chat (zie onder).
   document.addEventListener('click', function (e) {
     var who = e.target.closest && e.target.closest('.msg-thread-who'); if (!who) return;
     var li = who.closest('.msg-thread'); if (!li) return;
+    if (li.closest('#fd-message-pane')) {
+      if (!li.classList.contains('is-chat')) openChat(li);
+      return;
+    }
     var collapse = isExpanded(li);
     li.classList.toggle('is-collapsed', collapse);
     li.classList.remove('is-search-open');
     li.toggleAttribute('data-search-collapsed', collapse && !!query()?.value.trim());
     who.setAttribute('aria-expanded', String(!collapse));
+    if (!collapse) revealEnd(li);
   });
+
+  // Het nieuwste staat onderaan een gesprek (sinds 9-12-2026). Klap je een
+  // lang gesprek open, dan hoort dat nieuwste in beeld, met de antwoordknop
+  // eronder: net ver genoeg scrollen dat de onderkant zichtbaar is, en niet
+  // als die dat al is.
+  function revealEnd(thread) {
+    const end = thread.lastElementChild;
+    const target = end?.matches('.msg-thread-msgs') ? end.lastElementChild : end;
+    target?.scrollIntoView({ block: 'nearest' });
+  }
 
   document.addEventListener('click', function (e) {
     var chip = e.target.closest && e.target.closest('.msg-chip'); if (!chip) return;
@@ -230,14 +469,12 @@ import { initForm as initReplyEditor } from './reply-editor.js';
   }
 
   document.addEventListener('click', function (event) {
-    const opener = event.target.closest('[data-msg-thread-reply], [data-msg-reply], [data-msg-compose], [data-msg-edit]');
+    const opener = event.target.closest('[data-msg-reply], [data-msg-compose], [data-msg-edit]');
     if (!opener) return;
     const dialog = document.getElementById('fd-message-reply');
     if (!dialog?.showModal || dialog.open) return;
 
-    const conversation = opener.hasAttribute('data-msg-thread-reply');
-    const target = conversation ? conversationTarget(opener) : opener;
-    if (!target) return;
+    const target = opener;
 
     const editing = opener.hasAttribute('data-msg-edit');
     const template = dialog.querySelector(editing ? 'template[data-msg-edit-form]' : 'template:not([data-msg-edit-form])');
@@ -349,7 +586,7 @@ import { initForm as initReplyEditor } from './reply-editor.js';
     }
     dialog.showModal();
     if (compose) recipient.focus({ preventScroll: true });
-    else if (conversation || window.matchMedia('(min-width: 701px) and (pointer: fine)').matches) editor.focus({ preventScroll: true });
+    else if (window.matchMedia('(min-width: 701px) and (pointer: fine)').matches) editor.focus({ preventScroll: true });
   });
 
   document.body.addEventListener('htmx:afterSettle', function (e) {
@@ -357,8 +594,22 @@ import { initForm as initReplyEditor } from './reply-editor.js';
     // een hele nieuwe lijst. In beide gevallen opnieuw indexeren en de actieve
     // chip toepassen.
     if (e.target && (e.target.id === 'msg-list' || e.target.id === 'fd-message-pane' || e.target.querySelector && e.target.querySelector('.msg-list'))) {
+      // htmx 1.9 zet bij het afronden de class van elk element MET een id terug
+      // naar wat de server stuurde (attributesToSettle). De kolom heeft een id,
+      // dus daar verdwijnt .is-chatting weer; het gesprek zelf heeft er geen.
+      // Daarom hier nog een keer, na afterSwap.
+      if (chatKey && e.target.id === 'fd-message-pane') {
+        const thread = [...e.target.querySelectorAll('.msg-thread[data-thread]')].find(li => li.dataset.thread === chatKey);
+        if (thread) markChat(e.target, thread);
+      }
       reindex();
       apply();
+      // Pas nu is het invoerveld zichtbaar (reindex): pas nu kan de tekst zijn
+      // hoogte meten en de focus erin.
+      const chat = chatKey && chatPane()?.querySelector('.msg-thread.is-chat');
+      if (chat) restoreDraft(chat);
+      if (chat && refocus) chat.querySelector('[data-msg-chat-compose]:not([hidden]) textarea')?.focus({ preventScroll: true });
+      refocus = false;
     }
   });
 
@@ -425,7 +676,22 @@ import { initForm as initReplyEditor } from './reply-editor.js';
     var initial = l && l.getAttribute('data-show');
     kind = initial || 'all';
   }
-  function start() { syncKindFromDom(); reindex(); apply(); wireBookmarklet(); }
+  function start() {
+    syncKindFromDom(); reindex(); apply(); wireBookmarklet();
+    // Een nieuwe kolom begint als lijst. Brengt de server er een gesprek open
+    // mee (?openThread=, bijvoorbeeld na een zwaai zonder script), dan opent
+    // dat in het dashboard meteen als chat.
+    chatKey = null;
+    const open = chatPane()?.querySelector('.msg-list > .msg-thread:not(.is-collapsed)');
+    if (open) openChat(open);
+    // Op de losse pagina: na een zwaai zonder script (?openThread=) komt de
+    // pagina terug met dat gesprek open, en wat je stuurde staat onderaan.
+    // Laat dat zien. (Na een antwoord stuurt de route geen openThread mee.)
+    else if (!chatPane()) {
+      const thread = document.querySelector('.msg-list > .msg-thread:not(.is-collapsed)');
+      if (thread) revealEnd(thread);
+    }
+  }
   start();
   // Kom je hier via een link binnen de site, dan is de lijst er pas na de swap.
   document.body.addEventListener('pcmsNav', start);

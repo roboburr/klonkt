@@ -797,6 +797,8 @@ html:has(.fd-message-reply[open]) { overflow: hidden; }
   font-family: var(--font-ui, system-ui), sans-serif;
 }
 .hub-player-sync { flex: 0 0 auto; min-width: 0; max-width: 100%; overflow-x: clip; overflow-y: visible; }
+/* In de Hub staat de kop van de speler in het midden, zoals de andere Hub-koppen. */
+.hub-player-sync[data-player-mode="hub"] > h2 { text-align: center; }
 .hub-player-slot {
   width: 100%; aspect-ratio: 16 / 9; border-radius: .6rem; overflow: hidden;
   background: #000; border: 1px solid var(--rule); margin-bottom: .5rem;
