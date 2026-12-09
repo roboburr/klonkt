@@ -98,6 +98,11 @@
   audio.addEventListener('timeupdate', function(){ if(audio.duration) fill.style.width=(audio.currentTime/audio.duration*100)+'%'; });
   audio.addEventListener('ended', function(){ if(cur+1<TRACKS.length) load(cur+1, true); else { playBtn.textContent='▶'; fill.style.width='0'; } });
   bar.addEventListener('click', function(e){ if(!audio.duration) return; var r=bar.getBoundingClientRect(); audio.currentTime=(e.clientX-r.left)/r.width*audio.duration; });
+  try {
+    if (new URLSearchParams(location.search).get('autoplay') === '1' && TRACKS.length) {
+      load(0, true);
+    }
+  } catch (e) {}
 })();
 </script>
 </body>

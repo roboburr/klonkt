@@ -68,13 +68,20 @@
     if (scripts.yt) return scripts.yt;
     scripts.yt = new Promise((resolve, reject) => {
       if (window.YT && window.YT.Player) return resolve(window.YT);
+      let done = false;
+      const fail = (err) => {
+        if (done) return;
+        done = true;
+        scripts.yt = null;
+        reject(err);
+      };
       const prev = window.onYouTubeIframeAPIReady;
       window.onYouTubeIframeAPIReady = function () {
         if (typeof prev === 'function') { try { prev(); } catch (e) {} }
-        resolve(window.YT);
+        if (!done) { done = true; resolve(window.YT); }
       };
-      loadScript('https://www.youtube.com/iframe_api').catch(reject);
-      setTimeout(() => reject(new Error('YT API timeout')), API_TIMEOUT);
+      loadScript('https://www.youtube.com/iframe_api').catch(fail);
+      setTimeout(() => fail(new Error('YT API timeout')), API_TIMEOUT);
     });
     return scripts.yt;
   }
@@ -84,9 +91,19 @@
     if (scripts.sc) return scripts.sc;
     scripts.sc = new Promise((resolve, reject) => {
       if (window.SC && window.SC.Widget) return resolve(window.SC);
+      let done = false;
+      const fail = (err) => {
+        if (done) return;
+        done = true;
+        scripts.sc = null;
+        reject(err);
+      };
       loadScript('https://w.soundcloud.com/player/api.js')
-        .then(() => resolve(window.SC)).catch(reject);
-      setTimeout(() => { (window.SC && window.SC.Widget) ? resolve(window.SC) : reject(new Error('SC API timeout')); }, API_TIMEOUT);
+        .then(() => { if (!done) { done = true; resolve(window.SC); } }).catch(fail);
+      setTimeout(() => {
+        if (window.SC && window.SC.Widget) { if (!done) { done = true; resolve(window.SC); } }
+        else fail(new Error('SC API timeout'));
+      }, API_TIMEOUT);
     });
     return scripts.sc;
   }
@@ -95,14 +112,21 @@
     if (scripts.sp) return scripts.sp;
     scripts.sp = new Promise((resolve, reject) => {
       if (window.__spotifyIframeApi) return resolve(window.__spotifyIframeApi);
+      let done = false;
+      const fail = (err) => {
+        if (done) return;
+        done = true;
+        scripts.sp = null;
+        reject(err);
+      };
       window.onSpotifyIframeApiReady = function (IFrameAPI) {
         window.__spotifyIframeApi = IFrameAPI;
-        resolve(IFrameAPI);
+        if (!done) { done = true; resolve(IFrameAPI); }
       };
-      loadScript('https://open.spotify.com/embed/iframe-api/v1').catch(reject);
+      loadScript('https://open.spotify.com/embed/iframe-api/v1').catch(fail);
       // Shorter than API_TIMEOUT: Spotify's bundle initialises quickly or not at all
       // (CDN 503 / origin-gating). No need to wait 8 s before the iframe fallback.
-      setTimeout(() => reject(new Error('Spotify API timeout')), 4000);
+      setTimeout(() => fail(new Error('Spotify API timeout')), 4000);
     });
     return scripts.sp;
   }
@@ -153,10 +177,22 @@
     if (provider === 'bandcamp') {
       return { src: `https://bandcamp.com/EmbeddedPlayer/url=${encodeURIComponent(url || ref || '')}/size=large/bgcol=faf8f3/linkcol=c2410c/tracklist=false/transparent=true/`, h: '120px' };
     }
+    if (provider === 'klonkt') {
+      const raw = safeHref(url || ref || '');
+      if (raw === '#') return { src: '' };
+      const sep = raw.indexOf('?') >= 0 ? '&' : '?';
+      const src = /(?:[?&])autoplay=1(?:&|$)/i.test(raw) ? raw : `${raw}${sep}autoplay=1`;
+      return { src, h: '260px' };
+    }
     return { src: url || '' };
   }
   const VIDEO_PROVIDERS = new Set(['youtube', 'vimeo', 'peertube', 'video']);
+  const VISUAL_EMBED_PROVIDERS = new Set(['youtube', 'vimeo', 'peertube', 'video', 'klonkt', 'spotify', 'applemusic', 'bandcamp', 'tidal', 'deezer']);
   const isVideoProvider = (provider) => VIDEO_PROVIDERS.has(String(provider || '').toLowerCase());
+  const isVisualProvider = (provider) => {
+    const p = String(provider || '').toLowerCase();
+    return VISUAL_EMBED_PROVIDERS.has(p) || (IS_TOUCH && p === 'soundcloud');
+  };
 
   // ============================================================
   // 2. Helpers
@@ -222,6 +258,7 @@
     deezer: 'Deezer',
     vimeo: 'Vimeo',
     peertube: 'PeerTube',
+    klonkt: 'Klonkt',
     video: 'Video',
   };
 
@@ -458,17 +495,20 @@
   //    seconds (units are normalised here).
   // ============================================================
   const MOUNTERS = {
-    // ---- YouTube: IFrame Player API, eigen controls (controls:0) ----
-    async youtube(mountEl, { ref, url }, hooks) {
+    // ---- YouTube: IFrame Player API (eigen controls in post-kaart, native controls in centrale speler) ----
+    async youtube(mountEl, { ref, url, nativeControls }, hooks) {
       const YT = await ytApi();
       const id = ytId(ref, url);
       const list = ytList(ref, url);
+      if (!id && !list) throw new Error('YT invalid ref');
       const host = document.createElement('div');
       host.style.cssText = 'width:100%;height:100%;';
       mountEl.replaceChildren(host);
       return new Promise((resolve, reject) => {
         let pollTimer = null;
         let endTimer = null;       // see onStateChange: a list "ends" between items
+        let readyTimer = null;
+        let settled = false;
         const player = new YT.Player(host, {
           // With a video AND a list, `list` makes the player continue into the
           // playlist after this song. Without a video it is the playlist
@@ -477,12 +517,22 @@
           ...(id ? { videoId: id } : {}),
           host: 'https://www.youtube-nocookie.com',
           playerVars: {
-            controls: 0, modestbranding: 1, rel: 0, playsinline: 1, fs: 0,
-            disablekb: 1, iv_load_policy: 3, origin: window.location.origin,
+            controls: nativeControls ? 1 : 0,
+            autoplay: nativeControls ? 1 : 0,
+            modestbranding: 1,
+            rel: 0,
+            playsinline: 1,
+            fs: nativeControls ? 1 : 0,
+            disablekb: nativeControls ? 0 : 1,
+            iv_load_policy: 3,
+            origin: window.location.origin,
             ...(list ? (id ? { list } : { list, listType: 'playlist' }) : {}),
           },
           events: {
             onReady() {
+              if (settled) return;
+              settled = true;
+              if (readyTimer) { clearTimeout(readyTimer); readyTimer = null; }
               let d = 0; try { d = player.getDuration() || 0; } catch (e) {}
               hooks.onReady({ duration: d });
               resolve({
@@ -491,6 +541,7 @@
                 seek(sec) { try { player.seekTo(sec, true); } catch (e) {} },
                 setVolume(pct) { try { if (pct <= 0) player.mute(); else { player.unMute(); player.setVolume(pct); } } catch (e) {} },
                 destroy() {
+                  if (readyTimer) { clearTimeout(readyTimer); readyTimer = null; }
                   if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
                   if (endTimer) { clearTimeout(endTimer); endTimer = null; }
                   try { player.destroy(); } catch (e) {}
@@ -525,9 +576,23 @@
                 }
               }
             },
-            onError() { reject(new Error('YT error')); },
+            onError() {
+              if (!settled) {
+                settled = true;
+                if (readyTimer) { clearTimeout(readyTimer); readyTimer = null; }
+                try { player.destroy(); } catch (e) {}
+                reject(new Error('YT error'));
+              }
+            },
           },
         });
+        readyTimer = setTimeout(() => {
+          if (settled) return;
+          settled = true;
+          readyTimer = null;
+          try { player.destroy(); } catch (e) {}
+          reject(new Error('YT ready timeout'));
+        }, 5000);
       });
     },
 
@@ -739,6 +804,7 @@
       mountEl.replaceChildren(iframe);
       safeHooks.onReady({});
       safeHooks.onPlay();
+      let paused = false;
       const reloadPaused = () => {
         try {
           const noAuto = fb.src
@@ -752,8 +818,12 @@
         provider: p,
         isFallback: true,
         isVideo: isVideoProvider(p),
-        play() { try { iframe.src = fb.src; safeHooks.onPlay(); } catch (e) {} },
-        pause() { reloadPaused(); safeHooks.onPause(); },
+        play() {
+          if (!paused) { safeHooks.onPlay(); return; }
+          paused = false;
+          try { iframe.src = fb.src; safeHooks.onPlay(); } catch (e) {}
+        },
+        pause() { paused = true; reloadPaused(); safeHooks.onPause(); },
         destroy() { try { iframe.src = 'about:blank'; } catch (e) {} mountEl.replaceChildren(); },
       };
     };
@@ -762,7 +832,7 @@
       return mountFallback();
     }
     try {
-      const adapter = await MOUNTERS[p](mountEl, { ref, url, cover }, safeHooks);
+      const adapter = await MOUNTERS[p](mountEl, { ref, url, cover, nativeControls: true }, safeHooks);
       return {
         ...adapter,
         provider: p,
@@ -776,5 +846,5 @@
     }
   }
 
-  window.pcmsEmbedPlayer = { scan, registry, mount, isVideoProvider };
+  window.pcmsEmbedPlayer = { scan, registry, mount, isVideoProvider, isVisualProvider };
 })();

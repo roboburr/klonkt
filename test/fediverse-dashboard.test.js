@@ -933,6 +933,9 @@ test('Fediverse-media (mixtape, audio met lange titel, video, PeerTube) speelt v
   const lyricsId = 'https://katwijk.test/ap/notes/fedi-lyrics';
   const vidId = 'https://katwijk.test/ap/notes/fedi-vid';
   const ptId = 'https://katwijk.test/videos/watch/pt-uuid-1';
+  const klonktEmbedId = 'https://sound-fabrics.test/ap/notes/moonlight';
+  const ytId = 'https://soundfabrics.test/ap/notes/honey';
+  const unnamedAudioId = 'https://soundfabrics.test/ap/notes/headsup';
   const longLyrics = 'Song "Thorns" by Unwoman LYRICS: ' + 'All around the castle the queen once sent men '.repeat(25);
   const insTl = db.prepare('INSERT INTO ap_timeline (slug,id,url,author_uri,author_name,content,media_json,published) VALUES (?,?,?,?,?,?,?,?)');
   const stamp = new Date(Date.now() + 60000).toISOString();
@@ -958,19 +961,56 @@ test('Fediverse-media (mixtape, audio met lange titel, video, PeerTube) speelt v
   insTl.run('owner', ptId, 'https://katwijk.test/w/n9T46C12fyXvhzBcriRUrs', actor, 'Laslo Jott',
     '<p><strong>Funky PeerTube Jam</strong></p><p>Live jam</p>',
     '[]', stamp);
+  insTl.run('owner', klonktEmbedId, 'https://sound-fabrics.test/moonlight', actor, 'soundfabrics',
+    '<p><strong>Moonlight</strong></p><p>🎵 <strong><a href="https://sound-fabrics.test/moonlight#track-1">Moonlight Shadow</a>, <a href="https://sound-fabrics.test/moonlight#track-2">Move The Moon</a></strong> — <a href="https://sound-fabrics.test/moonlight?fc=2">listen on soundfabrics</a></p>',
+    JSON.stringify([{ url: 'https://sound-fabrics.test/cover.webp', type: 'image/webp' }]), stamp);
+  insTl.run('owner', ytId, 'https://soundfabrics.test/honey', actor, 'soundfabrics',
+    '<p><strong>Honey</strong></p><p><a href="https://www.youtube.com/watch?v=ZMH7mK6zHLI">https://www.youtube.com/watch?v=ZMH7mK6zHLI</a></p>',
+    JSON.stringify([{ url: 'https://soundfabrics.test/honey.webp', type: 'image/webp' }]), stamp);
+  insTl.run('owner', unnamedAudioId, 'https://soundfabrics.test/headsup', actor, 'soundfabrics',
+    '<p><strong>Heads Up</strong></p><p>🎵 <strong><a href="https://soundfabrics.test/headsup#track-abc">Heads Up</a></strong> — <a href="https://soundfabrics.test/headsup?fc=2">listen</a></p>',
+    JSON.stringify([{ url: 'https://katwijk.test/tape1.mp3', type: 'audio/mpeg' }]), stamp);
 
   try {
     const html = await (await get('/news/preview')).text();
     assert.match(html, /class="post-album fd-hub-album fd-hub-mixtape"[\s\S]*Avondbandje/);
     assert.doesNotMatch(html, /🎵 <a href="https:\/\/katwijk\.test\/mix"/);
+    assert.doesNotMatch(html, /<iframe[^>]*tl-embed-klonkt/, 'remote Klonkt-audio mag geen losse inline iframe meer tonen');
+    assert.doesNotMatch(html, /class="tl-embed-open"/, 'remote Klonkt-audio mag geen losse open-player link meer tonen');
+    assert.doesNotMatch(html, /🎵 <strong><a href="https:\/\/sound-fabrics\.test\/moonlight#track-1"/);
 
     // Wachtrij van de mixtape draagt asTape: true, trackduren en /news/media-URL's.
-    const queues = [...html.matchAll(/data-hub-queue="([^"]+)"/g)]
+    const parseQueues = (doc) => [...doc.matchAll(/data-hub-queue="([^"]+)"/g)]
       .map((m) => JSON.parse(m[1].replace(/&#34;/g, '"').replace(/&quot;/g, '"').replace(/&amp;/g, '&')));
+    const queues = parseQueues(html);
     const mixQ = queues.find((q) => q.asTape && q.albumName === 'Avondbandje');
     assert.ok(mixQ, 'Fediverse-mixtape zit in de spelerwachtrij');
     assert.deepEqual(mixQ.tracks.map((tr) => tr.duration), [286, 85]);
     assert.match(mixQ.tracks[0].url, /^\/news\/media\?note=/);
+
+    // Remote Klonkt-post zonder directe mp3 (zoals Moonlight) speelt via de centrale mediaplayer.
+    const klonktQ = queues.find((q) => q.tracks?.[0]?.embed?.provider === 'klonkt');
+    assert.ok(klonktQ, 'remote Klonkt-audio zit als klonkt-embed in de spelerwachtrij');
+    assert.equal(klonktQ.tracks[0].title, 'Moonlight');
+    assert.equal(klonktQ.tracks[0].embed.url, 'https://sound-fabrics.test/embed?post=moonlight');
+
+    // YouTube-post in News zit als youtube-embed in de spelerwachtrij (op zowel /news/preview als /news).
+    const ytQ = queues.find((q) => q.tracks?.[0]?.embed?.provider === 'youtube');
+    assert.ok(ytQ, 'YouTube-video zit in de spelerwachtrij');
+    assert.equal(ytQ.tracks[0].title, 'Honey');
+    assert.equal(ytQ.tracks[0].embed.ref, 'ZMH7mK6zHLI');
+
+    // Onbenoemde directe Klonkt-audio gebruikt de tracktitel uit de 🎵-regel in plaats van "Track 1".
+    const headsQ = queues.find((q) => q.tracks?.[0]?.title === 'Heads Up');
+    assert.ok(headsQ, 'directe audio zonder name-veld krijgt de echte tracktitel');
+
+    // Ook op het losse /news-pad spelen Klonkt-audio en YouTube via de centrale speler.
+    const newsHtml = await (await get('/news')).text();
+    const newsQueues = parseQueues(newsHtml);
+    assert.ok(newsQueues.some((q) => q.tracks?.[0]?.embed?.provider === 'klonkt'), '/news routes Klonkt audio to player');
+    assert.ok(newsQueues.some((q) => q.tracks?.[0]?.embed?.provider === 'youtube' && q.tracks[0].embed.ref === 'ZMH7mK6zHLI'), '/news routes YouTube to player');
+    assert.doesNotMatch(newsHtml, /<iframe[^>]*tl-embed-klonkt/);
+    assert.doesNotMatch(newsHtml, /<iframe[^>]*youtube-nocookie/);
 
     // Lange audiobeschrijving wordt begrensd en niet dubbel als album opgeslagen.
     const lyricsQ = queues.find((q) => q.tracks?.[0]?.artist === 'Trana Del Rey');
@@ -998,6 +1038,6 @@ test('Fediverse-media (mixtape, audio met lange titel, video, PeerTube) speelt v
     assert.equal(await mp4Res.text(), 'MP4FEDI');
   } finally {
     const del = db.prepare('DELETE FROM ap_timeline WHERE slug = ? AND id = ?');
-    for (const id of [mixId, lyricsId, vidId, ptId]) del.run('owner', id);
+    for (const id of [mixId, lyricsId, vidId, ptId, klonktEmbedId, ytId, unnamedAudioId]) del.run('owner', id);
   }
 });

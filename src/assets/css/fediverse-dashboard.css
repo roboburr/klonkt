@@ -805,6 +805,10 @@ html:has(.fd-message-reply[open]) { overflow: hidden; }
   height: 156px;
   background: transparent;
 }
+.hub-player-slot.is-klonkt-embed {
+  height: 260px;
+  background: #14161a;
+}
 .hub-player-slot[hidden] { display: none; }
 .hub-sync-card {
   border: 1px solid var(--rule); border-radius: .7rem; padding: .55rem;

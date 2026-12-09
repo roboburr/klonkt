@@ -218,12 +218,18 @@ function wireHubSyncPlayer(layout) {
     const hasTrack = Array.isArray(st.queue) && st.queue.length > 0;
     const curTrack = hasTrack ? (st.queue[st.currentIndex] || st.queue[0]) : null;
     const stage = document.getElementById('pcms-embed-stage');
-    const showSlot = !!(curTrack && st.isEmbed && (st.isVideo || (stage && !stage.classList.contains('is-audio-only'))));
+    const embedProvider = String(curTrack?.embed?.provider || st.embedProvider || '').toLowerCase();
+    const showSlot = !!(curTrack && st.isEmbed && (st.isVideo || st.isVisualEmbed || (stage && !stage.classList.contains('is-audio-only'))));
 
     if (slot) {
-      const changed = slot.hidden === showSlot;
+      const isAudioEmbed = showSlot && !st.isVideo;
+      const isKlonktEmbed = showSlot && embedProvider === 'klonkt';
+      const changed = slot.hidden === showSlot
+        || slot.classList.contains('is-audio-embed') !== isAudioEmbed
+        || slot.classList.contains('is-klonkt-embed') !== isKlonktEmbed;
       slot.hidden = !showSlot;
-      slot.classList.toggle('is-audio-embed', showSlot && !st.isVideo);
+      slot.classList.toggle('is-audio-embed', isAudioEmbed);
+      slot.classList.toggle('is-klonkt-embed', isKlonktEmbed);
       if (changed) window.pcmsAudioPlayer?.syncStage?.();
     }
 
@@ -290,7 +296,6 @@ function wireHubSyncPlayer(layout) {
       coverEl.style.backgroundImage = curTrack.cover ? `url("${curTrack.cover}")` : '';
       coverEl.hidden = !curTrack.cover || showSlot || isTape;
     }
-    const embedProvider = String(curTrack.embed?.provider || '').toLowerCase();
     const isIframeVideo = embedProvider === 'youtube' || embedProvider === 'vimeo' || embedProvider === 'peertube';
     const showControls = (!isAudio || isTape) && !isIframeVideo;
     if (controlsEl) controlsEl.hidden = !showControls;
@@ -352,6 +357,7 @@ function wireHubSyncPlayer(layout) {
         && data.tracks.every((t, idx) => curState.queue[idx]?.url === t.url);
       if (sameTape && window.pcmsAudioPlayer.jumpTo) {
         window.pcmsAudioPlayer.jumpTo(startIdx);
+        window.pcmsAudioPlayer.openSheet?.();
       } else {
         window.pcmsAudioPlayer.setQueue(data.tracks, startIdx, {
           albumName: data.albumName || '',

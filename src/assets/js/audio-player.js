@@ -238,6 +238,8 @@
   const sheetArtist = $('audio-sheet-artist');
   const sheetAlbum = $('audio-sheet-album');
   const sheetEmbedNote = $('audio-sheet-embed-note');
+  const sheetProgress = sheet.querySelector('.audio-sheet-progress');
+  const sheetControls = sheet.querySelector('.audio-sheet-controls');
   const sheetSeek = $('audio-sheet-seek');
   const sheetSeekFill = $('audio-sheet-seek-fill');
   const sheetCurrent = $('audio-sheet-current');
@@ -266,9 +268,14 @@
   let isPlaying = false;
   let albumName = '';
   let activeEmbed = null;
+  let pendingEmbedProvider = '';
   let embedCur = 0;
   let embedDur = 0;
   let stageDismissed = false;
+  let sheetClosing = false;
+  let stageTrackRaf = 0;
+  let stageTrackUntil = 0;
+  let sheetCloseTimer = 0;
   let slotObserver = null;
   let observedSlot = null;
   // BANDMODUS (Robins eis, 21-8): een mixtape is EEN object, geen wachtrij met
@@ -975,30 +982,69 @@
     updateMediaMetadata(t);
   }
 
+  function isVisualEmbed(provider, adapter) {
+    const p = String(provider || '').toLowerCase();
+    if (!p) return false;
+    if (window.pcmsEmbedPlayer?.isVisualProvider?.(p)) return true;
+    if (window.pcmsEmbedPlayer?.isVideoProvider?.(p)) return true;
+    if (adapter && adapter.isFallback) return true;
+    return p === 'klonkt' || p === 'spotify' || p === 'applemusic' || p === 'bandcamp' || p === 'tidal' || p === 'deezer';
+  }
+
+  function stopStageTracking() {
+    if (stageTrackRaf) {
+      cancelAnimationFrame(stageTrackRaf);
+      stageTrackRaf = 0;
+    }
+  }
+
+  function trackSheetStage(durationMs = 420) {
+    const now = performance.now();
+    stageTrackUntil = Math.max(stageTrackUntil, now + durationMs);
+    if (stageTrackRaf) return;
+    const step = (ts) => {
+      syncStagePosition();
+      if (ts < stageTrackUntil && (sheet.classList.contains('is-open') || sheetClosing)) {
+        stageTrackRaf = requestAnimationFrame(step);
+      } else {
+        stageTrackRaf = 0;
+        if (sheetClosing && !sheet.classList.contains('is-open')) {
+          sheetClosing = false;
+          syncStagePosition();
+        }
+      }
+    };
+    stageTrackRaf = requestAnimationFrame(step);
+  }
+
   function destroyActiveEmbed() {
     if (activeEmbed) {
       try { if (activeEmbed.destroy) activeEmbed.destroy(); } catch (e) {}
       activeEmbed = null;
     }
+    pendingEmbedProvider = '';
     embedCur = 0;
     embedDur = 0;
     stageDismissed = false;
+    sheetClosing = false;
+    stopStageTracking();
+    if (sheetCloseTimer) { clearTimeout(sheetCloseTimer); sheetCloseTimer = 0; }
     embedMount.replaceChildren();
     stage.hidden = true;
-    stage.classList.remove('is-audio-only');
+    stage.classList.remove('is-audio-only', 'is-dragging');
     stage.removeAttribute('data-mode');
     stage.style.cssText = '';
     root.classList.remove('has-embed');
   }
 
   function syncStagePosition() {
-    if (!activeEmbed || stageDismissed) {
+    const provider = String((activeEmbed && activeEmbed.provider) || pendingEmbedProvider || '').toLowerCase();
+    if ((!activeEmbed && !pendingEmbedProvider) || stageDismissed) {
       stage.hidden = true;
       stage.style.clipPath = '';
       return;
     }
-    const provider = activeEmbed.provider;
-    const isVisual = !!(window.pcmsEmbedPlayer?.isVideoProvider?.(provider) || activeEmbed?.isFallback);
+    const isVisual = isVisualEmbed(provider, activeEmbed);
     if (!isVisual) {
       stage.hidden = false;
       stage.classList.add('is-audio-only');
@@ -1008,20 +1054,40 @@
     }
     stage.hidden = false;
 
-    const applyRect = (mode, rect) => {
+    const applyRect = (mode, rect, subpixel) => {
       stage.classList.remove('is-audio-only');
       stage.dataset.mode = mode;
-      stage.style.left = Math.round(rect.left) + 'px';
-      stage.style.top = Math.round(rect.top) + 'px';
-      stage.style.width = Math.round(rect.width) + 'px';
-      stage.style.height = Math.round(rect.height) + 'px';
+      stage.style.left = (subpixel ? rect.left.toFixed(1) : Math.round(rect.left)) + 'px';
+      stage.style.top = (subpixel ? rect.top.toFixed(1) : Math.round(rect.top)) + 'px';
+      stage.style.width = (subpixel ? rect.width.toFixed(1) : Math.round(rect.width)) + 'px';
+      stage.style.height = (subpixel ? rect.height.toFixed(1) : Math.round(rect.height)) + 'px';
     };
 
-    if (sheet.classList.contains('is-open')) {
+    if (sheet.classList.contains('is-open') || sheetClosing) {
       const r = sheetCover.getBoundingClientRect();
       if (r.width > 40 && r.height > 40) {
-        applyRect('sheet', r);
-        stage.style.clipPath = '';
+        const pr = sheetPanel.getBoundingClientRect();
+        const visTop = Math.max(0, pr.top);
+        const visBottom = Math.min(window.innerHeight, pr.bottom);
+        const visLeft = Math.max(0, pr.left);
+        const visRight = Math.min(window.innerWidth, pr.right);
+        if (r.bottom <= visTop + 2 || r.top >= visBottom - 2 || r.right <= visLeft + 2 || r.left >= visRight - 2) {
+          if (sheetClosing && !sheet.classList.contains('is-open')) {
+            stage.classList.add('is-audio-only');
+            stage.removeAttribute('data-mode');
+            stage.style.cssText = '';
+            return;
+          }
+          applyRect('sheet', r, true);
+          stage.style.clipPath = 'inset(100% 0 0 0)';
+          return;
+        }
+        applyRect('sheet', r, true);
+        const ct = Math.max(0, Math.round(visTop - r.top));
+        const cb = Math.max(0, Math.round(r.bottom - visBottom));
+        const cl = Math.max(0, Math.round(visLeft - r.left));
+        const cr = Math.max(0, Math.round(r.right - visRight));
+        stage.style.clipPath = (ct || cb || cl || cr) ? `inset(${ct}px ${cr}px ${cb}px ${cl}px)` : '';
         return;
       }
     }
@@ -1049,7 +1115,7 @@
           stage.style.cssText = '';
           return;
         }
-        applyRect('dock', r);
+        applyRect('dock', r, false);
         const ct = Math.max(0, Math.round(visTop - r.top));
         const cb = Math.max(0, Math.round(r.bottom - visBottom));
         const cl = Math.max(0, Math.round(visLeft - r.left));
@@ -1058,9 +1124,19 @@
         return;
       }
     }
-    // Buiten de Hub (of bij ingeklapte mobiele sheet): speel audio-only op de
-    // achtergrond zonder zwevende PiP-box; tikken op de titelbalk brengt de
-    // video weer in beeld.
+    // Op losse desktoppagina's zonder eigen speler-slot (zoals /news) tonen we
+    // een compacte zwevende speler zodat video/Klonkt zichtbaar opent. Wie van
+    // /hub of /news/preview wegnavigeert (of op mobiel de sheet sluit) houdt
+    // rustig audio-only op de achtergrond.
+    const curPostUrl = String((queue[currentIndex] && queue[currentIndex].postUrl) || '');
+    const fromDashboard = /(?:^|\/)(?:hub|news\/preview)(?:$|[/?#])/.test(curPostUrl);
+    if (!hasFullPlayer() && !slot && !fromDashboard) {
+      stage.classList.remove('is-audio-only');
+      stage.dataset.mode = 'pip';
+      stage.style.cssText = '';
+      if (provider === 'klonkt') stage.style.height = '280px';
+      return;
+    }
     stage.classList.add('is-audio-only');
     stage.removeAttribute('data-mode');
     stage.style.cssText = '';
@@ -1069,10 +1145,12 @@
   function currentEmbedMeta() {
     const cur = queue[currentIndex] || null;
     const em = trackEmbed(cur);
-    const provider = String((activeEmbed && activeEmbed.provider) || (em && em.provider) || '').toLowerCase();
+    const provider = String((activeEmbed && activeEmbed.provider) || pendingEmbedProvider || (em && em.provider) || '').toLowerCase();
     return {
-      isEmbed: !!(activeEmbed || provider),
+      provider,
+      isEmbed: !!(activeEmbed || pendingEmbedProvider || provider),
       isVideo: !!(provider && window.pcmsEmbedPlayer?.isVideoProvider?.(provider)),
+      isVisual: isVisualEmbed(provider, activeEmbed),
     };
   }
 
@@ -1091,8 +1169,17 @@
   }
 
   function syncSheetVisuals(dt, em) {
-    const isVisual = !!(em && (em.isVideo || (activeEmbed && activeEmbed.isFallback)));
-    const isThirdPartyEmbed = !!(em && em.isEmbed && (!activeEmbed || activeEmbed.provider !== 'video'));
+    const provider = String((em && em.provider) || '').toLowerCase();
+    const isVisual = !!(em && (em.isVisual || em.isVideo || (activeEmbed && activeEmbed.isFallback)));
+    const isKlonkt = provider === 'klonkt';
+    const isAudioEmbed = isVisual && !em?.isVideo && !isKlonkt;
+    const isThirdPartyEmbed = !!(em && em.isEmbed && provider && provider !== 'video');
+    const isIframeOnly = !!(isVisual && provider !== 'video' && (
+      (activeEmbed && activeEmbed.isFallback)
+      || isKlonkt || provider === 'spotify' || provider === 'applemusic'
+      || provider === 'bandcamp' || provider === 'tidal' || provider === 'deezer'
+      || provider === 'vimeo' || provider === 'peertube'
+    ));
     const showTape = !!tapeMode && !isVisual && currentIndex >= 0;
     if (sheetEmbedNote) {
       sheetEmbedNote.hidden = !isThirdPartyEmbed;
@@ -1101,7 +1188,11 @@
     if (sheetCover) {
       sheetCover.hidden = showTape;
       sheetCover.classList.toggle('is-video', isVisual);
+      sheetCover.classList.toggle('is-klonkt', isKlonkt);
+      sheetCover.classList.toggle('is-audio-embed', isAudioEmbed);
     }
+    if (sheetProgress) sheetProgress.hidden = isIframeOnly;
+    if (sheetControls) sheetControls.hidden = isIframeOnly && queue.length <= 1;
     const playingNow = livePlaying();
     if (sheetStop) sheetStop.hidden = !showTape;
     if (sheet) {
@@ -1170,6 +1261,8 @@
         windDir: winder ? winder.richting : 0,
         isEmbed: em.isEmbed,
         isVideo: em.isVideo,
+        isVisualEmbed: em.isVisual,
+        embedProvider: em.provider,
         cur: dt.cur,
         dur: dt.dur,
       },
@@ -1225,10 +1318,16 @@
     const trackUrl = t.url || '';
     stageTitle.textContent = t.title || t.artist || em.provider || 'Media';
     const provider = String(em.provider || '').toLowerCase();
-    if (window.pcmsEmbedPlayer?.isVideoProvider?.(provider)) stage.classList.remove('is-audio-only');
+    pendingEmbedProvider = provider;
+    const visualPending = isVisualEmbed(provider, null);
+    stage.classList.toggle('is-audio-only', !visualPending);
     stageDismissed = false;
     root.classList.add('has-embed', 'audio-loading');
     emitUpdate();
+    // Position and unhide the stage BEFORE mounting so YouTube/iframes never
+    // initialize inside display:none (which stalls YT.Player onReady).
+    syncStagePosition();
+    if (sheet.classList.contains('is-open')) trackSheetStage(450);
     try {
       const adapter = await window.pcmsEmbedPlayer.mount(embedMount, { ...em, cover: em.cover || t.cover || '' }, {
         onReady(meta) {
@@ -1288,18 +1387,23 @@
         try { adapter.destroy?.(); } catch (e) {}
         return;
       }
+      pendingEmbedProvider = '';
       activeEmbed = adapter;
       if (adapter.setVolume) {
         try { adapter.setVolume(audio.muted ? 0 : Math.round(audio.volume * 100)); } catch (e) {}
       }
-      const visualActive = !!(window.pcmsEmbedPlayer?.isVideoProvider?.(activeEmbed.provider) || activeEmbed.isFallback);
+      const visualActive = isVisualEmbed(activeEmbed.provider, activeEmbed);
       stage.classList.toggle('is-audio-only', !visualActive);
       emitUpdate();
       syncStagePosition();
+      if (sheet.classList.contains('is-open')) trackSheetStage(450);
       adapter.play();
     } catch (err) {
       if (mySeq !== loadSeq) return;
+      pendingEmbedProvider = '';
       root.classList.remove('audio-loading');
+      syncStagePosition();
+      emitUpdate();
       console.error('[pcms-audio] embed load failed', trackUrl, err);
     }
   }
@@ -1394,13 +1498,13 @@
     tapeMode = !!(opts && opts.asTape);
     zetKnopStanden();
     if (!queue.length) return;
-    loadTrack(typeof startIdx === 'number' ? Math.max(0, Math.min(startIdx, queue.length - 1)) : 0, true);
-    // Mobile: a track press from an album/playlist auto-opens the full
-    // now-playing sheet (Spotify-style) instead of just the thin mini-strip.
-    // Only here (setQueue = a fresh, user-initiated queue) —
-    // not on next/prev or the site pre-seed — so a sheet the user
-    // deliberately closed doesn't reappear by itself.
+    const resolvedIdx = typeof startIdx === 'number' ? Math.max(0, Math.min(startIdx, queue.length - 1)) : 0;
+    currentIndex = resolvedIdx;
+    // Open the full sheet first on mobile/tablet so visual embeds (YouTube,
+    // Klonkt, video) mount directly into a visible sheet stage and animate up
+    // cleanly with the sheet instead of measuring an off-screen rect.
     if (hasFullPlayer()) openSheet();
+    loadTrack(resolvedIdx, true);
   }
 
   function play() {
@@ -1813,7 +1917,14 @@
 
   function openSheet() {
     if (!hasFullPlayer()) return; // desktop (≥1200): no full player, mini-player only
-    if (sheet.classList.contains('is-open')) return;
+    if (sheetCloseTimer) { clearTimeout(sheetCloseTimer); sheetCloseTimer = 0; }
+    sheetClosing = false;
+    if (sheet.classList.contains('is-open')) {
+      syncSheetVisuals(displayTimes(), currentEmbedMeta());
+      syncStagePosition();
+      trackSheetStage(420);
+      return;
+    }
     sheet.classList.add('is-open');
     sheet.setAttribute('aria-hidden', 'false');
     document.body.classList.add('audio-sheet-locked');
@@ -1821,15 +1932,34 @@
     // Phone + tablet: push a history entry so the back button closes the sheet first.
     try { history.pushState({ pcmsSheet: true }, ''); sheetHistoryPushed = true; } catch (e) {}
     syncStagePosition();
+    trackSheetStage(450);
   }
   function closeSheet(fromPopstate) {
     if (!sheet.classList.contains('is-open')) return;
+    if (sheetCloseTimer) { clearTimeout(sheetCloseTimer); sheetCloseTimer = 0; }
+    const provider = String((activeEmbed && activeEmbed.provider) || pendingEmbedProvider || '').toLowerCase();
+    const shouldTrackClose = hasFullPlayer() && !!(activeEmbed || pendingEmbedProvider) && isVisualEmbed(provider, activeEmbed) && !stageDismissed;
     sheet.classList.remove('is-open');
     sheet.setAttribute('aria-hidden', 'true');
     document.body.classList.remove('audio-sheet-locked');
     sheetPanel.style.removeProperty('--pcms-drag-y');
     sheetBackdrop.style.removeProperty('--pcms-sheet-progress');
-    syncStagePosition();
+    if (shouldTrackClose) {
+      sheetClosing = true;
+      trackSheetStage(450);
+      sheetCloseTimer = setTimeout(() => {
+        sheetCloseTimer = 0;
+        if (sheetClosing && !sheet.classList.contains('is-open')) {
+          sheetClosing = false;
+          stopStageTracking();
+          syncStagePosition();
+        }
+      }, 380);
+    } else {
+      sheetClosing = false;
+      stopStageTracking();
+      syncStagePosition();
+    }
     // UI close (X / swipe / backdrop / Esc): pop our own history entry so the
     // next back button navigates normally. On a popstate close (back button itself)
     // the entry is already popped.
@@ -1837,6 +1967,18 @@
     sheetHistoryPushed = false;
     if (wasPushed && !fromPopstate) { try { history.back(); } catch (e) {} }
   }
+  sheetPanel.addEventListener('transitionend', (e) => {
+    if (e.target !== sheetPanel || e.propertyName !== 'transform') return;
+    if (sheetCloseTimer) { clearTimeout(sheetCloseTimer); sheetCloseTimer = 0; }
+    if (sheetClosing && !sheet.classList.contains('is-open')) {
+      sheetClosing = false;
+    }
+    stopStageTracking();
+    syncStagePosition();
+  });
+  sheetPanel.addEventListener('scroll', () => {
+    if (activeEmbed || pendingEmbedProvider) syncStagePosition();
+  }, { passive: true });
   window.addEventListener('popstate', () => {
     if (sheet.classList.contains('is-open')) closeSheet(true);
   });
@@ -1920,7 +2062,7 @@
   });
   document.addEventListener('htmx:afterSettle', () => syncStagePosition());
   document.body.addEventListener('pcmsNav', () => syncStagePosition());
-  document.addEventListener('scroll', () => { if (activeEmbed) syncStagePosition(); }, { passive: true, capture: true });
+  document.addEventListener('scroll', () => { if (activeEmbed || pendingEmbedProvider) syncStagePosition(); }, { passive: true, capture: true });
   stageClose.addEventListener('click', () => close());
   stageExpand.addEventListener('click', () => {
     const t = queue[currentIndex];
@@ -1957,26 +2099,53 @@
   // final transform per breakpoint:
   //   mobile:   transform: translateY(var(--pcms-drag-y, 0))
   //   desktop:  transform: translate(-50%, var(--pcms-drag-y, 0))
-  let dragStartY = 0, dragLastY = 0, isDragging = false, dragMoved = false;
+  let dragStartX = 0, dragStartY = 0, dragLastY = 0, isDragging = false, dragMoved = false, dragEligible = false;
   function onTouchStart(e) {
-    if (!e.touches || e.touches.length !== 1) return;
-    if (sheetPanel.scrollTop > 0) return;  // queue is scrolled, don't drag
+    if (!e.touches || e.touches.length !== 1) { dragEligible = false; return; }
+    if (!sheet.classList.contains('is-open') || sheetPanel.scrollTop > 0) { dragEligible = false; return; }
+    const target = e.target;
+    if (target && target.closest && target.closest('.audio-seek, input, select, textarea')) {
+      dragEligible = false;
+      return;
+    }
+    dragEligible = true;
+    dragStartX = e.touches[0].clientX;
+    dragStartY = dragLastY = e.touches[0].clientY;
+    isDragging = false;
+    dragMoved = false;
+  }
+  function onStageTouchStart(e) {
+    if (!e.touches || e.touches.length !== 1) { dragEligible = false; return; }
+    if (!sheet.classList.contains('is-open') || stage.dataset.mode !== 'sheet' || activeEmbed?.provider !== 'video') {
+      dragEligible = false;
+      return;
+    }
+    if (sheetPanel.scrollTop > 0) { dragEligible = false; return; }
+    // Laat de onderste balk van de native HTML5-videospeler (scrubber/controls) vrij.
+    const rect = stage.getBoundingClientRect();
+    if (rect.bottom - e.touches[0].clientY < 54) { dragEligible = false; return; }
+    dragEligible = true;
+    dragStartX = e.touches[0].clientX;
     dragStartY = dragLastY = e.touches[0].clientY;
     isDragging = false;
     dragMoved = false;
   }
   function onTouchMove(e) {
-    if (!e.touches || e.touches.length !== 1) return;
+    if (!dragEligible || !e.touches || e.touches.length !== 1) return;
+    const x = e.touches[0].clientX;
     const y = e.touches[0].clientY;
+    const dx = x - dragStartX;
     const dy = y - dragStartY;
     if (!isDragging) {
       // Alleen omlaag-swipe vanaf de top sluit de sheet; omhoog-swipe laat
       // het paneel vrij naar de Queue scrollen.
-      if (sheetPanel.scrollTop > 0 || dy <= 8) return;
+      if (sheetPanel.scrollTop > 0 || dy <= 10 || Math.abs(dx) > dy) return;
       isDragging = true;
       dragMoved = true;
+      stopStageTracking();
       sheetPanel.classList.add('is-dragging');
       sheetBackdrop.classList.add('is-dragging');
+      stage.classList.add('is-dragging');
     }
     if (e.cancelable) e.preventDefault();
     dragLastY = y;
@@ -1984,24 +2153,32 @@
     sheetPanel.style.setProperty('--pcms-drag-y', clamped + 'px');
     const progress = Math.max(0, 1 - clamped / Math.max(1, sheetPanel.offsetHeight));
     sheetBackdrop.style.setProperty('--pcms-sheet-progress', String(progress));
+    syncStagePosition();
   }
   function onTouchEnd() {
+    dragEligible = false;
     if (!isDragging) return;
     isDragging = false;
     sheetPanel.classList.remove('is-dragging');
     sheetBackdrop.classList.remove('is-dragging');
+    stage.classList.remove('is-dragging');
     const dy = dragLastY - dragStartY;
     if (dy > 100) {
       closeSheet();
     } else {
       sheetPanel.style.removeProperty('--pcms-drag-y');
       sheetBackdrop.style.removeProperty('--pcms-sheet-progress');
+      trackSheetStage(420);
     }
   }
-  dragZone.addEventListener('touchstart', onTouchStart, { passive: true });
-  dragZone.addEventListener('touchmove', onTouchMove, { passive: false });
-  dragZone.addEventListener('touchend', onTouchEnd, { passive: true });
-  dragZone.addEventListener('touchcancel', onTouchEnd, { passive: true });
+  sheetPanel.addEventListener('touchstart', onTouchStart, { passive: true });
+  sheetPanel.addEventListener('touchmove', onTouchMove, { passive: false });
+  sheetPanel.addEventListener('touchend', onTouchEnd, { passive: true });
+  sheetPanel.addEventListener('touchcancel', onTouchEnd, { passive: true });
+  stage.addEventListener('touchstart', onStageTouchStart, { passive: true });
+  stage.addEventListener('touchmove', onTouchMove, { passive: false });
+  stage.addEventListener('touchend', onTouchEnd, { passive: true });
+  stage.addEventListener('touchcancel', onTouchEnd, { passive: true });
   if (sheetTape) {
     sheetTape.addEventListener('click', () => {
       if (dragMoved) { dragMoved = false; return; }
@@ -2034,6 +2211,34 @@
   const PLAY_SELECTOR =
     '.post-audio-track .pat-play, .post-album-tracks .pat-row, .post-album-cover-btn, .post-album-playall, .tape-btn--play, .tape-track-btn';
   document.body.addEventListener('click', (e) => {
+    // Media-kaarten buiten .fd-layout (bijv. losse /news-pagina) gebruiken dezelfde
+    // data-hub-queue + data-hub-play markup als het Fediverse/Hub-dashboard.
+    const hubBtn = e.target.closest('[data-hub-play]');
+    if (hubBtn && !hubBtn.closest('.fd-layout')) {
+      const item = hubBtn.closest('[data-hub-queue]');
+      if (!item) return;
+      e.preventDefault();
+      e.stopPropagation();
+      try {
+        const data = JSON.parse(item.dataset.hubQueue);
+        if (!Array.isArray(data.tracks) || !data.tracks.length) return;
+        const playIndex = Number(hubBtn.dataset.hubPlay);
+        const startIdx = Math.max(0, data.tracks.findIndex((tr) => tr.index === playIndex));
+        const sameTape = !!data.asTape && tapeMode
+          && queue.length === data.tracks.length
+          && data.tracks.every((tr, idx) => queue[idx]?.url === tr.url);
+        if (sameTape) {
+          jumpTo(startIdx);
+          if (hasFullPlayer()) openSheet();
+        } else {
+          setQueue(data.tracks, startIdx, {
+            albumName: data.albumName || '',
+            asTape: !!data.asTape,
+          });
+        }
+      } catch (err) { console.error('[pcms-audio] bad hub queue JSON', err); }
+      return;
+    }
     const btn = e.target.closest(PLAY_SELECTOR);
     if (!btn || btn.closest('[data-hub-queue]') || btn.hasAttribute('data-hub-play')) return;
     e.preventDefault();
@@ -2275,6 +2480,8 @@
       windDir: winder ? winder.richting : 0,
       isEmbed: em.isEmbed,
       isVideo: em.isVideo,
+      isVisualEmbed: em.isVisual,
+      embedProvider: em.provider,
       cur: dt.cur,
       dur: dt.dur,
     };
