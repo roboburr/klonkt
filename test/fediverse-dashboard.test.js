@@ -96,6 +96,12 @@ test('de losse Hub-pagina toont Klonkts-kanalen, Hub-nieuws, recente plays en é
     if (u === 'https://katwijk.test/plaat.mp3' || u === 'https://katwijk.test/kanaal.mp3') {
       return new Response(Buffer.from('ID3mockaudio'), { status: 200, headers: { 'Content-Type': 'audio/mpeg' } });
     }
+    if (u === 'https://katwijk.test/a1.mp3') {
+      return new Response(Buffer.from('ID3-A1'), { status: 200, headers: { 'Content-Type': 'audio/mpeg' } });
+    }
+    if (u === 'https://katwijk.test/a2.mp3') {
+      return new Response(Buffer.from('ID3-A2'), { status: 200, headers: { 'Content-Type': 'audio/mpeg' } });
+    }
     if (u === 'https://katwijk.test/clip.mp4') {
       const hasRange = opts?.headers && (opts.headers.range || opts.headers.Range);
       return new Response(Buffer.from('MP4MOCK'), {
@@ -147,6 +153,9 @@ test('de losse Hub-pagina toont Klonkts-kanalen, Hub-nieuws, recente plays en é
         }, {
           id: friend + '/bandje', title: 'Los bandnummer', mixtape: false, author: { name: 'Radio Katwijk', url: friend },
           play_count: 2, tracks: [{ url: 'https://katwijk.test/tape-track.mp3', title: 'Tape-nummer', type: 'audio/mpeg' }],
+        }, {
+          id: friend + '/album', title: 'Kant B', album: 'Dubbelplaat', mixtape: false, author: { name: 'Radio Katwijk', url: friend },
+          play_count: 5, tracks: [{ url: 'https://katwijk.test/a2.mp3', title: 'Kant B', type: 'audio/mpeg' }],
         }],
       });
     }
@@ -299,6 +308,23 @@ test('de losse Hub-pagina toont Klonkts-kanalen, Hub-nieuws, recente plays en é
   assert.equal(videoRes.status, 206);
   assert.equal(videoRes.headers.get('content-type'), 'video/mp4');
   assert.equal(await videoRes.text(), 'MP4MOCK');
+
+  // Recent-plays met 1 losse track uit een album mag de volledige album-tracks
+  // niet overschrijven: track 0 speelt Kant A, track 1 speelt Kant B, en de
+  // recent-plays entry met &ref= speelt direct Kant B.
+  const albTrack0 = await get('/hub/audio?post=' + encodeURIComponent(friend + '/album') + '&track=0');
+  assert.equal(albTrack0.status, 200);
+  assert.equal(await albTrack0.text(), 'ID3-A1');
+  const albTrack1 = await get('/hub/audio?post=' + encodeURIComponent(friend + '/album') + '&track=1');
+  assert.equal(albTrack1.status, 200);
+  assert.equal(await albTrack1.text(), 'ID3-A2');
+  const recentAlbumMatch = html.match(/id="hub-recent-plays"[\s\S]*?data-hub-post="https:\/\/katwijk\.test\/ap\/users\/radio\/album" data-hub-queue="([^"]+)"/);
+  assert.ok(recentAlbumMatch, 'recent-plays bevat het losse albumnummer');
+  const recentAlbumQueue = JSON.parse(recentAlbumMatch[1].replace(/&#34;/g, '"').replace(/&quot;/g, '"').replace(/&amp;/g, '&'));
+  assert.match(recentAlbumQueue.tracks[0].url, /&ref=[A-Za-z0-9_-]+/);
+  const recentAlbAudio = await get(recentAlbumQueue.tracks[0].url);
+  assert.equal(recentAlbAudio.status, 200);
+  assert.equal(await recentAlbAudio.text(), 'ID3-A2');
 
   // Kanaal kiezen laadt het specifieke kanaal en de audio-proxy ondersteunt het.
   const chFeed = await get(hub + '?actor=' + encodeURIComponent(friend), 'owner', paneHeaders);

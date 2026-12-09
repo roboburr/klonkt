@@ -1752,13 +1752,14 @@ function hubMediaBadge(item, t) {
 
 function hubQueueJson(item, { allowed, moreBase, hubBefore, actor, postUrl }) {
   if (!allowed || !item?.id) return '';
-  const hubPlay = (trackIndex) => ({
+  const hubPlay = (trackIndex, recentRef = '') => ({
     url: moreBase + '/hub/played',
     post: item.id,
     track: trackIndex,
     ...(hubBefore ? { before: hubBefore } : {}),
     ...(actor ? { actor } : {}),
     ...(item.mixtape ? { tape: true } : {}),
+    ...(recentRef ? { ref: recentRef } : {}),
   });
   if (item.tracks?.length) {
     const cleanAlbum = (item.mixtape || item.tracks.length > 1)
@@ -1778,8 +1779,9 @@ function hubQueueJson(item, { allowed, moreBase, hubBefore, actor, postUrl }) {
         ...(track.duration > 0 ? { duration: track.duration } : {}),
         url: moreBase + '/hub/audio?post=' + encodeURIComponent(item.id) + '&track=' + track.index
           + (hubBefore ? '&before=' + encodeURIComponent(hubBefore) : '')
-          + (actor ? '&actor=' + encodeURIComponent(actor) : ''),
-        hubPlay: hubPlay(track.index),
+          + (actor ? '&actor=' + encodeURIComponent(actor) : '')
+          + (track.recentRef ? '&ref=' + encodeURIComponent(track.recentRef) : ''),
+        hubPlay: hubPlay(track.index, track.recentRef || ''),
         postUrl,
       })),
     });
@@ -2031,8 +2033,9 @@ router.get('/hub/audio', requireSiteManager, async (req, res) => {
   const trackIdx = Number(req.query.track ?? 0);
   const before = typeof req.query.before === 'string' && /^[\w-]{1,160}$/.test(req.query.before) ? req.query.before : '';
   const actor = typeof req.query.actor === 'string' ? req.query.actor.trim().slice(0, 2048) : '';
+  const ref = typeof req.query.ref === 'string' && /^[A-Za-z0-9_-]{1,32}$/.test(req.query.ref) ? req.query.ref : '';
   if (!post || !Number.isSafeInteger(trackIdx) || trackIdx < 0 || trackIdx >= 100) return res.sendStatus(400);
-  const resolved = await resolveHubTrack(post, trackIdx, before, actor);
+  const resolved = await resolveHubTrack(post, trackIdx, before, actor, ref);
   if (!resolved) return res.sendStatus(404);
   return proxySafeMedia(req, res, resolved);
 });
@@ -2110,8 +2113,9 @@ router.post('/hub/played', requireSiteManager, express.json({ limit: '4kb' }), a
   const before = typeof req.body?.before === 'string' && /^[\w-]{1,160}$/.test(req.body.before) ? req.body.before : '';
   const actor = typeof req.body?.actor === 'string' ? req.body.actor.trim().slice(0, 2048) : '';
   const tape = typeof req.body?.tape === 'boolean' ? req.body.tape : null;
+  const recentRef = typeof req.body?.ref === 'string' && /^[A-Za-z0-9_-]{1,32}$/.test(req.body.ref) ? req.body.ref : '';
   if (!post || !Number.isSafeInteger(trackIdx) || trackIdx < 0 || trackIdx >= 100) return res.sendStatus(400);
-  const ref = await resolveHubPlayRef(post, trackIdx, before, actor, { tape });
+  const ref = await resolveHubPlayRef(post, trackIdx, before, actor, { tape, recentRef });
   if (!ref) return res.sendStatus(404);
   try {
     const upstream = await safeFetch(HubInvite.hubUrl() + '/played', {

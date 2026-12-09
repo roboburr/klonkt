@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import { safeFetch } from './ap-transport.js';
 import { hubUrl } from './hub-invite.js';
 import HtmlSanitizerService from './HtmlSanitizerService.js';
@@ -5,6 +6,8 @@ import HtmlSanitizerService from './HtmlSanitizerService.js';
 const cache = new Map();
 const imageCache = new Map();
 const itemLookup = new Map();
+const recentItemLookup = new Map();
+const recentTrackLookup = new Map();
 const IMAGE_CACHE_TTL_MS = 30 * 60 * 1000;
 const ENRICH_TIMEOUT_MS = 1500;
 const ENRICH_CONCURRENCY = 6;
@@ -319,11 +322,26 @@ async function enrichPostImages(items) {
 const text = (value, limit = 300) => typeof value === 'string' ? value.slice(0, limit) : '';
 
 const lookupKey = (id, tape = false) => (tape ? 'tape:' : 'post:') + id;
+const trackRefHash = (url) => crypto.createHash('sha256').update(String(url || '')).digest('base64url').slice(0, 12);
 
 function rememberItem(id, entry) {
   if (!id || (!entry.tracks.length && !entry.rawEmbed && !entry.mixtape)) return;
   if (itemLookup.size >= 500) itemLookup.delete(itemLookup.keys().next().value);
   itemLookup.set(lookupKey(id, entry.mixtape), entry);
+}
+
+// Recent-plays items mogen nooit een volledig multi-track album uit de feed
+// overschrijven in itemLookup: een recent afgespeeld los nummer draagt hetzelfde
+// post-ID maar bevat maar 1 track (op index 0). Ze krijgen daarom hun eigen map.
+function rememberRecentItem(id, entry) {
+  if (!id || (!entry.tracks.length && !entry.rawEmbed && !entry.mixtape)) return;
+  if (recentItemLookup.size >= 200) recentItemLookup.delete(recentItemLookup.keys().next().value);
+  recentItemLookup.set(lookupKey(id, entry.mixtape), entry);
+  for (const track of entry.tracks) {
+    if (!track.recentRef) continue;
+    if (recentTrackLookup.size >= 300) recentTrackLookup.delete(recentTrackLookup.keys().next().value);
+    recentTrackLookup.set(`${id}|${track.recentRef}`, { entry, track });
+  }
 }
 
 const PROVIDER_MAP = {
@@ -381,17 +399,18 @@ export function trackSeconds(raw) {
   return t > 0 ? t : null;
 }
 
-function mediaItem(item) {
+function mediaItem(item, { fromRecent = false } = {}) {
   const id = webUrl(item.id);
   const title = text(item.title);
+  const mixtape = item.mixtape === true;
   const tracks = Array.isArray(item.tracks) ? item.tracks.slice(0, 100).flatMap((track, index) => {
     const url = webUrl(track?.url);
     const type = text(track?.type, 80);
     const duration = trackSeconds(track?.duration);
-    return url ? [{ title: text(track.title) || title, artist: text(track.artist), type, isVideo: /^video\//i.test(type), url, index, ...(duration ? { duration } : {}) }] : [];
+    const recentRef = (fromRecent && !mixtape && url) ? trackRefHash(url) : '';
+    return url ? [{ title: text(track.title) || title, artist: text(track.artist), type, isVideo: /^video\//i.test(type), url, index, ...(duration ? { duration } : {}), ...(recentRef ? { recentRef } : {}) }] : [];
   }) : [];
   const embed = normalizeEmbed(item.embed);
-  const mixtape = item.mixtape === true;
   const pageUrl = webUrl(item.url) || id;
   const images = collectImages(item, pageUrl);
   const coverKeys = new Set(images.map((img) => imageCompareKey(img.url)));
@@ -405,10 +424,12 @@ function mediaItem(item) {
     author: { name: text(item.author?.name), url: webUrl(item.author?.url), icon: webUrl(item.author?.icon) },
     content,
   };
-  rememberItem(id, {
+  const stored = {
     ...mapped,
     rawEmbed: embed ? { kind: text(item.embed?.kind, 32), ref: text(item.embed?.ref, 300) } : null,
-  });
+  };
+  if (fromRecent) rememberRecentItem(id, stored);
+  else rememberItem(id, stored);
   return mapped;
 }
 
@@ -538,27 +559,44 @@ export function hubRecentPlays({ fresh = false } = {}) {
     const data = await fetchJson(base + '/api/recent-plays');
     if (!Array.isArray(data?.items)) return null;
     return {
-      items: data.items.slice(0, 12).filter(item => item && typeof item === 'object').map(mediaItem),
+      items: data.items.slice(0, 12).filter(item => item && typeof item === 'object').map(item => mediaItem(item, { fromRecent: true })),
     };
   });
 }
 
-function findEntry(id, preferredTape = null) {
+function findEntry(id, preferredTape = null, { includeRecent = true } = {}) {
   const keys = preferredTape === true
     ? [lookupKey(id, true), lookupKey(id, false)]
     : [lookupKey(id, false), lookupKey(id, true)];
-  return keys.map(k => itemLookup.get(k)).filter(Boolean);
+  const out = [];
+  for (const k of keys) {
+    const e = itemLookup.get(k);
+    if (e) out.push(e);
+  }
+  if (includeRecent) {
+    for (const k of keys) {
+      const e = recentItemLookup.get(k);
+      if (e) out.push(e);
+    }
+  }
+  return out;
+}
+
+function hasPreferredEntry(id, preferredTape) {
+  if (preferredTape === null) return itemLookup.has(lookupKey(id, false)) || itemLookup.has(lookupKey(id, true));
+  const k = lookupKey(id, preferredTape);
+  return itemLookup.has(k) || recentItemLookup.has(k);
 }
 
 async function lookupEntries(postId, before = '', actor = '', preferredTape = null) {
   const id = webUrl(postId);
   if (!id) return [];
   let entries = findEntry(id, preferredTape);
-  if (!entries.length || (preferredTape !== null && !itemLookup.has(lookupKey(id, preferredTape)))) {
+  if (!entries.length || (preferredTape !== null && !hasPreferredEntry(id, preferredTape))) {
     if (actor) await hubChannel(actor, before); else await hubNews(before);
     entries = findEntry(id, preferredTape);
   }
-  if (!entries.length || (preferredTape !== null && !itemLookup.has(lookupKey(id, preferredTape)))) {
+  if (!entries.length || (preferredTape !== null && !hasPreferredEntry(id, preferredTape))) {
     await hubRecentPlays();
     entries = findEntry(id, preferredTape);
   }
@@ -605,26 +643,60 @@ export async function hubPostItem(postId, actor = '', before = '') {
   return { item, channel };
 }
 
-export async function resolveHubTrack(postId, index, before = '', actor = '') {
+export async function resolveHubTrack(postId, index, before = '', actor = '', recentRef = '') {
   if (!Number.isSafeInteger(index) || index < 0 || index >= 100) return null;
-  const entries = await lookupEntries(postId, before, actor);
-  for (const entry of entries) {
-    const found = entry.tracks?.find(track => track.index === index);
-    if (found) return found;
+  const id = webUrl(postId);
+  if (!id) return null;
+  if (recentRef) {
+    const key = `${id}|${recentRef}`;
+    let hit = recentTrackLookup.get(key);
+    if (!hit) {
+      await hubRecentPlays();
+      hit = recentTrackLookup.get(key);
+    }
+    if (hit?.track) return hit.track;
   }
-  return null;
+  const pick = (entries) => {
+    for (const entry of entries) {
+      const found = entry.tracks?.find(track => track.index === index);
+      if (found) return found;
+    }
+    return null;
+  };
+  let found = pick(findEntry(id, null, { includeRecent: false }));
+  if (found) return found;
+  if (actor) await hubChannel(actor, before); else await hubNews(before);
+  found = pick(findEntry(id, null, { includeRecent: false }));
+  if (found) return found;
+  found = pick(findEntry(id, null, { includeRecent: true }));
+  if (found) return found;
+  await hubRecentPlays();
+  return pick(findEntry(id, null, { includeRecent: true }));
 }
 
-export async function resolveHubPlayRef(postId, trackIndex = 0, before = '', actor = '', { tape = null } = {}) {
+export async function resolveHubPlayRef(postId, trackIndex = 0, before = '', actor = '', { tape = null, recentRef = '' } = {}) {
   if (!Number.isSafeInteger(trackIndex) || trackIndex < 0 || trackIndex >= 100) return null;
+  const id = webUrl(postId);
+  if (!id) return null;
+  if (recentRef && tape !== true) {
+    const key = `${id}|${recentRef}`;
+    let hit = recentTrackLookup.get(key);
+    if (!hit) {
+      await hubRecentPlays();
+      hit = recentTrackLookup.get(key);
+    }
+    if (hit?.track?.url) return 'audio:' + hit.track.url;
+  }
   const entries = await lookupEntries(postId, before, actor, tape);
-  const entry = entries[0];
-  if (!entry) return null;
-  if (entry.mixtape) return 'tape:' + entry.id;
-  const track = entry.tracks?.find(t => t.index === trackIndex);
+  const matching = tape === null
+    ? entries[0]
+    : (entries.find((e) => e.mixtape === tape) || entries[0]);
+  if (!matching) return null;
+  if (matching.mixtape) return 'tape:' + matching.id;
+  const track = matching.tracks?.find(t => t.index === trackIndex);
   if (track?.url) return 'audio:' + track.url;
-  if (entry.rawEmbed?.kind && entry.rawEmbed?.ref) {
-    return 'embed:' + entry.rawEmbed.kind + ':' + entry.rawEmbed.ref;
+  if (matching.rawEmbed?.kind && matching.rawEmbed?.ref) {
+    return 'embed:' + matching.rawEmbed.kind + ':' + matching.rawEmbed.ref;
   }
   return null;
 }
