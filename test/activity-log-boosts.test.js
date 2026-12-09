@@ -149,7 +149,7 @@ test('GET /boosts is afgeschermd voor gasten en toont Boosts-log + menu-item voo
     const r = await fetch(`http://127.0.0.1:${port}/boosts`);
     assert.equal(r.status, 200);
     const html = await r.text();
-    assert.match(html, /Boosts &amp; activiteit/);
+    assert.match(html, /My Activity/);
     assert.match(html, /Plaat 99/);
     assert.match(html, /Mooi nummer!/);
     assert.match(html, /Mijn Track/);
