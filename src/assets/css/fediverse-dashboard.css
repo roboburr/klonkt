@@ -734,7 +734,7 @@ html:has(.fd-message-reply[open]) { overflow: hidden; }
 .conn-hub-button[aria-current="true"] { border-color: var(--accent); }
 /* Een Hub-bericht is een Krant-kaart (tl-item, shaer-zemu); alleen de titel en
    de afspeellijst zijn van de Hub zelf. */
-.fd-hub-title { margin: 0 0 .3rem; font-size: 1.1rem; line-height: 1.22; }
+.fd-hub-title { margin: 0 0 .3rem; font-size: 1.1rem; line-height: 1.22; text-align: center; text-wrap: balance; }
 .fd-hub-album { margin: .5rem 0 .15rem; }
 .fd-hub-album .post-album-cover-btn { width: auto; height: auto; }
 .fd-hub-track { margin: .5rem 0 .15rem; }
