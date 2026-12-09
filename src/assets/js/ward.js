@@ -521,6 +521,13 @@ function wireSky() {
         const b = el('div', `bubble ${m.dir}${m.wave ? ' wave' : ''}`);
         const body = el('div', 'body');
         body.innerHTML = m.bodyHtml || '';
+        // Een link in een bericht opent in een eigen tabblad. Zonder dat
+        // navigeert de PWA zelf weg, naar een pagina buiten zijn scope, en is
+        // het gesprek kwijt als je terugkomt.
+        body.querySelectorAll('a[href]').forEach((a) => {
+          a.target = '_blank';
+          a.rel = 'noopener noreferrer';
+        });
         b.append(body, el('span', 'when', m.whenText || ''));
         list.append(b);
       });

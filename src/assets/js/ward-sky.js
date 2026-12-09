@@ -164,6 +164,31 @@ function buildAtlas(faces, accent) {
   return { atlas, ready: Promise.all(loads) };
 }
 
+/**
+ * Slik de click van deze tik in, waar die ook landt.
+ *
+ * Een tik op de hemel opent een laag OVER de hemel: het gesprek of de
+ * vriendenkiezer. Op een telefoon komt de click van diezelfde tik pas na
+ * pointerup, en de browser kijkt dan opnieuw wat er onder de vinger ligt: niet
+ * meer het canvas, maar die net geopende laag. Lag daar een link, zoals de
+ * @-vermelding aan het begin van een bericht, dan liep de PWA bij een tik op
+ * een gezicht weg naar een profielpagina. Of de tik viel naast de bubbels en
+ * sloot het gesprek meteen weer.
+ *
+ * Komt er geen click (niet elke browser stuurt er een), dan ruimt de timer de
+ * luisteraar op, zodat een latere echte tik gewoon werkt.
+ */
+export function swallowNextClick(win = window, ms = 700) {
+  let timer = null;
+  const stop = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    clearTimeout(timer);
+  };
+  win.addEventListener('click', stop, { capture: true, once: true });
+  timer = setTimeout(() => win.removeEventListener('click', stop, { capture: true }), ms);
+}
+
 export class SkyRenderer {
   /**
    * @param {HTMLCanvasElement} canvas
@@ -538,6 +563,7 @@ export class SkyRenderer {
         });
         if (hit != null) {
           this._lastEmptyTap = 0;
+          swallowNextClick();
           this.onPick?.(hit);
         } else {
           // Geen gezicht? Dan misschien de (+): zelfde middelpunt als getekend,
@@ -546,6 +572,7 @@ export class SkyRenderer {
           const d = Math.hypot(x - (this.w / 2 + this.panX), y - (this.h / 2 + this.panY));
           if (d <= 30 * s2) {
             this._lastEmptyTap = 0;
+            swallowNextClick();
             this.onNew?.();
           } else {
             // Dubbeltik op een lege plek in de hemel: zet iedereen terug in beeld (Shaer).

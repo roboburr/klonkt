@@ -8,7 +8,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-const { orbitPlacement, nearestFace, SkyRenderer } = await import('../src/assets/js/ward-sky.js');
+const { orbitPlacement, nearestFace, SkyRenderer, swallowNextClick } = await import('../src/assets/js/ward-sky.js');
 
 const r = (s) => Math.hypot(s.x, s.y);
 
@@ -103,7 +103,12 @@ test('tik op (+), tik op gezicht, wiel-zoom en pinch werken op het canvas', () =
   // Minimale nep-DOM om _wire() direct te toetsen zonder browser.
   const listeners = new Map();
   const prevWin = globalThis.window;
-  globalThis.window = { devicePixelRatio: 1, addEventListener() {} };
+  let swallowers = 0;
+  globalThis.window = {
+    devicePixelRatio: 1,
+    addEventListener(type) { if (type === 'click') swallowers++; },
+    removeEventListener() {},
+  };
   try {
     const canvas = {
       style: {},
@@ -125,6 +130,7 @@ test('tik op (+), tik op gezicht, wiel-zoom en pinch werken op het canvas', () =
     emit('pointerdown', { pointerId: 1, pointerType: 'touch', clientX: 204, clientY: 196 });
     emit('pointerup', { pointerId: 1, pointerType: 'touch', clientX: 204, clientY: 196 });
     assert.equal(openedNew, 1, 'tik op (+) opende onNew niet');
+    assert.equal(swallowers, 1, 'de click van de tik op (+) wordt niet ingeslikt');
 
     // 2. Tik op het eerste gezicht opent dat gesprek.
     const fx = 200 + sky.spots[0].x * 92;
@@ -132,6 +138,7 @@ test('tik op (+), tik op gezicht, wiel-zoom en pinch werken op het canvas', () =
     emit('pointerdown', { pointerId: 2, pointerType: 'touch', clientX: fx, clientY: fy });
     emit('pointerup', { pointerId: 2, pointerType: 'touch', clientX: fx, clientY: fy });
     assert.equal(picked, 0, 'tik op gezicht 0 riep onPick(0) niet aan');
+    assert.equal(swallowers, 2, 'de click van de tik op een gezicht wordt niet ingeslikt');
 
     // 3. Muiswiel zoomt in en uit; horizontaal wiel (deltaY === 0) doet niets.
     const s0 = sky.scale;
@@ -159,4 +166,25 @@ test('tik op (+), tik op gezicht, wiel-zoom en pinch werken op het canvas', () =
   } finally {
     globalThis.window = prevWin;
   }
+});
+
+test('de click van een tik op de hemel landt niet op wat die tik opende', async () => {
+  // Tik op een gezicht -> het gesprek schuift eroverheen -> de click van
+  // diezelfde tik viel op de @-link in de eerste bubbel en de PWA liep weg
+  // (Robin, 9-12-2026). Die ene click moet weg; de volgende tik niet.
+  const win = new EventTarget();
+  swallowNextClick(win, 50);
+  const ghost = new Event('click', { cancelable: true });
+  win.dispatchEvent(ghost);
+  assert.equal(ghost.defaultPrevented, true, 'de click van de tik zelf ging door');
+  const next = new Event('click', { cancelable: true });
+  win.dispatchEvent(next);
+  assert.equal(next.defaultPrevented, false, 'ook de tik daarna werd ingeslikt');
+
+  // Komt er geen click, dan ruimt de timer de luisteraar op.
+  swallowNextClick(win, 20);
+  await new Promise((r) => setTimeout(r, 40));
+  const late = new Event('click', { cancelable: true });
+  win.dispatchEvent(late);
+  assert.equal(late.defaultPrevented, false, 'een latere echte tik werd ingeslikt');
 });
