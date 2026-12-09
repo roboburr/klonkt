@@ -98,3 +98,65 @@ test('de zoom blijft binnen zijn grenzen', () => {
   assert.equal(clamp(10), 2.5);    // niet eindeloos in
   assert.equal(clamp(0.01), 0.2);  // niet eindeloos uit
 });
+
+test('tik op (+), tik op gezicht, wiel-zoom en pinch werken op het canvas', () => {
+  // Minimale nep-DOM om _wire() direct te toetsen zonder browser.
+  const listeners = new Map();
+  const prevWin = globalThis.window;
+  globalThis.window = { devicePixelRatio: 1, addEventListener() {} };
+  try {
+    const canvas = {
+      style: {},
+      getContext: () => ({ setTransform() {}, clearRect() {} }),
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 400, height: 400 }),
+      setPointerCapture() {},
+      addEventListener(type, fn) { listeners.set(type, fn); },
+    };
+    let picked = null;
+    let openedNew = 0;
+    const sky = new SkyRenderer(canvas, (i) => { picked = i; }, () => { openedNew++; });
+    sky.resize();
+    sky.spots = orbitPlacement([0, 86400000]);
+    sky.interactive = true;
+
+    const emit = (type, ev) => listeners.get(type)?.({ preventDefault() {}, ...ev });
+
+    // 1. Tik op de (+) in het midden opent de vriendenkiezer.
+    emit('pointerdown', { pointerId: 1, pointerType: 'touch', clientX: 204, clientY: 196 });
+    emit('pointerup', { pointerId: 1, pointerType: 'touch', clientX: 204, clientY: 196 });
+    assert.equal(openedNew, 1, 'tik op (+) opende onNew niet');
+
+    // 2. Tik op het eerste gezicht opent dat gesprek.
+    const fx = 200 + sky.spots[0].x * 92;
+    const fy = 200 + sky.spots[0].y * 92;
+    emit('pointerdown', { pointerId: 2, pointerType: 'touch', clientX: fx, clientY: fy });
+    emit('pointerup', { pointerId: 2, pointerType: 'touch', clientX: fx, clientY: fy });
+    assert.equal(picked, 0, 'tik op gezicht 0 riep onPick(0) niet aan');
+
+    // 3. Muiswiel zoomt in en uit; horizontaal wiel (deltaY === 0) doet niets.
+    const s0 = sky.scale;
+    emit('wheel', { clientX: 200, clientY: 200, deltaY: 0, ctrlKey: false });
+    assert.equal(sky.scale, s0, 'deltaY=0 mag niet zoomen');
+    emit('wheel', { clientX: 200, clientY: 200, deltaY: -100, ctrlKey: false });
+    assert.ok(sky.scale > s0, 'omhoog scrollen moet inzoomen');
+    const sIn = sky.scale;
+    emit('wheel', { clientX: 200, clientY: 200, deltaY: 100, ctrlKey: false });
+    assert.ok(sky.scale < sIn, 'omlaag scrollen moet uitzoomen');
+
+    // 4. Twee vingers knijpen zoomt; een geannuleerde knijp blokkeert de volgende tik niet.
+    const beforePinch = sky.scale;
+    emit('pointerdown', { pointerId: 10, pointerType: 'touch', clientX: 150, clientY: 200 });
+    emit('pointerdown', { pointerId: 11, pointerType: 'touch', clientX: 250, clientY: 200 });
+    emit('pointermove', { pointerId: 11, pointerType: 'touch', clientX: 300, clientY: 200 });
+    assert.ok(sky.scale > beforePinch, 'uit elkaar knijpen moet inzoomen');
+    emit('pointercancel', { pointerId: 10 });
+    emit('pointercancel', { pointerId: 11 });
+    // Direct daarna moet een tik op (+) gewoon weer werken.
+    const px = 200 + sky.panX, py = 200 + sky.panY;
+    emit('pointerdown', { pointerId: 12, pointerType: 'touch', clientX: px, clientY: py });
+    emit('pointerup', { pointerId: 12, pointerType: 'touch', clientX: px, clientY: py });
+    assert.equal(openedNew, 2, 'na pointercancel werkte een tik op (+) niet meer');
+  } finally {
+    globalThis.window = prevWin;
+  }
+});

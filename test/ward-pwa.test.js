@@ -225,6 +225,40 @@ test('hidden wint van elke display-regel in de stylesheet', async () => {
   assert.match(css, /#thread\s*\{[^}]*display:\s*flex/);
 });
 
+test('in berichtenstand laat #app alle tikken en zoom door naar #sky', async () => {
+  // #app ligt op z-index: 1 met min-height: 100dvh boven <canvas id="sky">
+  // (z-index: 0). Als alleen .homebase pointer-events: none krijgt, vangt #app
+  // zelf elke tik op gezichten, de (+), slepen en in/uitzoomen af (alleen het
+  // handje op z-index: 60 werkte dan nog).
+  const fs = await import('node:fs');
+  const css = fs.readFileSync(new URL('../src/assets/css/ward.css', import.meta.url), 'utf8');
+  assert.match(css, /body\.messages-mode\s+#app\s*\{[^}]*pointer-events:\s*none/, '#app blokkeert #sky in berichtenstand');
+  assert.match(css, /body\.messages-mode\s+#sky\s*\{[^}]*touch-action:\s*none/, '#sky mist touch-action: none in berichtenstand');
+  assert.match(css, /\.toast\s*\{[^}]*pointer-events:\s*none/, '.toast mag geen tikken onderscheppen');
+});
+
+test('de hemel toont ook gesprekken waar jij als eerste naar schreef', async () => {
+  // Een nieuw gesprek gestart via de (+) leeft eerst alleen in ap_outbox
+  // (visibility = direct), nog niet in ap_mentions. Zonder conversationHeads
+  // bleef de hemel leeg totdat de ander antwoordde.
+  const START = 'https://elders.example/ap/users/nieuwvriend';
+  db.prepare(`INSERT INTO ap_following (slug, actor_uri, handle, name, icon, follow_id, status)
+              VALUES ('mee', ?, '@nieuw@elders.example', 'Nieuwe Vriend', NULL, 'f-nieuw', 'accepted')`).run(START);
+  db.prepare(`INSERT INTO ap_outbox (id, site_slug, post_id, in_reply_to, content, visibility, to_actors, conv, created_at)
+              VALUES ('out-start-1', 'mee', '', NULL, '<p>hoi nieuw</p>', 'direct', ?, ?, datetime('now'))`)
+    .run(JSON.stringify([START]), START);
+
+  const { server, port } = await listen(appWith({ user: { id: 'u1' } }));
+  try {
+    const r = await fetch(`http://127.0.0.1:${port}/ward/api/conversations`);
+    assert.equal(r.status, 200);
+    const { items } = await r.json();
+    const hit = items.find((c) => c.uri === START);
+    assert.ok(hit, 'uitgaand gestart gesprek ontbreekt in /ward/api/conversations');
+    assert.equal(hit.name, 'Nieuwe Vriend');
+  } finally { server.close(); }
+});
+
 test('de vrienden achter de (+) komen uit beide richtingen', async () => {
   // Iemand die JIJ volgt en iemand die JOU volgt: allebei een deur. De hemel
   // toont alleen met wie je al sprak; de kiezer moet ruimer zijn, anders kun

@@ -555,11 +555,20 @@ function wireSky() {
   $('thread-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const input = $('thread-text');
+    const submitBtn = e.currentTarget.querySelector('button[type="submit"]');
     const text = input.value.trim();
     if (!text || !openWith) return;
     input.value = '';
-    await sendMessage(openWith.uri, text, false);
-    loadThread(true);
+    if (submitBtn) submitBtn.disabled = true;
+    const ok = await sendMessage(openWith.uri, text, false);
+    if (submitBtn) submitBtn.disabled = false;
+    if (!ok) {
+      if (!input.value) input.value = text;
+      showToast('Bericht versturen lukte niet.');
+      return;
+    }
+    await loadThread(true);
+    refreshConversations();
   });
 
   async function sendMessage(to, text, wave) {
@@ -637,12 +646,28 @@ function wireSky() {
     if (b.id === 'wave-cancel' || !waveTarget) return;
     const isWave = b.dataset.wave === '1';
     const text = isWave ? '👋' : b.dataset.text;
-    if (await sendMessage(waveTarget.uri, text, isWave)) openThread(waveTarget);
+    if (await sendMessage(waveTarget.uri, text, isWave)) {
+      openThread(waveTarget);
+      refreshConversations();
+    } else {
+      showToast('Bericht versturen lukte niet.');
+    }
   });
 
   let messagesMode = false;
   function updateSkyEmpty() {
     skyEmpty.hidden = !(messagesMode && convsLoaded && convs.length === 0);
+  }
+
+  async function refreshConversations() {
+    try {
+      const r = await fetch('/ward/api/conversations', { headers: { Accept: 'application/json' } });
+      if (!r.ok) return;
+      convs = (await r.json()).items || [];
+      convsLoaded = true;
+      await sky.setFaces(convs.map((c) => ({ name: c.name, icon: c.icon, ageMs: c.ageMs })));
+      updateSkyEmpty();
+    } catch { /* zonder hemel blijft het scherm gewoon werken */ }
   }
 
   const setMode = (on) => {
@@ -651,11 +676,16 @@ function wireSky() {
     canvas.setAttribute('aria-hidden', String(!on));
     canvas.style.touchAction = on ? 'none' : '';
     canvas.style.pointerEvents = on ? 'auto' : 'none';
+    if (!on) canvas.style.cursor = '';
     document.body.classList.toggle('messages-mode', on);
     $('buoy').hidden = on;
     hand.hidden = !on;
-    if (on) closeReader();
-    else closeThread();
+    if (on) {
+      closeReader();
+      sky.resize();
+    } else {
+      closeThread();
+    }
     modeLabel.textContent = on ? state.strings.toCards : state.strings.toSky;
     btn.setAttribute('aria-pressed', String(on));
     feedSec.setAttribute('aria-hidden', String(on));
@@ -664,6 +694,17 @@ function wireSky() {
   };
 
   btn.addEventListener('click', () => setMode(!messagesMode));
+
+  // Toetsenbord-zoom in de hemel (+ / - / 0), zolang er geen gesprek of dialoog open staat.
+  document.addEventListener('keydown', (e) => {
+    if (!messagesMode || openWith) return;
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const tag = e.target?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || document.querySelector('dialog[open]')) return;
+    if (e.key === '+' || e.key === '=') { e.preventDefault(); sky.zoomBy(1.2); }
+    else if (e.key === '-') { e.preventDefault(); sky.zoomBy(1 / 1.2); }
+    else if (e.key === '0') { e.preventDefault(); sky.fitView(); }
+  });
 
   // De ondergrond is ook een deur (Shaer HomeBaseView): tik op lege grond naast
   // de kaarten laat de kaarten wegzakken en opent de hemel.
@@ -675,17 +716,7 @@ function wireSky() {
 
   setMode(false);
   sky.start();
-
-  (async () => {
-    try {
-      const r = await fetch('/ward/api/conversations', { headers: { Accept: 'application/json' } });
-      if (!r.ok) return;
-      convs = (await r.json()).items || [];
-      convsLoaded = true;
-      await sky.setFaces(convs.map((c) => ({ name: c.name, icon: c.icon, ageMs: c.ageMs })));
-      updateSkyEmpty();
-    } catch { /* zonder hemel blijft het scherm gewoon werken */ }
-  })();
+  refreshConversations();
 
   window.addEventListener('ward-accent', () => sky.reskin());
 }

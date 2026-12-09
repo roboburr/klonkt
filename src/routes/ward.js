@@ -263,7 +263,7 @@ router.get('/api/conversations', requireAuth, (req, res) => {
   const byUri = new Map();
   for (const m of AP.getDirectMessages(site.slug, 200)) {
     if (!m.actor_uri) continue;
-    const when = Date.parse(m.published || m.created_at || '') || now;
+    const when = Date.parse(AP.isoStamp?.(m.published || m.created_at) || m.published || m.created_at || '') || now;
     const seen = byUri.get(m.actor_uri);
     if (!seen || when > seen.when) {
       byUri.set(m.actor_uri, {
@@ -274,6 +274,30 @@ router.get('/api/conversations', requireAuth, (req, res) => {
         when,
       });
     }
+  }
+  // Ook uitgaande directe berichten meenemen (bijv. een gesprek gestart via de (+)),
+  // anders verschijnt iemand waar jij als eerste naar schreef pas na hun antwoord.
+  const connByUri = new Map(AP.listConnections(site.slug).map((c) => [c.actor_uri, c]));
+  const guardByUri = new Map(Guardianship.listGuardians(site.slug).map((g) => [g.other_uri, g]));
+  for (const h of AP.conversationHeads(site.slug)) {
+    const uri = h.other;
+    if (!uri || !/^https?:\/\/\S+$/i.test(uri)) continue;
+    const when = Date.parse(AP.isoStamp?.(h.stamp) || h.stamp || '') || now;
+    const seen = byUri.get(uri);
+    if (seen) {
+      if (when > seen.when) seen.when = when;
+      continue;
+    }
+    const c = connByUri.get(uri);
+    const g = guardByUri.get(uri);
+    const handle = c?.handle || g?.other_handle || AP.deriveHandleFor?.(uri) || uri;
+    byUri.set(uri, {
+      uri,
+      name: c?.name || handle,
+      handle,
+      icon: c?.icon || null,
+      when,
+    });
   }
   const items = [...byUri.values()]
     .sort((a, b) => b.when - a.when)
@@ -368,13 +392,27 @@ router.post('/api/message', requireAuth, express.json({ limit: '8kb' }), async (
 router.get('/api/friends', requireAuth, (req, res) => {
   const site = siteForUser(req);
   if (!site) return res.status(404).json({ error: 'no_site' });
-  const items = AP.listConnections(site.slug).map((c) => ({
-    uri: c.actor_uri,
-    name: c.name || c.handle || c.actor_uri,
-    handle: c.handle || c.actor_uri,
-    icon: c.icon || null,
-  }));
-  res.json({ items });
+  const byUri = new Map();
+  for (const c of AP.listConnections(site.slug)) {
+    byUri.set(c.actor_uri, {
+      uri: c.actor_uri,
+      name: c.name || c.handle || c.actor_uri,
+      handle: c.handle || c.actor_uri,
+      icon: c.icon || null,
+    });
+  }
+  // Je eigen guardians kun je altijd een bericht sturen, ook zonder volgrelatie.
+  for (const g of Guardianship.listGuardians(site.slug)) {
+    if (!g.other_uri || byUri.has(g.other_uri)) continue;
+    const handle = g.other_handle || AP.deriveHandleFor?.(g.other_uri) || g.other_uri;
+    byUri.set(g.other_uri, {
+      uri: g.other_uri,
+      name: handle,
+      handle,
+      icon: null,
+    });
+  }
+  res.json({ items: [...byUri.values()] });
 });
 
 // Dezelfde media-map en dezelfde filters als de AP C2S-upload (/uploadMedia):

@@ -234,6 +234,15 @@ export class SkyRenderer {
   }
   stop() { this.running = false; }
 
+  /** Publiek herschalen, bijv. bij openen van de berichtenstand. */
+  resize() { this._resize(); }
+
+  /** Zoomen rond het midden van de hemel (bijv. via toetsenbord + / -). */
+  zoomBy(factor) {
+    this._resetAnim = null;
+    this._zoomAround((this.w || 0) / 2, (this.h || 0) / 2, factor);
+  }
+
   _resize() {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const r = this.canvas.getBoundingClientRect();
@@ -412,6 +421,7 @@ export class SkyRenderer {
     const pts = new Map();
     let moved = 0;                 // hoeveel de ENE vinger bewoog (tik vs sleep)
     let pinchDist = 0;             // vingerafstand bij het begin van een knijp
+    let pinchMid = null;           // middelpunt tijdens een knijp (voor tegelijk pannen)
     let becamePinch = false;       // ooit twee vingers? dan geen tik aan het eind
 
     const local = (e) => {
@@ -429,10 +439,18 @@ export class SkyRenderer {
     c.addEventListener('pointerdown', (e) => {
       if (!this.interactive) return;
       this._resetAnim = null;
-      c.setPointerCapture(e.pointerId);
+      try { c.setPointerCapture(e.pointerId); } catch { /* synthetisch event */ }
       pts.set(e.pointerId, local(e));
-      moved = 0;
-      if (pts.size === 2) { becamePinch = true; pinchDist = twoPointerState().dist; }
+      if (pts.size === 1) {
+        moved = 0;
+        becamePinch = false;
+        c.style.cursor = 'grabbing';
+      } else if (pts.size === 2) {
+        becamePinch = true;
+        const st = twoPointerState();
+        pinchDist = st.dist;
+        pinchMid = { x: st.mx, y: st.my };
+      }
     });
 
     c.addEventListener('pointermove', (e) => {
@@ -446,7 +464,7 @@ export class SkyRenderer {
             panX: this.panX, panY: this.panY,
           });
           const s2 = Math.min(Math.max(this.scale, 0.5), 1.6);
-          const onPlus = Math.hypot(cur.x - (this.w / 2 + this.panX), cur.y - (this.h / 2 + this.panY)) <= 26 * s2;
+          const onPlus = Math.hypot(cur.x - (this.w / 2 + this.panX), cur.y - (this.h / 2 + this.panY)) <= 30 * s2;
           c.style.cursor = (hit != null || onPlus) ? 'pointer' : 'grab';
         }
         return;
@@ -457,8 +475,13 @@ export class SkyRenderer {
 
       if (pts.size >= 2) {
         // Knijpen: schaal volgt de verhouding van de vingerafstand, en we
-        // zoomen om het midden tussen de vingers.
+        // bewegen + zoomen om het midden tussen de vingers.
         const { dist, mx, my } = twoPointerState();
+        if (pinchMid) {
+          this.panX += mx - pinchMid.x;
+          this.panY += my - pinchMid.y;
+        }
+        pinchMid = { x: mx, y: my };
         if (pinchDist > 0 && dist > 0) {
           this._zoomAround(mx, my, dist / pinchDist);
           pinchDist = dist;
@@ -475,14 +498,16 @@ export class SkyRenderer {
       if (!pts.has(e.pointerId)) return;
       const cur = pts.get(e.pointerId);
       pts.delete(e.pointerId);
-      // Nog één vinger over na een knijp: zijn afstand als nieuw ijkpunt, en
+      // Nog één vinger over na een knijp: afstand en midden resetten, en
       // niet meteen als tik tellen.
-      if (pts.size === 1) { pinchDist = 0; return; }
+      if (pts.size === 1) { pinchDist = 0; pinchMid = null; return; }
       if (pts.size > 1) return;
 
+      c.style.cursor = this.interactive ? 'grab' : '';
       // Laatste vinger los. Een tik alleen als er nooit geknepen is en de
-      // vinger nauwelijks bewoog.
-      if (!becamePinch && moved < 6) {
+      // vinger nauwelijks bewoog (vinger op aanraakscherm trilt iets meer dan muis).
+      const tapSlop = e.pointerType === 'mouse' ? 6 : 14;
+      if (!becamePinch && moved < tapSlop) {
         const { x, y } = cur;
         const hit = nearestFace(x, y, this.spots, {
           cx: this.w / 2, cy: this.h / 2, cell: CELL, scale: this.scale,
@@ -496,7 +521,7 @@ export class SkyRenderer {
           // met een raakzone die meeschaalt zodat mikken bij elke zoom klopt.
           const s2 = Math.min(Math.max(this.scale, 0.5), 1.6);
           const d = Math.hypot(x - (this.w / 2 + this.panX), y - (this.h / 2 + this.panY));
-          if (d <= 26 * s2) {
+          if (d <= 30 * s2) {
             this._lastEmptyTap = 0;
             this.onNew?.();
           } else {
@@ -511,19 +536,37 @@ export class SkyRenderer {
           }
         }
       }
+      pinchDist = 0;
+      pinchMid = null;
       becamePinch = false;
     };
     c.addEventListener('pointerup', lift);
-    c.addEventListener('pointercancel', (e) => { pts.delete(e.pointerId); if (pts.size < 2) pinchDist = 0; });
+    c.addEventListener('pointercancel', (e) => {
+      pts.delete(e.pointerId);
+      if (pts.size < 2) { pinchDist = 0; pinchMid = null; }
+      if (pts.size === 0) {
+        becamePinch = false;
+        c.style.cursor = this.interactive ? 'grab' : '';
+      }
+    });
 
-    // Het wiel op een desktop: zoomen om de muis, dezelfde weg als de pinch.
+    // Het wiel op een desktop (en trackpad-knijp): zoomen om de muis.
     c.addEventListener('wheel', (e) => {
       if (!this.interactive) return;
       e.preventDefault();
+      if (!e.deltaY) return;
       this._resetAnim = null;
       const { x, y } = local(e);
-      this._zoomAround(x, y, e.deltaY < 0 ? 1.1 : 0.9);
+      const factor = e.ctrlKey
+        ? Math.pow(1.01, -Math.min(Math.max(e.deltaY, -40), 40))
+        : (e.deltaY < 0 ? 1.12 : 1 / 1.12);
+      this._zoomAround(x, y, factor);
     }, { passive: false });
+
+    // iOS Safari: voorkom dat pinch-zoom op de hemel de hele pagina schaalt.
+    c.addEventListener('gesturestart', (e) => {
+      if (this.interactive) e.preventDefault();
+    });
 
     window.addEventListener('resize', () => this._resize());
   }

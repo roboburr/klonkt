@@ -75,6 +75,22 @@ button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
     max(10px, env(safe-area-inset-left));
 }
 
+/* In berichtenstand moet #app alle tikken, slepen, pinch en wiel doorlaten
+   naar <canvas id="sky"> erachter (alleen .homebase uitschakelen liet het
+   100dvh-element #app nog alle events opvangen). */
+body.messages-mode {
+  overflow: hidden;
+}
+body.messages-mode #app {
+  pointer-events: none;
+  overflow: hidden;
+}
+body.messages-mode #sky {
+  touch-action: none;
+  pointer-events: auto;
+  cursor: grab;
+}
+
 /* ── HomeBase masonry met frosted-glass kaarten ───────────────────────── */
 .homebase {
   max-width: 1520px;
@@ -1204,6 +1220,7 @@ dialog#theme-dialog { max-width: 340px; }
   left: 50%;
   transform: translateX(-50%);
   z-index: 70;
+  pointer-events: none;
   max-width: min(420px, calc(100vw - 32px));
   padding: 10px 16px;
   border-radius: 999px;
