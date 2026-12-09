@@ -10,96 +10,196 @@
   <link rel="stylesheet" href="/ward/app.css">
 </head>
 <body>
-  <!-- De hemel ligt ACHTER alles en draait altijd, ook in kaartenstand: de
-       kaarten vallen straks weg en dan is hij er gewoon nog, precies zoals in
-       Shaer. Aria-hidden want hij is decor tot je hem aanzet. -->
+  <!-- De levende avatarhemel ligt ALTIJD achter de kaarten, boven de
+       hemelkleur-gradient. In kaartenstand schemert hij zacht door de frosted
+       blur-kaarten heen; in berichtenstand glijden de kaarten weg en staat hij
+       voluit vooraan, precies zoals in Shaer. -->
   <canvas id="sky" aria-hidden="true"></canvas>
 
+  <!-- Subtiele melding bovenaan (zoals Shaers BannerView). -->
+  <div id="ward-toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <!-- Lege hemel in berichtenstand: glazen kaartje onder de (+). -->
+  <div id="sky-empty" class="sky-empty-card" hidden><%= state.strings.skyEmpty %></div>
+
+  <!-- HomeBase: pure frosted-glass kaarten op de hemel, geen zware kopbalk. -->
   <main id="app">
-    <div class="topbar">
-      <h1><%= state.strings.title %></h1>
-      <button id="theme-open" type="button" class="icon-btn" aria-label="<%= state.strings.theme %>">🎨</button>
-      <button id="mode" type="button" aria-pressed="false"><%= state.strings.toSky %></button>
-    </div>
-
-    <!-- De hulpknop staat BOVENAAN en niet onderaan bij de instellingen.
-         Als je hem nodig hebt, moet je niet hoeven zoeken. -->
-    <section class="help">
-      <button id="help-btn" type="button"><%= state.strings.help %></button>
-      <p class="hint" id="help-hint"></p>
-    </section>
-
-    <section id="feed">
-      <div class="feed-head">
-        <h2><%= state.strings.feed %></h2>
-        <button id="compose-open" type="button" class="primary"><%= state.strings.write %></button>
+    <section id="feed" class="homebase" aria-label="<%= state.strings.feed %>">
+      <div class="cards" id="card-list">
+        <button id="compose-open" type="button" class="new-post-card">
+          <span class="new-post-plus" aria-hidden="true">+</span>
+          <span class="new-post-label"><%= state.strings.write %></span>
+        </button>
       </div>
-      <div class="cards" id="card-list"></div>
-      <p class="empty" id="feed-empty" hidden><%= state.strings.feedEmpty %></p>
-    </section>
-
-    <section id="guardians">
-      <h2><%= state.strings.guardians %></h2>
-      <ul class="list" id="guardian-list"></ul>
-      <p class="empty" id="guardians-empty" hidden><%= state.strings.noGuardians %></p>
-    </section>
-
-    <section id="offers" hidden>
-      <h2><%= state.strings.offers %></h2>
-      <ul class="list" id="offer-list"></ul>
-    </section>
-
-    <section id="waiting" hidden>
-      <h2><%= state.strings.waiting %></h2>
-      <ul class="list" id="waiting-list"></ul>
+      <p class="empty-card" id="feed-empty" hidden><%= state.strings.feedEmpty %></p>
     </section>
   </main>
 
-  <!-- De composer: schrijven met foto, geluid of video. De posttypes
-       dicteren hoe de widget eruitziet (Robins wens), maar de kern is een
-       tekstvak plus tot vier media; de server maakt de rest af (poster,
-       waveform) zoals bij de app. -->
-  <dialog id="compose-dialog">
+  <!-- Zwevende menu-chips linksonder, naar Shaers homebase-default.shaertheme:
+       donkere frosted-glass pillen met icoonschijf en helder etiket. -->
+  <nav class="shaer-menu" id="shaer-menu" aria-label="Menu">
+    <button id="mode" type="button" class="menu-chip" aria-pressed="false">
+      <span class="chip-disc" aria-hidden="true">
+        <svg class="icon-sky" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/>
+        </svg>
+        <svg class="icon-cards" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="3" width="7" height="9" rx="2"/>
+          <rect x="14" y="3" width="7" height="5" rx="2"/>
+          <rect x="14" y="12" width="7" height="9" rx="2"/>
+          <rect x="3" y="16" width="7" height="5" rx="2"/>
+        </svg>
+      </span>
+      <span class="chip-label" id="mode-label"><%= state.strings.toSky %></span>
+    </button>
+
+    <button id="safety-open" type="button" class="menu-chip" aria-haspopup="dialog" aria-expanded="false">
+      <span class="chip-disc" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+        </svg>
+      </span>
+      <span class="chip-label"><%= state.strings.guardians %></span>
+      <span id="safety-badge" class="menu-badge" hidden></span>
+    </button>
+
+    <button id="theme-open" type="button" class="menu-chip" aria-label="<%= state.strings.theme %>">
+      <span class="chip-disc" aria-hidden="true">
+        <span class="theme-dot"></span>
+      </span>
+      <span class="chip-label"><%= state.strings.theme %></span>
+    </button>
+  </nav>
+
+  <!-- Geopende kaart in lezerlaag (zoals Shaers PostStackView): boven de
+       kaarten, onder de boei zodat de boei ook hier kan landen. -->
+  <div id="reader" hidden>
+    <div id="reader-scrim" class="scrim" aria-hidden="true"></div>
+    <div class="reader-scroll" id="reader-scroll">
+      <article id="reader-card" class="reader-card" role="dialog" aria-modal="true" aria-label="Bericht">
+        <div class="reader-top">
+          <div id="reader-head" class="row"></div>
+          <button id="reader-close" type="button" class="icon-circle" aria-label="<%= state.strings.close %>">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+              <path d="M18 6 6 18M6 6l12 12"/>
+            </svg>
+          </button>
+        </div>
+        <div id="reader-cw" class="cw-banner" hidden></div>
+        <div id="reader-body" class="body"></div>
+        <div id="reader-when" class="reader-when"></div>
+      </article>
+    </div>
+  </div>
+
+  <!-- Vangnet / Guardianship zijpaneel (slide-over van rechts, zoals Shaers
+       FriendsPanel / OrbitPanel + GuardianshipView). -->
+  <div id="safety-drawer" hidden>
+    <div id="safety-scrim" class="scrim" aria-hidden="true"></div>
+    <aside class="drawer-panel" role="dialog" aria-modal="true" aria-labelledby="safety-title">
+      <header class="drawer-head">
+        <div>
+          <h1 id="safety-title"><%= state.strings.title %></h1>
+          <p class="drawer-sub">@<%= state.slug %></p>
+        </div>
+        <button id="safety-close" type="button" class="icon-circle" aria-label="<%= state.strings.close %>">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+            <path d="M18 6 6 18M6 6l12 12"/>
+          </svg>
+        </button>
+      </header>
+
+      <div class="drawer-body">
+        <section class="help">
+          <button id="help-btn" type="button">
+            <span class="help-buoy-ico" aria-hidden="true">🛟</span>
+            <span><%= state.strings.help %></span>
+          </button>
+          <p class="hint" id="help-hint"></p>
+        </section>
+
+        <section id="guardians" class="drawer-section">
+          <h2><%= state.strings.guardians %></h2>
+          <ul class="list" id="guardian-list"></ul>
+          <p class="empty" id="guardians-empty" hidden><%= state.strings.noGuardians %></p>
+        </section>
+
+        <section id="offers" class="drawer-section" hidden>
+          <h2><%= state.strings.offers %></h2>
+          <ul class="list" id="offer-list"></ul>
+        </section>
+
+        <section id="waiting" class="drawer-section" hidden>
+          <h2><%= state.strings.waiting %></h2>
+          <ul class="list" id="waiting-list"></ul>
+        </section>
+      </div>
+    </aside>
+  </div>
+
+  <!-- De composer: frosted-glass schrijfpaneel (zoals Shaers QuillComposer). -->
+  <dialog id="compose-dialog" class="glass-dialog">
     <div class="compose-head">
-      <button id="compose-cancel" type="button" aria-label="<%= state.strings.cancel %>">✕</button>
-      <select id="compose-vis" aria-label="<%= state.strings.visibility %>">
-        <option value="friends"><%= state.strings.visFriends %></option>
-        <option value="public"><%= state.strings.visPublic %></option>
-      </select>
+      <button id="compose-cancel" type="button" class="icon-circle" aria-label="<%= state.strings.cancel %>">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+          <path d="M18 6 6 18M6 6l12 12"/>
+        </svg>
+      </button>
+      <div class="vis-wrap">
+        <select id="compose-vis" aria-label="<%= state.strings.visibility %>">
+          <option value="friends"><%= state.strings.visFriends %></option>
+          <option value="public"><%= state.strings.visPublic %></option>
+        </select>
+      </div>
       <button id="compose-send" type="button" class="primary"><%= state.strings.post %></button>
     </div>
     <textarea id="compose-text" rows="4" maxlength="5000" placeholder="<%= state.strings.writeHere %>"></textarea>
     <div id="compose-media" class="compose-media"></div>
     <div class="compose-tools">
-      <label class="tool" title="<%= state.strings.addPhoto %>">
-        📷<input type="file" accept="image/*" hidden data-kind="image">
+      <label class="tool" title="<%= state.strings.addPhoto %>" aria-label="<%= state.strings.addPhoto %>">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="5" width="18" height="14" rx="3"/>
+          <circle cx="8.5" cy="10.5" r="1.5"/>
+          <path d="m21 15-5-5L5 19"/>
+        </svg>
+        <input type="file" accept="image/*" hidden data-kind="image">
       </label>
-      <label class="tool" title="<%= state.strings.addAudio %>">
-        🎤<input type="file" accept="audio/*" hidden data-kind="audio">
+      <label class="tool" title="<%= state.strings.addAudio %>" aria-label="<%= state.strings.addAudio %>">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/>
+          <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+          <line x1="12" y1="19" x2="12" y2="22"/>
+        </svg>
+        <input type="file" accept="audio/*" hidden data-kind="audio">
       </label>
-      <label class="tool" title="<%= state.strings.addVideo %>">
-        🎬<input type="file" accept="video/*" hidden data-kind="video">
+      <label class="tool" title="<%= state.strings.addVideo %>" aria-label="<%= state.strings.addVideo %>">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <polygon points="23 7 16 12 23 17 23 7"/>
+          <rect x="1" y="5" width="15" height="14" rx="3"/>
+        </svg>
+        <input type="file" accept="video/*" hidden data-kind="video">
       </label>
       <span id="compose-status" class="hint"></span>
     </div>
   </dialog>
 
-  <!-- De reddingsboei zweeft boven de pagina en is sleepbaar, net als in
-       Shaer. Een knop, geen plaatje: dan werkt hij ook met een toetsenbord en
-       leest een schermlezer hem voor. -->
+  <!-- De reddingsboei zweeft rechtsonder boven kaarten én lezer. -->
   <button id="buoy" type="button" aria-describedby="buoy-hint">🛟</button>
   <p id="buoy-hint" class="sr-only"><%= state.strings.buoyHint %></p>
 
-  <!-- De zwaai-hand (§5): alleen in berichtenstand, dezelfde hoek als de
-       boei. Ze wisselen elkaar af: met de kaarten verdwijnt de boei, op de
-       hemel hangt de hand. -->
+  <!-- De zwaai-hand (§5): zelfde hoek, alleen in berichtenstand (hemel). -->
   <button id="hand" type="button" hidden aria-describedby="hand-hint">👋</button>
   <p id="hand-hint" class="sr-only"><%= state.strings.handHint %></p>
 
-  <!-- Het gesprek schuift OVER de hemel; die blijft eronder gewoon draaien. -->
+  <!-- Het gesprek schuift OVER de levende hemel met glazen bubbels. -->
   <section id="thread" hidden>
-    <header>
-      <button id="thread-close" type="button" aria-label="<%= state.strings.close %>">←</button>
+    <header class="thread-head">
+      <button id="thread-close" type="button" aria-label="<%= state.strings.close %>">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M15 18l-6-6 6-6"/>
+        </svg>
+      </button>
+      <div id="thread-avatar" class="thread-avatar" aria-hidden="true"></div>
       <h2 id="thread-name"></h2>
     </header>
     <div id="thread-list"></div>
@@ -111,27 +211,41 @@
   </section>
 
   <!-- De vriendenkiezer achter de (+): aan wie wil je iets sturen? -->
-  <dialog id="friends-dialog">
-    <h2><%= state.strings.newTitle %></h2>
+  <dialog id="friends-dialog" class="glass-dialog">
+    <div class="dialog-head">
+      <h2><%= state.strings.newTitle %></h2>
+      <button id="friends-cancel" type="button" class="icon-circle" aria-label="<%= state.strings.cancel %>">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+          <path d="M18 6 6 18M6 6l12 12"/>
+        </svg>
+      </button>
+    </div>
     <ul id="friends-list" class="list"></ul>
     <p class="empty" id="friends-empty" hidden><%= state.strings.noFriends %></p>
-    <button id="friends-cancel" type="button"><%= state.strings.cancel %></button>
   </dialog>
 
-  <!-- Het zwaai-paneel: de tekst die je kiest IS het bericht. -->
-  <dialog id="wave-dialog">
+  <!-- Het zwaai-paneel (Shaers WavePanel): glazen kaart met gezicht erboven. -->
+  <dialog id="wave-dialog" class="glass-dialog">
+    <div id="wave-avatar" class="wave-avatar" aria-hidden="true"></div>
     <h2 id="wave-title"></h2>
     <div class="wave-answers">
-      <button data-wave="1">👋 <%= state.strings.wave %></button>
-      <button data-text="<%= state.strings.waveCall %>"><%= state.strings.waveCall %></button>
-      <button data-text="<%= state.strings.waveThanks %>"><%= state.strings.waveThanks %></button>
+      <button type="button" data-wave="1">👋 <%= state.strings.wave %></button>
+      <button type="button" data-text="<%= state.strings.waveCall %>"><%= state.strings.waveCall %></button>
+      <button type="button" data-text="<%= state.strings.waveThanks %>"><%= state.strings.waveThanks %></button>
     </div>
     <button id="wave-cancel" type="button"><%= state.strings.notNow %></button>
   </dialog>
 
-  <dialog id="help-dialog">
+  <!-- De hulpvraag-dialoog (met mini-preview bij boei-drop, of 3-staps uitleg bij tik). -->
+  <dialog id="help-dialog" class="glass-dialog">
     <form method="dialog">
       <h2 id="help-title"></h2>
+      <div id="help-preview" class="help-preview" hidden></div>
+      <div id="help-strip" class="help-strip" hidden>
+        <div class="strip-row"><span class="strip-art" aria-hidden="true">🛟👉📄</span><span>Sleep de boei op een bericht waar je hulp bij wilt</span></div>
+        <div class="strip-row"><span class="strip-art" aria-hidden="true">💬</span><span>Schrijf er eventueel in je eigen woorden iets bij</span></div>
+        <div class="strip-row"><span class="strip-art" aria-hidden="true">🛡️</span><span>Je guardians krijgen meteen bericht</span></div>
+      </div>
       <label for="help-words"><%= state.strings.helpWords %></label>
       <textarea id="help-words" rows="3" maxlength="500"></textarea>
       <menu>
@@ -141,28 +255,39 @@
     </form>
   </dialog>
 
-  <!-- De mini-speler: één blijvende <audio> buiten de feed, zodat het geluid
-       een herteken en een wissel naar de hemel overleeft. -->
+  <!-- De mini-speler (Shaers MiniPlayerView): donkere glazen capsule onderin. -->
   <div id="mini-player" hidden>
     <audio id="mini-audio" preload="none"></audio>
-    <button id="mini-toggle" type="button" aria-label="<%= state.strings.playPause %>">▶</button>
-    <span id="mini-title"></span>
-    <button id="mini-close" type="button" aria-label="<%= state.strings.close %>">✕</button>
+    <button id="mini-toggle" type="button" aria-label="<%= state.strings.playPause %>">
+      <svg class="ico-play" viewBox="0 0 24 24" fill="currentColor"><polygon points="7,4 20,12 7,20"/></svg>
+      <svg class="ico-pause" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4.5" height="16" rx="1.2"/><rect x="13.5" y="4" width="4.5" height="16" rx="1.2"/></svg>
+    </button>
+    <div class="mini-info">
+      <span id="mini-title"></span>
+      <span class="mini-track"><span id="mini-progress"></span></span>
+    </div>
+    <button id="mini-close" type="button" aria-label="<%= state.strings.close %>">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
+        <path d="M18 6 6 18M6 6l12 12"/>
+      </svg>
+    </button>
   </div>
 
-  <!-- De themakiezer (SkyPalette): acht kleuren, de keuze kleurt de hele ward. -->
-  <dialog id="theme-dialog">
-    <h2><%= state.strings.theme %></h2>
+  <!-- De themakiezer (Shaers SkyColourPicker): acht kleuren op frosted glass. -->
+  <dialog id="theme-dialog" class="glass-dialog">
+    <div class="dialog-head">
+      <h2><%= state.strings.theme %></h2>
+      <button id="theme-close" type="button" class="icon-circle" aria-label="<%= state.strings.cancel %>">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+          <path d="M18 6 6 18M6 6l12 12"/>
+        </svg>
+      </button>
+    </div>
     <div id="theme-swatches" class="swatches"></div>
-    <button id="theme-close" type="button"><%= state.strings.cancel %></button>
   </dialog>
 
-  <!-- De begintoestand reist als JSON mee, zodat de pagina meteen compleet is
-       en niet eerst leeg staat te wachten op een fetch. Geen inline script:
-       CSP staat dat niet toe, dus het gaat als data door een script-tag met
-       een type dat de browser niet uitvoert. -->
+  <!-- Begintoestand als JSON-data (geen inline script: strikte CSP). -->
   <script type="application/json" id="ward-state"><%- JSON.stringify(state) %></script>
-  <!-- Module, zodat app.js het hemelmodel kan importeren. -->
   <script type="module" src="/ward/app.js"></script>
 </body>
 </html>
