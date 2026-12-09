@@ -21,7 +21,7 @@ const VIEWS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'src
 // renderPage, dus htmx wisselt ze nooit in en hun scripts komen altijd met de
 // nonce van hun eigen laadbeurt binnen. Wie hier iets aan toevoegt moet dus
 // eerst nagaan langs welke weg de pagina gerenderd wordt.
-const LOSSE_DOCUMENTEN = new Set(['pages/embed-player.ejs', 'pages/guardian.ejs']);
+const LOSSE_DOCUMENTEN = new Set(['pages/embed-player.ejs', 'pages/guardian.ejs', 'pages/ward.ejs']);
 
 function views() {
   const uit = [];
