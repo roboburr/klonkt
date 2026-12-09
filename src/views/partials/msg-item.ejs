@@ -26,6 +26,14 @@
       %>
         <li class="msg-item msg-thread<%= _open ? '' : ' is-collapsed' %><%= _tnew ? ' is-new' : '' %>" data-kind="conv" data-thread="<%= n.key %>" data-who="<%= (_tlabel + ' ' + _thandle).toLowerCase() %>">
           <div class="msg-thread-head">
+            <%# In het dashboard opent de kop het gesprek als chat, die de lijst
+                vervangt (Robin, 9-12-2026). Dan hoort er een weg terug bij:
+                alleen zichtbaar in chatstand. %>
+            <% if (locals.dashboard) { %>
+              <button type="button" class="msg-chat-back" data-msg-chat-back aria-label="<%= t('msg.chat_back') %>" title="<%= t('msg.chat_back') %>">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>
+              </button>
+            <% } %>
             <button type="button" class="msg-thread-who" aria-expanded="<%= _open %>" aria-controls="<%= _tid %>">
               <span class="msg-av msg-thread-avatar" aria-hidden="true">
                 <% if (_peer.icon) { %><img src="<%= avatar(_peer.icon, 96) %>" alt="" loading="lazy">
@@ -66,19 +74,15 @@
           <% var _rt = n.replyTo || {}; var _thread = _rt.interactionId && _rt.postSlug; %>
           <% var _kan = canMutate && ((_thread && locals.mayReply !== false) || (!_thread && _rt.actorUri)); %>
           <% var _dashboardReply = locals.dashboard && canMutate && !locals.movedTo; %>
-          <% if (_kan || _dashboardReply) { %>
+          <% var _base = typeof siteUrlBase !== 'undefined' ? siteUrlBase : ''; %>
+          <%# Het dashboard antwoordt onderaan, in de chatvoet (zie onder de
+              berichten). Deze acties boven de berichten zijn er alleen nog voor
+              de losse Berichten-pagina. %>
+          <% if (_kan && !locals.dashboard) { %>
             <%# Heette msg-thread-foot toen hij onderaan stond. Een naam die
                 zegt waar iets staat is een leugen zodra het verhuist, dus nu
                 zegt hij wat het IS. %>
             <div class="msg-thread-actions">
-              <% if (_dashboardReply) { %>
-                <button type="button" class="btn msg-thread-reply" data-msg-thread-reply aria-haspopup="dialog" hidden id="<%= _tid %>-reply">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="m9 10-5 5 5 5M4 15h12a4 4 0 0 0 4-4V5"/>
-                  </svg>
-                  <%= t('fedi.reply') %>
-                </button>
-              <% } %>
               <% if (_kan) { %>
                 <details class="msg-reply">
                   <summary><%= t('fedi.reply') %></summary>
@@ -124,13 +128,49 @@
 
               In de MARKUP en niet met column-reverse: die draait alleen het
               beeld om, terwijl een schermlezer en het toetsenbord de oude
-              volgorde houden. %>
+              volgorde houden.
+
+              In het DASHBOARD andersom, sinds 9-12-2026 (Robin): daar is een
+              gesprek een chat, en een chat leest als WhatsApp -- oud boven,
+              nieuw onder, met het invoerveld eronder. De losse pagina houdt
+              het besluit van 25-8. %>
+          <% var _ordered = locals.dashboard ? (n.messages || []) : (n.messages || []).slice().reverse(); %>
           <ul class="msg-thread-msgs" id="<%= _tid %>">
-            <% (n.messages || []).slice().reverse().forEach(function (m) { %><%- include('msg-item', {
+            <% _ordered.forEach(function (m) { %><%- include('msg-item', {
               n: m, seen: _tseen, inThread: true,
               peerIcon: _tpeople.length <= 1 ? _peer.icon : null,
             }) %><% }); %>
           </ul>
+          <%# De chatvoet: zichtbaar zodra het gesprek als chat open staat.
+              Het invoerveld antwoordt op het nieuwste bericht; welk bericht dat
+              is en dus of het een antwoord op een post of een direct bericht
+              wordt, vult messages.js in bij het versturen (dezelfde keuze als de
+              pijl bij een bubbel). Verborgen tot het script er een doel voor
+              vond: zonder doel kan de route er niets mee.
+
+              De zwaai staat ernaast, als eigen formulier: een seintje is geen
+              antwoord (FEP-633c). Rijke antwoorden met media lopen nog via de
+              pijl bij een bubbel. %>
+          <% if (_dashboardReply) { %>
+            <div class="msg-chat-foot">
+              <% if (_kan && _rt.actorUri) { %>
+                <form method="post" action="<%= _base %>/messages/quick-reply?dashboard=1" class="msg-wave">
+                  <input type="hidden" name="to" value="<%= _rt.actorUri %>">
+                  <button class="btn small" name="text" value="&#128075;" title="<%= t('msg.wave_back') %>" aria-label="<%= t('msg.wave_back') %>">&#128075;</button>
+                </form>
+              <% } %>
+              <form method="post" action="<%= _base %>/messages/reply?dashboard=1" class="msg-chat-compose" data-msg-chat-compose hidden>
+                <input type="hidden" name="message_type" value="">
+                <input type="hidden" name="message_id" value="">
+                <textarea name="text" id="<%= _tid %>-text" rows="1" maxlength="5000" required
+                          placeholder="<%= t('msg.chat_ph') %>" aria-label="<%= t('msg.chat_ph') %>"></textarea>
+                <button type="submit" class="msg-chat-send" aria-label="<%= t('fedi.send') %>" title="<%= t('fedi.send') %>">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2 11 13"/><path d="m22 2-7 20-4-9-9-4z"/></svg>
+                </button>
+                <p class="msg-chat-error" role="alert" hidden><%= t('msg.chat_failed') %></p>
+              </form>
+            </div>
+          <% } %>
         </li>
 <% } else { %>
 <%

@@ -114,17 +114,53 @@ test('een draad waarin alleen jij iets toevoegde, is niet nieuw', async () => {
   assert.doesNotMatch(html.slice(0, html.indexOf('>')), /is-new/);
 });
 
-test('het snelle dashboardantwoord staat bij de acties boven de berichten', async () => {
-  const thread = draad({
-    messages: [{ type: 'mention', name: 'Anna', objectUri: 'https://voorbeeld.nl/notes/12', created_at: '2026-08-25T09:00:00Z' }],
+// ── In het dashboard is een gesprek een chat (Robin, 9-12-2026) ──────────
+// Daar draait het besluit van 25-8 om: oud boven, nieuw onder, en het
+// antwoorden gebeurt onderaan, in een invoerveld zoals in elke chatapp. De
+// losse Berichten-pagina houdt het oude besluit; dat bewaken de toetsen hierboven.
+
+function chatDraad() {
+  return draad({
+    messages: [
+      { type: 'mention', name: 'OUDSTE', objectUri: 'https://voorbeeld.nl/notes/11', created_at: '2026-08-25T09:00:00Z' },
+      { type: 'mention', name: 'NIEUWSTE', objectUri: 'https://voorbeeld.nl/notes/12', created_at: '2026-08-25T10:00:00Z' },
+    ],
     replyTo: { actorUri: 'https://voorbeeld.nl/anna', messageType: 'mention', messageId: 'https://voorbeeld.nl/notes/12' },
   });
-  const html = await ejs.renderFile(partial, { ...helpers, n: thread, dashboard: true, canMutate: true });
-  assert.match(html, /class="msg-thread-actions">\s*<button[^>]*class="btn msg-thread-reply" data-msg-thread-reply aria-haspopup="dialog" hidden[\s\S]*?class="msg-thread-msgs"/);
+}
+const dashboard = (n, extra = {}) => ejs.renderFile(partial, { ...helpers, n, dashboard: true, canMutate: true, ...extra });
+
+test('in het dashboard leest een gesprek van oud naar nieuw, als een chat', async () => {
+  const html = await dashboard(chatDraad());
+  assert.ok(html.indexOf('OUDSTE') < html.indexOf('NIEUWSTE'), 'het nieuwste hoort onderaan');
+  // En op de losse pagina blijft het nieuwste bovenaan.
+  const los = await ejs.renderFile(partial, { ...helpers, n: chatDraad(), canMutate: true });
+  assert.ok(los.indexOf('NIEUWSTE') < los.indexOf('OUDSTE'), 'de losse pagina hoort ongemoeid te blijven');
+});
+
+test('het dashboard antwoordt onderaan, in een invoerveld onder de berichten', async () => {
+  const html = await dashboard(chatDraad());
+  const berichten = html.indexOf('class="msg-thread-msgs"');
+  const voet = html.indexOf('class="msg-chat-foot"');
+  assert.ok(berichten > -1 && voet > berichten, 'de chatvoet staat onder de berichten');
+  assert.match(html, /<form method="post" action="\/messages\/reply\?dashboard=1" class="msg-chat-compose" data-msg-chat-compose hidden>/);
+  assert.match(html.slice(voet), /<textarea name="text" id="msg-thread-k1-text"/);
+  assert.match(html.slice(voet), /class="msg-wave"/, 'de zwaai staat naast het invoerveld');
+  // De oude knop en de acties boven de berichten zijn er in het dashboard niet meer.
+  assert.doesNotMatch(html, /data-msg-thread-reply|class="msg-thread-actions"/);
+  // De pijl per bubbel blijft, voor een rijk antwoord met media.
   assert.match(html, /data-msg-reply="mention" data-message-id="https:\/\/voorbeeld.nl\/notes\/12"/);
-  assert.doesNotMatch(await render(thread), /data-msg-thread-reply/);
-  const moved = await ejs.renderFile(partial, { ...helpers, n: thread, dashboard: true, canMutate: true, movedTo: 'https://elders.test/anna' });
-  assert.doesNotMatch(moved, /data-msg-thread-reply/);
+  // Een terugknop naar de lijst, in de kop.
+  assert.match(html.slice(0, berichten), /class="msg-chat-back" data-msg-chat-back aria-label="msg.chat_back"/);
+});
+
+test('geen invoerveld zonder recht om te antwoorden, of na een verhuizing', async () => {
+  assert.doesNotMatch(await dashboard(chatDraad(), { canMutate: false }), /data-msg-chat-compose/);
+  assert.doesNotMatch(await dashboard(chatDraad(), { movedTo: 'https://elders.test/anna' }), /data-msg-chat-compose/);
+  // En de losse pagina krijgt nooit een chatvoet of terugknop.
+  const los = await ejs.renderFile(partial, { ...helpers, n: chatDraad(), canMutate: true });
+  assert.doesNotMatch(los, /msg-chat-foot|data-msg-chat-back/);
+  assert.match(los, /class="msg-thread-actions"/);
 });
 
 test('de gesprekskop, ontvangen berichten en eigen berichten tonen hun eigen avatar', async () => {
