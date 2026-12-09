@@ -16,6 +16,10 @@
   background: var(--paper-2);
   border: 1px solid var(--rule);
   border-radius: 8px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow: hidden;
   transition: border-color 150ms, background 150ms;
 }
 .post-audio-track:hover {
@@ -90,8 +94,8 @@
 /* Single + album-rij (.post-audio-track is flex) → duw de links naar rechts. */
 .post-audio-track .pat-links { margin-left: auto; padding-right: 0.5rem; }
 /* Playlist-rij: de li flex maken zodat de links naast de afspeel-rij passen. */
-.post-album-track-compact { display: flex; align-items: center; }
-.post-album-track-compact .pat-row { flex: 1 1 auto; min-width: 0; }
+.post-album-track-compact { display: flex; align-items: center; min-width: 0; max-width: 100%; overflow: hidden; }
+.post-album-track-compact .pat-row { flex: 1 1 auto; min-width: 0; max-width: 100%; overflow: hidden; }
 .post-album-track-compact .pat-links { padding-right: 0.6rem; }
 .pat-link {
   display: inline-flex; align-items: center; justify-content: center;
@@ -191,6 +195,8 @@ body.on-auth .audio-player {
   padding: .42rem .9rem;
   max-width: 1600px;
   margin: 0 auto;
+  box-sizing: border-box;
+  overflow: hidden;
 }
 
 .audio-player-expand-trigger {
@@ -198,6 +204,8 @@ body.on-auth .audio-player {
   align-items: center;
   gap: .65rem;
   min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
   background: none; border: 0; padding: 0; margin: 0;
   cursor: pointer; color: inherit; text-align: left; font: inherit;
   border-radius: 6px;
@@ -242,10 +250,13 @@ body.on-auth .audio-player {
   .audio-player.is-playing .audio-player-cover .audio-default-art { animation: none; }
 }
 
-.audio-player-meta { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.audio-player-title-wrap { overflow: hidden; white-space: nowrap; position: relative; }
+.audio-player-meta { min-width: 0; flex: 1 1 auto; display: flex; flex-direction: column; gap: 2px; overflow: hidden; }
+.audio-player-title-wrap { overflow: hidden; white-space: nowrap; position: relative; max-width: 100%; }
 .audio-player-title {
-  display: inline-block;
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-family: var(--font-ui, inherit);
   font-weight: 600; font-size: .9rem; line-height: 1.3;
   letter-spacing: -.01em; color: var(--ink, inherit);
@@ -421,6 +432,9 @@ body.has-audio-player main {
   box-shadow: 0 -20px 60px rgba(0, 0, 0, .25);
   padding: .6rem 1rem 1.25rem;
   max-height: 85vh;
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
   touch-action: pan-y;
@@ -565,10 +579,50 @@ body.audio-sheet-locked { overflow: hidden; }
 .audio-sheet-tape[hidden] { display: none; }
 .audio-sheet-tape .tape-shell { padding: .2rem 0; }
 
-.audio-sheet-info { text-align: center; min-width: 0; }
-.audio-sheet-title  { font-family: var(--font-display, serif); font-size: 1.5rem; font-weight: 600; line-height: 1.2; }
-.audio-sheet-artist { color: var(--ink-soft, rgba(0,0,0,.55)); margin-top: .25rem; }
-.audio-sheet-album  { color: var(--ink-muted, rgba(0,0,0,.45)); font-size: 0.85rem; margin-top: .15rem; }
+.audio-sheet-info {
+  text-align: center;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+.audio-sheet-title {
+  font-family: var(--font-display, serif);
+  font-size: 1.5rem;
+  font-weight: 600;
+  line-height: 1.2;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.audio-sheet-artist {
+  color: var(--ink-soft, rgba(0,0,0,.55));
+  margin-top: .25rem;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.audio-sheet-album {
+  color: var(--ink-muted, rgba(0,0,0,.45));
+  font-size: 0.85rem;
+  margin-top: .15rem;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+  overflow: hidden;
+}
 .audio-sheet-embed-note {
   margin: .35rem auto 0;
   max-width: 38ch;
@@ -683,6 +737,11 @@ body.audio-is-playing .audio-sheet-play .icon-pause { display: block; }
 .audio-sheet-queue {
   border-top: 1px solid var(--rule);
   padding-top: 1rem;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  box-sizing: border-box;
 }
 .audio-sheet-queue[hidden] { display: none; }
 .audio-sheet-queue-label {
@@ -695,17 +754,27 @@ body.audio-is-playing .audio-sheet-play .icon-pause { display: block; }
 .audio-sheet-queue-list {
   list-style: none;
   margin: 0; padding: 0;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
 }
 .audio-sheet-queue-item {
   display: block;
   padding: 0;
   border-radius: 6px;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
 }
 .audio-sheet-queue-btn {
   display: flex;
   align-items: center;
   gap: 0.45rem;
   width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  overflow: hidden;
   min-height: 44px;
   padding: 0.5rem 0.6rem;
   border: 0;
@@ -723,15 +792,24 @@ body.audio-is-playing .audio-sheet-play .icon-pause { display: block; }
 .audio-sheet-queue-btn:active { background: color-mix(in srgb, var(--ink, #000) 6%, transparent); }
 .audio-sheet-queue-btn:focus-visible { outline: 2px solid var(--accent, #c2410c); outline-offset: -2px; }
 .audio-sheet-queue-item.is-current { color: var(--accent); font-weight: 600; }
-.audio-sheet-queue-item .aqi-num { color: var(--ink-muted, rgba(0,0,0,.45)); min-width: 1.6em; }
-.audio-sheet-queue-item .aqi-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.audio-sheet-queue-item .aqi-num { color: var(--ink-muted, rgba(0,0,0,.45)); min-width: 1.6em; flex: 0 0 auto; }
+.audio-sheet-queue-item .aqi-title { display: block; flex: 1 1 auto; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .audio-sheet-queue-item .aqi-artist {
   color: var(--ink-muted, rgba(0,0,0,.45));
   font-size: 0.85rem;
   margin-left: auto;
+  flex: 0 1 auto;
+  max-width: 38%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .audio-sheet-recent {
   width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  box-sizing: border-box;
   margin-top: 1.1rem;
   padding-top: 0.9rem;
   border-top: 1px solid var(--rule, rgba(0, 0, 0, 0.1));
@@ -773,6 +851,10 @@ body.audio-is-playing .audio-sheet-play .icon-pause { display: block; }
   margin: 0;
   padding: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
   gap: 0.4rem;
 }
 .audio-sheet-recent-item {
@@ -780,6 +862,10 @@ body.audio-is-playing .audio-sheet-play .icon-pause { display: block; }
   align-items: center;
   justify-content: space-between;
   gap: 0.6rem;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow: hidden;
   padding: 0.55rem 0.7rem;
   border-radius: 10px;
   border: 1px solid var(--rule, rgba(0, 0, 0, 0.1));
@@ -789,11 +875,15 @@ body.audio-is-playing .audio-sheet-play .icon-pause { display: block; }
 .audio-sheet-recent-item:hover { border-color: var(--accent, #c2410c); }
 .audio-sheet-recent-item .asr-meta {
   min-width: 0;
+  max-width: 100%;
   flex: 1 1 auto;
   display: flex;
   flex-direction: column;
+  overflow: hidden;
 }
 .audio-sheet-recent-item .asr-title {
+  display: block;
+  max-width: 100%;
   font-size: 0.9rem;
   font-weight: 600;
   overflow: hidden;
@@ -801,6 +891,8 @@ body.audio-is-playing .audio-sheet-play .icon-pause { display: block; }
   white-space: nowrap;
 }
 .audio-sheet-recent-item .asr-sub {
+  display: block;
+  max-width: 100%;
   font-size: 0.78rem;
   color: var(--ink-muted, rgba(0, 0, 0, 0.55));
   overflow: hidden;
@@ -935,6 +1027,8 @@ body.audio-is-playing .audio-sheet-play .icon-pause { display: block; }
   background: var(--paper-2);
   border: 1px solid var(--rule);
   border-radius: 10px;
+  min-width: 0;
+  max-width: 100%;
   overflow: hidden;
 }
 .post-album-header {
@@ -985,17 +1079,29 @@ body.audio-is-playing .audio-sheet-play .icon-pause { display: block; }
 .post-album-cover-btn:hover .post-album-play-overlay,
 .post-album-cover-btn:focus .post-album-play-overlay { opacity: 1; }
 
-.post-album-info { flex: 1; min-width: 0; }
+.post-album-info { flex: 1; min-width: 0; overflow: hidden; }
 .post-album-title {
   font-family: var(--font-display, serif);
   font-size: 1.25rem;
   margin: 0 0 0.15rem;
   color: var(--ink);
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
 }
 .post-album-artist {
   margin: 0 0 0.15rem;
   color: var(--ink);
   font-size: 0.95rem;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+  overflow: hidden;
 }
 .post-album-count {
   margin: 0;

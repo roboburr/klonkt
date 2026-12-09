@@ -5,10 +5,14 @@ import HtmlSanitizerService from './HtmlSanitizerService.js';
 
 const cache = new Map();
 const imageCache = new Map();
+const actorMovedCache = new Map();
+const audioNoteCache = new Map();
 const itemLookup = new Map();
 const recentItemLookup = new Map();
 const recentTrackLookup = new Map();
 const IMAGE_CACHE_TTL_MS = 30 * 60 * 1000;
+const AUDIO_CACHE_HIT_TTL_MS = 60 * 60 * 1000;
+const AUDIO_CACHE_MISS_TTL_MS = 10 * 60 * 1000;
 const ENRICH_TIMEOUT_MS = 1500;
 const ENRICH_CONCURRENCY = 6;
 
@@ -284,6 +288,202 @@ export async function enrichTimelineImages(rows) {
         added = true;
       }
       if (added) row.media_json = JSON.stringify(media);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(ENRICH_CONCURRENCY, targets.length) }, worker));
+  return rows;
+}
+
+function pickApAudioLink(rawUrl, fallbackType = '') {
+  const links = Array.isArray(rawUrl) ? rawUrl : (rawUrl ? [rawUrl] : []);
+  for (const l of links) {
+    const href = webUrl(typeof l === 'string' ? l : l?.href);
+    const mt = String((l && typeof l === 'object' ? l.mediaType : '') || fallbackType || '').trim();
+    if (href && (!mt || /^audio\//i.test(mt))) return { url: href, type: /^audio\//i.test(mt) ? mt : 'audio/mpeg' };
+  }
+  return null;
+}
+
+function extractApMixtape(obj) {
+  if (obj?.type !== 'Mixtape' || typeof obj.id !== 'string' || !webUrl(obj.id) || !Array.isArray(obj.orderedItems)) return null;
+  const orderedItems = [];
+  for (const track of obj.orderedItems.slice(0, 100)) {
+    if (!track || (track.type !== 'Audio' && !/^audio\//i.test(String(track.mediaType || '')))) continue;
+    const picked = pickApAudioLink(track.url, track.mediaType);
+    if (!picked) continue;
+    orderedItems.push({
+      type: 'Audio',
+      name: typeof track.name === 'string' ? track.name.trim().slice(0, 1500) || undefined : undefined,
+      duration: typeof track.duration === 'string' ? track.duration.trim().slice(0, 64) || undefined : undefined,
+      mediaType: picked.type,
+      url: picked.url,
+    });
+  }
+  if (!orderedItems.length) return null;
+  const credit = obj.artist_credit?.[0];
+  const artist = (typeof credit?.credit === 'string' ? credit.credit.trim() : '')
+    || (typeof credit?.artist?.name === 'string' ? credit.artist.name.trim() : '');
+  const imgUrl = webUrl(typeof obj.image === 'string' ? obj.image : (obj.image?.url || obj.image?.href));
+  return {
+    type: 'Mixtape',
+    id: webUrl(obj.id),
+    name: typeof obj.name === 'string' ? obj.name.trim().slice(0, 300) || undefined : undefined,
+    duration: typeof obj.duration === 'string' ? obj.duration.trim().slice(0, 64) || undefined : undefined,
+    artist_credit: artist ? [{ credit: artist.slice(0, 200) }] : undefined,
+    image: imgUrl ? { type: 'Image', url: imgUrl } : undefined,
+    orderedItems,
+    totalItems: orderedItems.length,
+  };
+}
+
+function extractApAudio(note) {
+  const atts = Array.isArray(note?.attachment) ? note.attachment : (note?.attachment ? [note.attachment] : []);
+  const tracks = [];
+  const mixtapes = [];
+  const seenUrls = new Set();
+  for (const a of atts) {
+    if (!a || typeof a !== 'object') continue;
+    if (a.type === 'Mixtape') {
+      const mx = extractApMixtape(a);
+      if (mx) mixtapes.push({ mixtape: mx });
+      continue;
+    }
+    const mt = String(a.mediaType || '');
+    if (a.type !== 'Audio' && !/^audio\//i.test(mt)) continue;
+    const picked = pickApAudioLink(a.url || a.href, mt);
+    if (!picked || seenUrls.has(picked.url)) continue;
+    seenUrls.add(picked.url);
+    const entry = { url: picked.url, type: picked.type };
+    if (typeof a.name === 'string' && a.name.trim()) entry.name = a.name.trim().slice(0, 1500);
+    if (typeof a.duration === 'string' && a.duration.trim()) entry.duration = a.duration.trim().slice(0, 64);
+    const iconUrl = webUrl(typeof a.icon === 'string' ? a.icon : (a.icon?.url || a.icon?.href));
+    if (iconUrl) entry.poster = iconUrl;
+    tracks.push(entry);
+  }
+  return { tracks, mixtapes };
+}
+
+async function fetchMovedOrigin(authorUri) {
+  const actorUrl = webUrl(authorUri);
+  if (!actorUrl) return '';
+  const existing = actorMovedCache.get(actorUrl);
+  if (existing && existing.until > Date.now()) return existing.promise;
+  if (actorMovedCache.size >= 300) actorMovedCache.delete(actorMovedCache.keys().next().value);
+  const entry = { until: Date.now() + IMAGE_CACHE_TTL_MS };
+  entry.promise = (async () => {
+    try {
+      const res = await safeFetch(actorUrl, {
+        headers: { Accept: 'application/activity+json, application/ld+json' },
+        signal: AbortSignal.timeout(ENRICH_TIMEOUT_MS),
+      }, 1);
+      if (!res?.ok) return '';
+      const ct = (res.headers.get('Content-Type') || '').toLowerCase();
+      if (!ct.includes('json')) return '';
+      const data = await res.json();
+      const moved = webUrl(data?.movedTo);
+      if (!moved) return '';
+      const movedOrigin = new URL(moved).origin;
+      return movedOrigin !== new URL(actorUrl).origin ? movedOrigin : '';
+    } catch { return ''; }
+  })();
+  actorMovedCache.set(actorUrl, entry);
+  return entry.promise;
+}
+
+async function fetchApNoteAudio(url) {
+  try {
+    const res = await safeFetch(url, {
+      headers: { Accept: 'application/activity+json, application/ld+json' },
+      signal: AbortSignal.timeout(ENRICH_TIMEOUT_MS),
+    }, 1);
+    if (!res?.ok) return null;
+    const ct = (res.headers.get('Content-Type') || '').toLowerCase();
+    if (!ct.includes('json')) return null;
+    const note = await res.json();
+    const extracted = extractApAudio(note);
+    return (extracted.tracks.length || extracted.mixtapes.length) ? extracted : null;
+  } catch {
+    return null;
+  }
+}
+
+async function resolveOpenTimelineAudio(row) {
+  const idUrl = webUrl(row?.id);
+  const pageUrl = webUrl(row?.url);
+  const cacheKey = idUrl || pageUrl;
+  if (!cacheKey) return null;
+  const existing = audioNoteCache.get(cacheKey);
+  if (existing && existing.until > Date.now()) return existing.promise;
+  if (audioNoteCache.size >= 500) audioNoteCache.delete(audioNoteCache.keys().next().value);
+  const entry = { until: Date.now() + AUDIO_CACHE_MISS_TTL_MS };
+  entry.promise = (async () => {
+    const tried = new Set();
+    const attempt = async (u) => {
+      if (!u || tried.has(u)) return null;
+      tried.add(u);
+      return fetchApNoteAudio(u);
+    };
+    let found = await attempt(idUrl);
+    if (!found && pageUrl) found = await attempt(pageUrl);
+    if (!found && row?.author_uri) {
+      const movedOrigin = await fetchMovedOrigin(row.author_uri);
+      if (movedOrigin) {
+        if (idUrl) {
+          try {
+            const p = new URL(idUrl);
+            if (p.origin !== movedOrigin) found = await attempt(movedOrigin + p.pathname);
+          } catch {}
+        }
+        if (!found && pageUrl) {
+          try {
+            const p = new URL(pageUrl);
+            if (p.origin !== movedOrigin) found = await attempt(movedOrigin + p.pathname);
+          } catch {}
+        }
+      }
+    }
+    if (found) entry.until = Date.now() + AUDIO_CACHE_HIT_TTL_MS;
+    return found;
+  })();
+  audioNoteCache.set(cacheKey, entry);
+  return entry.promise;
+}
+
+/**
+ * Verrijk Klonkt-audioposts (🎵) in ap_timeline die eerder zonder open audio
+ * binnenkwamen (bijv. voordat de maker `fedi_open` aanzette of verhuisde via
+ * ActivityPub `movedTo`). Haalt uitsluitend publieke AP Audio/Mixtape-bijlagen
+ * op zodat deze posts in News precies als in de Hub een tracklijst krijgen en
+ * direct via de centrale mediaplayer afspelen.
+ */
+export async function enrichTimelineAudio(rows, { persist } = {}) {
+  if (!Array.isArray(rows) || !rows.length) return rows;
+  const targets = [];
+  for (const row of rows) {
+    if (!row || typeof row.content !== 'string' || !row.content.includes('🎵')) continue;
+    let media = [];
+    try { media = JSON.parse(row.media_json || '[]'); } catch { media = []; }
+    if (!Array.isArray(media)) media = [];
+    const hasAudio = media.some((m) => m && (m.mixtape || (typeof m.type === 'string' && /^audio\//i.test(m.type))));
+    if (!hasAudio) targets.push({ row, media });
+  }
+  if (!targets.length) return rows;
+  let cursor = 0;
+  const worker = async () => {
+    while (cursor < targets.length) {
+      const { row, media } = targets[cursor++];
+      const found = await resolveOpenTimelineAudio(row);
+      if (!found || (!found.tracks.length && !found.mixtapes.length)) continue;
+      const seen = new Set(media.filter((m) => m && m.url).map((m) => m.url));
+      const merged = [
+        ...found.tracks.filter((tr) => !seen.has(tr.url)),
+        ...media,
+        ...found.mixtapes,
+      ];
+      row.media_json = JSON.stringify(merged);
+      if (typeof persist === 'function' && row.id) {
+        try { persist(row.id, row.media_json); } catch {}
+      }
     }
   };
   await Promise.all(Array.from({ length: Math.min(ENRICH_CONCURRENCY, targets.length) }, worker));

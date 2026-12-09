@@ -4,7 +4,7 @@ import express from 'express';
 
 process.env.DATABASE_PATH = ':memory:';
 process.env.PUBLIC_BASE_URL = 'https://dashboard.example';
-process.env.AP_ALLOW_HOSTS = 'slow.test,hub.test,katwijk.test';
+process.env.AP_ALLOW_HOSTS = 'slow.test,hub.test,katwijk.test,sound-fabrics.test,soundfabrics.test';
 process.env.KLONKT_HUB_URL = 'https://hub.test';
 const { default: db, initializeDatabase } = await import('../src/config/database.js');
 initializeDatabase();
@@ -916,6 +916,29 @@ test('Fediverse-media (mixtape, audio met lange titel, video, PeerTube) speelt v
     if (u === 'https://katwijk.test/tape1.mp3' || u === 'https://katwijk.test/tape2.mp3' || u === 'https://katwijk.test/lyrics.mp3') {
       return new Response(Buffer.from('ID3fedimp3'), { status: 200, headers: { 'Content-Type': 'audio/mpeg' } });
     }
+    if (u === 'https://sound-fabrics.test/ap/notes/moonlight' || u === 'https://sound-fabrics.test/moonlight') {
+      return new Response(JSON.stringify({ type: 'Note', id: 'https://sound-fabrics.test/ap/notes/moonlight', attachment: [] }), {
+        status: 200, headers: { 'Content-Type': 'application/activity+json' },
+      });
+    }
+    if (u === 'https://sound-fabrics.test/ap/users/admin') {
+      return new Response(JSON.stringify({ id: u, movedTo: 'https://soundfabrics.test/ap/users/robo' }), {
+        status: 200, headers: { 'Content-Type': 'application/activity+json' },
+      });
+    }
+    if (u === 'https://soundfabrics.test/ap/notes/moonlight') {
+      return new Response(JSON.stringify({
+        type: 'Note',
+        id: u,
+        attachment: [
+          { type: 'Audio', mediaType: 'audio/mpeg', url: 'https://soundfabrics.test/audio/stream/ms.mp3', name: 'Moonlight Shadow' },
+          { type: 'Audio', mediaType: 'audio/mpeg', url: 'https://soundfabrics.test/audio/stream/mtm.mp3', name: 'Move The Moon' },
+        ],
+      }), { status: 200, headers: { 'Content-Type': 'application/activity+json' } });
+    }
+    if (u === 'https://soundfabrics.test/audio/stream/ms.mp3') {
+      return new Response(Buffer.from('ID3moonlight'), { status: 200, headers: { 'Content-Type': 'audio/mpeg' } });
+    }
     if (u === 'https://katwijk.test/fedi.mp4') {
       const hasRange = opts?.headers && (opts.headers.range || opts.headers.Range);
       return new Response(Buffer.from('MP4FEDI'), {
@@ -961,7 +984,7 @@ test('Fediverse-media (mixtape, audio met lange titel, video, PeerTube) speelt v
   insTl.run('owner', ptId, 'https://katwijk.test/w/n9T46C12fyXvhzBcriRUrs', actor, 'Laslo Jott',
     '<p><strong>Funky PeerTube Jam</strong></p><p>Live jam</p>',
     '[]', stamp);
-  insTl.run('owner', klonktEmbedId, 'https://sound-fabrics.test/moonlight', actor, 'soundfabrics',
+  insTl.run('owner', klonktEmbedId, 'https://sound-fabrics.test/moonlight', 'https://sound-fabrics.test/ap/users/admin', 'soundfabrics',
     '<p><strong>Moonlight</strong></p><p>🎵 <strong><a href="https://sound-fabrics.test/moonlight#track-1">Moonlight Shadow</a>, <a href="https://sound-fabrics.test/moonlight#track-2">Move The Moon</a></strong> — <a href="https://sound-fabrics.test/moonlight?fc=2">listen on soundfabrics</a></p>',
     JSON.stringify([{ url: 'https://sound-fabrics.test/cover.webp', type: 'image/webp' }]), stamp);
   insTl.run('owner', ytId, 'https://soundfabrics.test/honey', actor, 'soundfabrics',
@@ -988,11 +1011,19 @@ test('Fediverse-media (mixtape, audio met lange titel, video, PeerTube) speelt v
     assert.deepEqual(mixQ.tracks.map((tr) => tr.duration), [286, 85]);
     assert.match(mixQ.tracks[0].url, /^\/news\/media\?note=/);
 
-    // Remote Klonkt-post zonder directe mp3 (zoals Moonlight) speelt via de centrale mediaplayer.
-    const klonktQ = queues.find((q) => q.tracks?.[0]?.embed?.provider === 'klonkt');
-    assert.ok(klonktQ, 'remote Klonkt-audio zit als klonkt-embed in de spelerwachtrij');
-    assert.equal(klonktQ.tracks[0].title, 'Moonlight');
-    assert.equal(klonktQ.tracks[0].embed.url, 'https://sound-fabrics.test/embed?post=moonlight');
+    // Verhuisde / later geopende Klonkt-post (zoals Moonlight) wordt via publieke AP
+    // (incl. movedTo) verrijkt tot een native Hub-stijl tracklijst — GEEN embedded iframe.
+    assert.match(html, /class="post-album fd-hub-album"[\s\S]*Moonlight[\s\S]*Moonlight Shadow[\s\S]*Move The Moon/);
+    const moonQ = queues.find((q) => q.albumName === 'Moonlight');
+    assert.ok(moonQ, 'Moonlight zit als native album-wachtrij in de speler');
+    assert.equal(moonQ.asTape, false);
+    assert.deepEqual(moonQ.tracks.map((tr) => tr.title), ['Moonlight Shadow', 'Move The Moon']);
+    assert.equal(moonQ.tracks[0].embed, undefined, 'geen embedded speler-iframe voor native audio');
+    assert.match(moonQ.tracks[0].url, /^\/news\/media\?note=/);
+    const moonMp3 = await get(moonQ.tracks[0].url);
+    assert.equal(moonMp3.status, 200);
+    assert.equal(moonMp3.headers.get('content-type'), 'audio/mpeg');
+    assert.equal(await moonMp3.text(), 'ID3moonlight');
 
     // YouTube-post in News zit als youtube-embed in de spelerwachtrij (op zowel /news/preview als /news).
     const ytQ = queues.find((q) => q.tracks?.[0]?.embed?.provider === 'youtube');
@@ -1004,10 +1035,10 @@ test('Fediverse-media (mixtape, audio met lange titel, video, PeerTube) speelt v
     const headsQ = queues.find((q) => q.tracks?.[0]?.title === 'Heads Up');
     assert.ok(headsQ, 'directe audio zonder name-veld krijgt de echte tracktitel');
 
-    // Ook op het losse /news-pad spelen Klonkt-audio en YouTube via de centrale speler.
+    // Ook op het losse /news-pad spelen Moonlight (native tracks) en YouTube via de centrale speler.
     const newsHtml = await (await get('/news')).text();
     const newsQueues = parseQueues(newsHtml);
-    assert.ok(newsQueues.some((q) => q.tracks?.[0]?.embed?.provider === 'klonkt'), '/news routes Klonkt audio to player');
+    assert.ok(newsQueues.some((q) => q.albumName === 'Moonlight' && q.tracks.length === 2), '/news renders native Moonlight tracklist');
     assert.ok(newsQueues.some((q) => q.tracks?.[0]?.embed?.provider === 'youtube' && q.tracks[0].embed.ref === 'ZMH7mK6zHLI'), '/news routes YouTube to player');
     assert.doesNotMatch(newsHtml, /<iframe[^>]*tl-embed-klonkt/);
     assert.doesNotMatch(newsHtml, /<iframe[^>]*youtube-nocookie/);

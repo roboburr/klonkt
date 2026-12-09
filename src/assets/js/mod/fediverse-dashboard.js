@@ -500,7 +500,7 @@ function wireFediRecentPlays(layout) {
   const readRecent = () => {
     try {
       const raw = JSON.parse(localStorage.getItem('klonkt.recent.plays') || '[]');
-      return Array.isArray(raw) ? raw : [];
+      return Array.isArray(raw) ? raw.filter((it) => it && it.embed?.provider !== 'klonkt') : [];
     } catch { return []; }
   };
   const render = () => {

@@ -27,7 +27,7 @@ import { deletePost } from '../services/PostDeletion.js';
 import { normalizeAccountHandle, safeUrl } from '../services/ap-core.js';
 import * as Guardianship from '../services/guardianship/index.js';
 import * as HubInvite from '../services/hub-invite.js';
-import { hubNews, hubChannels, hubChannel, hubRecentPlays, invalidateHubRecentPlays, lookupHubChannel, lookupHubItem, hubPostItem, resolveHubTrack, resolveHubPlayRef, enrichTimelineImages } from '../services/HubCatalog.js';
+import { hubNews, hubChannels, hubChannel, hubRecentPlays, invalidateHubRecentPlays, lookupHubChannel, lookupHubItem, hubPostItem, resolveHubTrack, resolveHubPlayRef, enrichTimelineImages, enrichTimelineAudio } from '../services/HubCatalog.js';
 import { escapeHtml } from '../services/NoteRender.js';
 import { safeFetch } from '../services/ap-transport.js';
 import { premiumUnlocked } from '../services/PatreonService.js';
@@ -1482,23 +1482,6 @@ function extractKlonktTrackNames(html) {
   return names;
 }
 
-function extractKlonktAudioEmbed(row) {
-  const k = klonktAudioEmbed(row?.content, row?.url);
-  if (!k) return null;
-  const trackNames = extractKlonktTrackNames(row?.content);
-  const title = extractContentTitle(row?.content)
-    || (trackNames.length ? clipMediaText(trackNames.join(' · '), 80) : '');
-  return {
-    provider: 'klonkt',
-    ref: k.embedUrl,
-    url: k.embedUrl,
-    rawUrl: row.url,
-    origin: k.origin,
-    title,
-    trackCount: trackNames.length,
-  };
-}
-
 function extractContentTitle(html) {
   if (!html) return '';
   const m = String(html).match(/<p>\s*<(?:strong|b)>([\s\S]*?)<\/(?:strong|b)>\s*<\/p>/i)
@@ -1631,10 +1614,11 @@ function extractTimelineMedia(row) {
       ...(dur > 0 ? { duration: dur } : {}),
     };
   });
+  const albumTitle = contentTitle || authorName || 'Audio';
   return {
     mixtape: false,
-    title: tracks.length === 1 ? tracks[0].title : (tracks.length > 1 ? (authorName || 'Audio') : ''),
-    album: tracks.length > 1 ? (authorName || 'Audio') : '',
+    title: tracks.length === 1 ? tracks[0].title : (tracks.length > 1 ? albumTitle : ''),
+    album: tracks.length > 1 ? albumTitle : '',
     artist: authorName,
     cover: tracks[0]?.cover || fallbackCover,
     tracks,
@@ -1667,41 +1651,10 @@ function fediMediaForRow(row, { allowed, moreBase, postUrl, t }) {
     };
   }
   const emb = allowed ? extractTimelineEmbed(row.content, row.embed_json, [row.url, row.id]) : null;
-  if (emb) {
-    const badge = hubMediaBadge({ embed: emb, tracks: [] }, t);
-    const title = clipMediaText(emb.title || badge || emb.provider, 80);
-    const cover = emb.cover || media.cover || '';
-    return {
-      fediMedia: {
-        mixtape: false,
-        title,
-        album: '',
-        artist: media.artist,
-        cover,
-        tracks: [],
-        embed: emb,
-        badge,
-        stripUrl: emb.rawUrl || emb.url || null,
-      },
-      fediQueueJson: JSON.stringify({
-        albumName: '',
-        asTape: false,
-        tracks: [{
-          index: 0,
-          title,
-          artist: media.artist || '',
-          cover,
-          embed: { provider: emb.provider, ref: emb.ref, url: emb.url },
-          postUrl,
-        }],
-      }),
-    };
-  }
-  const klonkt = extractKlonktAudioEmbed(row);
-  if (!klonkt) return { fediMedia: null, fediQueueJson: '' };
-  const badge = hubMediaBadge({ embed: klonkt, tracks: [] }, t);
-  const title = clipMediaText(klonkt.title || badge || 'Audio', 80);
-  const cover = media.cover || '';
+  if (!emb) return { fediMedia: null, fediQueueJson: '' };
+  const badge = hubMediaBadge({ embed: emb, tracks: [] }, t);
+  const title = clipMediaText(emb.title || badge || emb.provider, 80);
+  const cover = emb.cover || media.cover || '';
   return {
     fediMedia: {
       mixtape: false,
@@ -1710,11 +1663,9 @@ function fediMediaForRow(row, { allowed, moreBase, postUrl, t }) {
       artist: media.artist,
       cover,
       tracks: [],
-      embed: klonkt,
+      embed: emb,
       badge,
-      stripUrl: null,
-      klonktOrigin: klonkt.origin,
-      stripKlonktLine: true,
+      stripUrl: emb.rawUrl || emb.url || null,
     },
     fediQueueJson: JSON.stringify({
       albumName: '',
@@ -1724,7 +1675,7 @@ function fediMediaForRow(row, { allowed, moreBase, postUrl, t }) {
         title,
         artist: media.artist || '',
         cover,
-        embed: { provider: 'klonkt', ref: klonkt.url, url: klonkt.url },
+        embed: { provider: emb.provider, ref: emb.ref, url: emb.url },
         postUrl,
       }],
     }),
@@ -1754,10 +1705,9 @@ function pageTimeline(site, res, rawRows, { dashboard = false, usePlayer = dashb
       });
       fediMedia = fm.fediMedia;
       fediQueueJson = fm.fediQueueJson;
-      if ((fediMedia?.tracks?.length || fediMedia?.stripKlonktLine) && content && content.indexOf('🎵') >= 0) {
+      if (fediMedia?.tracks?.length && content && content.indexOf('🎵') >= 0) {
         content = content.replace(/<p>🎵[\s\S]*?<\/p>\s*/i, '');
       }
-      if (fediMedia?.klonktOrigin) cspOrigins.add(fediMedia.klonktOrigin);
     }
     if (!fediQueueJson) {
       embedHtml = mayPlay ? timelineEmbedHtml(p.content) : null;
@@ -1818,7 +1768,6 @@ function hubMediaBadge(item, t) {
   if (item.tracks?.length) return tr('tl.hub_type_audio');
   const p = String(item.embed?.provider || '').toLowerCase();
   if (!p) return '';
-  if (p === 'klonkt') return tr('tl.hub_type_audio');
   return HUB_PROVIDER_LABELS[p] || (p.charAt(0).toUpperCase() + p.slice(1));
 }
 
@@ -2246,7 +2195,14 @@ router.get('/news/preview', requireSiteManager, async (req, res) => {
     const rows = site ? dashboardTimeline(site.slug, {
       filter, q, actor, offset, limit: FEED_PAGE + 1, timezone: getSetting('timezone') || undefined,
     }) : [];
-    if (rows.length) await enrichTimelineImages(rows);
+    if (rows.length) {
+      await enrichTimelineAudio(rows, {
+        persist: site ? (id, mediaJson) => {
+          db.prepare('UPDATE ap_timeline SET media_json = ? WHERE slug = ? AND id = ?').run(mediaJson, site.slug, id);
+        } : null,
+      });
+      await enrichTimelineImages(rows);
+    }
     Object.assign(common, pageTimeline(site, res, rows, { dashboard: true, moreBase, postUrl: feedUrl() }));
     if (actor) {
       const post = rows.find(row => row.author_uri === actor);
@@ -2282,13 +2238,20 @@ router.get('/news/preview', requireSiteManager, async (req, res) => {
   });
 });
 
-router.get('/news', requireSiteManager, (req, res) => {
+router.get('/news', requireSiteManager, async (req, res) => {
   const site = res.locals.site;
   const append = req.query.append === '1';
   const offset = Math.max(0, parseInt(req.query.offset, 10) || 0);
   const moreBase = res.locals.siteUrlBase || '';
-  const { timeline, hasMore } = pageTimeline(site, res,
-    site ? ActivityPubService.getTimeline(site.slug, FEED_PAGE + 1, offset) : [],
+  const rows = site ? ActivityPubService.getTimeline(site.slug, FEED_PAGE + 1, offset) : [];
+  if (rows.length) {
+    await enrichTimelineAudio(rows, {
+      persist: site ? (id, mediaJson) => {
+        db.prepare('UPDATE ap_timeline SET media_json = ? WHERE slug = ? AND id = ?').run(mediaJson, site.slug, id);
+      } : null,
+    });
+  }
+  const { timeline, hasMore } = pageTimeline(site, res, rows,
     { usePlayer: true, moreBase, postUrl: moreBase + '/news' });
   if (append) {
     return renderPage(req, res, 'partials/news-append', { timeline, hasMore, nextOffset: offset + FEED_PAGE, moreBase });

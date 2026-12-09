@@ -918,8 +918,9 @@
     }
     let items = [];
     try { items = JSON.parse(localStorage.getItem('klonkt.recent.plays') || '[]'); } catch {}
+    items = Array.isArray(items) ? items.filter((it) => it && it.embed?.provider !== 'klonkt') : [];
     sheetRecentList.replaceChildren();
-    if (!Array.isArray(items) || !items.length) {
+    if (!items.length) {
       const empty = document.createElement('li');
       empty.className = 'audio-sheet-recent-empty';
       empty.textContent = labels.empty;
