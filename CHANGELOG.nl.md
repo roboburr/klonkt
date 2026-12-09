@@ -5,6 +5,86 @@ Versies volgen [SemVer](https://semver.org/lang/nl/) (`1.0.0-beta.N` tijdens de 
 
 ## [Unreleased]
 
+## [2.0.0] · 2026-12-09
+
+### Toegevoegd
+- **De Ward-PWA (`/ward`): het vangnet van Shaer in de browser.** Voor wards
+  die de app niet kunnen of willen installeren: wie er over je waakt, of dat
+  vangnet heel is (misvormd is oranje, onbereikbaar is grijs, in orde blijft
+  stil), en wat er bij je guardians ligt te wachten. Een brede hulpknop en een
+  versleepbare reddingsboei sturen een direct bericht naar al je guardians, met
+  de echte post erbij waar je hem op liet vallen. De feed toont posts precies als
+  de Krant; de composer neemt foto, geluid en video en gaat door dezelfde
+  compose-poort als de app, zodat een ward met poort in de browser niet om zijn
+  guardians heen kan. Een blijvende mini-speler houdt de muziek aan bij elke
+  verversing, acht Shaer-themakleuren kleuren de app, en de kaarten staan in een
+  licht, naadloos masonry-raster.
+- **De avatarhemel achter de kaarten.** Wissel van kaarten naar een levende hemel
+  van iedereen met wie je praat: recente gesprekken hangen dichter bij het
+  midden. Tik op een gezicht en het gesprek opent over de hemel, sleep de
+  zwaai-hand op een gezicht voor een snel antwoord of een zwaai, en start met de
+  (+) in het midden een gesprek met iedereen met wie je verbonden bent. Pannen,
+  knijpen om te zoomen, zoomen met muiswiel en toetsenbord; dubbeltik op een lege
+  plek zet iedereen weer in beeld. Opnieuw vormgegeven in Shaer-stijl met
+  matglazen kaarten.
+- **My Activity.** Een nieuwe pagina in het profielmenu met alles wat je hebt
+  geboost, geliket, beantwoord, geplaatst, gevolgd en geblokkeerd — met tabs,
+  zoeken en boosts en likes met één klik intrekken.
+- **Lay-outthema's, gekozen door de beheerder.** Een lay-out is nu een pakket
+  (`src/themes/<id>/theme.json` met zijn stylesheet), gebouwd op een
+  markup-contract, en de zijbalk is het eerste ingebouwde thema; die werkt ook op
+  de Hub- en Fediverse-dashboards. De beheerder kiest hem in het sitebeheer.
+  Bezoekers wisselen niet meer zelf van lay-out, en `?layout=` is alleen nog een
+  voorproefje voor wie de site beheert. Het beheer houdt altijd de gewone kop,
+  zodat een kapot thema je nooit buitensluit van de instelling waarmee je het
+  uitzet. De actor noemt het gekozen thema als `shaer:theme`.
+- **Fediverse-media in de gedeelde Mediaspeler.** Audio, mixtapes, video en
+  embeds uit de Krant spelen in dezelfde blijvende Mediaspeler als Hub- en eigen
+  media, en audio van andere Klonkts verschijnt als een Hub-tracklist.
+- **Zoeken in de Hub-feed.** De Hub-feed heeft een eigen zoekbalk; het zoeken in
+  de kopbalk is verborgen op de dashboards.
+- **Threads, likes en friends-only antwoorden over ActivityPub (voor Shaer).**
+  Replies-collecties gaan nu per niveau, en een antwoord heeft een eigen
+  collectie. `/ap/users/:slug/chain?object=…` loopt een antwoordketen omhoog op de
+  server, ondertekend, zodat elke bron zelf beslist of hij deze lezer antwoordt.
+  Ondertekende verzoeken op de antwoorden van een note krijgen de friends-only
+  antwoorden die ze mogen lezen. De eigenaar krijgt een `/liked`-collectie (AP
+  §5.5) met gelikete posts, antwoorden en berichten, en gesprekslezingen dragen
+  `shaer:liked`, zodat een like op een bericht in de app een herlading overleeft.
+
+### Gewijzigd
+- **De seekbalk van de cassette volgt het huidige nummer.** In plaats van één
+  doorlopende tijdlijn voor de hele mixtape toont de balk het nummer dat speelt
+  en gaat hij vanzelf door naar het volgende, op desktop en mobiel. Je kiest
+  nummers direct in een mixtape, en de bandrollen lopen mee.
+- **Boosts heet nu My Activity, en Connect is uit het profielmenu op desktop.**
+  De dashboards brengen je al naar Connect.
+- **Minder loze ruimte.** Strakkere witruimte in alle lay-outs, ruimte links en
+  rechts in de Krant, en feedbeelden met alleen een cover vol breed op mobiel en
+  half breed op desktop.
+
+### Opgelost
+- **Avatars in de wardhemel en op My Activity.** De hemel laadde avatars met een
+  CORS-verzoek waar Klonkt-servers niet op antwoorden, dus je zag alleen
+  beginletters; hij laadt ze nu via de site zelf. My Activity vroeg om een
+  thumbnailmaat die de server niet maakt.
+- **Boosts verschijnen in de Cirkel-feed op het moment dat je boostte**, en een
+  boost of like vanuit de Krant intrekken werkt.
+- **Hub-nummers geven hun lengte door aan de speler**, dus een tape van 41
+  minuten staat niet meer op 6:10.
+- **Mixtapes nemen de nummercontext van albums en playlists niet meer over**, en
+  de lijst met recent gespeeld op de Hub raakt niet meer vermengd met albums met
+  meerdere nummers.
+- **Cassette en Mediaspeler bijgeschaafd.** Geen haperende rollen meer bij het
+  wisselen van nummer; kiezen in de wachtrij op mobiel fullscreen, spoelen en
+  bandrollen op iOS en het loslaten van spoelen werken; YouTube laadt
+  betrouwbaar; video volgt het vegen van het mobiele paneel; de wachtrij wordt
+  niet meer verticaal afgekapt; en lange tekst loopt niet meer over.
+- **De herstartwaarschuwing in de MOTD verschijnt alleen als de draaiende code
+  echt ouder is**, niet na een pull die alleen scripts, documentatie of tests
+  raakte.
+- **Het envelopje op de nieuw-bericht-knop** in het Berichten-paneel is groter.
+
 ## [1.8.0] · 2026-12-08
 
 ### Toegevoegd

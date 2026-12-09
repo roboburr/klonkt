@@ -5,6 +5,83 @@ Versions follow [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.0.0] · 2026-12-09
+
+### Added
+- **The Ward PWA (`/ward`): Shaer's safety net in the browser.** For wards who
+  cannot or will not install the app: who watches over you, whether that safety
+  net is intact (misconfigured is orange, unreachable is grey, healthy stays
+  quiet), and what is waiting for your guardians. A full-width help button and a
+  draggable lifebuoy send a direct message to all guardians, carrying the actual
+  post you dropped it on. The feed renders posts exactly like News; the composer
+  takes photo, audio and video and goes through the same compose gate as the app,
+  so a gated ward cannot route around their guardians in the browser. A
+  persistent mini player keeps music going across refreshes, eight Shaer colour
+  themes tint the app, and cards sit in a light, gapless masonry layout.
+- **The avatar sky behind the cards.** Switch from cards to a living sky of
+  everyone you talk with: recent conversations float closer to the centre. Tap a
+  face to open the conversation over the sky, drag the waving hand onto a face
+  for a quick reply or a wave, and use the (+) in the middle to start a
+  conversation with anyone you are connected to. Pan, pinch-to-zoom, mouse-wheel
+  and keyboard zoom; double-tap empty sky to bring everyone back into view.
+  Redesigned in Shaer style with frosted-glass cards.
+- **My Activity.** A new page in the profile menu with everything you boosted,
+  liked, replied to, posted, followed and blocked — with tabs, search and
+  one-click undo for boosts and likes.
+- **Layout themes, chosen by the admin.** A layout is now a package
+  (`src/themes/<id>/theme.json` plus its stylesheet) built against a markup
+  contract, and the sidebar layout is the first built-in theme; it also works on
+  the Hub and Fediverse dashboards. The site admin picks it in the site settings.
+  Visitors no longer switch layouts themselves, and `?layout=` is a preview for
+  site managers only. Admin pages always keep the standard header, so a broken
+  theme can never lock you out of the setting that turns it off. The actor
+  advertises the chosen theme as `shaer:theme`.
+- **Fediverse media in the unified Media Player.** Audio, mixtapes, video and
+  embeds from the News timeline play in the same persistent Media Player as Hub
+  and local media, and remote Klonkt audio is shown as a native Hub-style
+  tracklist.
+- **Hub feed search.** The Hub feed has its own search bar; the top-nav search is
+  hidden on the dashboards.
+- **Threads, likes and friends-only replies over ActivityPub (for Shaer).**
+  Replies collections now go one level at a time, and a reply has its own
+  collection. `/ap/users/:slug/chain?object=…` walks a reply chain upwards on the
+  server, signed, so every origin decides for itself whether to answer this
+  reader. Signed requests on a note's replies get the friends-only replies they
+  are allowed to read. The owner gets a `/liked` collection (AP §5.5) of liked
+  posts, replies and messages, and conversation reads carry `shaer:liked`, so a
+  like on a message survives a reload in the app.
+
+### Changed
+- **The cassette seekbar follows the current track.** Instead of one continuous
+  timeline for the whole mixtape, the seekbar shows the track that is playing and
+  advances to the next on its own, on desktop and mobile. Tracks can be picked
+  directly in a mixtape, and the tape packs stay in sync.
+- **Boosts is now My Activity, and Connect left the desktop profile menu.** The
+  dashboards already take you to Connect.
+- **Less wasted space.** Tighter spacing across layouts, horizontal padding in
+  the News feed, and cover-only feed images full width on mobile and half width
+  on desktop.
+
+### Fixed
+- **Avatars in the ward sky and on My Activity.** The sky loaded avatars with a
+  CORS request that Klonkt servers do not answer, so only initials showed; it
+  now loads them through the site itself. My Activity asked for a thumbnail size
+  the server does not make.
+- **Boosts surface in the Cirkel feed at the moment you boosted them**, and
+  undoing a boost or like made from the News feed works.
+- **Hub tracks carry their length to the player**, so a 41-minute tape no longer
+  reads 6:10.
+- **Mixtapes no longer take over the track context of albums and playlists**,
+  and the Hub's recently-played list no longer mixes with multi-track albums.
+- **Cassette and Media Player polish.** No more reel glitches when switching
+  tracks; mobile full-screen queue selection, iOS seeking and tape packs, and
+  wind release work; YouTube mounts reliably; video follows the mobile sheet
+  swipe; the queue is no longer clipped vertically; and long text no longer
+  overflows.
+- **The restart warning in the MOTD only shows when the running code is really
+  older**, not after a pull that only touched scripts, docs or tests.
+- **The envelope on the new-message button** in the Messages panel is larger.
+
 ## [1.8.0] · 2026-12-08
 
 ### Added

@@ -5,6 +5,92 @@ Versionen folgen [SemVer](https://semver.org/lang/de/) (`1.0.0-beta.N` während 
 
 ## [Unreleased]
 
+## [2.0.0] · 2026-12-09
+
+### Hinzugefügt
+- **Die Ward-PWA (`/ward`): das Sicherheitsnetz von Shaer im Browser.** Für
+  Wards, die die App nicht installieren können oder wollen: wer über dich wacht,
+  ob dieses Sicherheitsnetz intakt ist (fehlerhaft ist orange, unerreichbar ist
+  grau, in Ordnung bleibt still) und was bei deinen Guardians wartet. Ein breiter
+  Hilfe-Button und ein verschiebbarer Rettungsring schicken eine Direktnachricht
+  an alle Guardians, samt dem echten Beitrag, auf den du ihn fallen lässt. Der
+  Feed zeigt Beiträge genau wie die Zeitung; der Editor nimmt Foto, Audio und
+  Video und geht durch dieselbe Compose-Schranke wie die App, sodass ein
+  geschützter Ward im Browser nicht an seinen Guardians vorbeikommt. Ein
+  dauerhafter Mini-Player hält die Musik bei jeder Aktualisierung am Laufen, acht
+  Shaer-Themenfarben färben die App, und die Karten stehen in einem hellen,
+  lückenlosen Masonry-Raster.
+- **Der Avatar-Himmel hinter den Karten.** Wechsle von den Karten zu einem
+  lebendigen Himmel aller, mit denen du schreibst: Neuere Gespräche schweben
+  näher an der Mitte. Tippe auf ein Gesicht, um das Gespräch über dem Himmel zu
+  öffnen, ziehe die Winkehand auf ein Gesicht für eine schnelle Antwort oder ein
+  Winken, und starte mit dem (+) in der Mitte ein Gespräch mit allen, mit denen du
+  verbunden bist. Verschieben, Pinch-Zoom, Zoom mit Mausrad und Tastatur; ein
+  Doppeltipp auf eine leere Stelle holt alle wieder ins Bild. Neu gestaltet im
+  Shaer-Stil mit Milchglaskarten.
+- **My Activity.** Eine neue Seite im Profilmenü mit allem, was du geboostet,
+  geliked, beantwortet, veröffentlicht, abonniert und blockiert hast — mit Tabs,
+  Suche und Boosts und Likes, die sich mit einem Klick zurücknehmen lassen.
+- **Layout-Themes, gewählt von der Verwaltung.** Ein Layout ist jetzt ein Paket
+  (`src/themes/<id>/theme.json` samt Stylesheet), gebaut auf einem
+  Markup-Vertrag, und die Seitenleiste ist das erste eingebaute Theme; sie
+  funktioniert auch auf den Hub- und Fediverse-Dashboards. Die Verwaltung wählt
+  es in den Website-Einstellungen. Besucher wechseln das Layout nicht mehr
+  selbst, und `?layout=` ist nur noch eine Vorschau für alle, die die Website
+  verwalten. Die Verwaltung behält immer den normalen Kopf, damit ein kaputtes
+  Theme dich nie von der Einstellung aussperrt, mit der du es abschaltest. Der
+  Actor nennt das gewählte Theme als `shaer:theme`.
+- **Fediverse-Medien im gemeinsamen Mediaplayer.** Audio, Mixtapes, Videos und
+  Embeds aus der Zeitung laufen im selben dauerhaften Mediaplayer wie Hub- und
+  eigene Medien, und Audio anderer Klonkts erscheint als Hub-Trackliste.
+- **Suche im Hub-Feed.** Der Hub-Feed hat eine eigene Suchleiste; die Suche in
+  der Kopfleiste ist auf den Dashboards ausgeblendet.
+- **Threads, Likes und Antworten nur für Freunde über ActivityPub (für
+  Shaer).** Replies-Sammlungen gehen jetzt Ebene für Ebene, und eine Antwort hat
+  ihre eigene Sammlung. `/ap/users/:slug/chain?object=…` läuft eine
+  Antwortkette auf dem Server nach oben, signiert, sodass jede Quelle selbst
+  entscheidet, ob sie dieser Leserin oder diesem Leser antwortet. Signierte
+  Anfragen auf die Antworten einer Note erhalten die Antworten nur für Freunde,
+  die sie lesen dürfen. Die Eigentümerin oder der Eigentümer erhält eine
+  `/liked`-Sammlung (AP §5.5) mit gelikten Beiträgen, Antworten und Nachrichten,
+  und Gesprächsabrufe tragen `shaer:liked`, sodass ein Like auf eine Nachricht
+  in der App ein Neuladen übersteht.
+
+### Geändert
+- **Die Fortschrittsleiste der Kassette folgt dem aktuellen Titel.** Statt einer
+  durchgehenden Zeitleiste für das ganze Mixtape zeigt die Leiste den laufenden
+  Titel und springt von selbst zum nächsten, auf Desktop und Mobil. Titel lassen
+  sich direkt im Mixtape wählen, und die Bandwickel laufen mit.
+- **Boosts heißt jetzt My Activity, und Connect ist aus dem Profilmenü auf dem
+  Desktop verschwunden.** Die Dashboards führen dich bereits zu Connect.
+- **Weniger leerer Raum.** Engere Abstände in allen Layouts, seitlicher Abstand
+  in der Zeitung, und Feed-Bilder nur mit Cover auf Mobil in voller Breite und auf
+  dem Desktop in halber Breite.
+
+### Behoben
+- **Avatare im Ward-Himmel und auf My Activity.** Der Himmel lud Avatare mit
+  einer CORS-Anfrage, die Klonkt-Server nicht beantworten, sodass nur
+  Anfangsbuchstaben zu sehen waren; jetzt lädt er sie über die Website selbst. My
+  Activity fragte nach einer Vorschaugröße, die der Server nicht erzeugt.
+- **Boosts erscheinen im Cirkel-Feed zu dem Zeitpunkt, an dem du geboostet
+  hast**, und das Zurücknehmen eines Boosts oder Likes aus der Zeitung
+  funktioniert.
+- **Hub-Titel geben ihre Länge an den Player weiter**, sodass ein 41-minütiges
+  Tape nicht mehr 6:10 anzeigt.
+- **Mixtapes übernehmen nicht mehr den Titelkontext von Alben und Playlists**,
+  und die Liste der zuletzt im Hub gespielten Titel vermischt sich nicht mehr mit
+  Alben mit mehreren Titeln.
+- **Kassette und Mediaplayer verfeinert.** Keine ruckelnden Wickel mehr beim
+  Titelwechsel; die Auswahl in der Warteschlange im mobilen Vollbild, Spulen und
+  Bandwickel auf iOS und das Loslassen beim Spulen funktionieren; YouTube lädt
+  zuverlässig; Video folgt dem Wischen des mobilen Panels; die Warteschlange wird
+  nicht mehr vertikal abgeschnitten; und langer Text läuft nicht mehr über.
+- **Die Neustartwarnung in der MOTD erscheint nur, wenn der laufende Code
+  wirklich älter ist**, nicht nach einem Pull, der nur Skripte, Dokumentation
+  oder Tests betraf.
+- **Der Umschlag auf dem Neue-Nachricht-Button** im Nachrichten-Panel ist
+  größer.
+
 ## [1.8.0] · 2026-12-08
 
 ### Hinzugefügt
