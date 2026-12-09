@@ -1,0 +1,60 @@
+//! De HTTP-laag die in Node uit Express en zijn middleware kwam.
+
+pub mod rate_limit;
+pub mod reply;
+pub mod request;
+pub mod security;
+
+use axum::extract::Request;
+
+/// Het pad zoals Express het zou matchen, vóór de router het ziet.
+///
+/// - Voorloopslashes samenvoegen: een Apache-proxy met `RewriteRule ^(.*)$
+///   http://localhost:3000/$1` stuurt `//pad`, en dan matchte niets (server.js).
+/// - Eén slash aan het eind weglaten: Express' routes zijn niet strikt, `/x/`
+///   matcht `/x`. axum is wel strikt.
+pub fn normalize_path(mut req: Request) -> Request {
+    let path = req.uri().path();
+    let mut new_path = if path.starts_with("//") {
+        format!("/{}", path.trim_start_matches('/'))
+    } else {
+        path.to_owned()
+    };
+    if new_path.len() > 1 && new_path.ends_with('/') {
+        new_path.pop();
+    }
+    if new_path != path {
+        let pq = match req.uri().query() {
+            Some(q) => format!("{new_path}?{q}"),
+            None => new_path,
+        };
+        let mut parts = req.uri().clone().into_parts();
+        if let Ok(pq) = pq.parse() {
+            parts.path_and_query = Some(pq);
+            if let Ok(uri) = axum::http::Uri::from_parts(parts) {
+                *req.uri_mut() = uri;
+            }
+        }
+    }
+    req
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::body::Body;
+
+    fn path_of(uri: &str) -> String {
+        let req = Request::builder().uri(uri).body(Body::empty()).unwrap();
+        normalize_path(req).uri().to_string()
+    }
+
+    #[test]
+    fn paden_als_express_ze_matcht() {
+        assert_eq!(path_of("//.well-known/nodeinfo"), "/.well-known/nodeinfo");
+        assert_eq!(path_of("///nodeinfo/2.1?x=1"), "/nodeinfo/2.1?x=1");
+        assert_eq!(path_of("/nodeinfo/2.1/"), "/nodeinfo/2.1");
+        assert_eq!(path_of("/"), "/");
+        assert_eq!(path_of("/a?b=/"), "/a?b=/");
+    }
+}

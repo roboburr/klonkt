@@ -1,0 +1,112 @@
+//! Instellingen uit de omgeving, met dezelfde namen en standaarden als de
+//! Node-server (src/server.js, src/config/features.js).
+//!
+//! Eén verschil in de vorm, niet in de betekenis: Node leest `process.env` op
+//! het moment dat een route hem nodig heeft, deze server leest alles één keer bij
+//! het opstarten. Wie een variabele verandert, herstart toch al.
+
+use std::path::PathBuf;
+
+#[derive(Clone, Debug)]
+pub struct Config {
+    /// `DATABASE_PATH`; standaard `storage/database.sqlite` vanaf de werkmap.
+    pub database_path: PathBuf,
+    /// `HOST`; standaard `0.0.0.0`, achter een proxy op dezelfde machine `127.0.0.1`.
+    pub host: String,
+    /// `PORT`; standaard 3000.
+    pub port: u16,
+    /// `PUBLIC_BASE_URL`, als hij gezet en niet leeg is.
+    pub public_base_url: Option<String>,
+    /// Alles behalve `NODE_ENV=production` is ontwikkeling, net als in Node.
+    pub is_dev: bool,
+    /// Eén proxy vertrouwen (X-Forwarded-Proto, X-Forwarded-For): in productie
+    /// altijd, in ontwikkeling alleen met `TRUST_PROXY=1`.
+    pub trust_proxy: bool,
+    /// `KLONKT_MODE=pap`: de PAP-variant.
+    pub pap: bool,
+    /// `PAP_ENROLLMENT=off` zet aanmelden in PAP dicht.
+    pub pap_enrollment: bool,
+    /// `HSTS_STRICT=1`: includeSubDomains en preload erbij.
+    pub hsts_strict: bool,
+    /// De versie die nodeinfo noemt.
+    pub version: String,
+}
+
+impl Config {
+    pub fn from_env() -> Self {
+        Self::from_lookup(|k| std::env::var(k).ok())
+    }
+
+    /// Bouw de instellingen uit een opzoekfunctie, zodat toetsen geen echte
+    /// omgevingsvariabelen hoeven te zetten.
+    pub fn from_lookup(get: impl Fn(&str) -> Option<String>) -> Self {
+        // `process.env.X || standaard`: een lege waarde telt als niet gezet.
+        let non_empty = |k: &str| get(k).filter(|v| !v.is_empty());
+        let is_dev = get("NODE_ENV").as_deref() != Some("production");
+        Config {
+            database_path: non_empty("DATABASE_PATH")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| PathBuf::from("storage/database.sqlite")),
+            host: non_empty("HOST").unwrap_or_else(|| "0.0.0.0".into()),
+            port: non_empty("PORT").and_then(|p| p.parse().ok()).unwrap_or(3000),
+            public_base_url: non_empty("PUBLIC_BASE_URL"),
+            is_dev,
+            trust_proxy: !is_dev || get("TRUST_PROXY").as_deref() == Some("1"),
+            pap: get("KLONKT_MODE").as_deref() == Some("pap"),
+            pap_enrollment: get("PAP_ENROLLMENT").as_deref() != Some("off"),
+            hsts_strict: get("HSTS_STRICT").as_deref() == Some("1"),
+            version: package_version(),
+        }
+    }
+}
+
+/// De versie uit package.json, zoals Node hem aan nodeinfo geeft.
+///
+/// Zolang beide servers naast elkaar in deze repo staan, is package.json de ene
+/// plek waar de versie staat; hij gaat bij het bouwen mee in de binary. Valt
+/// Node weg, dan wordt dit de versie uit Cargo.toml.
+pub fn package_version() -> String {
+    serde_json::from_str::<serde_json::Value>(include_str!("../../package.json"))
+        .ok()
+        .and_then(|v| v.get("version")?.as_str().map(str::to_owned))
+        .unwrap_or_else(|| "1.0.0".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashMap;
+
+    fn cfg(pairs: &[(&str, &str)]) -> Config {
+        let map: HashMap<String, String> =
+            pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        Config::from_lookup(|k| map.get(k).cloned())
+    }
+
+    #[test]
+    fn standaarden_zijn_die_van_node() {
+        let c = cfg(&[]);
+        assert_eq!(c.port, 3000);
+        assert_eq!(c.host, "0.0.0.0");
+        assert!(c.is_dev);
+        assert!(!c.trust_proxy, "kaal op een poort vertrouwt geen X-Forwarded-*");
+        assert!(!c.pap);
+        assert_eq!(c.database_path, PathBuf::from("storage/database.sqlite"));
+        assert_eq!(c.public_base_url, None);
+    }
+
+    #[test]
+    fn productie_vertrouwt_de_proxy_en_lege_waarden_tellen_niet() {
+        let c = cfg(&[("NODE_ENV", "production"), ("PUBLIC_BASE_URL", ""), ("PORT", "")]);
+        assert!(!c.is_dev);
+        assert!(c.trust_proxy);
+        assert_eq!(c.public_base_url, None);
+        assert_eq!(c.port, 3000);
+        assert!(cfg(&[("TRUST_PROXY", "1")]).trust_proxy);
+    }
+
+    #[test]
+    fn de_versie_komt_uit_package_json() {
+        assert!(!package_version().is_empty());
+    }
+}

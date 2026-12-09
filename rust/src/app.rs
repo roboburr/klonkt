@@ -1,0 +1,58 @@
+//! De app: gedeelde toestand en de router, in de volgorde van src/server.js.
+
+use std::sync::Arc;
+
+use axum::Router;
+use axum::extract::Request;
+use axum::middleware::{from_fn, from_fn_with_state};
+use axum::routing::get;
+use tower::Layer;
+use tower::util::{MapRequest, MapRequestLayer};
+
+use crate::config::Config;
+use crate::db::Db;
+use crate::http::normalize_path;
+use crate::http::rate_limit::RateLimiter;
+use crate::http::security::security_headers;
+use crate::routes::{self, nodeinfo, webfinger};
+
+#[derive(Clone)]
+pub struct AppState {
+    pub cfg: Arc<Config>,
+    pub db: Db,
+    pub ap_read_limiter: Arc<RateLimiter>,
+}
+
+impl AppState {
+    pub fn new(cfg: Config, db: Db) -> Self {
+        AppState { cfg: Arc::new(cfg), db, ap_read_limiter: Arc::new(RateLimiter::ap_read()) }
+    }
+}
+
+/// De routes, met de middleware van server.js eromheen. Lagen in axum draaien
+/// van buiten naar binnen in omgekeerde volgorde van `.layer`: eerst de
+/// beveiligingsheaders (helmet), dan de ActivityPub-poort, dan de route. Om het
+/// geheel zit de vertaling van axums 405 naar wat Express deed.
+pub fn router(state: AppState) -> Router {
+    let routes = Router::new()
+        // ActivityPub: ontdekken (routes/activitypub.js).
+        .route("/.well-known/host-meta", get(webfinger::host_meta))
+        .route("/.well-known/host-meta.json", get(webfinger::host_meta_json))
+        .route("/.well-known/webfinger", get(webfinger::webfinger))
+        .route("/.well-known/nodeinfo", get(nodeinfo::discovery))
+        .route("/nodeinfo/2.1", get(nodeinfo::nodeinfo))
+        .fallback(routes::not_found)
+        .layer(from_fn_with_state(state.clone(), routes::ap_gate))
+        .layer(from_fn_with_state(state.clone(), security_headers))
+        .with_state(state);
+    // Om de hele router heen, niet per route: zie routes::express_methods.
+    Router::new().fallback_service(routes).layer(from_fn(routes::express_methods))
+}
+
+pub type App = MapRequest<Router, fn(Request) -> Request>;
+
+/// De hele app zoals hij geserveerd wordt: het pad eerst genormaliseerd, zoals
+/// Express het zou matchen, en dan pas de router.
+pub fn app(state: AppState) -> App {
+    MapRequestLayer::new(normalize_path as fn(Request) -> Request).layer(router(state))
+}

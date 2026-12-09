@@ -1,0 +1,97 @@
+//! Sites, instellingen en de PAP-zichtbaarheid: de queries die de eerste routes
+//! nodig hebben, letterlijk uit de Node-code.
+
+use rusqlite::types::ValueRef;
+use rusqlite::{Connection, OptionalExtension, params};
+
+/// `papSiteVisible(slugColumn)` uit services/PapAccounts.js: in PAP verdwijnt een
+/// site waarvan de eigenaar geschorst is. Buiten PAP is elke site zichtbaar.
+pub fn pap_site_visible(pap: bool, slug_column: &str) -> String {
+    if pap {
+        format!(
+            "NOT EXISTS (SELECT 1 FROM sites pap_site JOIN users pap_user ON pap_user.id = pap_site.owner_id
+    WHERE pap_site.slug = {slug_column} AND pap_user.pap_suspended_at IS NOT NULL)"
+        )
+    } else {
+        "1".into()
+    }
+}
+
+/// `getPrimarySite()` uit middleware/site.js, alleen de slug: de site met
+/// `is_primary`, en anders de oudste.
+pub fn primary_slug(conn: &Connection) -> rusqlite::Result<Option<String>> {
+    let flagged = conn
+        .query_row("SELECT slug FROM sites WHERE is_primary = 1 LIMIT 1", [], |r| r.get(0))
+        .optional()?;
+    match flagged {
+        Some(slug) => Ok(Some(slug)),
+        None => conn
+            .query_row("SELECT slug FROM sites ORDER BY created_at ASC LIMIT 1", [], |r| r.get(0))
+            .optional(),
+    }
+}
+
+/// Een openbare site zoals de federatie hem ziet.
+#[derive(Clone, Debug)]
+pub struct PublicSite {
+    pub slug: String,
+    /// `sites.identity_proofs`, als het tekst is.
+    pub identity_proofs: Option<String>,
+}
+
+fn public_site_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<PublicSite> {
+    let identity_proofs = match r.get_ref(1)? {
+        ValueRef::Text(t) => Some(String::from_utf8_lossy(t).into_owned()),
+        _ => None,
+    };
+    Ok(PublicSite { slug: r.get(0)?, identity_proofs })
+}
+
+/// `publicSite(slug)` uit routes/activitypub.js.
+pub fn public_site(conn: &Connection, pap: bool, slug: &str) -> rusqlite::Result<Option<PublicSite>> {
+    let sql = format!(
+        "SELECT slug, identity_proofs FROM sites s WHERE slug = ? AND (is_public IS NULL OR is_public = 1) AND {}",
+        pap_site_visible(pap, "s.slug")
+    );
+    conn.query_row(&sql, params![slug], public_site_row).optional()
+}
+
+/// De openbare sites waarvan `identity_proofs` deze did noemt, op slug. De LIKE
+/// voorselecteert alleen; de route loopt elke verklaring daarna echt na.
+pub fn public_sites_mentioning(conn: &Connection, pap: bool, did: &str) -> rusqlite::Result<Vec<PublicSite>> {
+    let sql = format!(
+        "SELECT slug, identity_proofs FROM sites s WHERE identity_proofs LIKE ? AND (is_public IS NULL OR is_public = 1)
+      AND {} ORDER BY slug",
+        pap_site_visible(pap, "s.slug")
+    );
+    let mut stmt = conn.prepare(&sql)?;
+    let rows = stmt.query_map(params![format!("%{did}%")], public_site_row)?;
+    rows.collect()
+}
+
+/// `apEnabled()` uit services/SettingsService.js: federatie staat aan tenzij
+/// `app_settings.ap_enabled` de tekst '0' is.
+///
+/// Node bewaarde de instellingen in een cache die alleen zijn eigen
+/// `setSetting` bijwerkte; hier wordt per verzoek gelezen. Dat kost één
+/// primaire-sleutel-lookup en ziet een wijziging door een ander proces meteen.
+pub fn ap_enabled(conn: &Connection) -> rusqlite::Result<bool> {
+    let disabled = conn
+        .query_row("SELECT value FROM app_settings WHERE key = 'ap_enabled'", [], |r| {
+            Ok(matches!(r.get_ref(0)?, ValueRef::Text(b"0")))
+        })
+        .optional()?;
+    Ok(!disabled.unwrap_or(false))
+}
+
+/// `enrollmentEnabled()` uit services/PapAccounts.js: in PAP kan men zich
+/// aanmelden zodra er een beheerder is, tenzij PAP_ENROLLMENT=off.
+pub fn enrollment_enabled(conn: &Connection, pap: bool, pap_enrollment: bool) -> rusqlite::Result<bool> {
+    if !pap || !pap_enrollment {
+        return Ok(false);
+    }
+    Ok(conn
+        .query_row("SELECT 1 FROM users WHERE role = 'god' LIMIT 1", [], |_| Ok(()))
+        .optional()?
+        .is_some())
+}

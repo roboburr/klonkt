@@ -1,0 +1,20 @@
+//! Klonkt in Rust.
+//!
+//! Een big-bang-herschrijving van de Node-server (src/server.js): deze crate
+//! groeit naast Node tot hij alles kan, en vervangt hem dan in één keer. Tot dat
+//! moment draait hij tegen dezelfde SQLite-database en bedient hij dezelfde
+//! URL's met hetzelfde antwoord. De aanpak en de volgorde staan in
+//! docs/rust-rewrite.md.
+
+pub mod app;
+pub mod config;
+pub mod db;
+pub mod http;
+pub mod identity_proof;
+pub mod js;
+pub mod routes;
+pub mod sites;
+
+pub use app::{App, AppState, app, router};
+pub use config::Config;
+pub use db::Db;

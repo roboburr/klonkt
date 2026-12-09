@@ -1,0 +1,179 @@
+# Klonkt in Rust
+
+De Node-server (Express, EJS, better-sqlite3) wordt herschreven in Rust. Dit
+document legt vast hoe, waarom zo, en hoe ver het is. Het werk staat op de
+branch `feature/rust-rewrite`, in de map `rust/`.
+
+## Het besluit (Robin, 9-12-2026)
+
+| Vraag | Keuze | Waarom |
+|---|---|---|
+| Strategie | **Big-bang** | Rust groeit naast Node tot het alles kan, en vervangt Node dan in één keer. |
+| Webframework | **axum 0.8** (tokio, tower) | De gangbare keuze; middleware als tower-lagen, goede WebSocket-ondersteuning voor LiveSocket later. |
+| SQLite | **rusqlite** (gebundelde SQLite) met een r2d2-pool | Synchroon zoals better-sqlite3, dus de SQL uit de Node-code gaat bijna letterlijk mee. |
+| Templates | **minijinja** | Jinja-syntax, runtime geladen: een template aanpassen vraagt geen rebuild, net als nu met EJS. |
+| Eerste route | **WebFinger, host-meta en NodeInfo** | Lezen, JSON, door elke Mastodon-lookup gebruikt, met bestaande Node-toetsen om tegen te bewijzen. |
+
+Overwogen en niet gekozen: Rust vooraan als proxy die route voor route
+overneemt (stapsgewijs, de rest doorgestuurd naar Node), en hetzelfde via
+Caddy per pad. Die hadden elke route meteen live gezet. Met big-bang draait er
+niets van Rust in productie tot het eind, en dus moet gelijkwaardigheid
+expliciet bewezen worden in plaats van door gebruik. Daarvoor is
+`rust/tools/parity.mjs` (zie onder).
+
+**Uitrollen:** niets van deze branch gaat naar klonkt-dev, soundfabrics of een
+andere instance zonder uitdrukkelijke toestemming.
+
+## Wat "klaar" betekent voor de big bang
+
+De Rust-binary kan in de plaats van `node src/server.js` op een bestaande
+installatie, zonder dat iemand iets merkt:
+
+1. **Dezelfde database, zonder conversie.** Hij opent `DATABASE_PATH` met
+   dezelfde pragma's (WAL, foreign keys, busy_timeout 5000, synchronous
+   NORMAL).
+2. **Dezelfde URL's met hetzelfde antwoord**: status, headers en body, ook wat
+   Express er stilletjes bijdeed (charset, zwakke ETag, 304, helmet-headers,
+   rate-limit-headers).
+3. **Dezelfde sessies.** Wie ingelogd is, blijft ingelogd: dezelfde cookie
+   (`pcms.sid`, ondertekend met `SESSION_SECRET` of `.session-secret`) en
+   dezelfde `sessions`-tabel.
+4. **Hetzelfde achtergrondwerk**: scheduler, bezorging met backoff,
+   door-watch, wake-watch, de LiveSocket.
+5. **Het schema is van Rust**: de migraties uit `src/config/database.js` zijn
+   overgezet en Rust maakt een lege database zelf aan.
+
+## Spelregels voor elke overgezette route
+
+- **Zelfde database, schema van Node tot stap 8.** Tot het schema is
+  overgezet, maakt en migreert Rust geen tabellen. Hij weigert te starten op
+  een database zonder Klonkt-schema. De toetsen laden het schema dat Node
+  aanmaakt: `rust/tests/fixtures/schema.sql`, gegenereerd door
+  `rust/tools/dump-schema.mjs`. Na een Node-migratie draai je dat script
+  opnieuw, en de diff laat zien wat er veranderde.
+- **Gemeten, niet aangenomen.** Elke route krijgt gevallen in
+  `rust/tools/parity.mjs`, dat de echte Node-server en de Rust-server naast
+  elkaar start op dezelfde database en per verzoek status, alle headers en de
+  body vergelijkt.
+- **De Node-toetsen gaan mee.** Wat `test/*.test.js` voor een route vastlegt,
+  komt in `rust/tests/*.rs`, plus wat Node impliciet deed.
+- **Zelfde vorm.** Een route is een synchrone functie op een `&Connection` die
+  een `Reply` teruggeeft (`status`, `set`, `send`, `end`, zoals Express); de
+  async-handler eromheen draait hem via `Db::run`. De SQL gaat letterlijk mee.
+- **Huisregels uit CLAUDE.md**: commentaar en commitberichten in het
+  Nederlands, identifiers in het Engels, URL-paden ongewijzigd.
+
+## Indeling van `rust/`
+
+```
+Cargo.toml, Cargo.lock
+src/main.rs                   starten: .env, instellingen, database, luisteren
+src/lib.rs                    de crate
+src/app.rs                    AppState en de router, in de volgorde van server.js
+src/config.rs                 omgevingsvariabelen met de standaarden van Node
+src/db.rs                     pool, pragma's, schemacontrole, Db::run
+src/http/mod.rs               padnormalisatie (//pad, slash aan het eind)
+src/http/reply.rs             res.send / res.end met charset, ETag en 304
+src/http/request.rs           baseUrl, hostOf, asciiHost, req.ip en de rate-limit-sleutel
+src/http/security.rs          helmet-headers, CSP met nonce, Permissions-Policy
+src/http/rate_limit.rs        express-rate-limit (geheugen, venster per sleutel, draft-6-headers)
+src/js.rs                     JS-gedrag dat ertoe doet: encodeURIComponent, trim, JSON.stringify, JCS
+src/identity_proof.rs         FEP-c390: did:key, eddsa-jcs-2022, de verklaring
+src/sites.rs                  hoofdsite, openbare site, apEnabled, PAP-zichtbaarheid
+src/routes/mod.rs             de ActivityPub-poort (federatie aan/uit, rate limit), 404, fouten,
+                              en Express' methoden (geen 405; OPTIONS met Allow)
+src/routes/webfinger.rs       /.well-known/webfinger, host-meta, host-meta.json
+src/routes/nodeinfo.rs        /.well-known/nodeinfo, /nodeinfo/2.1
+tests/common/mod.rs           een Klonkt in de toetsen: echte file, Node-schema, app zonder netwerk
+tests/*.rs                    per onderwerp, met de gevallen uit de Node-toetsen
+tests/fixtures/schema.sql     het schema dat Node aanmaakt (gegenereerd)
+tools/dump-schema.mjs         genereert schema.sql
+tools/parity.mjs              Node en Rust naast elkaar op dezelfde database
+```
+
+## Draaien
+
+Vanuit de wortel van de repo:
+
+```bash
+cargo test --manifest-path rust/Cargo.toml
+```
+
+```bash
+cargo build --manifest-path rust/Cargo.toml && node rust/tools/parity.mjs
+```
+
+```bash
+DATABASE_PATH=storage/database.sqlite PORT=3051 cargo run --manifest-path rust/Cargo.toml
+```
+
+De server leest dezelfde variabelen als Node (`DATABASE_PATH`, `PORT`, `HOST`,
+`PUBLIC_BASE_URL`, `NODE_ENV`, `TRUST_PROXY`, `KLONKT_MODE`, `PAP_ENROLLMENT`,
+`HSTS_STRICT`) en ook een `.env` in de werkmap. Naast een draaiende Node-server
+op dezelfde database is veilig: WAL en de busy_timeout zijn daarvoor.
+
+Toolchain: Rust 1.85 of nieuwer (edition 2024). De lockfile is opgelost voor die
+`rust-version`. `scheduled-thread-pool` (van r2d2) staat vast op 0.2.7, omdat
+0.2.8 parking_lot 0.13 trekt en dat rustc 1.95 wil. Na een `cargo update`:
+
+```bash
+CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS=fallback cargo update --manifest-path rust/Cargo.toml
+```
+
+## Stand
+
+### Stap 1: fundament en ontdekken (klaar)
+
+| Route | Uit | Rust | Toetsen |
+|---|---|---|---|
+| `GET /.well-known/webfinger` (acct:, wortel, did:key) | `routes/activitypub.js` | `routes/webfinger.rs` | `tests/webfinger.rs`, uit `webfinger-bare-host`, `webfinger-hostmeta`, `webfinger-did` |
+| `GET /.well-known/host-meta`, `host-meta.json` | `routes/activitypub.js` | `routes/webfinger.rs` | `tests/webfinger.rs` |
+| `GET /.well-known/nodeinfo`, `/nodeinfo/2.1` | `routes/activitypub.js` | `routes/nodeinfo.rs` | `tests/nodeinfo.rs` |
+
+Met de infrastructuur die elke volgende route nodig heeft: instellingen,
+database, beveiligingsheaders met CSP-nonce, rate limit, Express-antwoorden met
+ETag en 304, padnormalisatie, Express' methoden (geen 405, OPTIONS met Allow),
+de federatiepoort, en identiteitsbewijzen
+(getoetst tegen de W3C-testvectoren van vc-di-eddsa B.3).
+
+`parity.mjs` bij het afronden van stap 1: 111 van de 111 verzoeken gelijk, in
+vier profielen (ontwikkeling, productie achter een proxy, PAP, federatie uit).
+
+### Bewuste verschillen
+
+- **De 404-pagina** is de kale terugvalpagina uit server.js, niet `pages/404` in
+  de shell. Die komt met de shell (stap 4). De parity-toets vergelijkt daar
+  alleen de status.
+- **Hoofdletters in paden.** Express matcht zonder op hoofdletters te letten
+  (`/.WELL-KNOWN/webfinger` werkt in Node); axum niet. Nog te beslissen of
+  `normalize_path` de vaste segmenten in kleine letters zet.
+- **Instellingen** (`app_settings`) worden per verzoek gelezen. Node bewaarde
+  ze in een cache die alleen zijn eigen `setSetting` bijwerkte; Rust ziet een
+  wijziging door een ander proces dus meteen.
+- **Een databasefout in ontwikkeling** toont de melding geëscaped in `<pre>`;
+  Node toonde de stack ongeëscaped.
+
+### Volgorde van de volgende stappen
+
+Een voorstel, nog niet vastgesteld:
+
+2. **De rest van ActivityPub-lezen**: actor (`/ap/users/:slug`, met `ap_keys`
+   en `buildActor`), outbox, followers, following, featured, notes, replies, en
+   de content negotiation op de menselijke URL's.
+3. **Sessies en login**: de ondertekende `pcms.sid`-cookie en de
+   `sessions`-tabel lezen en schrijven, auth-middleware, de Origin-controle
+   tegen CSRF, de kijkerpoort.
+4. **De shell in minijinja**: de render-pijplijn van `middleware/render.js`
+   (htmx-fragment of hele pagina, i18n, thema, nonce in elke `<script>`), de
+   404, daarna de openbare pagina's, feeds, sitemap, manifest, favicon, sw.js.
+5. **Federatie schrijven**: HTTP-signatures, de inbox, bezorging met backoff,
+   de tijdlijn (`ap-inbox.js`, `ap-timeline.js`, `ActivityPubService.js`).
+6. **Beheer en dashboard**: de Krant, berichten, de Hub, uploads en media
+   (thumbnails, ffmpeg), audio, push, de LiveSocket.
+7. **Achtergrondwerk**: scheduler, door-watch, wake-watch.
+8. **Het schema naar Rust**: `initializeDatabase` en zijn migraties overzetten;
+   `schema.sql` komt dan uit Rust in plaats van uit Node. PAP als eigen
+   opstartvorm.
+9. **De big bang**: na parity over alle routes en een proefdraai op een kopie
+   van een productiedatabase, per instance pm2 of systemd van Node naar de
+   binary. Alleen met toestemming.

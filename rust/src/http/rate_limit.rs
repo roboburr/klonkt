@@ -1,0 +1,125 @@
+//! Rate limiting zoals express-rate-limit 7 het deed (middleware/rate-limit.js):
+//! een teller per sleutel in het geheugen, met een eigen venster per sleutel dat
+//! begint bij zijn eerste verzoek. Eén proces, dus geen gedeelde opslag nodig.
+
+use std::collections::HashMap;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use axum::http::{HeaderMap, HeaderName, HeaderValue};
+
+struct Client {
+    hits: u64,
+    reset_at: Instant,
+}
+
+/// Wat één verzoek van de limiet weet: genoeg voor de headers en de 429.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Hit {
+    pub limit: u64,
+    pub remaining: u64,
+    /// Seconden tot het venster van deze sleutel opnieuw begint, naar boven afgerond.
+    pub reset_secs: u64,
+    pub window_secs: u64,
+    pub limited: bool,
+}
+
+pub struct RateLimiter {
+    limit: u64,
+    window: Duration,
+    state: Mutex<(HashMap<String, Client>, Instant)>,
+}
+
+impl RateLimiter {
+    pub fn new(limit: u64, window: Duration) -> Self {
+        RateLimiter { limit, window, state: Mutex::new((HashMap::new(), Instant::now())) }
+    }
+
+    /// `apReadLimiter`: 300 per minuut per IP (of per IPv6-/64), ruim genoeg voor
+    /// een fediverse-server, krap genoeg voor iemand die alles leeg wil trekken.
+    pub fn ap_read() -> Self {
+        Self::new(300, Duration::from_secs(60))
+    }
+
+    pub fn hit(&self, key: &str) -> Hit {
+        self.hit_at(key, Instant::now())
+    }
+
+    /// [`RateLimiter::hit`] op een gegeven tijdstip, voor de toetsen.
+    pub fn hit_at(&self, key: &str, now: Instant) -> Hit {
+        let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let (clients, last_sweep) = &mut *guard;
+        // Opruimen eens per venster, zoals de MemoryStore dat met een interval doet.
+        if now.saturating_duration_since(*last_sweep) >= self.window {
+            clients.retain(|_, c| c.reset_at > now);
+            *last_sweep = now;
+        }
+        let client = clients
+            .entry(key.to_owned())
+            .or_insert_with(|| Client { hits: 0, reset_at: now + self.window });
+        if client.reset_at <= now {
+            client.hits = 0;
+            client.reset_at = now + self.window;
+        }
+        client.hits += 1;
+        let ms = client.reset_at.saturating_duration_since(now).as_millis() as u64;
+        Hit {
+            limit: self.limit,
+            remaining: self.limit.saturating_sub(client.hits),
+            reset_secs: ms.div_ceil(1000),
+            window_secs: self.window.as_millis().div_ceil(1000) as u64,
+            limited: client.hits > self.limit,
+        }
+    }
+}
+
+impl Hit {
+    /// `standardHeaders: true` is draft-6: RateLimit-Policy, -Limit, -Remaining,
+    /// -Reset. Bij een weigering ook Retry-After.
+    pub fn apply(&self, headers: &mut HeaderMap) {
+        let mut set = |name: &'static str, v: String| {
+            headers.insert(HeaderName::from_static(name), HeaderValue::from_str(&v).expect("getal"));
+        };
+        set("ratelimit-policy", format!("{};w={}", self.limit, self.window_secs));
+        set("ratelimit-limit", self.limit.to_string());
+        set("ratelimit-remaining", self.remaining.to_string());
+        set("ratelimit-reset", self.reset_secs.to_string());
+        if self.limited {
+            set("retry-after", self.reset_secs.to_string());
+        }
+    }
+}
+
+/// De tekst van express-rate-limit bij een 429.
+pub const TOO_MANY: &str = "Too many requests, please try again later.";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn de_301e_binnen_een_minuut_wordt_geweigerd() {
+        let rl = RateLimiter::ap_read();
+        let t0 = Instant::now();
+        let first = rl.hit_at("a", t0);
+        assert_eq!((first.remaining, first.reset_secs, first.limited), (299, 60, false));
+        for _ in 1..300 {
+            assert!(!rl.hit_at("a", t0).limited);
+        }
+        let over = rl.hit_at("a", t0 + Duration::from_millis(30_500));
+        assert!(over.limited);
+        assert_eq!((over.remaining, over.reset_secs), (0, 30));
+        assert!(!rl.hit_at("b", t0).limited, "een andere sleutel heeft een eigen teller");
+    }
+
+    #[test]
+    fn het_venster_begint_opnieuw_na_een_minuut() {
+        let rl = RateLimiter::new(2, Duration::from_secs(60));
+        let t0 = Instant::now();
+        rl.hit_at("a", t0);
+        rl.hit_at("a", t0);
+        assert!(rl.hit_at("a", t0).limited);
+        let later = rl.hit_at("a", t0 + Duration::from_secs(60));
+        assert_eq!((later.limited, later.remaining, later.reset_secs), (false, 1, 60));
+    }
+}
