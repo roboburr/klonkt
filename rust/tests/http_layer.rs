@@ -139,7 +139,7 @@ async fn head_geeft_de_headers_zonder_body() {
 fn een_database_zonder_schema_wordt_geweigerd() {
     let path = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("leeg-{}.sqlite", std::process::id()));
     let _file = common::TempFile(path.clone());
-    let err = Db::open(&path).err().expect("een lege database is geen Klonkt");
+    let err = Db::open(&path, None).err().expect("een lege database is geen Klonkt");
     assert!(err.to_string().contains("geen Klonkt-schema"), "{err}");
 }
 

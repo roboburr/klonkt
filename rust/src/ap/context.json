@@ -1,0 +1,84 @@
+[
+  "https://www.w3.org/ns/activitystreams",
+  "https://w3id.org/security/v1",
+  {
+    "toot": "http://joinmastodon.org/ns#",
+    "schema": "http://schema.org#",
+    "sensitive": "as:sensitive",
+    "Hashtag": "as:Hashtag",
+    "manuallyApprovesFollowers": "as:manuallyApprovesFollowers",
+    "discoverable": "toot:discoverable",
+    "alsoKnownAs": {
+      "@id": "as:alsoKnownAs",
+      "@type": "@id"
+    },
+    "movedTo": {
+      "@id": "as:movedTo",
+      "@type": "@id"
+    },
+    "featured": {
+      "@id": "toot:featured",
+      "@type": "@id"
+    },
+    "PropertyValue": "schema:PropertyValue",
+    "value": "schema:value",
+    "embedUrl": {
+      "@id": "schema:embedUrl",
+      "@type": "@id"
+    },
+    "license": {
+      "@id": "schema:license",
+      "@type": "@id"
+    },
+    "sameAs": {
+      "@id": "schema:sameAs",
+      "@type": "@id"
+    },
+    "fw": "https://funkwhale.audio/ns#",
+    "Library": "fw:Library",
+    "library": {
+      "@id": "fw:library",
+      "@type": "@id"
+    },
+    "Track": "fw:Track",
+    "track": {
+      "@id": "fw:track",
+      "@type": "@id"
+    },
+    "Artist": "fw:Artist",
+    "ArtistCredit": "fw:ArtistCredit",
+    "artist": {
+      "@id": "fw:artist",
+      "@type": "@id"
+    },
+    "artist_credit": {
+      "@id": "fw:artist_credit",
+      "@type": "@id",
+      "@container": "@list"
+    },
+    "credit": "fw:credit",
+    "musicbrainzId": "fw:musicbrainzId",
+    "position": "schema:position",
+    "bitrate": "schema:bitrate",
+    "size": "schema:contentSize",
+    "votersCount": "toot:votersCount",
+    "migration": {
+      "@id": "https://w3id.org/fep/1580/migration",
+      "@type": "@id"
+    },
+    "moves": {
+      "@id": "https://w3id.org/fep/1580/moves",
+      "@type": "@id"
+    },
+    "migrationComplete": "https://w3id.org/fep/1580/migrationComplete",
+    "migratedFrom": {
+      "@id": "https://w3id.org/fep/1580/migratedFrom",
+      "@type": "@id"
+    },
+    "migratedAt": "https://w3id.org/fep/1580/migratedAt",
+    "category": {
+      "@id": "https://funkwhale.audio/ns#category"
+    },
+    "shaer": "https://ns.klonkt.com/shaer#"
+  }
+]

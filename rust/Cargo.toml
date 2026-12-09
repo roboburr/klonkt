@@ -15,11 +15,14 @@ bs58 = "0.5.1"
 dotenvy = "0.15.7"
 ed25519-dalek = "3.0.0"
 getrandom = "0.4.4"
+jiff = "0.2"
 percent-encoding = "2.3.2"
 r2d2 = "0.8.10"
 r2d2_sqlite = "0.38.0"
+rand_core = { version = "0.6", features = ["getrandom"] }
 regex = "1.13.2"
-rusqlite = { version = "0.43.0", features = ["bundled"] }
+rsa = { version = "0.9", features = ["pem", "sha2"] }
+rusqlite = { version = "0.43.0", features = ["bundled", "functions"] }
 ryu-js = "1.0.4"
 serde_json = { version = "1.0.157", features = ["preserve_order"] }
 sha1 = "0.11.0"
@@ -32,3 +35,11 @@ url = "2.5.9"
 
 [dev-dependencies]
 http-body-util = "0.1.5"
+
+# RSA-sleutels maken is in een debug-build tientallen seconden werk; de
+# toetsen maken er een. Alleen deze twee crates geoptimaliseerd.
+[profile.dev.package.num-bigint-dig]
+opt-level = 3
+
+[profile.dev.package.rsa]
+opt-level = 3

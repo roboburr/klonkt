@@ -14,6 +14,8 @@ use std::path::Path;
 
 use r2d2_sqlite::SqliteConnectionManager;
 use rusqlite::Connection;
+use rusqlite::functions::FunctionFlags;
+use rusqlite::types::ValueRef;
 
 pub type Pool = r2d2::Pool<SqliteConnectionManager>;
 pub type PooledConnection = r2d2::PooledConnection<SqliteConnectionManager>;
@@ -58,16 +60,27 @@ impl From<rusqlite::Error> for DbError {
     }
 }
 
-/// Dezelfde pragma's als database.js, op elke verbinding uit de pool.
+/// Dezelfde pragma's als database.js, op elke verbinding uit de pool, en de
+/// SQL-functies die Node erbij registreerde.
 ///
 /// WAL plus een busy_timeout is wat twee processen op één database veilig
 /// maakt: tijdens de overgang kunnen Node en Rust naast elkaar op dezelfde file
 /// draaien, en een korte schrijfvergrendeling wacht dan in plaats van te falen.
-fn init_connection(conn: &mut Connection) -> rusqlite::Result<()> {
+fn init_connection(conn: &mut Connection, public_base_url: Option<&str>) -> rusqlite::Result<()> {
     conn.pragma_update_and_check(None, "journal_mode", "WAL", |_| Ok(()))?;
     conn.pragma_update(None, "foreign_keys", "ON")?;
     conn.pragma_update(None, "busy_timeout", 5000)?;
     conn.pragma_update(None, "synchronous", "NORMAL")?;
+    // `db.function('pap_local_actor_slug', localActorSlug)` uit
+    // services/PapAccounts.js: de PAP-filters vragen in SQL of een actor-uri
+    // van een eigen site is.
+    let base = public_base_url.map(str::to_owned);
+    conn.create_scalar_function("pap_local_actor_slug", 1, FunctionFlags::SQLITE_UTF8, move |ctx| {
+        Ok(match ctx.get_raw(0) {
+            ValueRef::Text(t) => crate::sites::local_actor_slug(base.as_deref(), &String::from_utf8_lossy(t)),
+            _ => None,
+        })
+    })?;
     Ok(())
 }
 
@@ -78,8 +91,11 @@ pub struct Db {
 
 impl Db {
     /// Open de database op `path`. Faalt als er geen Klonkt-schema in staat.
-    pub fn open(path: &Path) -> Result<Db, DbError> {
-        let manager = SqliteConnectionManager::file(path).with_init(init_connection);
+    /// `public_base_url` is PUBLIC_BASE_URL, voor de SQL-functie die een
+    /// actor-uri aan een eigen site koppelt.
+    pub fn open(path: &Path, public_base_url: Option<&str>) -> Result<Db, DbError> {
+        let base = public_base_url.map(str::to_owned);
+        let manager = SqliteConnectionManager::file(path).with_init(move |c| init_connection(c, base.as_deref()));
         let pool = r2d2::Pool::builder().max_size(8).build(manager)?;
         let db = Db { pool };
         if !db.has_schema()? {

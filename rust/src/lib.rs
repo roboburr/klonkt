@@ -6,14 +6,18 @@
 //! URL's met hetzelfde antwoord. De aanpak en de volgorde staan in
 //! docs/rust-rewrite.md.
 
+pub mod ap;
 pub mod app;
 pub mod config;
 pub mod db;
 pub mod http;
 pub mod identity_proof;
 pub mod js;
+pub mod oauth;
 pub mod routes;
+pub mod row;
 pub mod sites;
+pub mod themes;
 
 pub use app::{App, AppState, app, router};
 pub use config::Config;

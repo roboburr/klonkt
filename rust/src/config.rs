@@ -30,6 +30,10 @@ pub struct Config {
     pub hsts_strict: bool,
     /// De versie die nodeinfo noemt.
     pub version: String,
+    /// `THEMES_DIR`: waar de lay-outpakketten staan. Node vond ze naast zijn
+    /// eigen broncode (src/themes); een binary heeft geen broncode naast zich,
+    /// dus standaard `src/themes` vanaf de werkmap, de wortel van de repo.
+    pub themes_dir: PathBuf,
 }
 
 impl Config {
@@ -56,6 +60,7 @@ impl Config {
             pap_enrollment: get("PAP_ENROLLMENT").as_deref() != Some("off"),
             hsts_strict: get("HSTS_STRICT").as_deref() == Some("1"),
             version: package_version(),
+            themes_dir: non_empty("THEMES_DIR").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("src/themes")),
         }
     }
 }

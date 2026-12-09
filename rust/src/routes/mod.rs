@@ -5,6 +5,7 @@
 //! async-handler eromheen haalt alleen het verzoek uit elkaar en draait die
 //! functie via [`crate::db::Db::run`].
 
+pub mod actor;
 pub mod nodeinfo;
 pub mod webfinger;
 

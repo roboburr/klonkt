@@ -21,7 +21,7 @@ async fn main() -> ExitCode {
         .init();
 
     let cfg = Config::from_env();
-    let db = match Db::open(&cfg.database_path) {
+    let db = match Db::open(&cfg.database_path, cfg.public_base_url.as_deref()) {
         Ok(db) => db,
         Err(e) => {
             eprintln!("❌ {e}");

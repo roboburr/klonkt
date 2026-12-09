@@ -16,6 +16,7 @@
 // systeem), PARITY_KEEP=1 laat ze staan.
 
 import { spawn } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
@@ -58,6 +59,16 @@ function verklaring(n, actor) {
   return I.signEddsaJcs2022(doc, seedOf(n), { created: '2026-10-24T10:00:00Z', verificationMethod: did, proofPurpose: 'assertionMethod' });
 }
 
+const hashToken = (t) => crypto.createHash('sha256').update(t).digest('base64url');
+const TOKENS = {
+  eigenaar: { token: 'eigenaar-token-van-kid-0001', client: 'shaer', user: 'u1', site: 'kid', scope: null },
+  lezen: { token: 'lees-token-van-kid-00000001', client: 'lezer', user: 'u1', site: 'kid', scope: 'read' },
+  deur: { token: 'deur-token-van-kid-00000001', client: 'playtime', user: 'u1', site: 'kid', scope: 'write:door' },
+  oma: { token: 'token-van-oma-0000000000001', client: 'shaer', user: 'u1', site: 'oma', scope: 'c2s' },
+  geschorst: { token: 'token-van-geschorst-0000001', client: 'shaer', user: 'u2', site: 'geschorst', scope: 'c2s' },
+};
+const bearer = (naam) => ({ authorization: `Bearer ${TOKENS[naam].token}` });
+
 /** Een Klonkt met een hoofdsite, een tweede, een besloten, sleutels en posts. */
 function vul(file, base, extra = () => {}) {
   fs.copyFileSync(basis, file);
@@ -75,10 +86,59 @@ function vul(file, base, extra = () => {}) {
   site('s4', 'leent', 'u1', { created: '2026-06-03 00:00:00', proofs: [verklaring(7, actor('kid'))] });
   site('s5', 'geschorst', 'u2', { created: '2026-06-04 00:00:00' });
   site('s6', 'met spatie', 'u1', { created: '2026-06-05 00:00:00' });
+  site('s7', 'datum', 'u1', { created: '2026-02-30T12:00:00' });
+  site('s8', 'kapot', 'u1', { created: 'garbage' });
   const post = db.prepare('INSERT INTO posts (id, site_id, author_id, slug, title, status) VALUES (?,?,?,?,?,?)');
   post.run('p1', 's1', 'u1', 'een', 'Een', 'published');
   post.run('p2', 's1', 'u1', 'twee', 'Twee', 'draft');
   post.run('p3', 's5', 'u2', 'drie', 'Drie', 'published');
+
+  // De actor: elk veld van buildActor ergens gevuld, en ergens kapot.
+  const zet = (slug, kolommen) => {
+    const namen = Object.keys(kolommen);
+    db.prepare(`UPDATE sites SET ${namen.map((k) => `${k} = ?`).join(', ')} WHERE slug = ?`).run(...namen.map((k) => kolommen[k]), slug);
+  };
+  zet('kid', {
+    tagline: 'Hallo <wereld> & meer', profile_photo: '/media/kid.jpg', approve_followers: 0, layout: 'sidebar',
+    mb_artist_id: ' 5B11F4CE-A62D-471E-81FC-A69A8278C7DA ',
+    ap_aliases: JSON.stringify(['https://oud.example/users/kid', 'ftp://oud.example/x', 5, actor('kid'), 'HTTP://Oud.example/2']),
+    profile_links: JSON.stringify([
+      { platform: 'Mastodon', url: 'https://m.example/@kid' }, { url: 'http://<b>"x"</b>.example' }, { platform: 'Ftp', url: 'ftp://x' },
+      'los', null, { platform: 7, url: ['https://lijst.example'] }, { url: 'HTTPS://Groot.example' },
+    ]),
+  });
+  zet('oma', { description: 'Een beschrijving', profile_photo: 'https://cdn.example/oma.png', moved_to: 'https://nieuw.example/users/oma', layout: 'bestaat-niet' });
+  zet('leent', { tagline: '', description: '', profile_photo: 'media/zonder-slash.png', moved_to: 'ftp://nergens', profile_links: 'geen json', ap_aliases: '{"a":1}' });
+  zet('met spatie', { identity_proofs: '["x"]', mb_artist_id: 'geen-uuid' });
+  zet('kapot', { identity_proofs: '[]', profile_links: '[]', title: '' });
+  db.prepare('INSERT INTO media (id, site_id, filename, storage_path, mime_type, size) VALUES (?,?,?,?,?,1)').run('m1', 's1', 'a.mp3', 'audio/a.mp3', 'audio/mpeg');
+  db.prepare('INSERT INTO audio_tracks (id, site_id, title, media_id, fedi_open) VALUES (?,?,?,?,?)').run('t1', 's1', 'Open', 'm1', 1);
+  db.prepare('INSERT INTO audio_tracks (id, site_id, title, media_id, fedi_open) VALUES (?,?,?,?,?)').run('t2', 's2', 'Dicht', 'm1', 0);
+  const voogd = db.prepare("INSERT INTO ap_guardianships (slug, role, other_uri, status, created_at) VALUES (?,?,?,?,?)");
+  voogd.run('oma', 'ward', 'https://voogd.example/users/a', 'accepted', '2026-01-01 00:00:00');
+  voogd.run('oma', 'ward', 'https://voogd.example/users/b', 'accepted', '2026-02-01 00:00:00');
+  voogd.run('oma', 'ward', 'https://voogd.example/users/c', 'offered', '2026-03-01 00:00:00');
+  voogd.run('leent', 'guardian', 'https://pupil.example/users/p', 'accepted', '2026-01-01 00:00:00');
+
+  // Volgers en gevolgden, met en zonder naam, en een die in PAP verdwijnt.
+  const volger = db.prepare('INSERT INTO ap_followers (slug, actor_uri, name, handle, icon, created_at) VALUES (?,?,?,?,?,?)');
+  volger.run('kid', 'https://m.example/users/anna', 'Anna', '@anna@m.example', 'https://m.example/a.png', '2026-03-01 00:00:00');
+  volger.run('kid', 'https://m.example/users/bob', null, null, null, '2026-03-02 00:00:00');
+  volger.run('kid', actor('geschorst'), null, null, null, '2026-03-03 00:00:00');
+  volger.run('kid', 'https://m.example/users/cleo', '', '@cleo@m.example', null, '2026-03-04 00:00:00');
+  for (let i = 0; i < 22; i++) volger.run('oma', `https://veel.example/users/v${i}`, null, null, null, `2026-04-01 00:00:${String(i).padStart(2, '0')}`);
+  const gevolgd = db.prepare('INSERT INTO ap_following (slug, actor_uri, name, handle, icon, status, created_at) VALUES (?,?,?,?,?,?,?)');
+  gevolgd.run('kid', 'https://m.example/users/anna', null, null, null, 'accepted', '2026-03-01 00:00:00');
+  gevolgd.run('kid', 'https://m.example/users/dirk', 'Dirk', null, 'https://m.example/d.png', 'accepted', '2026-03-02 00:00:00');
+  gevolgd.run('kid', 'https://m.example/users/eva', 'Eva', '@eva@m.example', null, 'pending', '2026-03-03 00:00:00');
+  db.prepare('INSERT INTO ap_timeline (id, slug, author_uri, author_name, content, created_at) VALUES (?,?,?,?,?,?)')
+    .run('https://m.example/n/1', 'kid', 'https://m.example/users/bob', 'Bob', '<p>x</p>', '2026-03-05 00:00:00');
+
+  // Bearer-tokens: het token zelf staat in TOKENS, de database kent de hash.
+  const token = db.prepare('INSERT INTO oauth_tokens (token_hash, client_id, user_id, site_slug, scope) VALUES (?,?,?,?,?)');
+  for (const [naam, t] of Object.entries(TOKENS)) {
+    token.run(hashToken(t.token), t.client, t.user, t.site, t.scope);
+  }
   extra(db);
   db.close();
 }
@@ -130,13 +190,77 @@ function wfCases(host) {
   ];
 }
 
+const AP_JSON = { accept: 'application/activity+json' };
+
+/** De actor, followers en following, en de poort op /ap/users/:slug. */
+function apCases({ dev = true } = {}) {
+  const ap = (p, extra = {}) => ({ ...extra, path: p, headers: { ...AP_JSON, ...(extra.headers || {}) } });
+  return [
+    ap('/ap/users/kid'),
+    ap('/ap/users/kid/'),
+    ap('/ap/users/oma'),
+    ap('/ap/users/leent'),
+    ap('/ap/users/met%20spatie'),
+    ap('/ap/users/datum'),
+    ap('/ap/users/kapot'),
+    ap('/ap/users/geschorst'),
+    ap('/ap/users/besloten'),
+    ap('/ap/users/nobody'),
+    ap('/ap/users/KID'),
+    ap('/ap/users/k%C3%AFd'),
+    { path: '/ap/users/%E0%A4%A', headers: AP_JSON, statusOnly: dev },
+    { path: '/ap/users/%E0%A4%A/followers', statusOnly: dev },
+    { path: '/ap/users/oma', headers: { accept: 'application/ld+json; profile="https://www.w3.org/ns/activitystreams"' } },
+    // Een browser op de actor-URL: doorverwijzen naar het profiel (niet in PAP).
+    '/ap/users/kid',
+    { path: '/ap/users/oma', headers: { accept: 'text/html,application/xhtml+xml,*/*;q=0.8' } },
+    { path: '/ap/users/met%20spatie', headers: { accept: 'application/json' } },
+    { path: '/ap/users/oma', headers: { accept: 'text/plain;q=0.5, text/html' } },
+    { path: '/ap/users/oma', method: 'HEAD' },
+    { ...ap('/ap/users/kid'), conditional: true },
+    { ...ap('/ap/users/kid'), method: 'HEAD' },
+    { path: '/ap/users/kid', method: 'OPTIONS' },
+    { path: '/ap/users/kid/followers', method: 'OPTIONS' },
+    { path: '/ap/users/kid', method: 'DELETE', statusOnly: true },
+    // Followers en following: openbaar alleen een aantal.
+    '/ap/users/kid/followers',
+    '/ap/users/kid/following',
+    '/ap/users/oma/followers',
+    '/ap/users/oma/followers?page=1',
+    '/ap/users/oma/followers?page=2',
+    '/ap/users/oma/followers?page=abc',
+    '/ap/users/oma/followers?page=0x2',
+    '/ap/users/oma/followers?page=1e21',
+    '/ap/users/oma/followers?page=2&page=3',
+    '/ap/users/oma/following',
+    '/ap/users/besloten/followers',
+    '/ap/users/nobody/following',
+    { path: '/ap/users/oma/followers', conditional: true },
+    // De eigenaar ziet de lijst, verrijkt alleen op verzoek (FEP-9876).
+    { path: '/ap/users/kid/followers', headers: bearer('eigenaar') },
+    { path: '/ap/users/kid/followers', headers: { ...bearer('eigenaar'), prefer: 'return=representation' } },
+    { path: '/ap/users/kid/following', headers: { ...bearer('lezen'), prefer: 'return=representation' } },
+    { path: '/ap/users/kid/following?page=1', headers: bearer('eigenaar') },
+    { path: '/ap/users/kid/followers', headers: bearer('oma') },
+    // De poort: onbekend token, verkeerde scope, kale header, ander schema.
+    { path: '/ap/users/kid/followers', headers: { authorization: 'Bearer onbekend-token-dat-lang-genoeg-is' } },
+    { path: '/ap/users/kid/followers', headers: { authorization: 'Bearer' } },
+    { path: '/ap/users/kid/followers', headers: { authorization: 'Bearer kort' } },
+    { path: '/ap/users/kid/followers', headers: { authorization: 'Basic dTE6eA==' } },
+    { path: '/ap/users/kid/followers', headers: bearer('deur') },
+    { path: '/ap/users/kid/nog-geen-route', headers: { authorization: 'Bearer onbekend-token-dat-lang-genoeg-is' } },
+    { path: '/ap/users/kid/outbox', method: 'POST', headers: bearer('lezen') },
+    { path: '/ap/users/geschorst/followers', headers: bearer('geschorst') },
+  ];
+}
+
 const profielen = [
   {
     naam: 'ontwikkeling, basis uit het verzoek',
     env: {},
     host: 'klonkt.test',
     base: 'http://klonkt.test',
-    cases: wfCases('klonkt.test'),
+    cases: [...wfCases('klonkt.test'), ...apCases()],
   },
   {
     naam: 'productie achter een proxy',
@@ -144,14 +268,14 @@ const profielen = [
     host: 'test.example',
     base: 'https://test.example',
     headers: { 'x-forwarded-proto': 'https', 'x-forwarded-for': '203.0.113.7' },
-    cases: wfCases('test.example'),
+    cases: [...wfCases('test.example'), ...apCases({ dev: false })],
   },
   {
     naam: 'PAP',
     env: { KLONKT_MODE: 'pap', PUBLIC_BASE_URL: 'https://pap.example' },
     host: 'pap.example',
     base: 'https://pap.example',
-    cases: wfCases('pap.example'),
+    cases: [...wfCases('pap.example'), ...apCases()],
   },
   {
     naam: 'federatie uit',
@@ -161,7 +285,7 @@ const profielen = [
     extra: (db) => db.prepare("INSERT INTO app_settings (key, value) VALUES ('ap_enabled', '0')").run(),
     // De 404 van Node is de shell-pagina, die nog niet in Rust staat: hier telt
     // alleen dat de route weg is.
-    cases: ['/.well-known/nodeinfo', '/nodeinfo/2.1', '/.well-known/webfinger?resource=acct:kid@klonkt.test']
+    cases: ['/.well-known/nodeinfo', '/nodeinfo/2.1', '/.well-known/webfinger?resource=acct:kid@klonkt.test', '/ap/users/kid', '/ap/users/kid/followers']
       .map((p) => ({ path: p, statusOnly: true })),
   },
 ];
@@ -215,6 +339,25 @@ const NEGEER = new Set(['date', 'connection', 'keep-alive', 'transfer-encoding']
 const KLOK = new Set(['ratelimit-reset', 'retry-after']);
 const normaal = (name, v) => (name === 'content-security-policy' ? String(v).replace(/'nonce-[^']+'/, "'nonce-…'") : String(v));
 
+/** Waar twee JSON-bodies verschillen, per pad, of null als het geen JSON is. */
+function jsonVerschil(x, y) {
+  let a, b;
+  try { a = JSON.parse(x); b = JSON.parse(y); } catch { return null; }
+  const uit = [];
+  const kort = (v) => { const t = JSON.stringify(v); return t === undefined ? '(geen)' : t.length > 160 ? `${t.slice(0, 160)}…` : t; };
+  const loop = (p, u, v) => {
+    if (uit.length >= 8) return;
+    if (u && v && typeof u === 'object' && typeof v === 'object' && Array.isArray(u) === Array.isArray(v)) {
+      const ka = Object.keys(u), kb = Object.keys(v);
+      if (!Array.isArray(u) && ka.join() !== kb.join() && ka.length === kb.length && ka.every((k) => k in v)) uit.push(`${p || '.'}: volgorde node ${ka.join(',')} rust ${kb.join(',')}`);
+      for (const k of new Set([...ka, ...kb])) loop(`${p}/${k}`, u[k], v[k]);
+    } else if (JSON.stringify(u) !== JSON.stringify(v)) uit.push(`${p}: node ${kort(u)}, rust ${kort(v)}`);
+  };
+  loop('', a, b);
+  if (!uit.length) uit.push('zelfde waarden, andere bytes');
+  return uit;
+}
+
 function verschillen(a, b, statusOnly) {
   const uit = [];
   if (a.status !== b.status) uit.push(`status: node ${a.status}, rust ${b.status}`);
@@ -229,7 +372,11 @@ function verschillen(a, b, statusOnly) {
     }
     if (x === undefined || y === undefined || normaal(n, x) !== normaal(n, y)) uit.push(`${n}: node ${x ?? '(geen)'}, rust ${y ?? '(geen)'}`);
   }
-  if (a.body !== b.body) uit.push(`body:\n      node ${JSON.stringify(a.body)}\n      rust ${JSON.stringify(b.body)}`);
+  if (a.body !== b.body) {
+    const paden = jsonVerschil(a.body, b.body);
+    if (paden) uit.push(`body (JSON):\n${paden.map((r) => `      ${r}`).join('\n')}`);
+    else uit.push(`body:\n      node ${JSON.stringify(a.body.slice(0, 600))}\n      rust ${JSON.stringify(b.body.slice(0, 600))}`);
+  }
   return uit;
 }
 
@@ -241,6 +388,8 @@ const basisEnv = {
   MEDIA_PATH: path.join(work, 'media'),
   AUDIO_PATH: path.join(work, 'audio'),
   RUST_LOG: 'warn',
+  // De servers draaien in de tijdelijke map; de lay-outpakketten staan in de repo.
+  THEMES_DIR: path.join(root, 'src/themes'),
 };
 
 let fouten = 0;
@@ -256,7 +405,7 @@ try {
     try {
       for (const c of p.cases) {
         const geval = typeof c === 'string' ? { path: c } : c;
-        const headers = { host: p.host, ...(p.headers || {}) };
+        const headers = { host: p.host, ...(p.headers || {}), ...(geval.headers || {}) };
         const verzoek = { method: geval.method || 'GET', path: geval.path, headers };
         let [a, b] = await Promise.all([vraag(node.port, verzoek), vraag(rust.port, verzoek)]);
         let label = `${verzoek.method} ${geval.path}`;

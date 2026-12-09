@@ -6,7 +6,10 @@
 //! `JSON.stringify` `1` schrijft, en sorteert sleutels op codepunt in plaats van
 //! op UTF-16.
 
+use std::sync::LazyLock;
+
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
+use regex::Regex;
 use serde_json::Value;
 
 /// De tekens die `encodeURIComponent` ongemoeid laat: A-Z a-z 0-9 - _ . ! ~ * ' ( )
@@ -28,7 +31,7 @@ pub fn encode_uri_component(s: &str) -> String {
 
 /// Witruimte volgens ECMAScript (WhiteSpace en LineTerminator), wat
 /// `String.prototype.trim` weghaalt.
-fn is_js_whitespace(c: char) -> bool {
+pub fn is_js_whitespace(c: char) -> bool {
     matches!(
         c,
         '\u{9}'
@@ -90,6 +93,11 @@ fn write_json(v: &Value, sorted: bool, out: &mut String) {
             if sorted {
                 // RFC 8785: op UTF-16-code-eenheden, wat Array.prototype.sort doet.
                 keys.sort_by(|a, b| a.encode_utf16().cmp(b.encode_utf16()));
+            } else {
+                // Een JavaScript-object zet sleutels die een array-index zijn
+                // ("0", "17") vooraan, oplopend, en de rest in volgorde van
+                // aanmaken. Een stabiele sortering op alleen die index doet dat.
+                keys.sort_by_key(|k| array_index(k).unwrap_or(u32::MAX));
             }
             out.push('{');
             for (i, k) in keys.into_iter().enumerate() {
@@ -105,10 +113,18 @@ fn write_json(v: &Value, sorted: bool, out: &mut String) {
     }
 }
 
-/// `JSON.stringify(v)` voor een geparste waarde. Sleutels in de volgorde van
-/// het document (serde_json met `preserve_order`). JavaScript zet sleutels die
-/// op een geheel getal lijken vooraan; dat verschuift alleen de volgorde, niet de
-/// lengte, en waar deze functie gebruikt wordt telt alleen de lengte.
+/// Een sleutel die in JavaScript een array-index is: "0" of een getal zonder
+/// voorloopnul, kleiner dan 2^32 - 1.
+fn array_index(k: &str) -> Option<u32> {
+    if k.is_empty() || (k.len() > 1 && k.starts_with('0')) || !k.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    k.parse::<u32>().ok().filter(|&n| n != u32::MAX)
+}
+
+/// `JSON.stringify(v)`. Sleutels in de volgorde van een JavaScript-object: de
+/// array-indexen oplopend vooraan, daarna de volgorde van aanmaken (serde_json
+/// met `preserve_order`).
 pub fn stringify(v: &Value) -> String {
     let mut out = String::new();
     write_json(v, false, &mut out);
@@ -123,10 +139,319 @@ pub fn jcs(v: &Value) -> String {
     out
 }
 
+/// `String(v)` voor een geparste JSON-waarde.
+pub fn to_js_string(v: &Value) -> String {
+    match v {
+        Value::Null => "null".into(),
+        Value::Bool(b) => b.to_string(),
+        Value::Number(n) => number(n),
+        Value::String(s) => s.clone(),
+        Value::Array(a) => a
+            .iter()
+            .map(|x| if x.is_null() { String::new() } else { to_js_string(x) })
+            .collect::<Vec<_>>()
+            .join(","),
+        Value::Object(_) => "[object Object]".into(),
+    }
+}
+
+/// `decodeURIComponent(s)`, of `None` waar JavaScript een URIError gooit: een
+/// `%` zonder twee hexcijfers erachter, of bytes die geen UTF-8 vormen.
+pub fn decode_uri_component(s: &str) -> Option<String> {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' {
+            let (hi, lo) = (*b.get(i + 1)?, *b.get(i + 2)?);
+            if !hi.is_ascii_hexdigit() || !lo.is_ascii_hexdigit() {
+                return None;
+            }
+            out.push(u8::from_str_radix(&s[i + 1..i + 3], 16).ok()?);
+            i += 3;
+        } else {
+            out.push(b[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).ok()
+}
+
+/// Wat `encodeURI` ongemoeid laat.
+fn uri_unescaped(c: char) -> bool {
+    c.is_ascii_alphanumeric() || ";,/?:@&=+$-_.!~*'()#".contains(c)
+}
+
+fn push_encode_uri(out: &mut String, c: char) {
+    if uri_unescaped(c) {
+        out.push(c);
+    } else {
+        let mut buf = [0u8; 4];
+        for byte in c.encode_utf8(&mut buf).bytes() {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+}
+
+/// Wat het npm-pakket `encodeurl` laat staan (`[^\x21\x23-\x3B\x3D\x3F-\x5F\x61-\x7A\x7C\x7E]`).
+fn url_char(c: char) -> bool {
+    matches!(c, '\x21' | '\x23'..='\x3B' | '\x3D' | '\x3F'..='\x5F' | '\x61'..='\x7A' | '\x7C' | '\x7E')
+}
+
+/// Het npm-pakket `encodeurl` (2.0), waarmee Express' `res.location` de
+/// Location-header schrijft: wat geen URL-teken is wordt gecodeerd, een
+/// bestaande `%XX` blijft staan. Letterlijk naar zijn reguliere expressie, ook
+/// waar die verrast: een kapotte `%` neemt het teken erna mee in `encodeURI`,
+/// en `%4` aan het eind blijft zoals hij is.
+pub fn encode_url(s: &str) -> String {
+    let chars: Vec<char> = s.chars().collect();
+    let hex = |c: Option<&char>| c.is_some_and(char::is_ascii_hexdigit);
+    let mut out = String::with_capacity(s.len());
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        if c != '%' {
+            if url_char(c) {
+                out.push(c);
+            } else {
+                push_encode_uri(&mut out, c);
+            }
+            i += 1;
+            continue;
+        }
+        match chars.get(i + 1) {
+            None => {
+                out.push_str("%25");
+                i += 1;
+            }
+            Some(&x) if !x.is_ascii_hexdigit() => {
+                out.push_str("%25");
+                push_encode_uri(&mut out, x);
+                i += 2;
+            }
+            Some(&x) => match chars.get(i + 2) {
+                Some(&y) if !hex(Some(&y)) => {
+                    out.push_str("%25");
+                    out.push(x);
+                    push_encode_uri(&mut out, y);
+                    i += 3;
+                }
+                _ => {
+                    out.push('%');
+                    i += 1;
+                }
+            },
+        }
+    }
+    out
+}
+
+/// Het npm-pakket `escape-html`.
+pub fn escape_html(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#39;"),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+static DECIMAL: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$").unwrap());
+
+/// `Number(s)` voor tekst: witruimte eromheen telt niet, leeg is 0, `0x`, `0o`
+/// en `0b` zijn grondtallen, en wat geen getal is wordt NaN.
+pub fn to_number(s: &str) -> f64 {
+    let t = trim(s);
+    if t.is_empty() {
+        return 0.0;
+    }
+    for (prefix, radix) in [("0x", 16), ("0o", 8), ("0b", 2)] {
+        if t.len() > 2 && t[..2].eq_ignore_ascii_case(prefix) {
+            let digits = &t[2..];
+            if !digits.chars().all(|c| c.is_digit(radix)) {
+                return f64::NAN;
+            }
+            return digits.chars().fold(0.0, |n, c| n * radix as f64 + c.to_digit(radix).unwrap() as f64);
+        }
+    }
+    match t {
+        "Infinity" | "+Infinity" => return f64::INFINITY,
+        "-Infinity" => return f64::NEG_INFINITY,
+        _ => {}
+    }
+    if DECIMAL.is_match(t) { t.parse().unwrap_or(f64::NAN) } else { f64::NAN }
+}
+
+/// `String(n)` voor een getal.
+pub fn number_to_string(n: f64) -> String {
+    if n.is_nan() {
+        "NaN".into()
+    } else if n.is_infinite() {
+        if n > 0.0 { "Infinity".into() } else { "-Infinity".into() }
+    } else {
+        ryu_js::Buffer::new().format_finite(n).to_owned()
+    }
+}
+
+/// De datumvormen die in de database staan, zoals V8 ze leest: ISO 8601 en de
+/// vorm van SQLite (`2026-03-01 12:00:00`), met een `T` of een spatie, met of
+/// zonder seconden, breuk en tijdzone.
+static DATE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?i)^([0-9]{4})(?:-([0-9]{1,2})(?:-([0-9]{1,2}))?)?(?:[T ]([0-9]{1,2}):([0-9]{2})(?::([0-9]{2})(?:\.([0-9]+))?)?)?[ ]*(Z|[+-][0-9]{2}:?[0-9]{2})?$",
+    )
+    .unwrap()
+});
+
+/// `new Date(s).toISOString()`, of `None` waar JavaScript een RangeError gooit.
+///
+/// Zoals V8: een datum zonder tijd in strikte ISO-vorm is UTC, alles met een
+/// tijd en zonder zone is LOKALE tijd -- ook `2026-03-01 12:00:00` uit SQLite,
+/// hoewel SQLite die in UTC schrijft. Een dag voorbij het eind van de maand
+/// schuift door (30 februari is 2 maart), 24:00:00 is de volgende dag. Andere
+/// vormen die V8's oude parser ook nog slikt ("March 1, 2026") staan niet in
+/// de database en geven hier `None`.
+pub fn date_to_iso(s: &str) -> Option<String> {
+    use jiff::tz::{Offset, TimeZone};
+    let caps = DATE.captures(trim(s))?;
+    let num = |i: usize| caps.get(i).map(|m| m.as_str().parse::<i64>().unwrap_or(0));
+    let (year, month, day) = (num(1)?, num(2).unwrap_or(1), num(3).unwrap_or(1));
+    let (hour, minute, second) = (num(4).unwrap_or(0), num(5).unwrap_or(0), num(6).unwrap_or(0));
+    let milli = caps.get(7).map_or(0, |m| {
+        let digits: String = m.as_str().chars().chain(std::iter::repeat('0')).take(3).collect();
+        digits.parse::<i64>().unwrap_or(0)
+    });
+    if !(1..=12).contains(&month) || !(1..=31).contains(&day) || hour > 24 || minute > 59 || second > 59 {
+        return None;
+    }
+    if hour == 24 && (minute, second, milli) != (0, 0, 0) {
+        return None;
+    }
+    let civil = jiff::civil::date(i16::try_from(year).ok()?, month as i8, 1)
+        .to_datetime(jiff::civil::Time::midnight())
+        .checked_add(
+            jiff::Span::new().days(day - 1).hours(hour).minutes(minute).seconds(second).milliseconds(milli),
+        )
+        .ok()?;
+    let strict_date = caps.get(2).is_none_or(|m| m.len() == 2) && caps.get(3).is_none_or(|m| m.len() == 2);
+    let tz = match caps.get(8).map(|m| m.as_str()) {
+        Some(z) if z.eq_ignore_ascii_case("z") => TimeZone::UTC,
+        Some(off) => {
+            let digits: String = off[1..].chars().filter(char::is_ascii_digit).collect();
+            let (h, m): (i32, i32) = (digits[..2].parse().ok()?, digits[2..].parse().ok()?);
+            let sign = if off.starts_with('-') { -1 } else { 1 };
+            TimeZone::fixed(Offset::from_seconds(sign * (h * 3600 + m * 60)).ok()?)
+        }
+        None if caps.get(4).is_none() && strict_date => TimeZone::UTC,
+        None => TimeZone::system(),
+    };
+    let utc = civil.to_zoned(tz).ok()?.with_time_zone(TimeZone::UTC).datetime();
+    Some(format!(
+        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}.{:03}Z",
+        utc.year(),
+        utc.month(),
+        utc.day(),
+        utc.hour(),
+        utc.minute(),
+        utc.second(),
+        utc.millisecond()
+    ))
+}
+
+/// `s.slice(0, n)`: de eerste `n` UTF-16-code-eenheden. Valt de snede midden
+/// in een surrogaatpaar, dan schreef JavaScript een losse surrogaat; die bestaat
+/// in Rust niet, dus valt het halve teken hier weg.
+pub fn slice_utf16(s: &str, n: usize) -> &str {
+    let mut units = 0;
+    for (i, c) in s.char_indices() {
+        units += c.len_utf16();
+        if units > n {
+            return &s[..i];
+        }
+    }
+    s
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn decode_uri_component_als_in_javascript() {
+        assert_eq!(decode_uri_component("a%20b%2Fc").as_deref(), Some("a b/c"));
+        assert_eq!(decode_uri_component("%F0%9F%A9%B5").as_deref(), Some("🩵"));
+        assert_eq!(decode_uri_component("a+b").as_deref(), Some("a+b"));
+        assert_eq!(decode_uri_component("%"), None);
+        assert_eq!(decode_uri_component("%zz"), None);
+        assert_eq!(decode_uri_component("%+f"), None);
+        assert_eq!(decode_uri_component("%E0%A4%A"), None);
+        assert_eq!(decode_uri_component("%ED%A0%80"), None, "een surrogaat is geen UTF-8");
+    }
+
+    #[test]
+    fn encode_url_als_het_npm_pakket() {
+        assert_eq!(encode_url("https://a.example/user/k%C3%AFd"), "https://a.example/user/k%C3%AFd");
+        assert_eq!(encode_url("http://a b/ï"), "http://a%20b/%C3%AF");
+        assert_eq!(encode_url("/x%zz"), "/x%25zz");
+        assert_eq!(encode_url("/x%4"), "/x%4", "zo staat het in de reguliere expressie");
+        assert_eq!(encode_url("/x%4%41"), "/x%254%2541");
+        assert_eq!(encode_url("/x%["), "/x%25%5B");
+        assert_eq!(encode_url("/[a]|^"), "/[a]|^");
+    }
+
+    #[test]
+    fn number_als_in_javascript() {
+        assert_eq!(to_number(" 12 "), 12.0);
+        assert_eq!(to_number(""), 0.0);
+        assert_eq!(to_number("0x10"), 16.0);
+        assert_eq!(to_number("1e3"), 1000.0);
+        assert_eq!(to_number(".5"), 0.5);
+        assert_eq!(to_number("5."), 5.0);
+        assert!(to_number("12px").is_nan());
+        assert!(to_number("inf").is_nan());
+        assert!(to_number("-0x10").is_nan());
+        assert_eq!(to_number("-Infinity"), f64::NEG_INFINITY);
+        assert_eq!(number_to_string(1e20), "100000000000000000000");
+        assert_eq!(number_to_string(1e21), "1e+21");
+    }
+
+    #[test]
+    fn datums_als_v8_in_utc() {
+        // De lokale vormen hangen van de tijdzone af; die meet parity.mjs tegen
+        // de echte Node-server. Hier wat UTC is, ongeacht de machine.
+        assert_eq!(date_to_iso("2026-03-01").as_deref(), Some("2026-03-01T00:00:00.000Z"));
+        assert_eq!(date_to_iso("2026").as_deref(), Some("2026-01-01T00:00:00.000Z"));
+        assert_eq!(date_to_iso("2026-03-01T12:00:00.5Z").as_deref(), Some("2026-03-01T12:00:00.500Z"));
+        assert_eq!(date_to_iso("2026-03-01 12:00:00z").as_deref(), Some("2026-03-01T12:00:00.000Z"));
+        assert_eq!(date_to_iso("2026-03-01T12:00:00+0200").as_deref(), Some("2026-03-01T10:00:00.000Z"));
+        assert_eq!(date_to_iso("2026-02-30T12:00:00Z").as_deref(), Some("2026-03-02T12:00:00.000Z"));
+        assert_eq!(date_to_iso("2026-03-01T24:00:00Z").as_deref(), Some("2026-03-02T00:00:00.000Z"));
+        assert_eq!(date_to_iso("0000-01-01").as_deref(), Some("0000-01-01T00:00:00.000Z"));
+        for kapot in ["garbage", "2026-13-01", "2026-03-32", "2026-03-01T25:00:00", "2026-03-01T24:00:01", "2026-03-01T12:00:00.", "1709294400000"] {
+            assert_eq!(date_to_iso(kapot), None, "{kapot}");
+        }
+    }
+
+    #[test]
+    fn stringify_zet_array_indexen_vooraan() {
+        let v: Value = serde_json::from_str(r#"{"b":1,"10":2,"a":3,"2":4,"01":5}"#).unwrap();
+        assert_eq!(stringify(&v), r#"{"2":4,"10":2,"b":1,"a":3,"01":5}"#);
+    }
+
+    #[test]
+    fn slice_utf16_telt_zoals_javascript() {
+        assert_eq!(slice_utf16("abc", 2), "ab");
+        assert_eq!(slice_utf16("a😀b", 3), "a😀");
+        assert_eq!(slice_utf16("a😀b", 2), "a");
+    }
 
     #[test]
     fn encode_uri_component_als_in_javascript() {

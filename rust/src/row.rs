@@ -1,0 +1,65 @@
+//! Een databaserij zoals better-sqlite3 hem aan JavaScript gaf: een object met
+//! een veld per kolom.
+//!
+//! De Node-code leest rijen als `site.title || site.slug` en `!!site.nsfw`, en
+//! die regels hangen aan hoe JavaScript waarden ziet: `''`, `0` en `null` zijn
+//! onwaar, en een getal in een tekstkolom is gewoon een getal. [`JsRow`] doet
+//! hetzelfde, zodat zo'n regel letterlijk mee kan in plaats van per kolom een
+//! type te raden.
+
+use std::collections::HashMap;
+
+use rusqlite::Row;
+use rusqlite::types::Value;
+
+#[derive(Clone, Debug, Default)]
+pub struct JsRow(HashMap<String, Value>);
+
+impl JsRow {
+    /// Alle kolommen van een rij uit `SELECT *` of een andere query.
+    pub fn from_row(row: &Row<'_>) -> rusqlite::Result<JsRow> {
+        let stmt = row.as_ref();
+        let mut map = HashMap::with_capacity(stmt.column_count());
+        for (i, name) in stmt.column_names().into_iter().enumerate() {
+            map.insert(name.to_owned(), row.get::<_, Value>(i)?);
+        }
+        Ok(JsRow(map))
+    }
+
+    /// De ruwe waarde; een kolom die er niet is, is `NULL` (in JavaScript
+    /// `undefined`, wat voor elke regel hier hetzelfde uitpakt).
+    pub fn value(&self, col: &str) -> &Value {
+        self.0.get(col).unwrap_or(&Value::Null)
+    }
+
+    /// `String(row[col])` voor tekst en getallen; `None` voor `null`.
+    pub fn str(&self, col: &str) -> Option<String> {
+        match self.value(col) {
+            Value::Text(t) => Some(t.clone()),
+            Value::Integer(n) => Some(n.to_string()),
+            Value::Real(f) => Some(crate::js::number_to_string(*f)),
+            Value::Null | Value::Blob(_) => None,
+        }
+    }
+
+    /// `!!row[col]`.
+    pub fn truthy(&self, col: &str) -> bool {
+        match self.value(col) {
+            Value::Null => false,
+            Value::Integer(n) => *n != 0,
+            Value::Real(f) => *f != 0.0 && !f.is_nan(),
+            Value::Text(t) => !t.is_empty(),
+            Value::Blob(_) => true,
+        }
+    }
+
+    /// De waarde als hij waar is, voor `row[col] || iets anders`.
+    pub fn or(&self, col: &str) -> Option<String> {
+        if self.truthy(col) { self.str(col) } else { None }
+    }
+
+    /// Een veld zetten, zoals de route `site.primary_slug = ...` deed.
+    pub fn set(&mut self, col: &str, value: Value) {
+        self.0.insert(col.to_owned(), value);
+    }
+}

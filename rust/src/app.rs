@@ -14,25 +14,29 @@ use crate::db::Db;
 use crate::http::normalize_path;
 use crate::http::rate_limit::RateLimiter;
 use crate::http::security::security_headers;
-use crate::routes::{self, nodeinfo, webfinger};
+use crate::routes::{self, actor, nodeinfo, webfinger};
+use crate::themes::Themes;
 
 #[derive(Clone)]
 pub struct AppState {
     pub cfg: Arc<Config>,
     pub db: Db,
     pub ap_read_limiter: Arc<RateLimiter>,
+    pub themes: Arc<Themes>,
 }
 
 impl AppState {
     pub fn new(cfg: Config, db: Db) -> Self {
-        AppState { cfg: Arc::new(cfg), db, ap_read_limiter: Arc::new(RateLimiter::ap_read()) }
+        let themes = Arc::new(Themes::new(cfg.themes_dir.clone()));
+        AppState { cfg: Arc::new(cfg), db, ap_read_limiter: Arc::new(RateLimiter::ap_read()), themes }
     }
 }
 
 /// De routes, met de middleware van server.js eromheen. Lagen in axum draaien
 /// van buiten naar binnen in omgekeerde volgorde van `.layer`: eerst de
-/// beveiligingsheaders (helmet), dan de ActivityPub-poort, dan de route. Om het
-/// geheel zit de vertaling van axums 405 naar wat Express deed.
+/// beveiligingsheaders (helmet), dan de ActivityPub-poort (federatie aan,
+/// rate limit), dan de poort op `/ap/users/:slug` (bearer en scope), dan de
+/// route. Om het geheel zit de vertaling van axums 405 naar wat Express deed.
 pub fn router(state: AppState) -> Router {
     let routes = Router::new()
         // ActivityPub: ontdekken (routes/activitypub.js).
@@ -41,7 +45,12 @@ pub fn router(state: AppState) -> Router {
         .route("/.well-known/webfinger", get(webfinger::webfinger))
         .route("/.well-known/nodeinfo", get(nodeinfo::discovery))
         .route("/nodeinfo/2.1", get(nodeinfo::nodeinfo))
+        // ActivityPub: de actor en zijn collecties.
+        .route("/ap/users/{slug}", get(actor::actor))
+        .route("/ap/users/{slug}/followers", get(actor::followers))
+        .route("/ap/users/{slug}/following", get(actor::following))
         .fallback(routes::not_found)
+        .layer(from_fn_with_state(state.clone(), actor::users_gate))
         .layer(from_fn_with_state(state.clone(), routes::ap_gate))
         .layer(from_fn_with_state(state.clone(), security_headers))
         .with_state(state);

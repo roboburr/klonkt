@@ -4,6 +4,8 @@
 use rusqlite::types::ValueRef;
 use rusqlite::{Connection, OptionalExtension, params};
 
+use crate::row::JsRow;
+
 /// `papSiteVisible(slugColumn)` uit services/PapAccounts.js: in PAP verdwijnt een
 /// site waarvan de eigenaar geschorst is. Buiten PAP is elke site zichtbaar.
 pub fn pap_site_visible(pap: bool, slug_column: &str) -> String {
@@ -15,6 +17,33 @@ pub fn pap_site_visible(pap: bool, slug_column: &str) -> String {
     } else {
         "1".into()
     }
+}
+
+/// `localActorSlug(uri)` uit services/PapAccounts.js: de slug achter een
+/// actor-uri van deze server (`<PUBLIC_BASE_URL>/ap/users/<slug>`), alleen als
+/// die uri precies zo gecodeerd is als wij hem zouden schrijven.
+pub fn local_actor_slug(public_base_url: Option<&str>, uri: &str) -> Option<String> {
+    let base = public_base_url.unwrap_or("").trim_end_matches('/');
+    if base.is_empty() {
+        return None;
+    }
+    let path = uri.strip_prefix(&format!("{base}/ap/users/"))?;
+    let slug = crate::js::decode_uri_component(path)?;
+    (!slug.is_empty() && crate::js::encode_uri_component(&slug) == path).then_some(slug)
+}
+
+/// `papSiteSuspended(slug)`: in PAP is de site van een geschorste eigenaar weg.
+pub fn pap_site_suspended(conn: &Connection, pap: bool, slug: &str) -> rusqlite::Result<bool> {
+    if !pap || slug.is_empty() {
+        return Ok(false);
+    }
+    let visible: i64 = conn.query_row(&format!("SELECT {} AS visible", pap_site_visible(pap, "?")), params![slug], |r| r.get(0))?;
+    Ok(visible == 0)
+}
+
+/// `papActorVisible(uriColumn)`: dezelfde zichtbaarheid voor een actor-uri.
+pub fn pap_actor_visible(pap: bool, uri_column: &str) -> String {
+    pap_site_visible(pap, &format!("pap_local_actor_slug({uri_column})"))
 }
 
 /// `getPrimarySite()` uit middleware/site.js, alleen de slug: de site met
@@ -39,7 +68,7 @@ pub struct PublicSite {
     pub identity_proofs: Option<String>,
 }
 
-fn public_site_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<PublicSite> {
+fn public_site_fields(r: &rusqlite::Row<'_>) -> rusqlite::Result<PublicSite> {
     let identity_proofs = match r.get_ref(1)? {
         ValueRef::Text(t) => Some(String::from_utf8_lossy(t).into_owned()),
         _ => None,
@@ -53,7 +82,17 @@ pub fn public_site(conn: &Connection, pap: bool, slug: &str) -> rusqlite::Result
         "SELECT slug, identity_proofs FROM sites s WHERE slug = ? AND (is_public IS NULL OR is_public = 1) AND {}",
         pap_site_visible(pap, "s.slug")
     );
-    conn.query_row(&sql, params![slug], public_site_row).optional()
+    conn.query_row(&sql, params![slug], public_site_fields).optional()
+}
+
+/// `publicSite(slug)` als hele rij (`SELECT *`), voor wie meer nodig heeft dan
+/// de slug: de actor en de collecties.
+pub fn public_site_row(conn: &Connection, pap: bool, slug: &str) -> rusqlite::Result<Option<JsRow>> {
+    let sql = format!(
+        "SELECT * FROM sites s WHERE slug = ? AND (is_public IS NULL OR is_public = 1) AND {}",
+        pap_site_visible(pap, "s.slug")
+    );
+    conn.query_row(&sql, params![slug], JsRow::from_row).optional()
 }
 
 /// De openbare sites waarvan `identity_proofs` deze did noemt, op slug. De LIKE
@@ -65,7 +104,7 @@ pub fn public_sites_mentioning(conn: &Connection, pap: bool, did: &str) -> rusql
         pap_site_visible(pap, "s.slug")
     );
     let mut stmt = conn.prepare(&sql)?;
-    let rows = stmt.query_map(params![format!("%{did}%")], public_site_row)?;
+    let rows = stmt.query_map(params![format!("%{did}%")], public_site_fields)?;
     rows.collect()
 }
 

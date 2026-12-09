@@ -9,7 +9,7 @@
 use std::sync::LazyLock;
 
 use axum::body::Body;
-use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE, ETAG, IF_MODIFIED_SINCE, IF_NONE_MATCH};
+use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE, ETAG, IF_MODIFIED_SINCE, IF_NONE_MATCH, LOCATION, VARY};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode};
 use axum::response::Response;
 use base64::Engine;
@@ -23,6 +23,8 @@ enum Payload {
     Send(String),
     /// `res.end()`: geen body, geen Content-Type, geen ETag.
     End,
+    /// `res.end(body)`: precies deze bytes, zonder wat `send` erbij doet.
+    Raw(String),
 }
 
 #[derive(Debug)]
@@ -78,6 +80,41 @@ impl Reply {
         self
     }
 
+    /// `res.json(obj)`: `JSON.stringify`, en zonder eigen type `application/json`.
+    pub fn json(self, obj: &serde_json::Value) -> Self {
+        let r = if self.headers.contains_key(CONTENT_TYPE) { self } else { self.content_type("application/json") };
+        r.send(crate::js::stringify(obj))
+    }
+
+    /// `res.sendStatus(code)`: de statustekst als platte tekst.
+    pub fn send_status(self, status: StatusCode) -> Self {
+        self.status(status).content_type("text/plain").send(status.canonical_reason().unwrap_or(""))
+    }
+
+    /// `res.redirect(status, url)` uit Express 4: Location door `encodeurl`, en
+    /// een body naar wat de Accept-header vraagt (`res.format`): platte tekst,
+    /// HTML, of niets. Zonder ETag, want Express eindigt hier met `end`.
+    pub fn redirect(status: StatusCode, url: &str, request: &HeaderMap) -> Self {
+        let address = crate::js::encode_url(url);
+        let accept = request.get(axum::http::header::ACCEPT).and_then(|v| v.to_str().ok());
+        let message = status.canonical_reason().unwrap_or("");
+        let offered = [("text", "text/plain"), ("html", "text/html")];
+        let mut r = Reply::new().status(status).set(LOCATION, &address).set(VARY, "Accept");
+        let body = match super::negotiate::accepts(accept, &offered) {
+            Some("text") => {
+                r = r.content_type("text/plain; charset=utf-8");
+                format!("{message}. Redirecting to {address}")
+            }
+            Some(_) => {
+                r = r.content_type("text/html; charset=utf-8");
+                format!("<p>{message}. Redirecting to {}</p>", crate::js::escape_html(&address))
+            }
+            None => String::new(),
+        };
+        r.payload = Payload::Raw(body);
+        r
+    }
+
     /// `res.end()`.
     pub fn end(mut self) -> Self {
         self.payload = Payload::End;
@@ -94,6 +131,7 @@ impl Reply {
         let Reply { mut status, mut headers, payload } = self;
         let body = match payload {
             Payload::End => String::new(),
+            Payload::Raw(body) => body,
             Payload::Send(body) => {
                 let ct = headers
                     .get(CONTENT_TYPE)

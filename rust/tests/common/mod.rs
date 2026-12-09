@@ -34,6 +34,12 @@ static COUNTER: AtomicUsize = AtomicUsize::new(0);
 
 /// Een nieuwe database met het Node-schema erin.
 pub fn fresh_db() -> (Db, Arc<TempFile>) {
+    let file = fresh_file();
+    (Db::open(&file.0, None).expect("database openen"), file)
+}
+
+/// Een nieuwe databasefile met het Node-schema erin, nog niet geopend.
+pub fn fresh_file() -> Arc<TempFile> {
     let n = COUNTER.fetch_add(1, Ordering::SeqCst);
     let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("klonkt-{}-{n}.sqlite", std::process::id()));
     let file = Arc::new(TempFile(path.clone()));
@@ -42,11 +48,14 @@ pub fn fresh_db() -> (Db, Arc<TempFile>) {
     // seconden per toets.
     conn.execute_batch(&format!("BEGIN;\n{SCHEMA}\nCOMMIT;")).expect("het Node-schema laden");
     drop(conn);
-    (Db::open(&path).expect("database openen"), file)
+    file
 }
 
+/// Instellingen zoals de server ze uit de omgeving zou lezen. De lay-outpakketten
+/// komen uit de repo, want `cargo test` draait in rust/ en niet in de wortel.
 pub fn config(env: &[(&str, &str)]) -> Config {
-    let map: HashMap<String, String> = env.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+    let mut map: HashMap<String, String> = env.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+    map.entry("THEMES_DIR".into()).or_insert_with(|| concat!(env!("CARGO_MANIFEST_DIR"), "/../src/themes").into());
     Config::from_lookup(|k| map.get(k).cloned())
 }
 
@@ -75,17 +84,19 @@ impl TestResponse {
 
 impl TestApp {
     pub fn new(env: &[(&str, &str)]) -> TestApp {
-        let (db, file) = fresh_db();
+        TestApp::on(fresh_file(), env)
+    }
+
+    fn on(file: Arc<TempFile>, env: &[(&str, &str)]) -> TestApp {
         let cfg = config(env);
+        let db = Db::open(&file.0, cfg.public_base_url.as_deref()).expect("database openen");
         let app = klonkt::app(AppState::new(cfg.clone(), db.clone()));
         TestApp { db, cfg, app, _file: file }
     }
 
     /// Dezelfde database met andere instellingen, alsof de server anders gestart is.
     pub fn restart(&self, env: &[(&str, &str)]) -> TestApp {
-        let cfg = config(env);
-        let app = klonkt::app(AppState::new(cfg.clone(), self.db.clone()));
-        TestApp { db: self.db.clone(), cfg, app, _file: self._file.clone() }
+        TestApp::on(self._file.clone(), env)
     }
 
     pub fn exec(&self, sql: &str, args: impl rusqlite::Params) {

@@ -77,17 +77,28 @@ src/http/reply.rs             res.send / res.end met charset, ETag en 304
 src/http/request.rs           baseUrl, hostOf, asciiHost, req.ip en de rate-limit-sleutel
 src/http/security.rs          helmet-headers, CSP met nonce, Permissions-Policy
 src/http/rate_limit.rs        express-rate-limit (geheugen, venster per sleutel, draft-6-headers)
-src/js.rs                     JS-gedrag dat ertoe doet: encodeURIComponent, trim, JSON.stringify, JCS
+src/http/negotiate.rs         req.accepts (accepts + negotiator), voor res.redirect en res.format
+src/js.rs                     JS-gedrag dat ertoe doet: encodeURIComponent, decodeURIComponent,
+                              encodeurl, trim, Number(), new Date().toISOString(),
+                              JSON.stringify (met de sleutelvolgorde van JS), JCS
+src/row.rs                    een databaserij zoals JavaScript hem zag (`site.title || site.slug`)
 src/identity_proof.rs         FEP-c390: did:key, eddsa-jcs-2022, de verklaring
-src/sites.rs                  hoofdsite, openbare site, apEnabled, PAP-zichtbaarheid
+src/sites.rs                  hoofdsite, openbare site, apEnabled, PAP-zichtbaarheid en -schorsing
+src/oauth.rs                  bearertokens: inspectBearer, verifyBearer, needFor, scopes, FEP-c180
+src/themes.rs                 de lay-outpakketten (src/themes), voor shaer:theme op de actor
+src/ap/mod.rs                 ActivityPub-primitieven: context, ids, sendAP, pagedCollection, paginaNr
+src/ap/context.json           AP_CONTEXT, gegenereerd uit de Node-code
+src/ap/actor.rs               buildActor, channelUrls, sleutels, guardianship-velden, buildActorRef
 src/routes/mod.rs             de ActivityPub-poort (federatie aan/uit, rate limit), 404, fouten,
                               en Express' methoden (geen 405; OPTIONS met Allow)
 src/routes/webfinger.rs       /.well-known/webfinger, host-meta, host-meta.json
 src/routes/nodeinfo.rs        /.well-known/nodeinfo, /nodeinfo/2.1
+src/routes/actor.rs           de poort op /ap/users/:slug, de actor, followers, following
 tests/common/mod.rs           een Klonkt in de toetsen: echte file, Node-schema, app zonder netwerk
 tests/*.rs                    per onderwerp, met de gevallen uit de Node-toetsen
 tests/fixtures/schema.sql     het schema dat Node aanmaakt (gegenereerd)
 tools/dump-schema.mjs         genereert schema.sql
+tools/dump-ap-context.mjs     genereert src/ap/context.json
 tools/parity.mjs              Node en Rust naast elkaar op dezelfde database
 ```
 
@@ -109,7 +120,10 @@ DATABASE_PATH=storage/database.sqlite PORT=3051 cargo run --manifest-path rust/C
 
 De server leest dezelfde variabelen als Node (`DATABASE_PATH`, `PORT`, `HOST`,
 `PUBLIC_BASE_URL`, `NODE_ENV`, `TRUST_PROXY`, `KLONKT_MODE`, `PAP_ENROLLMENT`,
-`HSTS_STRICT`) en ook een `.env` in de werkmap. Naast een draaiende Node-server
+`HSTS_STRICT`) en ook een `.env` in de werkmap. Eén erbij: `THEMES_DIR`, de map
+met lay-outpakketten. Node vond die naast zijn broncode; de binary zoekt
+standaard `src/themes` vanaf de werkmap, dus start hem vanuit de wortel van de
+repo of zet `THEMES_DIR`. Naast een draaiende Node-server
 op dezelfde database is veilig: WAL en de busy_timeout zijn daarvoor.
 
 Toolchain: Rust 1.85 of nieuwer (edition 2024). De lockfile is opgelost voor die
@@ -139,6 +153,33 @@ de federatiepoort, en identiteitsbewijzen
 `parity.mjs` bij het afronden van stap 1: 111 van de 111 verzoeken gelijk, in
 vier profielen (ontwikkeling, productie achter een proxy, PAP, federatie uit).
 
+### Stap 2, deel 1: de actor en zijn volgers (klaar)
+
+| Route | Uit | Rust | Toetsen |
+|---|---|---|---|
+| alles onder `/ap/users/:slug`: bearer, scope (FEP-c180), PAP-schorsing | `routes/activitypub.js` | `routes/actor.rs` | `tests/actor.rs`, uit `scopes` |
+| `GET /ap/users/:slug`: actor, of 302 naar het profiel voor een browser | `routes/activitypub.js`, `buildActor` | `routes/actor.rs`, `ap/actor.rs` | `tests/actor.rs`, uit `channel-actor`, `guardianship`, `identity-proofs` |
+| `GET /ap/users/:slug/followers`, `/following`: publiek een aantal, de eigenaar de lijst (FEP-9876 verrijkt op verzoek) | `routes/activitypub.js` | `routes/actor.rs` | `tests/actor.rs` |
+
+`parity.mjs` na deel 1: 266 van de 266 verzoeken gelijk. Het script meldt een
+verschil in een JSON-body nu per pad in plaats van de hele body te tonen.
+
+Meegekomen infrastructuur: OAuth-bearertokens (`oauth.rs`), `res.redirect` en
+`req.accepts` zoals Express ze doet, `pagedCollection`, de JSON-LD-context
+(gegenereerd), RSA-sleutels die bij de eerste vraag ontstaan (`rsa`-crate,
+SPKI en PKCS#8 in PEM zoals Node), en de SQL-functie `pap_local_actor_slug` op
+elke verbinding.
+
+### Stap 2, deel 2: de berichten (volgende)
+
+`/ap/notes/:id`, `/ap/notes/:id/replies`, `/ap/users/:slug/featured` en
+`/outbox` delen één bouwer: `buildNote` (400 regels, met hashtags, bijlagen,
+audio, betaalde posts, polls, quotes en Emoji Stories), en de outbox ook
+`outboxSlice` en de tracks. Daarna de content negotiation op de menselijke
+URL's van posts. De geautoriseerde varianten (een ondertekend verzoek van een
+volger, een geblokkeerde actor) hangen aan HTTP-signatures en komen met stap 5;
+de eigenaar-varianten met een bearertoken kunnen nu al.
+
 ### Bewuste verschillen
 
 - **De 404-pagina** is de kale terugvalpagina uit server.js, niet `pages/404` in
@@ -151,15 +192,34 @@ vier profielen (ontwikkeling, productie achter een proxy, PAP, federatie uit).
   ze in een cache die alleen zijn eigen `setSetting` bijwerkte; Rust ziet een
   wijziging door een ander proces dus meteen.
 - **Een databasefout in ontwikkeling** toont de melding geëscaped in `<pre>`;
-  Node toonde de stack ongeëscaped.
+  Node toonde de stack ongeëscaped. Hetzelfde voor een slug die niet te
+  decoderen is (`/ap/users/%E0`): 400 in beide, in ontwikkeling zonder stack.
+- **Verversen op de achtergrond.** Wie als eigenaar een verrijkte volgerslijst
+  vraagt, zette in Node een verversing van oude namen en avatars in gang
+  (`refreshStaleDisplaysSoon`). Dat haalt actors op bij andere servers en komt
+  met stap 5; het antwoord is gelijk.
+- **Datums** leest `js::date_to_iso` zoals V8 de vormen die in de database
+  staan (ISO 8601 en `2026-03-01 12:00:00`). Wat V8's oude parser verder nog
+  slikt ("March 1, 2026") geeft in Rust geen datum.
+
+### Gevonden in Node, overgenomen en nog te beslissen
+
+- **`published` op de actor schuift met de tijdzone van de server.** SQLite
+  schrijft `created_at` in UTC zonder zone (`2026-01-01 00:00:00`), en
+  `new Date()` leest die vorm als lokale tijd. Op een server in CET staat de
+  aanmaakdatum van elke site er een uur naast. Rust doet hetzelfde, want de
+  regel is parity; repareren is een besluit voor beide kanten.
+- **De `rsa`-crate** heeft een openstaand advies (RUSTSEC-2023-0071, timing bij
+  het ontsleutelen en ondertekenen). Nu maakt Rust er alleen sleutels mee; bij
+  het ondertekenen (stap 5) opnieuw kiezen.
 
 ### Volgorde van de volgende stappen
 
 Een voorstel, nog niet vastgesteld:
 
-2. **De rest van ActivityPub-lezen**: actor (`/ap/users/:slug`, met `ap_keys`
-   en `buildActor`), outbox, followers, following, featured, notes, replies, en
-   de content negotiation op de menselijke URL's.
+2. **De rest van ActivityPub-lezen**: actor, followers en following (deel 1,
+   klaar); notes, replies, featured, outbox en de content negotiation op de
+   menselijke URL's (deel 2).
 3. **Sessies en login**: de ondertekende `pcms.sid`-cookie en de
    `sessions`-tabel lezen en schrijven, auth-middleware, de Origin-controle
    tegen CSRF, de kijkerpoort.
