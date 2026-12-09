@@ -1,8 +1,10 @@
-// Twee beslissingen over Berichten (Robins besluit, 25-8), en niet meer dan
-// dat: binnen een gesprek leest het van NIEUW naar OUD, en een ONTVANGEN zwaai
-// zet een markering op de draad. Waar de dingen op de pagina STAAN wordt hier
-// met opzet niet getoetst -- dat is layout, en een toets daarop breekt bij de
-// eerstvolgende verschuiving zonder dat er iets stuk is.
+// Beslissingen over Berichten, en niet meer dan dat: binnen een gesprek leest
+// het van OUD naar NIEUW, zoals in een chatapp (Robin, 9-12-2026; van 25-8 tot
+// toen stond het nieuwste bovenaan), en een ONTVANGEN zwaai zet een markering
+// op de draad (25-8). Waar de dingen op de pagina STAAN wordt hier met opzet
+// niet getoetst -- dat is layout, en een toets daarop breekt bij de
+// eerstvolgende verschuiving zonder dat er iets stuk is. Wel de volgorde in de
+// markup: die is ook de leesvolgorde van een schermlezer.
 //
 // Dit rendert de echte partial. EJS-fouten bestaan alleen tijdens het renderen:
 // een verkeerde variabelenaam of een scheve `<% %>` valt hier om en nergens
@@ -37,17 +39,18 @@ function draad(extra = {}) {
 
 const render = (n) => ejs.renderFile(partial, { ...helpers, n });
 
-test('binnen een gesprek leest het van nieuw naar oud, zonder de bron te draaien', async () => {
-  const d = draad();
-  const html = await render(d);
-  const nieuw = html.indexOf('NIEUWSTE'), midden = html.indexOf('MIDDELSTE'), oud = html.indexOf('OUDSTE');
-  assert.ok(nieuw > -1 && midden > -1 && oud > -1, 'alle drie de berichten staan er');
-  assert.ok(nieuw < midden && midden < oud, `nieuwste eerst, kreeg N=${nieuw} M=${midden} O=${oud}`);
-  // En de DOORGEGEVEN array blijft oplopend: groupConversations sorteert zo en
-  // de rest van de pagina rekent daarop (`_tnew` en `_tto` lezen dezelfde
-  // array). Draaide de partial het origineel om, dan werkt dat door naar alles
-  // wat er daarna naar kijkt.
-  assert.deepEqual(d.messages.map((m) => m.name), ['OUDSTE', 'MIDDELSTE', 'NIEUWSTE']);
+test('binnen een gesprek leest het van oud naar nieuw, op de pagina en in het dashboard', async () => {
+  for (const extra of [{}, { dashboard: true, canMutate: true }]) {
+    const d = draad();
+    const html = await ejs.renderFile(partial, { ...helpers, n: d, ...extra });
+    const nieuw = html.indexOf('NIEUWSTE'), midden = html.indexOf('MIDDELSTE'), oud = html.indexOf('OUDSTE');
+    assert.ok(nieuw > -1 && midden > -1 && oud > -1, 'alle drie de berichten staan er');
+    assert.ok(oud < midden && midden < nieuw, `oudste eerst, kreeg O=${oud} M=${midden} N=${nieuw}`);
+    // En de DOORGEGEVEN array blijft oplopend: groupConversations sorteert zo
+    // en de rest van de pagina rekent daarop (`_tnew` en `_tto` lezen dezelfde
+    // array).
+    assert.deepEqual(d.messages.map((m) => m.name), ['OUDSTE', 'MIDDELSTE', 'NIEUWSTE']);
+  }
 });
 
 test('de zwaai-markering volgt alleen een ONTVANGEN zwaai', async () => {
@@ -130,12 +133,13 @@ function chatDraad() {
 }
 const dashboard = (n, extra = {}) => ejs.renderFile(partial, { ...helpers, n, dashboard: true, canMutate: true, ...extra });
 
-test('in het dashboard leest een gesprek van oud naar nieuw, als een chat', async () => {
-  const html = await dashboard(chatDraad());
-  assert.ok(html.indexOf('OUDSTE') < html.indexOf('NIEUWSTE'), 'het nieuwste hoort onderaan');
-  // En op de losse pagina blijft het nieuwste bovenaan.
+test('op de losse pagina staat antwoorden onder de berichten, bij het nieuwste', async () => {
   const los = await ejs.renderFile(partial, { ...helpers, n: chatDraad(), canMutate: true });
-  assert.ok(los.indexOf('NIEUWSTE') < los.indexOf('OUDSTE'), 'de losse pagina hoort ongemoeid te blijven');
+  const berichten = los.indexOf('class="msg-thread-msgs"');
+  const acties = los.indexOf('class="msg-thread-actions"');
+  assert.ok(berichten > -1 && acties > berichten, 'de antwoordrij staat onder de berichten');
+  assert.match(los.slice(acties), /<details class="msg-reply">/);
+  assert.match(los.slice(acties), /class="msg-wave"/, 'de zwaai staat ernaast');
 });
 
 test('het dashboard antwoordt onderaan, in een invoerveld onder de berichten', async () => {
@@ -188,6 +192,7 @@ test('links naar originele berichten houden hun bestemming en een toegankelijk l
     ],
   }));
   const links = [...html.matchAll(/class="msg-icon-action msg-original" href="([^"]+)" target="_blank" rel="nofollow noopener"\s+aria-label="msg.view_original"[^>]*>\s*<svg/g)];
-  assert.deepEqual(links.map(match => match[1]), [parent, received]);
+  // Oud boven, nieuw onder: eerst het ontvangen bericht, dan je eigen antwoord.
+  assert.deepEqual(links.map(match => match[1]), [received, parent]);
   assert.doesNotMatch(html, />\s*tl.view_original\s*</);
 });

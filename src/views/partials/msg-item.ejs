@@ -56,17 +56,6 @@
               </a>
             <% } %>
           </div>
-          <%# Antwoorden vanuit de draad zelf, BOVEN de berichten (Robins
-              besluit, 25-8). Sinds het nieuwste bovenaan staat, is de bovenkant
-              waar het gesprek nu is: antwoorden hoort bij het laatste bericht,
-              en dat staat er direct onder. Onderaan zou de knop bij het OUDSTE
-              bericht komen te staan, en dat is precies waar je niet op
-              antwoordt.
-
-              Nog steeds ingeklapt, want een open editor onder elk gesprek maakt
-              de lijst onleesbaar -- juist het probleem dat deze weergave moest
-              oplossen. De route kiest het pad: een draad aan een post krijgt
-              een reply, een draad aan een persoon een direct bericht. %>
           <%# shaer-r4c: precies de tak die de server ook kiest. /messages/reply
               gaat naar deliverReply als er een interaction+post is (dat is een
               ANTWOORD en valt onder de poort), en anders naar deliverDirectNote
@@ -75,9 +64,32 @@
           <% var _kan = canMutate && ((_thread && locals.mayReply !== false) || (!_thread && _rt.actorUri)); %>
           <% var _dashboardReply = locals.dashboard && canMutate && !locals.movedTo; %>
           <% var _base = typeof siteUrlBase !== 'undefined' ? siteUrlBase : ''; %>
-          <%# Het dashboard antwoordt onderaan, in de chatvoet (zie onder de
-              berichten). Deze acties boven de berichten zijn er alleen nog voor
-              de losse Berichten-pagina. %>
+          <% if (_tnew) { %><p class="msg-thread-unread"><%= t('msg.thread_unread') %></p><% } %>
+          <%# OUD BOVEN, NIEUW ONDER binnen een gesprek, zoals in elke chatapp
+              (Robin, 9-12-2026; eerst in het dashboard, op dezelfde dag ook
+              hier). Dat draait het besluit van 25-8 om, toen het nieuwste
+              bovenaan stond. De LIJST van gesprekken blijft nieuwste eerst.
+
+              groupConversations levert `messages` al oplopend, dus de partial
+              hoeft niets om te draaien -- en draait ook niets om: `_tnew` en
+              `_tto` hierboven lezen dezelfde array.
+
+              In de MARKUP en niet met column-reverse: die draait alleen het
+              beeld om, terwijl een schermlezer en het toetsenbord de oude
+              volgorde houden. %>
+          <ul class="msg-thread-msgs" id="<%= _tid %>">
+            <% (n.messages || []).forEach(function (m) { %><%- include('msg-item', {
+              n: m, seen: _tseen, inThread: true,
+              peerIcon: _tpeople.length <= 1 ? _peer.icon : null,
+            }) %><% }); %>
+          </ul>
+          <%# Antwoorden vanuit de draad zelf, ONDER de berichten: daar staat
+              sinds 9-12-2026 het nieuwste, en daarop antwoord je. (Van 25-8 tot
+              toen stond dit erboven, omdat het nieuwste toen bovenaan stond.)
+
+              Ingeklapt, want een open editor onder elk gesprek maakt de lijst
+              onleesbaar -- juist het probleem dat deze weergave moest oplossen.
+              Het dashboard heeft hier de chatvoet voor (zie onder). %>
           <% if (_kan && !locals.dashboard) { %>
             <%# Heette msg-thread-foot toen hij onderaan stond. Een naam die
                 zegt waar iets staat is een leugen zodra het verhuist, dus nu
@@ -113,34 +125,6 @@
               <% } %>
             </div>
           <% } %>
-          <% if (_tnew) { %><p class="msg-thread-unread"><%= t('msg.thread_unread') %></p><% } %>
-          <%# NIEUWSTE BOVENAAN binnen een gesprek (Robins besluit, 25-8). De
-              LIJST van gesprekken en de meldingen blijven staan zoals ze
-              stonden; alleen binnen een draad leest het van nieuw naar oud, dus
-              wat er net bij kwam staat er meteen en niet onderaan een lange
-              draad.
-
-              Op een KOPIE, want groupConversations sorteert `messages`
-              oplopend en de rest van deze pagina rekent daarop -- `_tnew` en
-              `_tto` hierboven lezen dezelfde array. Een reverse() zonder
-              slice() draait het origineel om en dat werkt door naar alles wat
-              er daarna nog naar kijkt.
-
-              In de MARKUP en niet met column-reverse: die draait alleen het
-              beeld om, terwijl een schermlezer en het toetsenbord de oude
-              volgorde houden.
-
-              In het DASHBOARD andersom, sinds 9-12-2026 (Robin): daar is een
-              gesprek een chat, en een chat leest als WhatsApp -- oud boven,
-              nieuw onder, met het invoerveld eronder. De losse pagina houdt
-              het besluit van 25-8. %>
-          <% var _ordered = locals.dashboard ? (n.messages || []) : (n.messages || []).slice().reverse(); %>
-          <ul class="msg-thread-msgs" id="<%= _tid %>">
-            <% _ordered.forEach(function (m) { %><%- include('msg-item', {
-              n: m, seen: _tseen, inThread: true,
-              peerIcon: _tpeople.length <= 1 ? _peer.icon : null,
-            }) %><% }); %>
-          </ul>
           <%# De chatvoet: zichtbaar zodra het gesprek als chat open staat.
               Het invoerveld antwoordt op het nieuwste bericht; welk bericht dat
               is en dus of het een antwoord op een post of een direct bericht

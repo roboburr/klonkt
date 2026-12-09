@@ -357,7 +357,18 @@ import { initForm as initReplyEditor } from './reply-editor.js';
     li.classList.remove('is-search-open');
     li.toggleAttribute('data-search-collapsed', collapse && !!query()?.value.trim());
     who.setAttribute('aria-expanded', String(!collapse));
+    if (!collapse) revealEnd(li);
   });
+
+  // Het nieuwste staat onderaan een gesprek (sinds 9-12-2026). Klap je een
+  // lang gesprek open, dan hoort dat nieuwste in beeld, met de antwoordknop
+  // eronder: net ver genoeg scrollen dat de onderkant zichtbaar is, en niet
+  // als die dat al is.
+  function revealEnd(thread) {
+    const end = thread.lastElementChild;
+    const target = end?.matches('.msg-thread-msgs') ? end.lastElementChild : end;
+    target?.scrollIntoView({ block: 'nearest' });
+  }
 
   document.addEventListener('click', function (e) {
     var chip = e.target.closest && e.target.closest('.msg-chip'); if (!chip) return;
@@ -673,6 +684,12 @@ import { initForm as initReplyEditor } from './reply-editor.js';
     chatKey = null;
     const open = chatPane()?.querySelector('.msg-list > .msg-thread:not(.is-collapsed)');
     if (open) openChat(open);
+    // Op de losse pagina: na een antwoord komt de pagina terug met dat gesprek
+    // open, en wat je stuurde staat onderaan. Laat dat zien.
+    else if (!chatPane()) {
+      const thread = document.querySelector('.msg-list > .msg-thread:not(.is-collapsed)');
+      if (thread) revealEnd(thread);
+    }
   }
   start();
   // Kom je hier via een link binnen de site, dan is de lijst er pas na de swap.

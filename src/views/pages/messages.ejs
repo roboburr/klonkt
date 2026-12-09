@@ -157,13 +157,13 @@
   .msg-sub .msg-content :is(audio, video, iframe, img) { max-inline-size: 100%; }
   .msg-sub .msg-what :is(.msg-post, .msg-priv) { margin-inline-start: 0; }
 
-  /* Antwoorden en zwaaien naast elkaar, ingeklapt, en sinds 25-8 BOVEN de
-     berichten -- daar staat het nieuwste, en daar antwoord je dus op. Heette
-     msg-thread-foot toen het onderaan stond; de marge verhuisde mee van top
-     naar bottom, anders plakt de rij tegen de eerste bubbel.
+  /* Antwoorden en zwaaien naast elkaar, ingeklapt, ONDER de berichten: daar
+     staat sinds 9-12-2026 het nieuwste, en daar antwoord je dus op (van 25-8
+     tot toen stond de rij erboven). De marge verhuisde mee, van bottom naar
+     top, anders plakt de rij tegen de laatste bubbel.
      Een open editor onder elk gesprek maakt de lijst weer onleesbaar -- precies
      wat deze weergave moest oplossen. */
-  .msg-thread-actions { display: flex; align-items: flex-start; gap: .5rem; margin-bottom: .5rem; flex-wrap: wrap; }
+  .msg-thread-actions { display: flex; align-items: flex-start; gap: .5rem; margin-top: .5rem; flex-wrap: wrap; }
   .msg-reply { flex: 1 1 12rem; min-width: 0; }
   .msg-reply > summary { cursor: pointer; font-size: .82rem; color: var(--ink-soft, #888); }
   .msg-reply[open] > summary { margin-bottom: .4rem; }
@@ -320,11 +320,32 @@
     #fd-message-pane.is-chatting .msg-wrap,
     #fd-message-pane.is-chatting .msg-list { display: flex; flex-direction: column; flex: 1 1 auto; }
   }
-  /* Smal scherm: het venster scrolt, en de speler ligt onderaan over de
-     pagina. Het invoerveld blijft erboven, met dezelfde maten als de
-     paginamarge in style.css. Een veld onder 16px laat iOS inzoomen. */
+  /* Wat er onderin vast over de pagina ligt, met de maten van de
+     paginamarge in style.css en audio.css: de speler, en op een telefoon de
+     tabbalk (bottom-tab.ejs, 56px) met de speler erbovenop. Met het
+     schermtoetsenbord open zijn beide weg (body.kb-open, style.css).
+     :where() houdt de specificiteit gelijk, zodat de volgorde beslist en
+     kb-open als laatste wint. */
+  body:where(.has-audio-player) { --msg-dock: 4.5rem; }
+  @media (max-width: 720px) { body:where(.has-audio-player) { --msg-dock: 4.2rem; } }
+  @media (max-width: 340px) { body:where(.has-audio-player) { --msg-dock: 3.6rem; } }
+  @media (max-width: 767px) {
+    body:where(.has-bottom-tab) { --msg-dock: calc(56px + env(safe-area-inset-bottom, 0px)); }
+    body:where(.has-bottom-tab.has-audio-player) { --msg-dock: calc(56px + 4.2rem + env(safe-area-inset-bottom, 0px)); }
+  }
+  @media (max-width: 340px) {
+    body:where(.has-bottom-tab.has-audio-player) { --msg-dock: calc(56px + 3.6rem + env(safe-area-inset-bottom, 0px)); }
+  }
+  body:where(.kb-open) { --msg-dock: 0px; }
+  /* Openklappen scrolt naar het nieuwste onderaan (messages.js): niet tot
+     achter de speler of de tabbalk. */
+  .msg-thread > .msg-thread-actions, .msg-thread-msgs > .msg-sub { scroll-margin-block-end: calc(var(--msg-dock, 0px) + .75rem); }
+
+  /* Smal scherm: het venster scrolt en de balken liggen over de pagina; het
+     invoerveld van de chat plakt erboven. Een veld onder 16px laat iOS
+     inzoomen. */
   @media (max-width: 999px) {
-    body.has-audio-player #fd-message-pane { --msg-chat-dock: 4.5rem; }
+    #fd-message-pane { --msg-chat-dock: var(--msg-dock, 0px); }
     .msg-chat-compose textarea { font-size: max(16px, 1rem); }
     /* Ook een kort gesprek vult het scherm tussen de balken, zodat het
        invoerveld onderaan staat en niet halverwege boven de voettekst. */
@@ -332,19 +353,6 @@
       min-block-size: calc(100dvh - var(--msg-chat-top, 0px) - var(--msg-chat-dock, 0px));
     }
   }
-  @media (max-width: 720px) { body.has-audio-player #fd-message-pane { --msg-chat-dock: 4.2rem; } }
-  @media (max-width: 340px) { body.has-audio-player #fd-message-pane { --msg-chat-dock: 3.6rem; } }
-  /* Telefoon: daaronder ligt nog de tabbalk (bottom-tab.ejs, 56px), en de
-     speler ligt erbovenop (audio.css). Met het schermtoetsenbord open zijn
-     beide weg (body.kb-open, style.css). */
-  @media (max-width: 767px) {
-    body.has-bottom-tab #fd-message-pane { --msg-chat-dock: calc(56px + env(safe-area-inset-bottom, 0px)); }
-    body.has-bottom-tab.has-audio-player #fd-message-pane { --msg-chat-dock: calc(56px + 4.2rem + env(safe-area-inset-bottom, 0px)); }
-  }
-  @media (max-width: 340px) {
-    body.has-bottom-tab.has-audio-player #fd-message-pane { --msg-chat-dock: calc(56px + 3.6rem + env(safe-area-inset-bottom, 0px)); }
-  }
-  body.kb-open #fd-message-pane.is-chatting { --msg-chat-dock: 0px; }
 
   .msg-bm { margin: 1.4rem 0 0; border-top: 1px solid color-mix(in srgb, var(--ink, #000) 10%, transparent); padding-top: .8rem; }
   .msg-bm summary { cursor: pointer; color: var(--ink-soft, #888); font-weight: 600; font-size: .88rem; }
