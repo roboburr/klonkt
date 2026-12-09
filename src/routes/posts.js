@@ -1240,11 +1240,11 @@ router.post('/messages/reply', requireSiteManager, async (req, res) => {
     if (res.headersSent) return;
     if (readThrough) ActivityPubService.markMessageThreadRead(site.slug, readThrough);
     if (json) return res.json(dashboard ? messageUpdate(site, id) : { ok: true });
+    // Ook op de losse pagina blijft het gesprek open na een antwoord, met je
+    // eigen bericht onderaan in beeld (Robin, 9-12-2026). Net als na een zwaai.
     const params = new URLSearchParams({ success: 'reply_sent' });
-    if (dashboard) {
-      const { thread } = messageUpdate(site, id);
-      if (thread) params.set('openThread', thread);
-    }
+    const { thread } = messageUpdate(site, id);
+    if (thread) params.set('openThread', thread);
     return res.redirect(back + '?' + params + (dashboard ? '#berichten' : ''));
   };
   // De afzender kan het opgeslagen antwoord lezen terwijl federatie doorloopt.
