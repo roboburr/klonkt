@@ -359,6 +359,46 @@ async function dereferenceForwarded(act, claimedActor, type, slugParam) {
 }
 
 // Handle an incoming inbox POST. slugParam = null for the shared /ap/inbox.
+// Waar een bewerkte note als kopie kan staan, met de sleutel van zijn rij.
+// De tabelnamen komen alleen hiervandaan, nooit van de draad.
+const CARD_ROWS = {
+  ap_timeline: 'id = ? AND author_uri = ?',
+  ap_interactions: 'object_uri = ? AND actor_uri = ?',
+};
+
+/**
+ * Na een bewerking de kaart opnieuw: een post kan nu naar iets anders linken.
+ *
+ * De kaart (linkvoorbeeld of quote) werd alleen bij binnenkomst opgehaald. Wie
+ * daarna een andere YouTube-video in dezelfde post zette, zag in de Krant de
+ * nieuwe video onder de titel en het plaatje van de oude (Robins melding,
+ * 9-12-2026). Buiten de band, net als bij een Create: een inbox-antwoord wacht
+ * nooit op een derde partij.
+ *
+ * Komt er geen kaart, dan verdwijnt alleen een kaart waarvan de link niet meer
+ * in de post staat. Een tijdelijke hapering bij de bron mag een kaart die nog
+ * klopt niet wissen.
+ */
+function refreshCardAfterEdit(o, author, html, tables) {
+  const plain = html.replace(/&amp;/g, '&');
+  resolveCard(o).then((card) => {
+    for (const table of tables) {
+      const where = CARD_ROWS[table];
+      if (card) {
+        const embed = card.column === 'embed_json' ? card.json : null;
+        const quote = card.column === 'quote_json' ? card.json : null;
+        db.prepare(`UPDATE ${table} SET embed_json = ?, quote_json = ? WHERE ${where}`).run(embed, quote, o.id, author);
+        continue;
+      }
+      for (const row of db.prepare(`SELECT rowid AS rid, embed_json FROM ${table} WHERE ${where}`).all(o.id, author)) {
+        let url = null;
+        try { url = JSON.parse(row.embed_json || 'null')?.url || null; } catch { /* kapotte kaart: laten */ }
+        if (url && !plain.includes(url)) db.prepare(`UPDATE ${table} SET embed_json = NULL WHERE rowid = ?`).run(row.rid);
+      }
+    }
+  }).catch(() => { /* best-effort: de tekst is al bijgewerkt */ });
+}
+
 export async function handleInbox(req, slugParam, preVerified = null) {
   const act = req.body || {};
   const type = act.type;
@@ -1004,6 +1044,13 @@ export async function handleInbox(req, slugParam, preVerified = null) {
     if (o.id && claimedActor) {
       const html = HtmlSanitizerService.sanitize(o.content || '');
       const media = mediaFromNote(o);
+      // De tekst van VOOR deze Update, om te weten of hij veranderde. Een
+      // peiling stuurt een Update bij elke stem, en dan hoeft de kaart niet
+      // opnieuw over het netwerk.
+      const before = {};
+      for (const table of Object.keys(CARD_ROWS)) {
+        try { before[table] = db.prepare(`SELECT content FROM ${table} WHERE ${CARD_ROWS[table]} LIMIT 1`).get(o.id, claimedActor)?.content; } catch { /* ignore */ }
+      }
       try {
         // Refresh url too (COALESCE keeps the old one if the Update omits it): a remote slug
         // rename keeps the same AP id but changes the human url, so without this the cached
@@ -1025,6 +1072,8 @@ export async function handleInbox(req, slugParam, preVerified = null) {
       } catch { /* ignore */ }
       // If this note is a cached fediverse reply on one of our posts, refresh its text too.
       try { db.prepare('UPDATE ap_interactions SET content = ? WHERE object_uri = ? AND actor_uri = ?').run(html, o.id, claimedActor); } catch { /* ignore */ }
+      const edited = Object.keys(CARD_ROWS).filter((table) => before[table] !== undefined && before[table] !== html);
+      if (edited.length) refreshCardAfterEdit(o, claimedActor, html, edited);
     }
     return 202;
   }

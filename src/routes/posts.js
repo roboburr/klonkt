@@ -1495,6 +1495,44 @@ function extractContentTitle(html) {
   return clipMediaText(plain, 80);
 }
 
+// Welke speler hoort bij deze link? Alleen provider en ref; titel en plaatje
+// komen erbij in extractTimelineEmbed.
+function timelineEmbedAt(u) {
+  let p;
+  try { p = AudioEmbedService.detectProvider(u); } catch { p = null; }
+  if (p) {
+    if (p.provider === 'youtube') return { provider: 'youtube', ref: p.ref || (p.isPlaylist ? 'list:' + p.id : p.id), url: u, rawUrl: u };
+    if (p.provider === 'spotify') return { provider: 'spotify', ref: `spotify:${p.type}:${p.id}`, url: u, rawUrl: u };
+    if (p.provider === 'soundcloud') return { provider: 'soundcloud', ref: p.url || u, url: p.url || u, rawUrl: u };
+    if (p.provider === 'vimeo') return { provider: 'vimeo', ref: p.id, url: u, rawUrl: u };
+    if (p.provider === 'applemusic') return { provider: 'applemusic', ref: u, url: u, rawUrl: u };
+    if (p.provider === 'bandcamp') return { provider: 'bandcamp', ref: u, url: u, rawUrl: u };
+  }
+  const td = u.match(/^https?:\/\/(?:listen\.)?tidal\.com\/(?:browse\/)?(track|album|playlist|video)\/([A-Za-z0-9_-]+)/i);
+  if (td) return { provider: 'tidal', ref: `tidal:${td[1].toLowerCase()}:${td[2]}`, url: u, rawUrl: u };
+  const dz = u.match(/^https?:\/\/(?:www\.)?deezer\.com\/(?:[a-z-]+\/)?(track|album|playlist|episode)\/(\d+)/i);
+  if (dz) return { provider: 'deezer', ref: `deezer:${dz[1].toLowerCase()}:${dz[2]}`, url: u, rawUrl: u };
+  const pt = u.match(/^https?:\/\/([\w.-]+(?::\d+)?)\/(?:w|videos\/watch)\/([\w-]{6,})/i);
+  if (pt) return { provider: 'peertube', ref: pt[2], url: `https://${pt[1]}/videos/embed/${pt[2]}`, rawUrl: u };
+  return null;
+}
+
+// Zelfde stuk media? Een ref die een adres is (SoundCloud, Bandcamp, Apple
+// Music) vergelijken we zonder query, hash en slot-slash: dezelfde track komt
+// met en zonder ?si= of utm-staart langs.
+function sameTimelineEmbed(a, b) {
+  if (!a || !b || a.provider !== b.provider) return false;
+  if (a.ref === b.ref) return true;
+  const plain = (ref) => {
+    try {
+      const u = new URL(ref);
+      return (u.host.replace(/^(www|m)\./i, '') + u.pathname.replace(/\/+$/, '')).toLowerCase();
+    } catch { return null; }
+  };
+  const pa = plain(a.ref);
+  return !!pa && pa === plain(b.ref);
+}
+
 function extractTimelineEmbed(html, embedJson, extraUrls = []) {
   const candidates = [];
   if (html) {
@@ -1510,47 +1548,20 @@ function extractTimelineEmbed(html, embedJson, extraUrls = []) {
   if (Array.isArray(extraUrls)) {
     for (const u of extraUrls) if (typeof u === 'string' && u) candidates.push(u);
   }
-  const fallbackTitle = embMeta?.title || extractContentTitle(html);
+  // De opgeslagen kaart hoort bij EEN link: die van toen hij werd opgehaald.
+  // Staat er na een bewerking een andere video in de post, dan speelde die
+  // onder de titel en het plaatje van de oude (Robins melding, 9-12-2026).
+  // Titel en plaatje van de kaart dus alleen bij dezelfde media.
+  const cardEmbed = embMeta && typeof embMeta.url === 'string' ? timelineEmbedAt(embMeta.url) : null;
   const seen = new Set();
   for (const raw of candidates) {
     const u = String(raw || '').trim();
     if (!u || seen.has(u)) continue;
     seen.add(u);
-    let p;
-    try { p = AudioEmbedService.detectProvider(u); } catch { p = null; }
-    if (p) {
-      if (p.provider === 'youtube') {
-        const ref = p.ref || (p.isPlaylist ? 'list:' + p.id : p.id);
-        return { provider: 'youtube', ref, url: u, rawUrl: u, title: fallbackTitle, cover: embMeta?.media?.[0]?.url || '' };
-      }
-      if (p.provider === 'spotify') {
-        return { provider: 'spotify', ref: `spotify:${p.type}:${p.id}`, url: u, rawUrl: u, title: fallbackTitle, cover: embMeta?.media?.[0]?.url || '' };
-      }
-      if (p.provider === 'soundcloud') {
-        return { provider: 'soundcloud', ref: p.url || u, url: p.url || u, rawUrl: u, title: fallbackTitle, cover: embMeta?.media?.[0]?.url || '' };
-      }
-      if (p.provider === 'vimeo') {
-        return { provider: 'vimeo', ref: p.id, url: u, rawUrl: u, title: fallbackTitle, cover: embMeta?.media?.[0]?.url || '' };
-      }
-      if (p.provider === 'applemusic') {
-        return { provider: 'applemusic', ref: u, url: u, rawUrl: u, title: fallbackTitle, cover: embMeta?.media?.[0]?.url || '' };
-      }
-      if (p.provider === 'bandcamp') {
-        return { provider: 'bandcamp', ref: u, url: u, rawUrl: u, title: fallbackTitle, cover: embMeta?.media?.[0]?.url || '' };
-      }
-    }
-    const td = u.match(/^https?:\/\/(?:listen\.)?tidal\.com\/(?:browse\/)?(track|album|playlist|video)\/([A-Za-z0-9_-]+)/i);
-    if (td) {
-      return { provider: 'tidal', ref: `tidal:${td[1].toLowerCase()}:${td[2]}`, url: u, rawUrl: u, title: fallbackTitle, cover: embMeta?.media?.[0]?.url || '' };
-    }
-    const dz = u.match(/^https?:\/\/(?:www\.)?deezer\.com\/(?:[a-z-]+\/)?(track|album|playlist|episode)\/(\d+)/i);
-    if (dz) {
-      return { provider: 'deezer', ref: `deezer:${dz[1].toLowerCase()}:${dz[2]}`, url: u, rawUrl: u, title: fallbackTitle, cover: embMeta?.media?.[0]?.url || '' };
-    }
-    const pt = u.match(/^https?:\/\/([\w.-]+(?::\d+)?)\/(?:w|videos\/watch)\/([\w-]{6,})/i);
-    if (pt) {
-      return { provider: 'peertube', ref: pt[2], url: `https://${pt[1]}/videos/embed/${pt[2]}`, rawUrl: u, title: fallbackTitle, cover: embMeta?.media?.[0]?.url || '' };
-    }
+    const found = timelineEmbedAt(u);
+    if (!found) continue;
+    const card = sameTimelineEmbed(found, cardEmbed) ? embMeta : null;
+    return { ...found, title: card?.title || extractContentTitle(html), cover: card?.media?.[0]?.url || '' };
   }
   return null;
 }
@@ -3050,4 +3061,4 @@ router.post('/posts/:slug/fedi-react', requireSiteManager, async (req, res) => {
 });
 
 export default router;
-export { postNeighbors };
+export { postNeighbors, extractTimelineEmbed };
