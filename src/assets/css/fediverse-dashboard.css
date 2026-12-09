@@ -20,6 +20,10 @@
 .fd-layout :is(h3, h4, .tl-paste-title) {
   font: 650 .9rem/1.3 var(--font-ui, system-ui), sans-serif; letter-spacing: 0; }
 .fd-layout .tl-wrap, .fd-layout .msg-wrap { max-width: none; margin: 0; padding: 0; }
+.fd-layout :is(#krant, #hub-feed) > .tl-wrap {
+  box-sizing: border-box;
+  padding-inline: clamp(.45rem, 1.1vw, 1rem);
+}
 .fd-contacts { padding: 0; list-style: none;  }
 .fd-connect-head {
   padding-block: .25rem .4rem;
