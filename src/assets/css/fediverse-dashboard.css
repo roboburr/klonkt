@@ -971,3 +971,9 @@ html:has(.fd-message-reply[open]) { overflow: hidden; }
 @media (min-width: 1000px) {
   .fd-layout > #speler { display: flex; flex-direction: column; gap: .8rem; padding-inline: clamp(4px, .6vw, 10px); }
 }
+
+/* Met het zijbalkthema staat de Klonkt-navigatie naast de leeskolommen. */
+@media (min-width: 1024px) {
+  html[data-layout="sidebar"] body.on-fedi-desktop { --sidebar-w: clamp(10.5rem, 15vw, 15rem); }
+  html[data-layout="sidebar"] body.on-fedi-desktop .fd-connect-head { background: var(--paper); }
+}

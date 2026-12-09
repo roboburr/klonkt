@@ -1944,6 +1944,7 @@ router.get('/hub', requireSiteManager, async (req, res) => {
   const hubUrl = moreBase + '/hub';
   const hubFeedUrl = (changes = {}) => {
     const params = new URLSearchParams();
+    if (typeof req.query.layout === 'string' && req.query.layout) params.set('layout', req.query.layout);
     for (const [k, v] of Object.entries({ actor, q, fq, hubOffset, hubSeed, hubBefore, ...changes })) {
       if (v && !(k === 'hubOffset' && Number(v) === 0)) params.set(k, String(v));
     }
@@ -2147,6 +2148,7 @@ router.get('/news/preview', requireSiteManager, async (req, res) => {
   const dashboardUrl = moreBase + '/news/preview';
   const feedUrl = (changes = {}) => {
     const params = new URLSearchParams();
+    if (typeof req.query.layout === 'string' && req.query.layout) params.set('layout', req.query.layout);
     for (const [k,v] of Object.entries({ filter, q, actor, ...changes })) {
       if (v && !(k === 'filter' && v === 'latest')) params.set(k, v);
     }

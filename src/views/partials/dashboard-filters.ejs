@@ -10,6 +10,8 @@
 </nav>
 <form class="fd-search search-bar-form" role="search" method="get" action="<%= moreBase %>/news/preview"
       hx-get="<%= moreBase %>/news/preview" hx-target="#reader-feed" hx-swap="outerHTML" hx-sync="#reader-feed:replace">
+  <% const previewLayout = new URL(feedUrl(), 'http://localhost').searchParams.get('layout'); %>
+  <% if (previewLayout) { %><input type="hidden" name="layout" value="<%= previewLayout %>"><% } %>
   <% if (actor) { %><input type="hidden" name="actor" value="<%= actor %>"><% } %>
   <% if (filter !== 'latest') { %><input type="hidden" name="filter" value="<%= filter %>"><% } %>
   <input type="search" id="fd-q" name="q" value="<%= q %>" aria-label="<%= t('tl.dashboard_search') %>" placeholder="<%= t('tl.dashboard_search') %>" maxlength="250">

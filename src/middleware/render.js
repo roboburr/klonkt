@@ -74,8 +74,19 @@ export function renderNoteBody(nb, lang) {
 }
 
 let APP_VERSION = '';
+/** Een versie zoals mensen hem lezen. package.json houdt een geldige semver
+ *  (bijv. `2.0.0-experimental`), want die gaat ook naar nodeinfo en in de
+ *  User-Agent van elke federatie-aanvraag. Op het scherm staat het label
+ *  leesbaar: `2.0.0 - Experimental`. */
+export function displayVersion(v) {
+  const m = /^(\d+\.\d+\.\d+)-([0-9A-Za-z.-]+)$/.exec(String(v || ''));
+  if (!m) return String(v || '');
+  const label = m[2].split(/[.-]/).filter(Boolean)
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
+  return `${m[1]} - ${label}`;
+}
 try {
-  APP_VERSION = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'package.json'), 'utf8')).version || '';
+  APP_VERSION = displayVersion(JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'package.json'), 'utf8')).version || '');
   if (buildRevision) APP_VERSION += ' · ' + buildRevision.slice(0, 7);
 } catch { /* no version available */ }
 

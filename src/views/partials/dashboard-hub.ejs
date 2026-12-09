@@ -48,6 +48,8 @@
   <% } %>
   <form class="fd-search search-bar-form" role="search" method="get" action="<%= hubUrl %>"
         hx-get="<%= hubUrl %>" hx-target="#reader-feed" hx-swap="outerHTML scroll:#hub-feed:top" hx-sync="#reader-feed:replace">
+    <% const _previewLayout = new URL(hubFeedUrl(), 'http://localhost').searchParams.get('layout'); %>
+    <% if (_previewLayout) { %><input type="hidden" name="layout" value="<%= _previewLayout %>"><% } %>
     <% if (actor) { %><input type="hidden" name="actor" value="<%= actor %>"><% } %>
     <% if (_chQ) { %><input type="hidden" name="q" value="<%= _chQ %>"><% } %>
     <input type="search" id="fd-hub-q" name="fq" value="<%= _fq %>" aria-label="<%= t('tl.hub_feed_search') %>" placeholder="<%= t('tl.hub_feed_search') %>" maxlength="250">
