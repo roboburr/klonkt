@@ -64,6 +64,21 @@ function safeOriginal(rel) {
   return orig;
 }
 
+function isFile(p) {
+  try { return fs.statSync(p).isFile(); } catch { return false; }
+}
+
+// SVG (or any other markup) can't be downscaled: ffmpeg-static has no SVG
+// decoder. Checked on the bytes as well as the content-type, because servers
+// do label an SVG as image/png. An SVG is vector art anyway, so the browser
+// renders the original crisply at any size.
+function isMarkupBuf(buf) {
+  let i = 0;
+  if (buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf) i = 3; // UTF-8 BOM
+  while (i < buf.length && i < 512 && /\s/.test(String.fromCharCode(buf[i]))) i++;
+  return buf[i] === 0x3c; // '<'
+}
+
 // Is the source an animated image (animated WebP or GIF)? If so the thumbnail must keep ALL
 // frames (a downscaled animated WebP) instead of grabbing a single frame — otherwise an
 // animated cover shows up frozen on the site.
@@ -89,7 +104,10 @@ function isAnimatedSrc(filePath) {
 export async function getThumbnail(rel, width) {
   if (!THUMB_SIZES.has(width) || !ffmpegPath || !rel) return null;
   const orig = safeOriginal(rel);
-  if (!orig || !fs.existsSync(orig)) return null;
+  // Only a regular file can be downscaled. A request for a directory
+  // (/media/thumb/256/avatars/) used to reach ffmpeg, fail, and log an error
+  // every time it was asked.
+  if (!orig || !isFile(orig)) return null;
 
   const root = mediaRoot();
   // Cache under <media>/.thumbs/<w>/<rel>.webp (dotted dir → never collides with media).
@@ -191,6 +209,10 @@ export async function getRemoteThumbnail(url, width) {
     const ct = r.headers.get('content-type') || '';
     isVideo = ct.startsWith('video/');
     if (!ct.startsWith('image/') && !isVideo) return null;
+    if (ct.startsWith('image/svg')) {
+      try { if (r.body && r.body.cancel) r.body.cancel(); } catch { /* ignore */ }
+      return null;
+    }
     if (isVideo) {
       // Remote video → poster frame (feed/tile posters). A bounded head (first 4MB) only decodes
       // a faststart mp4 (moov atom up front). Many platforms (Loops.video, phone exports) put the
@@ -225,6 +247,7 @@ export async function getRemoteThumbnail(url, width) {
   // (keeps the animation; mirrors the local path's isAnimatedSrc guard). Video heads skip this
   // (they're not webp/gif) and go straight to the single-frame extract.
   if (!isVideo && isAnimatedBuf(buf)) return null;
+  if (!isVideo && isMarkupBuf(buf)) return null;
 
   await fs.promises.mkdir(path.dirname(cached), { recursive: true });
   const tmpIn = `${cached}.in-${process.pid}-${_seq++}`;
