@@ -796,7 +796,7 @@ html:has(.fd-message-reply[open]) { overflow: hidden; }
 .fd-layout > #speler {
   font-family: var(--font-ui, system-ui), sans-serif;
 }
-.hub-player-sync { min-width: 0; max-width: 100%; overflow: hidden; }
+.hub-player-sync { flex: 0 0 auto; min-width: 0; max-width: 100%; overflow-x: clip; overflow-y: visible; }
 .hub-player-slot {
   width: 100%; aspect-ratio: 16 / 9; border-radius: .6rem; overflow: hidden;
   background: #000; border: 1px solid var(--rule); margin-bottom: .5rem;
@@ -815,7 +815,7 @@ html:has(.fd-message-reply[open]) { overflow: hidden; }
   border: 1px solid var(--rule); border-radius: .7rem; padding: .55rem;
   background: color-mix(in srgb, var(--paper-2) 65%, var(--paper));
   display: grid; grid-template-columns: minmax(0, 1fr); gap: .45rem;
-  min-width: 0; max-width: 100%; overflow: hidden; box-sizing: border-box;
+  min-width: 0; max-width: 100%; overflow-x: clip; overflow-y: visible; box-sizing: border-box;
 }
 .hub-sync-tape { margin: 0; max-width: 100%; border: 0; background: transparent; box-shadow: none; border-radius: 0; cursor: pointer; }
 .hub-sync-tape[hidden] { display: none; }
@@ -923,12 +923,12 @@ html:has(.fd-message-reply[open]) { overflow: hidden; }
 .hub-sync-seek { cursor: pointer; padding: .35rem 0; }
 .hub-sync-seek-bar { height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--ink) 14%, transparent); overflow: hidden; }
 .hub-sync-seek-fill { height: 100%; width: 0%; background: var(--accent); transition: width .1s linear; }
-.hub-sync-queue-wrap { min-width: 0; max-width: 100%; overflow: hidden; }
+.hub-sync-queue-wrap { min-width: 0; max-width: 100%; overflow-x: clip; overflow-y: visible; }
 .hub-sync-queue-wrap h3 { margin: 0 0 .35rem; }
 .hub-sync-queue {
   list-style: none; margin: 0; padding: 0;
   display: grid; grid-template-columns: minmax(0, 1fr); gap: .25rem;
-  min-width: 0; max-width: 100%; max-height: 14rem; overflow-x: hidden; overflow-y: auto;
+  min-width: 0; max-width: 100%; overflow-x: clip; overflow-y: visible;
 }
 .hub-sync-queue li {
   display: flex; align-items: baseline; gap: .4rem; padding: .3rem .45rem; border-radius: .45rem;
@@ -942,7 +942,7 @@ html:has(.fd-message-reply[open]) { overflow: hidden; }
 }
 .hub-sync-queue li:hover { background: var(--paper-2); }
 .hub-sync-queue li.is-current { background: color-mix(in srgb, var(--accent) 14%, var(--paper)); font-weight: 650; }
-.hub-recent-plays { min-width: 0; max-width: 100%; overflow: hidden; }
+.hub-recent-plays { flex: 0 0 auto; min-width: 0; max-width: 100%; overflow-x: clip; overflow-y: visible; }
 .hub-recent-list {
   list-style: none; margin: 0; padding: 0;
   display: grid; grid-template-columns: minmax(0, 1fr); gap: .32rem;

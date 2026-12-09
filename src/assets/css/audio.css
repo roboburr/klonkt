@@ -580,11 +580,13 @@ body.audio-sheet-locked { overflow: hidden; }
 .audio-sheet-tape .tape-shell { padding: .2rem 0; }
 
 .audio-sheet-info {
+  flex: 0 0 auto;
   text-align: center;
   width: 100%;
   max-width: 100%;
   min-width: 0;
-  overflow: hidden;
+  overflow-x: clip;
+  overflow-y: visible;
   box-sizing: border-box;
 }
 .audio-sheet-title {
@@ -735,12 +737,14 @@ body.audio-is-playing .audio-sheet-play .icon-play { display: none; }
 body.audio-is-playing .audio-sheet-play .icon-pause { display: block; }
 
 .audio-sheet-queue {
+  flex: 0 0 auto;
   border-top: 1px solid var(--rule);
   padding-top: 1rem;
   width: 100%;
   max-width: 100%;
   min-width: 0;
-  overflow: hidden;
+  overflow-x: clip;
+  overflow-y: visible;
   box-sizing: border-box;
 }
 .audio-sheet-queue[hidden] { display: none; }
@@ -764,7 +768,7 @@ body.audio-is-playing .audio-sheet-play .icon-pause { display: block; }
   border-radius: 6px;
   min-width: 0;
   max-width: 100%;
-  overflow: hidden;
+  overflow-x: clip;
 }
 .audio-sheet-queue-btn {
   display: flex;
@@ -805,10 +809,12 @@ body.audio-is-playing .audio-sheet-play .icon-pause { display: block; }
   white-space: nowrap;
 }
 .audio-sheet-recent {
+  flex: 0 0 auto;
   width: 100%;
   max-width: 100%;
   min-width: 0;
-  overflow: hidden;
+  overflow-x: clip;
+  overflow-y: visible;
   box-sizing: border-box;
   margin-top: 1.1rem;
   padding-top: 0.9rem;
