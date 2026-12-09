@@ -1,0 +1,697 @@
+<%
+const _base = (typeof siteUrlBase !== 'undefined' && siteUrlBase) ? siteUrlBase : '';
+const _canMutate = (typeof canMutate === 'undefined') ? true : !!canMutate;
+const _log = log || { tab: 'all', q: '', items: [], counts: { all: 0, boosts: 0, likes: 0, replies: 0, posts: 0, follows: 0, blocks: 0 }, total: 0, hasMore: false, nextOffset: 0 };
+const _counts = _log.counts || {};
+const _tab = _log.tab || 'all';
+const _q = _log.q || '';
+const _offset = (typeof offset === 'number' && offset > 0) ? offset : 0;
+const _locale = (typeof lang !== 'undefined' && lang === 'en') ? 'en-GB' : ((typeof lang !== 'undefined' && lang === 'de') ? 'de-DE' : 'nl-NL');
+
+function _pageUrl(overrides) {
+  const o = overrides || {};
+  const nextTab = o.tab !== undefined ? o.tab : _tab;
+  const nextQ = o.q !== undefined ? o.q : _q;
+  const nextOff = o.offset !== undefined ? o.offset : 0;
+  const p = new URLSearchParams();
+  if (nextTab && nextTab !== 'all') p.set('tab', nextTab);
+  if (nextQ) p.set('q', nextQ);
+  if (nextOff > 0) p.set('offset', String(nextOff));
+  const qs = p.toString();
+  return _base + '/boosts' + (qs ? '?' + qs : '');
+}
+function _partialUrl(overrides) {
+  const u = _pageUrl(overrides);
+  return u + (u.indexOf('?') >= 0 ? '&partial=1' : '?partial=1');
+}
+
+// Dag-groepering (Vandaag / Gisteren / 8 dec 2026) + korte tijd (HH:MM).
+const _now = new Date();
+const _todayKey = _now.toISOString().slice(0, 10);
+const _yest = new Date(_now.getTime() - 86400000);
+const _yestKey = _yest.toISOString().slice(0, 10);
+
+function _dayKey(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toISOString().slice(0, 10);
+}
+function _dayLabel(iso) {
+  const k = _dayKey(iso);
+  if (!k) return '';
+  if (k === _todayKey) return t('act.today');
+  if (k === _yestKey) return t('act.yesterday');
+  try {
+    return new Date(iso).toLocaleDateString(_locale, { day: 'numeric', month: 'short', year: 'numeric' });
+  } catch { return k; }
+}
+function _timeShort(iso) {
+  if (!iso) return '';
+  try {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '';
+    return d.toLocaleTimeString(_locale, { hour: '2-digit', minute: '2-digit' });
+  } catch { return formatDateTime(iso); }
+}
+
+const _tabs = [
+  { id: 'all',     label: t('act.tab_all'),     n: _counts.all || 0 },
+  { id: 'boosts',  label: t('act.tab_boosts'),  n: _counts.boosts || 0 },
+  { id: 'likes',   label: t('act.tab_likes'),   n: _counts.likes || 0 },
+  { id: 'replies', label: t('act.tab_replies'), n: _counts.replies || 0 },
+  { id: 'posts',   label: t('act.tab_posts'),   n: _counts.posts || 0 },
+  { id: 'follows', label: t('act.tab_follows'), n: _counts.follows || 0 },
+];
+if ((_counts.blocks || 0) > 0 || _tab === 'blocks') {
+  _tabs.push({ id: 'blocks', label: t('act.tab_blocks'), n: _counts.blocks || 0 });
+}
+
+function _kindLabel(it) {
+  if (it.kind === 'boost') return t('act.kind_boost');
+  if (it.kind === 'like') return t('act.kind_like');
+  if (it.kind === 'dm') {
+    if (it.helpRequest) return t('act.kind_help');
+    if (it.wave) return t('act.kind_wave');
+    return t('act.kind_dm');
+  }
+  if (it.kind === 'reply') return t('act.kind_reply');
+  if (it.kind === 'post') return t('act.kind_post');
+  if (it.kind === 'follow') return t('act.kind_follow');
+  if (it.kind === 'block') return t('act.kind_block');
+  return '';
+}
+%>
+
+<div class="act-wrap">
+  <header class="act-head">
+    <div class="act-head-text">
+      <h1 class="act-title"><%= t('act.title') %></h1>
+      <p class="act-sub"><%= t('act.sub') %></p>
+    </div>
+    <% if (typeof hasCirkel !== 'undefined' && hasCirkel) { %>
+      <a class="act-cirkel-link" href="<%= _base %>/cirkel"
+         hx-get="<%= _base %>/cirkel?partial=1" hx-target="#pcms-main" hx-swap="innerHTML"
+         hx-push-url="<%= _base %>/cirkel" hx-indicator="#pcms-loading">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+        <span><%= t('act.open_cirkel') %></span>
+      </a>
+    <% } %>
+  </header>
+
+  <% if (typeof success !== 'undefined' && success) { %>
+    <div class="alert alert-success act-alert"><%= success %></div>
+  <% } %>
+  <% if (typeof error !== 'undefined' && error) { %>
+    <div class="alert alert-error act-alert"><%= error %></div>
+  <% } %>
+
+  <nav class="act-tabs" aria-label="<%= t('act.title') %>">
+    <% _tabs.forEach(function (tb) { %>
+      <a class="act-tab<%= _tab === tb.id ? ' is-active' : '' %>"
+         href="<%= _pageUrl({ tab: tb.id, offset: 0 }) %>"
+         hx-get="<%= _partialUrl({ tab: tb.id, offset: 0 }) %>"
+         hx-target="#pcms-main" hx-swap="innerHTML"
+         hx-push-url="<%= _pageUrl({ tab: tb.id, offset: 0 }) %>"
+         hx-indicator="#pcms-loading"
+         <% if (_tab === tb.id) { %>aria-current="page"<% } %>>
+        <span><%= tb.label %></span>
+        <span class="act-tab-n"><%= tb.n %></span>
+      </a>
+    <% }); %>
+  </nav>
+
+  <form class="act-search" method="get" action="<%= _base %>/boosts"
+        hx-get="<%= _base %>/boosts" hx-target="#pcms-main" hx-swap="innerHTML"
+        hx-push-url="true" hx-indicator="#pcms-loading">
+    <% if (_tab !== 'all') { %><input type="hidden" name="tab" value="<%= _tab %>"><% } %>
+    <span class="act-search-ico" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+    </span>
+    <input type="search" name="q" value="<%= _q %>" placeholder="<%= t('act.search_ph') %>" autocomplete="off">
+    <% if (_q) { %>
+      <a class="act-search-clear" href="<%= _pageUrl({ q: '', offset: 0 }) %>"
+         hx-get="<%= _partialUrl({ q: '', offset: 0 }) %>"
+         hx-target="#pcms-main" hx-swap="innerHTML"
+         hx-push-url="<%= _pageUrl({ q: '', offset: 0 }) %>"
+         aria-label="<%= t('act.search_clear') %>" title="<%= t('act.search_clear') %>">&times;</a>
+    <% } %>
+  </form>
+
+  <% if (!_log.items || !_log.items.length) { %>
+    <div class="act-empty">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+      <p><%= _q ? t('act.empty_search') : t('act.empty') %></p>
+    </div>
+  <% } else { %>
+    <% let _lastDay = null; %>
+    <div class="act-timeline">
+      <% _log.items.forEach(function (it) {
+           const dk = _dayKey(it.at);
+           if (dk !== _lastDay) {
+             _lastDay = dk;
+             const dl = _dayLabel(it.at);
+             if (dl) { %>
+               <div class="act-day"><%= dl %></div>
+             <% }
+           }
+           const icClass = 'act-kind--' + it.kind;
+      %>
+      <article class="act-card <%= icClass %>">
+        <span class="act-ico" aria-hidden="true">
+          <% if (it.kind === 'boost') { %>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+          <% } else if (it.kind === 'like') { %>
+            <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.6l2.9 5.88 6.49.95-4.7 4.58 1.11 6.46L12 17.96l-5.8 3.06 1.1-6.46-4.69-4.58 6.49-.95z"/></svg>
+          <% } else if (it.kind === 'dm') { %>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
+          <% } else if (it.kind === 'reply') { %>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+          <% } else if (it.kind === 'post') { %>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+          <% } else if (it.kind === 'follow') { %>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/></svg>
+          <% } else { %>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="4.9" y1="4.9" x2="19.1" y2="19.1"/></svg>
+          <% } %>
+        </span>
+
+        <div class="act-main">
+          <div class="act-meta">
+            <span class="act-verb"><%= _kindLabel(it) %></span>
+            <% if (it.actorName) { %>
+              <span class="act-who">
+                <% if (it.actorIcon) { %>
+                  <img class="act-avatar" src="<%= avatar(it.actorIcon, 64) %>" alt="" loading="lazy">
+                <% } %>
+                <% if (it.actorUrl) { %>
+                  <a class="act-who-name" href="<%= it.actorUrl %>" target="_blank" rel="nofollow noopener noreferrer"><%= it.actorName %></a>
+                <% } else { %>
+                  <span class="act-who-name"><%= it.actorName %></span>
+                <% } %>
+                <% if (it.actorHandle && it.actorHandle !== it.actorName) { %>
+                  <span class="act-handle"><%= it.actorHandle %></span>
+                <% } %>
+              </span>
+            <% } %>
+            <% if (it.kind === 'boost') { %>
+              <% if (it.inCirkel) { %>
+                <a class="act-chip act-chip--ok" href="<%= _base %>/cirkel"
+                   hx-get="<%= _base %>/cirkel?partial=1" hx-target="#pcms-main" hx-swap="innerHTML"
+                   hx-push-url="<%= _base %>/cirkel"><%= t('act.on_cirkel') %></a>
+              <% } else if (it.visibility === 'followers' || it.visibility === 'friends' || it.visibility === 'direct') { %>
+                <span class="act-chip act-chip--muted"><%= t('act.followers_only') %></span>
+              <% } %>
+            <% } else if (it.kind === 'follow') { %>
+              <% if (it.featured) { %><span class="act-chip act-chip--accent"><%= t('act.featured') %></span><% } %>
+              <% if (it.pending) { %><span class="act-chip act-chip--muted"><%= t('act.pending') %></span><% } %>
+            <% } else if (it.kind === 'dm') { %>
+              <span class="act-chip act-chip--dm"><%= t('act.private') %></span>
+            <% } else if (it.kind === 'post' && (it.visibility === 'friends' || it.visibility === 'followers')) { %>
+              <span class="act-chip act-chip--muted"><%= t('act.followers_only') %></span>
+            <% } %>
+            <% if (it.at) { %>
+              <time class="act-time" datetime="<%= it.at %>" title="<%= formatDateTime(it.at) %>"><%= _timeShort(it.at) %></time>
+            <% } %>
+          </div>
+
+          <% if (it.title || it.snippet || it.thumb) { %>
+            <div class="act-body-row">
+              <div class="act-copy">
+                <% if (it.title) { %>
+                  <div class="act-item-title">
+                    <% if (it.url && !it.isExternal) { %>
+                      <a href="<%= it.url %>"><%= it.title %></a>
+                    <% } else if (it.url) { %>
+                      <a href="<%= it.url %>" target="_blank" rel="nofollow noopener noreferrer"><%= it.title %></a>
+                    <% } else { %>
+                      <%= it.title %>
+                    <% } %>
+                  </div>
+                <% } %>
+                <% if (it.snippet) { %><p class="act-snippet"><%= it.snippet %></p><% } %>
+              </div>
+              <% if (it.thumb) { %>
+                <% if (it.url) { %>
+                  <a class="act-thumb-link" href="<%= it.url %>"<% if (it.isExternal) { %> target="_blank" rel="nofollow noopener noreferrer"<% } %>>
+                    <img class="act-thumb" src="<%= it.thumb %>" alt="" loading="lazy">
+                  </a>
+                <% } else { %>
+                  <img class="act-thumb" src="<%= it.thumb %>" alt="" loading="lazy">
+                <% } %>
+              <% } %>
+            </div>
+          <% } %>
+
+          <div class="act-actions">
+            <% if (it.url) { %>
+              <a class="act-act" href="<%= it.url %>"<% if (it.isExternal) { %> target="_blank" rel="nofollow noopener noreferrer"<% } %>>
+                <span><%= t('act.open') %><% if (it.isExternal) { %> ↗<% } %></span>
+              </a>
+            <% } %>
+            <% if (it.kind === 'post' && it.editUrl && _canMutate) { %>
+              <a class="act-act" href="<%= it.editUrl %>"
+                 hx-get="<%= it.editUrl %>?partial=1" hx-target="#pcms-main" hx-swap="innerHTML"
+                 hx-push-url="<%= it.editUrl %>" hx-indicator="#pcms-loading">
+                <span><%= t('act.edit') %></span>
+              </a>
+            <% } %>
+            <% if ((it.kind === 'boost' || it.kind === 'like') && it.targetUri && /^https?:\/\//i.test(it.targetUri) && _canMutate) { %>
+              <a class="act-act" href="<%= _base %>/authorize_interaction?uri=<%= encodeURIComponent(it.targetUri) %>">
+                <span><%= t('fedi.reply_short') %></span>
+              </a>
+              <form method="post" action="<%= _base %>/boosts/undo" class="act-undo-form">
+                <input type="hidden" name="kind" value="<%= it.kind %>">
+                <input type="hidden" name="uri" value="<%= it.targetUri %>">
+                <input type="hidden" name="author" value="<%= it.targetAuthor || '' %>">
+                <input type="hidden" name="tab" value="<%= _tab %>">
+                <input type="hidden" name="q" value="<%= _q %>">
+                <button type="submit" class="act-act act-act--undo"><%= it.kind === 'boost' ? t('act.undo_boost') : t('act.undo_like') %></button>
+              </form>
+            <% } %>
+            <% if (it.kind === 'block') { %>
+              <a class="act-act" href="<%= _base %>/blocking"><span><%= t('act.manage_blocks') %></span></a>
+            <% } %>
+          </div>
+        </div>
+      </article>
+      <% }); %>
+    </div>
+
+    <% if (_offset > 0 || _log.hasMore) { %>
+      <nav class="act-pager" aria-label="Paginatie">
+        <% if (_offset > 0) { const prevOff = Math.max(0, _offset - 40); %>
+          <a class="act-pager-btn" href="<%= _pageUrl({ offset: prevOff }) %>"
+             hx-get="<%= _partialUrl({ offset: prevOff }) %>"
+             hx-target="#pcms-main" hx-swap="innerHTML"
+             hx-push-url="<%= _pageUrl({ offset: prevOff }) %>" hx-indicator="#pcms-loading">← <%= t('act.prev_page') %></a>
+        <% } %>
+        <% if (_log.hasMore) { %>
+          <a class="act-pager-btn" href="<%= _pageUrl({ offset: _log.nextOffset }) %>"
+             hx-get="<%= _partialUrl({ offset: _log.nextOffset }) %>"
+             hx-target="#pcms-main" hx-swap="innerHTML"
+             hx-push-url="<%= _pageUrl({ offset: _log.nextOffset }) %>" hx-indicator="#pcms-loading"><%= t('act.load_more') %> →</a>
+        <% } %>
+      </nav>
+    <% } %>
+  <% } %>
+</div>
+
+<style>
+  .act-wrap {
+    max-width: 760px;
+    margin: 1rem auto 2.5rem;
+    padding: 0 clamp(12px, 3vw, 20px);
+    box-sizing: border-box;
+  }
+  .act-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: .75rem 1rem;
+    flex-wrap: wrap;
+    margin-bottom: .9rem;
+  }
+  .act-head-text { min-width: 0; flex: 1 1 240px; }
+  .act-title {
+    margin: 0;
+    font-family: var(--font-display, var(--font-ui));
+    font-size: clamp(1.35rem, 2.5vw, 1.75rem);
+    line-height: 1.18;
+    letter-spacing: -.015em;
+  }
+  .act-sub {
+    margin: .28rem 0 0;
+    color: var(--ink-soft);
+    font-size: .9rem;
+    line-height: 1.4;
+  }
+  .act-cirkel-link {
+    display: inline-flex;
+    align-items: center;
+    gap: .42rem;
+    height: 36px;
+    padding: 0 .85rem;
+    border-radius: 999px;
+    border: 1px solid color-mix(in srgb, var(--accent) 42%, var(--rule));
+    background: color-mix(in srgb, var(--accent) 10%, var(--paper-2));
+    color: var(--accent);
+    text-decoration: none;
+    font-family: var(--font-ui);
+    font-size: .84rem;
+    font-weight: 600;
+    white-space: nowrap;
+    flex-shrink: 0;
+    transition: background .15s ease, transform .12s ease;
+  }
+  .act-cirkel-link svg { width: 15px; height: 15px; }
+  .act-cirkel-link:hover { background: color-mix(in srgb, var(--accent) 18%, var(--paper-2)); transform: translateY(-1px); }
+
+  .act-alert { margin-bottom: .8rem; }
+
+  .act-tabs {
+    display: flex;
+    align-items: center;
+    gap: .4rem;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+    padding: 2px 0 .45rem;
+    margin-bottom: .55rem;
+  }
+  .act-tabs::-webkit-scrollbar { display: none; }
+  @media (min-width: 680px) {
+    .act-tabs { flex-wrap: wrap; overflow-x: visible; }
+  }
+  .act-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: .4rem;
+    flex: 0 0 auto;
+    height: 34px;
+    padding: 0 .78rem;
+    border-radius: 999px;
+    border: 1px solid var(--rule);
+    background: var(--paper-2);
+    color: var(--ink-soft);
+    text-decoration: none;
+    font-family: var(--font-ui);
+    font-size: .83rem;
+    font-weight: 600;
+    white-space: nowrap;
+    transition: background .14s ease, border-color .14s ease, color .14s ease;
+  }
+  .act-tab:hover { color: var(--ink); border-color: color-mix(in srgb, var(--accent) 45%, var(--rule)); }
+  .act-tab.is-active {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+  }
+  .act-tab-n {
+    font-size: .74rem;
+    font-weight: 700;
+    padding: .08rem .42rem;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--ink) 9%, transparent);
+    color: inherit;
+    line-height: 1.3;
+  }
+  .act-tab.is-active .act-tab-n {
+    background: rgba(255, 255, 255, .22);
+    color: #fff;
+  }
+
+  .act-search {
+    position: relative;
+    display: flex;
+    align-items: center;
+    margin-bottom: 1rem;
+  }
+  .act-search-ico {
+    position: absolute;
+    left: .85rem;
+    display: inline-flex;
+    color: var(--ink-soft);
+    pointer-events: none;
+  }
+  .act-search-ico svg { width: 16px; height: 16px; }
+  .act-search input {
+    width: 100%;
+    height: 38px;
+    padding: 0 2.3rem 0 2.35rem;
+    border-radius: 999px;
+    border: 1px solid var(--rule);
+    background: var(--paper-2);
+    color: var(--ink);
+    font: inherit;
+    font-size: .9rem;
+    box-sizing: border-box;
+    transition: border-color .15s ease, box-shadow .15s ease;
+  }
+  .act-search input:focus {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent);
+  }
+  .act-search-clear {
+    position: absolute;
+    right: .4rem;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--ink-soft);
+    text-decoration: none;
+    font-size: 1.15rem;
+    line-height: 1;
+  }
+  .act-search-clear:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 8%, transparent); }
+
+  .act-empty {
+    text-align: center;
+    padding: 2.5rem 1.25rem;
+    border-radius: 16px;
+    border: 1px dashed var(--rule);
+    background: color-mix(in srgb, var(--paper-2) 60%, transparent);
+    color: var(--ink-soft);
+  }
+  .act-empty svg { width: 32px; height: 32px; opacity: .55; margin-bottom: .5rem; }
+  .act-empty p { margin: 0; font-size: .94rem; }
+
+  .act-timeline {
+    display: flex;
+    flex-direction: column;
+    gap: .55rem;
+  }
+  .act-day {
+    font-family: var(--font-ui);
+    font-size: .74rem;
+    font-weight: 700;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+    color: var(--ink-soft);
+    margin: .75rem 0 .1rem .15rem;
+  }
+  .act-day:first-child { margin-top: .15rem; }
+
+  .act-card {
+    display: flex;
+    align-items: flex-start;
+    gap: .75rem;
+    padding: .8rem .92rem;
+    border-radius: 14px;
+    background: var(--paper-2);
+    border: 1px solid var(--rule);
+    transition: border-color .15s ease, box-shadow .15s ease;
+    min-width: 0;
+  }
+  .act-card:hover {
+    border-color: color-mix(in srgb, var(--accent) 34%, var(--rule));
+    box-shadow: 0 2px 10px color-mix(in srgb, var(--ink) 6%, transparent);
+  }
+
+  .act-ico {
+    flex: 0 0 34px;
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    margin-top: 1px;
+  }
+  .act-ico svg { width: 16px; height: 16px; }
+  .act-kind--boost .act-ico  { background: color-mix(in srgb, #2fa85a 16%, transparent); color: #2fa85a; }
+  .act-kind--like .act-ico   { background: color-mix(in srgb, #e8b04b 18%, transparent); color: #d89b28; }
+  .act-kind--reply .act-ico  { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
+  .act-kind--dm .act-ico     { background: color-mix(in srgb, #8e6cf0 16%, transparent); color: #8e6cf0; }
+  .act-kind--post .act-ico   { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); }
+  .act-kind--follow .act-ico { background: color-mix(in srgb, #14968c 16%, transparent); color: #14968c; }
+  .act-kind--block .act-ico  { background: color-mix(in srgb, #c84239 16%, transparent); color: #c84239; }
+
+  .act-main { flex: 1 1 auto; min-width: 0; }
+  .act-meta {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: .25rem .42rem;
+    min-width: 0;
+    line-height: 1.35;
+  }
+  .act-verb {
+    font-family: var(--font-ui);
+    font-size: .78rem;
+    font-weight: 700;
+    color: var(--ink-soft);
+    white-space: nowrap;
+  }
+  .act-who {
+    display: inline-flex;
+    align-items: center;
+    gap: .32rem;
+    min-width: 0;
+    max-width: 100%;
+  }
+  .act-avatar {
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    object-fit: cover;
+    flex: 0 0 auto;
+    background: var(--paper);
+  }
+  .act-who-name {
+    font-weight: 700;
+    font-size: .88rem;
+    color: var(--ink);
+    text-decoration: none;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 240px;
+  }
+  a.act-who-name:hover { text-decoration: underline; }
+  .act-handle {
+    font-size: .78rem;
+    color: var(--ink-soft);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 210px;
+  }
+  .act-time {
+    margin-left: auto;
+    font-family: var(--font-ui);
+    font-size: .75rem;
+    color: var(--ink-soft);
+    white-space: nowrap;
+    flex: 0 0 auto;
+  }
+
+  .act-chip {
+    display: inline-flex;
+    align-items: center;
+    padding: .08rem .46rem;
+    border-radius: 999px;
+    font-family: var(--font-ui);
+    font-size: .7rem;
+    font-weight: 700;
+    text-decoration: none;
+    white-space: nowrap;
+    line-height: 1.4;
+  }
+  .act-chip--ok     { background: color-mix(in srgb, #2fa85a 16%, transparent); color: #248b48; }
+  .act-chip--accent { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
+  .act-chip--dm     { background: color-mix(in srgb, #8e6cf0 16%, transparent); color: #7b57e6; }
+  .act-chip--muted  { background: color-mix(in srgb, var(--ink) 8%, transparent); color: var(--ink-soft); }
+  [data-theme="dark"] .act-chip--ok { color: #5ad183; }
+  [data-theme="dark"] .act-chip--dm { color: #b59dff; }
+
+  .act-body-row {
+    display: flex;
+    align-items: flex-start;
+    gap: .75rem;
+    margin-top: .38rem;
+    min-width: 0;
+  }
+  .act-copy { flex: 1 1 auto; min-width: 0; }
+  .act-item-title {
+    font-weight: 700;
+    font-size: .94rem;
+    line-height: 1.32;
+    margin-bottom: .18rem;
+    overflow-wrap: anywhere;
+  }
+  .act-item-title a { color: var(--ink); text-decoration: none; }
+  .act-item-title a:hover { color: var(--accent); text-decoration: underline; }
+  .act-snippet {
+    margin: 0;
+    font-size: .88rem;
+    line-height: 1.46;
+    color: var(--ink-soft);
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .act-thumb-link { flex: 0 0 auto; line-height: 0; }
+  .act-thumb {
+    width: 56px;
+    height: 56px;
+    border-radius: 10px;
+    object-fit: cover;
+    display: block;
+    background: var(--paper);
+    border: 1px solid var(--rule);
+  }
+
+  .act-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: .35rem .5rem;
+    margin-top: .5rem;
+  }
+  .act-undo-form { display: inline-flex; margin: 0; }
+  .act-act {
+    display: inline-flex;
+    align-items: center;
+    gap: .25rem;
+    padding: .22rem .6rem;
+    border-radius: 999px;
+    border: 1px solid var(--rule);
+    background: var(--paper);
+    color: var(--ink-soft);
+    text-decoration: none;
+    font-family: var(--font-ui);
+    font-size: .76rem;
+    font-weight: 600;
+    cursor: pointer;
+    line-height: 1.35;
+    transition: border-color .14s ease, color .14s ease, background .14s ease;
+  }
+  .act-act:hover {
+    color: var(--ink);
+    border-color: color-mix(in srgb, var(--accent) 45%, var(--rule));
+  }
+  .act-act--undo:hover {
+    color: #c84239;
+    border-color: color-mix(in srgb, #c84239 45%, var(--rule));
+  }
+
+  .act-pager {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: .75rem;
+    margin-top: 1.15rem;
+  }
+  .act-pager-btn {
+    display: inline-flex;
+    align-items: center;
+    padding: .48rem .95rem;
+    border-radius: 999px;
+    border: 1px solid var(--rule);
+    background: var(--paper-2);
+    color: var(--ink);
+    text-decoration: none;
+    font-family: var(--font-ui);
+    font-size: .84rem;
+    font-weight: 600;
+  }
+  .act-pager-btn:hover { border-color: var(--accent); color: var(--accent); }
+
+  @media (max-width: 600px) {
+    .act-wrap { margin-top: .65rem; padding: 0 10px; }
+    .act-card { padding: .72rem .75rem; gap: .62rem; }
+    .act-ico { flex-basis: 30px; width: 30px; height: 30px; }
+    .act-ico svg { width: 15px; height: 15px; }
+    .act-who-name { max-width: 170px; }
+    .act-handle { display: none; }
+    .act-thumb { width: 48px; height: 48px; border-radius: 8px; }
+    .act-act { padding: .3rem .65rem; }
+  }
+</style>

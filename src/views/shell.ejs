@@ -39,7 +39,7 @@ let _shouldIndex = !inPapManagement && safeSite.robots_index !== 0;
 if (typeof post !== 'undefined' && post && post.noindex) _shouldIndex = false;
 // Listing pages (search/tag/type/archive) shouldn't be indexed (dupe content)
 if (currentPath) {
-  if (/^\/(?:search|tag|type|archive|users|account|admin)(?:$|\/)/.test(currentPath)) {
+  if (/^\/(?:search|tag|type|archive|users|account|admin|boosts)(?:$|\/)/.test(currentPath)) {
     _shouldIndex = false;
   }
 }

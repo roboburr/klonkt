@@ -26,7 +26,7 @@ if (_p === '/' || _p === '') _active = 'home';
 else if (_p.indexOf('/search') === 0 || _p.indexOf('/tag/') === 0 || _p.indexOf('/type/') === 0) _active = 'search';
 else if (_p === '/posts/new' || /^\/posts\/[^/]+\/edit$/.test(_p)) _active = 'create';
 else if (locals.dashboard || _p.indexOf('/news/preview') === 0 || _p.indexOf('/hub') === 0 || _p.indexOf('/connect') === 0 || _p.indexOf('/messages') === 0 || _p.indexOf('/blocking') === 0) _active = 'connect';
-else if (_p.indexOf('/account') === 0 || (_ownProfile && _p.indexOf(_ownProfile) === 0)) _active = 'profile';
+else if (_p.indexOf('/account') === 0 || _p.indexOf('/boosts') === 0 || (_ownProfile && _p.indexOf(_ownProfile) === 0)) _active = 'profile';
 else if (_p.indexOf('/auth/login') === 0) _active = 'login';
 %>
 

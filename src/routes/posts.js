@@ -23,6 +23,7 @@ import { audioUrl } from '../services/AudioStreamService.js';
 import { toWebp } from '../services/ImageWebpService.js';
 import VideoCoverService from '../services/VideoCoverService.js';
 import ActivityPubService, { decideOwnerFollowRequest, listSentFollowRequests, retractFollowRequest, threadKey } from '../services/ActivityPubService.js';
+import ActivityLogService from '../services/ActivityLogService.js';
 import { deletePost } from '../services/PostDeletion.js';
 import { normalizeAccountHandle, safeUrl } from '../services/ap-core.js';
 import * as Guardianship from '../services/guardianship/index.js';
@@ -157,7 +158,7 @@ const RESERVED_SLUGS = new Set([
   'posts', 'media', 'audio', 'forum',
   'tag', 'type', 'user', 'users', 'artiesten', 'leden', 'favorieten', 'feed.xml', 'atom.xml', 'sitemap.xml',
   'manifest.webmanifest', 'sw.js', 'favicon.ico', 'favicon.svg', 'assets',
-  'authorize_interaction', 'fediverse', 'news', 'following', 'notifications', 'blocking',
+  'authorize_interaction', 'fediverse', 'news', 'following', 'notifications', 'blocking', 'boosts',
   'paid', 'push', 'guardian',
   // De meeslepende leesweergave. Gereserveerd
   // omdat een bericht met deze slug de route anders zou overschaduwen.
@@ -2712,10 +2713,16 @@ router.post('/news/boost', requireSiteManager, async (req, res) => {
         }
       }
     }
-    ActivityPubService.setReaction(site.slug, note, 'boost', on, resolvedNote ? { note: resolvedNote } : undefined);
+    ActivityPubService.setReaction(
+      site.slug,
+      note,
+      'boost',
+      on,
+      resolvedNote ? { flagUri: resolvedNote.object_uri, note: resolvedNote } : undefined,
+    );
   }
   if (req.get('X-Requested-With') === 'fetch') return res.json({ ok: true, on });
-  res.redirect('/news');
+  res.redirect((res.locals.siteUrlBase || '') + '/news');
 });
 
 // Vote on a fediverse poll (a Question in the feed). Owner-only, like the other interactions.
@@ -2757,6 +2764,50 @@ router.post('/blocking/remove', requireSiteManager, (req, res) => {
   const site = res.locals.site;
   if (site) { try { ActivityPubService.unblock(site, (req.body.target || '').toString()).catch(() => {}); } catch (e) { /* ignore */ } }
   res.redirect('/blocking?success=' + encodeURIComponent('Deblokkeerd'));
+});
+
+// Activiteitenlog / Boosts (eigenaar-only): overzicht van eigen boosts, likes,
+// reacties, posts, gevolgde accounts en blokkades.
+router.get('/boosts', requireSiteManager, (req, res) => {
+  const site = res.locals.site;
+  const base = res.locals.siteUrlBase || '';
+  const tab = String(req.query.tab || 'all');
+  const q = String(req.query.q || '').trim().slice(0, 120);
+  const offset = Math.max(0, parseInt(req.query.offset, 10) || 0);
+  const log = ActivityLogService.getSiteActivityLog(site, { tab, q, offset, limit: 40, siteUrlBase: base });
+  renderPage(req, res, 'pages/activity-log', {
+    pageTitleKey: 'act.title',
+    bodyClass: 'on-special',
+    privatePage: true,
+    log,
+    offset,
+    success: req.query.success || null,
+    error: req.query.error || null,
+  });
+});
+
+router.post('/boosts/undo', requireSiteManager, async (req, res) => {
+  if (isViewer(req.session?.user)) return res.status(403).end();
+  const site = res.locals.site;
+  const base = res.locals.siteUrlBase || '';
+  const kind = req.body.kind === 'like' ? 'like' : 'boost';
+  const uri = String(req.body.uri || '').trim();
+  const author = String(req.body.author || '').trim();
+  const tab = String(req.body.tab || 'all');
+  const q = String(req.body.q || '').trim();
+  const params = new URLSearchParams();
+  if (tab && tab !== 'all') params.set('tab', tab);
+  if (q) params.set('q', q);
+
+  if (site && uri) {
+    try {
+      await ActivityPubService.sendInteraction(site, kind === 'boost' ? 'unboost' : 'unlike', uri, author);
+    } catch { /* lokaal intrekken gaat altijd door */ }
+    ActivityPubService.setReaction(site.slug, uri, kind, false);
+    params.set('success', kind === 'boost' ? 'Boost ingetrokken' : 'Like ingetrokken');
+  }
+  const qs = params.toString();
+  res.redirect(`${base}/boosts${qs ? '?' + qs : ''}`);
 });
 
 // ==================== VIEW POST (last route â€” catches /:slug) ====================

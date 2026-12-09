@@ -27,7 +27,8 @@ export function getCirkelPosts(slug, limit, offset) {
     if (!_cirkelPosts) _cirkelPosts = db.prepare(`
       SELECT t.id, t.author_uri, t.author_name, t.author_handle, t.author_icon, t.author_url,
              t.content, t.url, t.published, t.media_json, t.nsfw, t.cw,
-             (rb.target_uri IS NOT NULL) AS boosted
+             (rb.target_uri IS NOT NULL) AS boosted,
+             rb.created_at AS boosted_at
       FROM ap_timeline t
       LEFT JOIN ap_following f ON f.slug = t.slug AND f.actor_uri = t.author_uri
       -- Uit de tussentabel, niet uit t.boosted: die kolom is een afgeleide. De
@@ -36,7 +37,11 @@ export function getCirkelPosts(slug, limit, offset) {
       LEFT JOIN ap_my_reactions rb ON rb.site_slug = t.slug AND rb.target_uri = t.id AND rb.kind = 'boost'
       WHERE t.slug = ? AND (f.auto_boost = 1 OR rb.target_uri IS NOT NULL)
         AND (t.visibility = 'public' OR (t.visibility = 'unlisted' AND rb.target_uri IS NOT NULL))
-      ORDER BY ${isoSql('COALESCE(t.published, t.created_at)')} DESC, t.rowid DESC
+      ORDER BY CASE
+        WHEN rb.created_at IS NOT NULL AND ${isoSql('rb.created_at')} > ${isoSql('COALESCE(t.published, t.created_at)')}
+          THEN ${isoSql('rb.created_at')}
+        ELSE ${isoSql('COALESCE(t.published, t.created_at)')}
+      END DESC, t.rowid DESC
       LIMIT ? OFFSET ?`);
     return _cirkelPosts.all(slug, limit || 60, offset || 0);
   } catch { return []; }

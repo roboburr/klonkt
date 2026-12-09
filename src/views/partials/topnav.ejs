@@ -141,6 +141,14 @@ const _showHeaderFollow = !_papManagement && !_isAdmin && !_isSpecial && site &&
                 <svg class="udi-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
                 <span><%= t('nav.account') %></span>
               </a>
+              <% if (!_papManagement && locals.canManageFedi) { %>
+                <a href="<%= _siteUrlBase %>/boosts" role="menuitem" class="udi"
+                   hx-get="<%= _siteUrlBase %>/boosts?partial=1" hx-target="#pcms-main" hx-swap="innerHTML"
+                   hx-push-url="<%= _siteUrlBase %>/boosts" hx-indicator="#pcms-loading">
+                  <svg class="udi-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+                  <span><%= t('nav.boosts') %></span>
+                </a>
+              <% } %>
               <%# Terug naar het beheer vanaf elke PAP-pagina (shaer-b8xs); de kale
                   pap-shell had deze twee in zijn kop. Engels, zoals de rest van
                   het PAP-beheer. %>

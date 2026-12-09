@@ -259,7 +259,7 @@ export function setReaction(slug, uri, kind, on, opts = {}) {
   // betrouwbaarder dan onze cache); anders leiden we hem af. Vroeger kreeg de
   // tussentabel de URI die de client stuurde en de vlag de opgeloste -- dat
   // maakte dezelfde like onvindbaar vanaf de andere pagina.
-  const flagUri = opts.flagUri || canonicalReactionUri(slug, uri);
+  const flagUri = opts.flagUri || (opts.note && opts.note.object_uri) || canonicalReactionUri(slug, uri);
   setMyReaction(slug, flagUri, kind, !!on);
   if (kind === 'boost') {
     if (!on) unmarkBoosted(slug, flagUri);
