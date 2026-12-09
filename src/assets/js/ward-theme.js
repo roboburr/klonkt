@@ -20,6 +20,16 @@ export const PRESETS = [
   0xE255A1, // roze
   0x1F2937, // nacht
 ];
+export const PRESET_NAMES = [
+  'Paars',
+  'Oceaan',
+  'Zeegroen',
+  'Bos',
+  'Zon',
+  'Koraal',
+  'Roze',
+  'Nacht',
+];
 const FALLBACK = 0x5A32E6;
 const KEY = 'ward.skyColor';
 
@@ -41,21 +51,27 @@ export function loadColor() {
 }
 
 /**
- * De kleur toepassen: het accent dat de knoppen, de bubbels en de (+) dragen,
- * plus een zachte tint over de LICHTE achtergrond zodat de hele hemel de
- * gekozen kleur ademt. De tekst-op-accent volgt de luminantie.
+ * De kleur toepassen zoals Shaers SkyBackdrop: de gekozen kleur als rijke
+ * hemel-gradient die naar onderen verdiept (base -> mix met 45% zwart), waar
+ * de avatarhemel en de frosted-glass kaarten op zweven.
  */
 export function applyColor(rgb) {
   const root = document.documentElement.style;
-  root.setProperty('--accent', hex(rgb));
-  root.setProperty('--on-accent', onSky(rgb));
-  // De achtergrond is LICHT (Robins wens 12-8) maar krijgt een vleugje van de
-  // kleur: een verticale gradient van een lichte tint naar bijna wit. De kleur
-  // wordt sterk richting wit gemengd, zodat de tekst leesbaar blijft.
+  const base = hex(rgb);
   const r = (rgb >> 16) & 0xff, g = (rgb >> 8) & 0xff, b = rgb & 0xff;
-  const tint = (f) => `rgb(${Math.round(r * f + 255 * (1 - f))},${Math.round(g * f + 255 * (1 - f))},${Math.round(b * f + 255 * (1 - f))})`;
-  root.setProperty('--bg-top', tint(0.10));
-  root.setProperty('--bg-bottom', tint(0.03));
+  const mixBlack = (f) => `rgb(${Math.round(r * (1 - f))},${Math.round(g * (1 - f))},${Math.round(b * (1 - f))})`;
+  const mixWhite = (f) => `rgb(${Math.round(r + (255 - r) * f)},${Math.round(g + (255 - g) * f)},${Math.round(b + (255 - b) * f)})`;
+
+  root.setProperty('--accent', base);
+  root.setProperty('--accent-rgb', `${r}, ${g}, ${b}`);
+  root.setProperty('--on-accent', onSky(rgb));
+  root.setProperty('--bg-top', mixWhite(0.06));
+  root.setProperty('--bg-mid', base);
+  root.setProperty('--bg-bottom', mixBlack(0.45));
+  root.setProperty('--sky-glow', `rgba(${Math.min(255, r + 72)},${Math.min(255, g + 72)},${Math.min(255, b + 72)},0.34)`);
+
+  const meta = document.querySelector?.('meta[name="theme-color"]');
+  if (meta) meta.setAttribute('content', base);
 }
 
 export function saveColor(rgb) {

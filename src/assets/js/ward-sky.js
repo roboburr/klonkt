@@ -168,6 +168,10 @@ export class SkyRenderer {
     this.panY = 0;
     this.running = false;
     this.interactive = false;
+    this.hovered = null;
+    this._labelAlpha = 0;
+    this._resetAnim = null;
+    this._lastEmptyTap = 0;
     this._wire();
   }
 
@@ -189,6 +193,11 @@ export class SkyRenderer {
     if (this.faces.length) this.atlas = await buildAtlas(this.faces, this._accent());
   }
 
+  /** Welk gezicht onder de zwaai-hand oplicht (of null). */
+  setHover(idx) {
+    this.hovered = idx == null ? null : idx;
+  }
+
   /** Publiek mikken, voor de zwaai-hand: zelfde rekensom als een tik. */
   pick(px, py) {
     return nearestFace(px, py, this.spots, {
@@ -197,7 +206,32 @@ export class SkyRenderer {
     });
   }
 
-  start() { if (!this.running) { this.running = true; this._loop(); } }
+  /** Terug naar het midden en net genoeg uitgezoomd om iedereen te zien. */
+  fitView() {
+    let maxR = 2.2;
+    for (const sp of this.spots) {
+      const d = Math.hypot(sp.x, sp.y);
+      if (d > maxR) maxR = d;
+    }
+    const usable = Math.min(this.w || 400, this.h || 400) * 0.42;
+    const targetScale = this._clampScale(Math.min(1, usable / ((maxR + 0.9) * CELL)));
+    this._resetAnim = {
+      start: performance.now(),
+      dur: 340,
+      fromPanX: this.panX,
+      fromPanY: this.panY,
+      fromScale: this.scale,
+      toScale: targetScale,
+    };
+  }
+
+  start() {
+    if (!this.running) {
+      this._resize();
+      this.running = true;
+      this._loop();
+    }
+  }
   stop() { this.running = false; }
 
   _resize() {
@@ -215,10 +249,37 @@ export class SkyRenderer {
     requestAnimationFrame(() => this._loop());
   }
 
+  _fitLabel(g, text, maxW) {
+    if (g.measureText(text).width <= maxW) return text;
+    let lo = 0, hi = text.length;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (g.measureText(text.slice(0, mid) + '…').width <= maxW) lo = mid;
+      else hi = mid - 1;
+    }
+    return text.slice(0, Math.max(1, lo)) + '…';
+  }
+
   _draw(t) {
     const { g } = this;
     g.clearRect(0, 0, this.w, this.h);
-    if (!this.atlas) return;
+
+    // Zacht terugglijden na een dubbeltik op een lege plek in de hemel.
+    if (this._resetAnim) {
+      const a = this._resetAnim;
+      const p = Math.min(1, (t - a.start) / a.dur);
+      const e = 1 - Math.pow(1 - p, 3);
+      this.panX = a.fromPanX * (1 - e);
+      this.panY = a.fromPanY * (1 - e);
+      this.scale = a.fromScale + (a.toScale - a.fromScale) * e;
+      if (p >= 1) this._resetAnim = null;
+    }
+
+    // Naamlabels en volle helderheid vloeien zacht in bij berichtenstand.
+    const wantLabel = this.interactive ? 1 : 0;
+    this._labelAlpha += (wantLabel - this._labelAlpha) * 0.14;
+    if (Math.abs(wantLabel - this._labelAlpha) < 0.005) this._labelAlpha = wantLabel;
+
     const cx = this.w / 2;
     const cy = this.h / 2;
     // Eén gedeelde klok, elk gezicht zijn eigen fase: de hemel ademt zonder in
@@ -228,18 +289,36 @@ export class SkyRenderer {
     const draw = FACE * s;
 
     // De (+) eerst, dan de gezichten eroverheen als het krap wordt.
-    if (this.interactive && this.onNew) {
+    if (this._labelAlpha > 0.02 && this.onNew) {
       const px = cx + this.panX;
       const py = cy + this.panY;
       const pr = 22 * s;
+      g.save();
+      g.globalAlpha = this._labelAlpha;
+      g.shadowColor = 'rgba(10, 14, 28, 0.28)';
+      g.shadowBlur = 16 * s;
+      g.shadowOffsetY = 4 * s;
       g.beginPath(); g.arc(px, py, pr, 0, Math.PI * 2);
-      g.fillStyle = 'rgba(255,255,255,0.92)'; g.fill();
-      g.strokeStyle = '#11131a'; g.lineWidth = Math.max(2, 3 * s); g.lineCap = 'round';
-      g.beginPath();
-      g.moveTo(px - pr * 0.45, py); g.lineTo(px + pr * 0.45, py);
-      g.moveTo(px, py - pr * 0.45); g.lineTo(px, py + pr * 0.45);
+      g.fillStyle = 'rgba(255,255,255,0.94)'; g.fill();
+      g.shadowColor = 'transparent';
+      g.strokeStyle = 'rgba(255,255,255,0.55)';
+      g.lineWidth = 1.5;
       g.stroke();
+      g.strokeStyle = '#141926';
+      g.lineWidth = Math.max(2, 2.8 * s);
+      g.lineCap = 'round';
+      g.beginPath();
+      g.moveTo(px - pr * 0.42, py); g.lineTo(px + pr * 0.42, py);
+      g.moveTo(px, py - pr * 0.42); g.lineTo(px, py + pr * 0.42);
+      g.stroke();
+      g.restore();
     }
+
+    if (!this.atlas || !this.spots.length) return;
+
+    const faceAlpha = 0.72 + 0.28 * this._labelAlpha;
+    const fontSize = Math.max(9.5, 11.5 * s);
+    const labelMaxW = 88 * s;
 
     for (let i = 0; i < this.spots.length; i++) {
       const wob = { x: Math.sin(phase + i * 0.9) * 7, y: Math.cos(phase + i * 1.3) * 7 };
@@ -247,9 +326,63 @@ export class SkyRenderer {
       const y = cy + this.panY + (this.spots[i].y * CELL + wob.y) * this.scale;
       // Buiten beeld niet tekenen: dat is de goedkoopste optimalisatie en de
       // enige die bij duizenden gezichten echt telt.
-      if (x < -draw || y < -draw || x > this.w + draw || y > this.h + draw) continue;
+      if (x < -draw * 2 || y < -draw * 2 || x > this.w + draw * 2 || y > this.h + draw * 2) continue;
+
+      const hot = this.interactive && this.hovered === i;
+      const d = hot ? draw * 1.12 : draw;
+      const r = d / 2;
       const a = this.faces[i].atlas;
-      g.drawImage(this.atlas, a.x, a.y, a.size, a.size, x - draw / 2, y - draw / 2, draw, draw);
+
+      g.save();
+      g.globalAlpha = hot ? 1 : faceAlpha;
+
+      // De ring rond het gekozen doel (zoals Shaers SkyFace): buiten de bol,
+      // met lucht ertussen zodat het gezicht heel blijft.
+      if (hot) {
+        g.save();
+        g.shadowColor = 'rgba(0, 0, 0, 0.35)';
+        g.shadowBlur = 10;
+        g.strokeStyle = '#ffffff';
+        g.lineWidth = Math.max(2.5, 3 * s);
+        g.beginPath();
+        g.arc(x, y, r + 6 * s, 0, Math.PI * 2);
+        g.stroke();
+        g.restore();
+      }
+
+      // Zachte schaduw + glazen randje zodat elk gezicht loskomt van de hemel.
+      g.save();
+      g.shadowColor = 'rgba(10, 14, 28, 0.28)';
+      g.shadowBlur = 12 * s;
+      g.shadowOffsetY = 3 * s;
+      g.beginPath();
+      g.arc(x, y, r, 0, Math.PI * 2);
+      g.fillStyle = 'rgba(255, 255, 255, 0.14)';
+      g.fill();
+      g.restore();
+
+      g.drawImage(this.atlas, a.x, a.y, a.size, a.size, x - r, y - r, d, d);
+
+      g.beginPath();
+      g.arc(x, y, r, 0, Math.PI * 2);
+      g.strokeStyle = hot ? 'rgba(255, 255, 255, 0.92)' : 'rgba(255, 255, 255, 0.45)';
+      g.lineWidth = hot ? 2 : 1.25;
+      g.stroke();
+
+      // De naam onder het gezicht met zachte halo, zoals Shaers SkyFace.
+      if (this._labelAlpha > 0.04 && this.faces[i].name) {
+        g.globalAlpha = this._labelAlpha;
+        g.font = `600 ${fontSize}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
+        g.textAlign = 'center';
+        g.textBaseline = 'top';
+        g.shadowColor = 'rgba(0, 0, 0, 0.58)';
+        g.shadowBlur = 5;
+        g.shadowOffsetY = 1;
+        g.fillStyle = '#ffffff';
+        const label = this._fitLabel(g, this.faces[i].name, labelMaxW);
+        g.fillText(label, x, y + r + 5 * s);
+      }
+      g.restore();
     }
   }
 
@@ -295,6 +428,7 @@ export class SkyRenderer {
 
     c.addEventListener('pointerdown', (e) => {
       if (!this.interactive) return;
+      this._resetAnim = null;
       c.setPointerCapture(e.pointerId);
       pts.set(e.pointerId, local(e));
       moved = 0;
@@ -302,7 +436,21 @@ export class SkyRenderer {
     });
 
     c.addEventListener('pointermove', (e) => {
-      if (!this.interactive || !pts.has(e.pointerId)) return;
+      if (!this.interactive) return;
+      if (!pts.has(e.pointerId)) {
+        // Desktop hover: subtiele aanwijzer boven een gezicht of de (+).
+        if (e.pointerType === 'mouse') {
+          const cur = local(e);
+          const hit = nearestFace(cur.x, cur.y, this.spots, {
+            cx: this.w / 2, cy: this.h / 2, cell: CELL, scale: this.scale,
+            panX: this.panX, panY: this.panY,
+          });
+          const s2 = Math.min(Math.max(this.scale, 0.5), 1.6);
+          const onPlus = Math.hypot(cur.x - (this.w / 2 + this.panX), cur.y - (this.h / 2 + this.panY)) <= 26 * s2;
+          c.style.cursor = (hit != null || onPlus) ? 'pointer' : 'grab';
+        }
+        return;
+      }
       const prev = pts.get(e.pointerId);
       const cur = local(e);
       pts.set(e.pointerId, cur);
@@ -340,13 +488,27 @@ export class SkyRenderer {
           cx: this.w / 2, cy: this.h / 2, cell: CELL, scale: this.scale,
           panX: this.panX, panY: this.panY,
         });
-        if (hit != null) { this.onPick?.(hit); }
-        else {
+        if (hit != null) {
+          this._lastEmptyTap = 0;
+          this.onPick?.(hit);
+        } else {
           // Geen gezicht? Dan misschien de (+): zelfde middelpunt als getekend,
           // met een raakzone die meeschaalt zodat mikken bij elke zoom klopt.
           const s2 = Math.min(Math.max(this.scale, 0.5), 1.6);
           const d = Math.hypot(x - (this.w / 2 + this.panX), y - (this.h / 2 + this.panY));
-          if (d <= 26 * s2) this.onNew?.();
+          if (d <= 26 * s2) {
+            this._lastEmptyTap = 0;
+            this.onNew?.();
+          } else {
+            // Dubbeltik op een lege plek in de hemel: zet iedereen terug in beeld (Shaer).
+            const now = performance.now();
+            if (now - this._lastEmptyTap < 340) {
+              this._lastEmptyTap = 0;
+              this.fitView();
+            } else {
+              this._lastEmptyTap = now;
+            }
+          }
         }
       }
       becamePinch = false;
@@ -358,6 +520,7 @@ export class SkyRenderer {
     c.addEventListener('wheel', (e) => {
       if (!this.interactive) return;
       e.preventDefault();
+      this._resetAnim = null;
       const { x, y } = local(e);
       this._zoomAround(x, y, e.deltaY < 0 ? 1.1 : 0.9);
     }, { passive: false });

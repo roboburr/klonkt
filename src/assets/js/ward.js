@@ -1,13 +1,10 @@
 /**
- * De Ward PWA (FEP-633c), clientkant. Tegenhanger van guardian.js, maar dan
- * vanuit het kind: wie waakt over mij, is dat vangnet heel, en wat ligt er bij
- * hen te wachten.
- *
- * Geen framework, net als guardian.js: de toestand komt als JSON mee met de
- * pagina en dit bestand tekent hem. Alles wat nieuw is komt van /ward/api/*.
+ * De Ward PWA (FEP-633c), clientkant — in Shaer-stijl:
+ * levende avatarhemel achter frosted-glass masonry-kaarten, zwevende menu-chips
+ * linksonder, sleepbare boei/zwaaihand rechtsonder, en glazen zijpanelen/dialogen.
  */
 import { SkyRenderer } from '/ward/sky.js';
-import { PRESETS, loadColor, saveColor, applyColor } from '/ward/theme.js';
+import { PRESETS, PRESET_NAMES, onSky, loadColor, saveColor, applyColor } from '/ward/theme.js';
 
 const state = JSON.parse(document.getElementById('ward-state').textContent);
 
@@ -16,12 +13,7 @@ applyColor(loadColor());
 const $ = (id) => document.getElementById(id);
 
 /**
- * De §4-uitkomst in woorden.
- *
- * Drie gevallen, en het derde is het punt: "onbereikbaar" is GEEN goedkeuring.
- * Een ward wiens guardian-server plat ligt heeft een ONGECONTROLEERD vangnet,
- * en dat is iets anders dan een gecontroleerd vangnet. Niets tonen zou het
- * eerste als het tweede laten lezen. Zelfde drieslag als in Shaer.
+ * De §4-uitkomst in woorden (zelfde drieslag als in Shaer).
  */
 const CHECK_NOTE = {
   malformed: { text: 'Deze guardian heeft zelf guardians. Een noodoproep komt hier niet aan.', cls: 'alarm' },
@@ -43,7 +35,51 @@ function el(tag, cls, text) {
   return n;
 }
 
+/** Zelfde gezicht overal (Shaers NiceThingImageView): foto, of letter op accent. */
+function makeAvatar(icon, name) {
+  const initial = (String(name || '?').replace(/^@/, '').trim().charAt(0) || '?').toUpperCase();
+  const makeFallback = () => el('span', 'avatar-fallback', initial);
+  if (!icon) return makeFallback();
+  const img = el('img', 'avatar');
+  img.src = icon;
+  img.alt = '';
+  img.loading = 'lazy';
+  img.addEventListener('error', () => { img.replaceWith(makeFallback()); }, { once: true });
+  return img;
+}
+
+let toastTimer = null;
+function showToast(msg) {
+  const box = $('ward-toast');
+  if (!box || !msg) return;
+  box.textContent = msg;
+  box.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { box.hidden = true; }, 3400);
+}
+
+/** Huidige §4-controles voor de badge op de Vangnet-chip. */
+let latestChecks = null;
+function updateSafetyBadge() {
+  const badge = $('safety-badge');
+  if (!badge) return;
+  const offers = (state.offers || []).length;
+  const waiting = (state.waitingFollows || []).filter((w) => w.status !== 'denied').length;
+  const alarms = latestChecks
+    ? Object.values(latestChecks).filter((v) => v === 'malformed').length
+    : 0;
+  const total = offers + waiting + alarms;
+  badge.hidden = total === 0;
+  if (total > 0) badge.textContent = total > 99 ? '99+' : String(total);
+}
+
+function shortHandleName(handle) {
+  const clean = String(handle || '').replace(/^@/, '');
+  return clean.split('@')[0] || clean || '?';
+}
+
 function renderGuardians(checks) {
+  if (checks !== undefined) latestChecks = checks;
   const list = $('guardian-list');
   list.replaceChildren();
   $('guardians-empty').hidden = state.guardians.length > 0;
@@ -51,18 +87,26 @@ function renderGuardians(checks) {
   state.guardians.forEach((g) => {
     const li = el('li', 'card');
     const head = el('div', 'row');
-    head.append(el('span', 'name', g.handle));
+    const shortName = shortHandleName(g.handle);
+    head.append(makeAvatar(g.icon || null, shortName));
+
+    const meta = el('div', 'guardian-meta');
+    meta.append(el('span', 'name', shortName));
+    if (g.handle && g.handle !== shortName) {
+      meta.append(el('span', 'guardian-handle', g.handle));
+    }
+    head.append(meta);
 
     const av = AVAILABILITY[g.availability] || AVAILABILITY.active;
     head.append(el('span', `chip ${av.cls}`, av.label));
     li.append(head);
 
-    // De controle staat WAAR de guardian genoemd wordt, niet in een logboek:
-    // daar heeft het gat betekenis.
+    // De controle staat WAAR de guardian genoemd wordt, niet in een logboek.
     const note = CHECK_NOTE[checks?.[g.uri]];
     if (note) li.append(el('p', `note ${note.cls}`, note.text));
     list.append(li);
   });
+  updateSafetyBadge();
 }
 
 function renderOffers() {
@@ -80,6 +124,7 @@ function renderOffers() {
     }
     list.append(li);
   });
+  updateSafetyBadge();
 }
 
 function renderWaiting() {
@@ -91,45 +136,185 @@ function renderWaiting() {
   state.waitingFollows.forEach((w) => {
     const li = el('li', 'card');
     li.append(el('p', 'name', w.handle));
-    // Niet "pending": de bal ligt bij iemand die je kent, en geweigerd is
-    // helemaal geen wachten meer. Zelfde drie zinnen als in Shaer.
     const denied = w.status === 'denied';
     li.append(el('p', denied ? 'note alarm' : 'hint',
       denied ? 'Je guardians hebben hier nee tegen gezegd.'
              : 'Je guardians moeten hier nog ja tegen zeggen.'));
     list.append(li);
   });
+  updateSafetyBadge();
 }
 
-/**
- * De kaarten. De body komt AF van de server (dezelfde partial als de Krant),
- * dus hier alleen invoegen; zelf HTML samenstellen zou opmaak, media en
- * quote-kaarten opnieuw moeten uitvinden en er anders uit laten zien.
- */
-function renderFeed(items) {
-  const box = document.getElementById('card-list');
-  box.replaceChildren();
-  document.getElementById('feed-empty').hidden = items.length > 0;
+/* ── Vangnet-zijpaneel (slide-over van rechts, Shaer-stijl) ───────────── */
+function closeSafetyDrawer() {
+  const drawer = $('safety-drawer');
+  if (!drawer || drawer.hidden) return;
+  drawer.hidden = true;
+  $('safety-open')?.setAttribute('aria-expanded', 'false');
+}
 
-  items.forEach((it) => {
-    const card = el('article', 'post');
-    card.dataset.note = it.id;              // waar de boei op mikt
-    const head = el('div', 'row');
-    if (it.authorIcon) {
-      const img = el('img', 'avatar');
-      img.src = it.authorIcon; img.alt = ''; img.loading = 'lazy';
-      head.append(img);
-    }
-    head.append(el('span', 'name', it.authorName || it.author));
-    head.append(el('span', 'when', it.whenText || ''));
-    card.append(head);
-
-    if (it.cw) card.append(el('p', 'cw', it.cw));
-    const body = el('div', 'body');
-    body.innerHTML = it.bodyHtml || '';     // server-gerenderd en gesaniteerd
-    card.append(body);
-    box.append(card);
+function wireSafetyDrawer() {
+  const drawer = $('safety-drawer');
+  const openBtn = $('safety-open');
+  openBtn.addEventListener('click', () => {
+    const next = drawer.hidden;
+    drawer.hidden = !next;
+    openBtn.setAttribute('aria-expanded', String(next));
   });
+  $('safety-close').addEventListener('click', closeSafetyDrawer);
+  $('safety-scrim').addEventListener('click', closeSafetyDrawer);
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !drawer.hidden) closeSafetyDrawer();
+  });
+}
+
+/* ── Geopende kaart in lezerlaag (Shaers PostStackView) ───────────────── */
+const readerState = { openItem: null };
+
+function openReader(it) {
+  readerState.openItem = it;
+  const reader = $('reader');
+  const card = $('reader-card');
+  const head = $('reader-head');
+  const cwBox = $('reader-cw');
+  const body = $('reader-body');
+  const when = $('reader-when');
+
+  card.dataset.note = it.id || '';
+  card.dataset.who = it.authorName || it.author || '';
+  head.replaceChildren(
+    makeAvatar(it.authorIcon, it.authorName || it.author),
+    el('span', 'name', it.authorName || it.author),
+  );
+  if (it.cw) {
+    cwBox.textContent = `⚠️ ${it.cw}`;
+    cwBox.hidden = false;
+  } else {
+    cwBox.hidden = true;
+  }
+  body.innerHTML = it.bodyHtml || '';
+  when.textContent = it.whenText || '';
+
+  reader.hidden = false;
+  document.body.classList.add('reader-open');
+}
+
+function closeReader() {
+  const reader = $('reader');
+  if (!reader || reader.hidden) return;
+  readerState.openItem = null;
+  reader.hidden = true;
+  document.body.classList.remove('reader-open');
+}
+
+function wireReader() {
+  $('reader-close').addEventListener('click', closeReader);
+  $('reader-scrim').addEventListener('click', closeReader);
+  $('reader-scroll').addEventListener('click', (e) => {
+    if (e.target === $('reader-scroll')) closeReader();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !$('reader').hidden) closeReader();
+  });
+}
+
+/* ── De HomeBase masonry-feed (frosted-glass kaarten) ─────────────────── */
+const feedItemsById = new Map();
+let feedCards = [];
+let currentColCount = 0;
+
+function columnCountFor(width) {
+  if (width < 340) return 1;
+  if (width < 680) return 2;
+  if (width < 1020) return 3;
+  if (width < 1380) return 4;
+  return 5;
+}
+
+function layoutMasonry(force = false) {
+  const box = $('card-list');
+  const composeTile = $('compose-open');
+  const cols = columnCountFor(box.clientWidth || window.innerWidth);
+  if (!force && cols === currentColCount && box.querySelectorAll('.masonry-col').length === cols) {
+    return;
+  }
+  currentColCount = cols;
+
+  // De (+) kaart blijft altijd hetzelfde DOM-element (houdt zijn listener).
+  const colEls = Array.from({ length: cols }, () => el('div', 'masonry-col'));
+  if (composeTile) colEls[0].append(composeTile);
+
+  // Zelfde verdeling als Shaer (HomeBaseView.cardsIn): (+) telt als tegel 0,
+  // dus de nieuwste post staat er rechts naast in kolom 2.
+  const offset = composeTile && cols > 1 ? 1 : 0;
+  feedCards.forEach((card, i) => {
+    colEls[(i + offset) % cols].append(card);
+  });
+
+  box.replaceChildren(...colEls);
+}
+
+function buildPostCard(it) {
+  const card = el('article', 'post');
+  card.dataset.note = it.id;              // waar de boei op mikt
+  card.dataset.who = it.authorName || it.author || '';
+
+  const head = el('div', 'row');
+  head.append(
+    makeAvatar(it.authorIcon, it.authorName || it.author),
+    el('span', 'name', it.authorName || it.author),
+  );
+  card.append(head);
+
+  const body = el('div', 'body');
+  body.innerHTML = it.bodyHtml || '';     // server-gerenderd en gesaniteerd
+
+  if (it.cw) {
+    // Shaers PostCardView: een post met CW begint gesluierd; eerste tik opent hem.
+    card.dataset.veiled = '1';
+    body.hidden = true;
+    const veil = el('div', 'cw-veil');
+    veil.append(
+      el('span', 'cw-tag', '⚠️ Content warning'),
+      el('p', 'cw-summary', it.cw),
+      el('span', 'cw-reveal-hint', 'Tik om te tonen'),
+    );
+    card.append(veil, body);
+  } else {
+    card.append(body);
+  }
+
+  if (it.whenText) card.append(el('span', 'when', it.whenText));
+
+  card.addEventListener('click', (e) => {
+    const nsfwVeil = e.target.closest('.nsfw-veil');
+    if (nsfwVeil) {
+      e.preventDefault();
+      e.stopPropagation();
+      nsfwVeil.closest('.nsfw-media')?.classList.add('revealed');
+      return;
+    }
+    if (card.dataset.veiled === '1') {
+      e.preventDefault();
+      card.dataset.veiled = '0';
+      card.querySelector('.cw-veil')?.remove();
+      body.hidden = false;
+      return;
+    }
+    // Links, knoppen en ingebouwde media-controls blijven zelf werken.
+    if (e.target.closest('a, button, audio, video, input, summary')) return;
+    openReader(it);
+  });
+
+  return card;
+}
+
+function renderFeed(items) {
+  feedItemsById.clear();
+  items.forEach((it) => feedItemsById.set(String(it.id), it));
+  $('feed-empty').hidden = items.length > 0;
+  feedCards = items.map(buildPostCard);
+  layoutMasonry(true);
 }
 
 async function loadFeed() {
@@ -140,37 +325,57 @@ async function loadFeed() {
   } catch { /* de pagina blijft staan met wat er al is */ }
 }
 
-/**
- * De reddingsboei: sleep hem op een kaart en je guardians krijgen die post.
- *
- * Pointer-events in plaats van muis- of touch-events apart, want dat is het
- * enige dat op een telefoon en met een muis hetzelfde doet. `setPointerCapture`
- * zorgt dat de sleep van jou blijft, en `touch-action: none` op de boei houdt
- * de pagina stil terwijl je hem verplaatst: zonder dat vecht het slepen met
- * scrollen en verlies je hem halverwege.
- */
-function wireBuoy() {
-  const buoy = document.getElementById('buoy');
-  const dlg = document.getElementById('help-dialog');
-  let dragging = false, dx = 0, dy = 0, target = null;
+// NSFW-sluier werkt ook in de geopende lezer en in gespreksbubbels.
+document.addEventListener('click', (e) => {
+  const veil = e.target.closest('#reader .nsfw-veil, #thread .nsfw-veil');
+  if (!veil) return;
+  e.preventDefault();
+  veil.closest('.nsfw-media')?.classList.add('revealed');
+});
 
-  const cardUnder = (x, y) => document.elementFromPoint(x, y)?.closest('.post');
+/**
+ * De reddingsboei: sleep hem op een kaart (of op de open kaart in de lezer)
+ * en je guardians krijgen die post.
+ */
+let openHelpDialog = () => {};
+
+function wireBuoy() {
+  const buoy = $('buoy');
+  const dlg = $('help-dialog');
+  let dragging = false, dx = 0, dy = 0, startX = 0, startY = 0, moved = 0;
+  let suppressClick = false;
+
+  // elementsFromPoint kijkt DWARS door de versleepte boei heen naar de kaart eronder.
+  const cardUnder = (x, y) => {
+    for (const node of document.elementsFromPoint(x, y)) {
+      if (node === buoy || buoy.contains(node)) continue;
+      const hit = node.closest?.('.reader-card, .post');
+      if (hit) return hit;
+    }
+    return null;
+  };
 
   buoy.addEventListener('pointerdown', (e) => {
     dragging = true;
+    moved = 0;
+    startX = e.clientX;
+    startY = e.clientY;
     buoy.setPointerCapture(e.pointerId);
     const r = buoy.getBoundingClientRect();
-    dx = e.clientX - r.left; dy = e.clientY - r.top;
+    dx = e.clientX - r.left;
+    dy = e.clientY - r.top;
     buoy.classList.add('dragging');
   });
 
   buoy.addEventListener('pointermove', (e) => {
     if (!dragging) return;
+    moved = Math.max(moved, Math.hypot(e.clientX - startX, e.clientY - startY));
+    if (moved < 5) return;
     buoy.style.left = `${e.clientX - dx}px`;
     buoy.style.top = `${e.clientY - dy}px`;
-    buoy.style.right = 'auto'; buoy.style.bottom = 'auto';
-    // Onderweg oplichten waar hij zou landen, zodat je ziet wat je kiest.
-    document.querySelectorAll('.post.hover').forEach((n) => n.classList.remove('hover'));
+    buoy.style.right = 'auto';
+    buoy.style.bottom = 'auto';
+    document.querySelectorAll('.post.hover, .reader-card.hover').forEach((n) => n.classList.remove('hover'));
     cardUnder(e.clientX, e.clientY)?.classList.add('hover');
   });
 
@@ -178,31 +383,61 @@ function wireBuoy() {
     if (!dragging) return;
     dragging = false;
     buoy.classList.remove('dragging');
-    const card = cardUnder(e.clientX, e.clientY);
-    document.querySelectorAll('.post.hover').forEach((n) => n.classList.remove('hover'));
-    // Terug naar zijn hoek: de boei hoort altijd op dezelfde plek te liggen.
-    buoy.style.left = buoy.style.top = 'auto';
-    buoy.style.right = ''; buoy.style.bottom = '';
-    if (card) askHelp(card.dataset.note, card.querySelector('.name')?.textContent || '');
+    const wasDrag = moved >= 8;
+    const card = wasDrag ? cardUnder(e.clientX, e.clientY) : null;
+    document.querySelectorAll('.post.hover, .reader-card.hover').forEach((n) => n.classList.remove('hover'));
+    buoy.style.left = buoy.style.top = '';
+    buoy.style.right = buoy.style.bottom = '';
+    if (wasDrag) {
+      suppressClick = true;
+      setTimeout(() => { suppressClick = false; }, 60);
+      if (card) {
+        const who = card.dataset.who || card.querySelector('.name')?.textContent || '';
+        const preview = card.querySelector('.body')?.textContent?.trim().slice(0, 180) || '';
+        askHelp(card.dataset.note, who, preview);
+      }
+    }
   };
   buoy.addEventListener('pointerup', drop);
   buoy.addEventListener('pointercancel', drop);
 
-  // Een tik (zonder slepen) vraagt hulp zonder dat er een post bij hoort.
-  buoy.addEventListener('click', (e) => { if (!e.detail || !dragging) askHelp(null, null); });
+  // Een tik (zonder slepen) toont de korte uitleg + directe hulpvraag.
+  buoy.addEventListener('click', () => {
+    if (suppressClick) return;
+    askHelp(null, null, '');
+  });
 
-  function askHelp(noteId, who) {
-    document.getElementById('help-title').textContent = who
-      ? `Hulp vragen bij het bericht van ${who}?` : 'Hulp vragen aan je guardians?';
+  function askHelp(noteId, who, preview) {
+    closeSafetyDrawer();
+    $('help-title').textContent = who
+      ? `Hulp vragen bij het bericht van ${who}?`
+      : 'Hulp vragen aan je guardians?';
     dlg.dataset.note = noteId || '';
-    document.getElementById('help-words').value = '';
+
+    const prevBox = $('help-preview');
+    const strip = $('help-strip');
+    if (noteId && preview) {
+      prevBox.textContent = preview;
+      prevBox.hidden = false;
+      strip.hidden = true;
+    } else if (noteId) {
+      prevBox.hidden = true;
+      strip.hidden = true;
+    } else {
+      prevBox.hidden = true;
+      strip.hidden = false;
+    }
+
+    $('help-words').value = '';
+    $('help-send').disabled = !state.guardians.length;
     dlg.showModal();
   }
+  openHelpDialog = askHelp;
 
   dlg.addEventListener('close', async () => {
     if (dlg.returnValue !== 'send') return;
-    const body = { note: dlg.dataset.note || undefined, words: document.getElementById('help-words').value };
-    const hint = document.getElementById('help-hint');
+    const body = { note: dlg.dataset.note || undefined, words: $('help-words').value };
+    const hint = $('help-hint');
     try {
       const r = await fetch('/ward/api/help', {
         method: 'POST',
@@ -210,55 +445,50 @@ function wireBuoy() {
         body: JSON.stringify(body),
       });
       const out = await r.json().catch(() => ({}));
-      hint.textContent = r.ok ? state.strings.helpSent
+      const msg = r.ok ? state.strings.helpSent
         : (out.error === 'no_guardians' ? 'Je hebt nog geen guardians om te vragen.' : 'Dat lukte niet; probeer het nog eens.');
+      hint.textContent = msg;
+      showToast(msg);
     } catch {
-      hint.textContent = 'Dat lukte niet; probeer het nog eens.';
+      const msg = 'Dat lukte niet; probeer het nog eens.';
+      hint.textContent = msg;
+      showToast(msg);
     }
   });
 }
 
 /**
- * De hemel en de kaarten zijn één scherm met twee standen.
- *
- * De hemel draait ALTIJD en ligt achter de kaarten; in kaartenstand is hij
- * decor en vangt hij geen tikken, in berichtenstand vallen de kaarten weg en
- * wordt hij de interface. Dat is precies de beweging uit Shaer: de kaarten
- * vallen weg en wat eronder lag was er al.
+ * De hemel en de kaarten zijn één scherm met twee standen (Shaer HomeBase).
  */
 function wireSky() {
-  const canvas = document.getElementById('sky');
-  const btn = document.getElementById('mode');
-  const main = document.getElementById('app');
+  const canvas = $('sky');
+  const btn = $('mode');
+  const modeLabel = $('mode-label');
+  const feedSec = $('feed');
+  const skyEmpty = $('sky-empty');
   let convs = [];
+  let convsLoaded = false;
 
   const sky = new SkyRenderer(canvas, (i) => {
     const c = convs[i];
     if (c) openThread(c);
   }, () => openFriendsPicker());
 
-  /* ── De (+): de deur naar iemand nieuw ─────────────────────────────────
-     De hemel toont alleen met wie je al sprak; de kiezer toont iedereen met
-     een volgrelatie. Kies iemand en het lege gesprek opent gewoon: het
-     eerste bericht maakt het echt. */
-  const friendsDlg = document.getElementById('friends-dialog');
+  /* ── De (+): de deur naar iemand nieuw ───────────────────────────────── */
+  const friendsDlg = $('friends-dialog');
   async function openFriendsPicker() {
-    const list = document.getElementById('friends-list');
+    const list = $('friends-list');
     list.replaceChildren();
     friendsDlg.showModal();
     try {
       const r = await fetch('/ward/api/friends', { headers: { Accept: 'application/json' } });
       const items = r.ok ? (await r.json()).items || [] : [];
-      document.getElementById('friends-empty').hidden = items.length > 0;
+      $('friends-empty').hidden = items.length > 0;
       items.forEach((f) => {
         const li = el('li', 'card friend');
         const row = el('button', 'row');
         row.type = 'button';
-        if (f.icon) {
-          const img = el('img', 'avatar');
-          img.src = f.icon; img.alt = ''; img.loading = 'lazy';
-          row.append(img);
-        }
+        row.append(makeAvatar(f.icon, f.name));
         const kolom = el('span', 'wie');
         kolom.append(el('span', 'name', f.name), el('span', 'hint', f.handle));
         row.append(kolom);
@@ -271,24 +501,22 @@ function wireSky() {
       });
     } catch { /* de kiezer blijft leeg staan; annuleren kan altijd */ }
   }
-  document.getElementById('friends-cancel').addEventListener('click', () => friendsDlg.close());
+  $('friends-cancel').addEventListener('click', () => friendsDlg.close());
 
-  /* ── Het gesprek: een overlay OVER de levende hemel ────────────────────
-     Geen aparte pagina: de hemel eronder blijft dezelfde draaiende
-     instantie, precies zoals de thread in Shaer over de hemel schuift. */
-  const thread = document.getElementById('thread');
-  const list = document.getElementById('thread-list');
+  /* ── Het gesprek: een overlay OVER de levende hemel (MessagesView) ───── */
+  const thread = $('thread');
+  const list = $('thread-list');
   let openWith = null;
   let pollTimer = null;
 
-  async function loadThread() {
+  async function loadThread(forceBottom = false) {
     if (!openWith) return;
+    const nearBottom = forceBottom || (list.scrollHeight - list.scrollTop - list.clientHeight < 120);
     try {
       const r = await fetch(`/ward/api/thread?with=${encodeURIComponent(openWith.uri)}`, { headers: { Accept: 'application/json' } });
       if (!r.ok) return;
       const { items } = await r.json();
       list.replaceChildren();
-      // De server geeft nieuwste eerst; een gesprek lees je oudste eerst.
       [...items].reverse().forEach((m) => {
         const b = el('div', `bubble ${m.dir}${m.wave ? ' wave' : ''}`);
         const body = el('div', 'body');
@@ -296,37 +524,42 @@ function wireSky() {
         b.append(body, el('span', 'when', m.whenText || ''));
         list.append(b);
       });
-      list.scrollTop = list.scrollHeight;
+      if (nearBottom) list.scrollTop = list.scrollHeight;
     } catch { /* volgende poll probeert opnieuw */ }
   }
 
   function openThread(c) {
     openWith = c;
-    document.getElementById('thread-name').textContent = c.name;
+    $('thread-name').textContent = c.name;
+    $('thread-avatar').replaceChildren(makeAvatar(c.icon, c.name));
     thread.hidden = false;
-    loadThread();
-    // Pollen zolang het gesprek open staat: eenvoudig en zuinig genoeg.
-    // Een socket kan later; het ritme van een gesprek is geen milliseconde.
+    document.body.classList.add('thread-open');
+    loadThread(true);
     clearInterval(pollTimer);
-    pollTimer = setInterval(loadThread, 8000);
+    pollTimer = setInterval(() => loadThread(false), 8000);
   }
 
   function closeThread() {
     openWith = null;
     thread.hidden = true;
+    document.body.classList.remove('thread-open');
     clearInterval(pollTimer);
   }
-  document.getElementById('thread-close').addEventListener('click', closeThread);
+  $('thread-close').addEventListener('click', closeThread);
+  // Tik naast de bubbels: terug de hemel in (Shaers MessagesView.beside()).
+  list.addEventListener('click', (e) => {
+    if (e.target === list) closeThread();
+  });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && openWith) closeThread(); });
 
-  document.getElementById('thread-form').addEventListener('submit', async (e) => {
+  $('thread-form').addEventListener('submit', async (e) => {
     e.preventDefault();
-    const input = document.getElementById('thread-text');
+    const input = $('thread-text');
     const text = input.value.trim();
     if (!text || !openWith) return;
     input.value = '';
     await sendMessage(openWith.uri, text, false);
-    loadThread();
+    loadThread(true);
   });
 
   async function sendMessage(to, text, wave) {
@@ -340,18 +573,19 @@ function wireSky() {
     } catch { return false; }
   }
 
-  /* ── De zwaai-hand (§5) ────────────────────────────────────────────────
-     Dezelfde hoek als de boei, en ze wisselen elkaar af met de stand: met de
-     kaarten verdwijnt de boei, op de hemel hangt de hand. Slepen op een
-     gezicht opent het paneel; de tekst die je kiest IS het bericht. */
-  const hand = document.getElementById('hand');
-  const waveDlg = document.getElementById('wave-dialog');
+  /* ── De zwaai-hand (§5) met live gezicht-halo in de hemel ────────────── */
+  const hand = $('hand');
+  const waveDlg = $('wave-dialog');
   let waveTarget = null;
 
   (() => {
-    let dragging = false, dx = 0, dy = 0;
+    let dragging = false, dx = 0, dy = 0, startX = 0, startY = 0, moved = 0;
+    let suppressClick = false;
     hand.addEventListener('pointerdown', (e) => {
       dragging = true;
+      moved = 0;
+      startX = e.clientX;
+      startY = e.clientY;
       hand.setPointerCapture(e.pointerId);
       const r = hand.getBoundingClientRect();
       dx = e.clientX - r.left; dy = e.clientY - r.top;
@@ -359,91 +593,114 @@ function wireSky() {
     });
     hand.addEventListener('pointermove', (e) => {
       if (!dragging) return;
+      moved = Math.max(moved, Math.hypot(e.clientX - startX, e.clientY - startY));
+      if (moved < 5) return;
       hand.style.left = `${e.clientX - dx}px`;
       hand.style.top = `${e.clientY - dy}px`;
       hand.style.right = 'auto'; hand.style.bottom = 'auto';
+      const r = canvas.getBoundingClientRect();
+      sky.setHover(sky.pick(e.clientX - r.left, e.clientY - r.top));
     });
     const drop = (e) => {
       if (!dragging) return;
       dragging = false;
       hand.classList.remove('dragging');
-      hand.style.left = hand.style.top = 'auto';
-      hand.style.right = ''; hand.style.bottom = '';
-      // Zelfde rekensom als een tik op de hemel: het dichtstbijzijnde gezicht
-      // binnen bereik wint, en ernaast is bewust niets.
-      const r = canvas.getBoundingClientRect();
-      const hit = sky.pick(e.clientX - r.left, e.clientY - r.top);
-      if (hit != null && convs[hit]) {
-        waveTarget = convs[hit];
-        document.getElementById('wave-title').textContent =
-          state.strings.waveTo.replace('{who}', waveTarget.name);
-        waveDlg.showModal();
+      hand.style.left = hand.style.top = '';
+      hand.style.right = hand.style.bottom = '';
+      sky.setHover(null);
+      const wasDrag = moved >= 8;
+      if (wasDrag) {
+        suppressClick = true;
+        setTimeout(() => { suppressClick = false; }, 60);
+        const r = canvas.getBoundingClientRect();
+        const hit = sky.pick(e.clientX - r.left, e.clientY - r.top);
+        if (hit != null && convs[hit]) {
+          waveTarget = convs[hit];
+          $('wave-avatar').replaceChildren(makeAvatar(waveTarget.icon, waveTarget.name));
+          $('wave-title').textContent = state.strings.waveTo.replace('{who}', waveTarget.name);
+          waveDlg.showModal();
+        }
       }
     };
     hand.addEventListener('pointerup', drop);
     hand.addEventListener('pointercancel', drop);
+    hand.addEventListener('click', () => {
+      if (suppressClick) return;
+      showToast(state.strings.handHint);
+    });
   })();
 
   waveDlg.addEventListener('click', async (e) => {
-    const btn = e.target.closest('button');
-    if (!btn) return;
+    const b = e.target.closest('button');
+    if (!b) return;
     waveDlg.close();
-    if (btn.id === 'wave-cancel' || !waveTarget) return;
-    const isWave = btn.dataset.wave === '1';
-    const text = isWave ? '👋' : btn.dataset.text;
+    if (b.id === 'wave-cancel' || !waveTarget) return;
+    const isWave = b.dataset.wave === '1';
+    const text = isWave ? '👋' : b.dataset.text;
     if (await sendMessage(waveTarget.uri, text, isWave)) openThread(waveTarget);
   });
 
   let messagesMode = false;
+  function updateSkyEmpty() {
+    skyEmpty.hidden = !(messagesMode && convsLoaded && convs.length === 0);
+  }
+
   const setMode = (on) => {
     messagesMode = on;
     sky.interactive = on;
     canvas.setAttribute('aria-hidden', String(!on));
-    // touch-action pas uitzetten als de hemel echt bedienbaar is: anders kun
-    // je in kaartenstand niet meer scrollen.
     canvas.style.touchAction = on ? 'none' : '';
     canvas.style.pointerEvents = on ? 'auto' : 'none';
     document.body.classList.toggle('messages-mode', on);
-    document.getElementById('buoy').hidden = on;
+    $('buoy').hidden = on;
     hand.hidden = !on;
-    if (!on) closeThread();
-    btn.textContent = on ? state.strings.toCards : state.strings.toSky;
+    if (on) closeReader();
+    else closeThread();
+    modeLabel.textContent = on ? state.strings.toCards : state.strings.toSky;
     btn.setAttribute('aria-pressed', String(on));
-    main.querySelectorAll('section').forEach((sec) => { sec.hidden = on; });
+    feedSec.setAttribute('aria-hidden', String(on));
+    if ('inert' in feedSec) feedSec.inert = on;
+    updateSkyEmpty();
   };
 
   btn.addEventListener('click', () => setMode(!messagesMode));
+
+  // De ondergrond is ook een deur (Shaer HomeBaseView): tik op lege grond naast
+  // de kaarten laat de kaarten wegzakken en opent de hemel.
+  $('app').addEventListener('click', (e) => {
+    if (messagesMode) return;
+    if (e.target.closest('.post, .new-post-card, .empty-card, button, a')) return;
+    setMode(true);
+  });
+
   setMode(false);
+  sky.start();
 
   (async () => {
     try {
       const r = await fetch('/ward/api/conversations', { headers: { Accept: 'application/json' } });
       if (!r.ok) return;
       convs = (await r.json()).items || [];
+      convsLoaded = true;
       await sky.setFaces(convs.map((c) => ({ name: c.name, icon: c.icon, ageMs: c.ageMs })));
-      sky.start();
+      updateSkyEmpty();
     } catch { /* zonder hemel blijft het scherm gewoon werken */ }
   })();
 
-  // De hemel skint zijn placeholder-schijfjes bij als de themakleur wisselt.
   window.addEventListener('ward-accent', () => sky.reskin());
 }
 
 /**
  * De composer: schrijven met foto, geluid of video.
- *
- * De media gaan eerst apart naar /ward/api/upload (dezelfde bak als de app),
- * en de post draagt daarna alleen de url mee. Zo blijft de post-payload klein
- * en kan de server elke upload los valideren en verrijken (poster, waveform).
  */
 function wireComposer() {
-  const dlg = document.getElementById('compose-dialog');
-  const openBtn = document.getElementById('compose-open');
-  const text = document.getElementById('compose-text');
-  const mediaBox = document.getElementById('compose-media');
-  const status = document.getElementById('compose-status');
-  const sendBtn = document.getElementById('compose-send');
-  let media = [];   // { url, mediaType, name }
+  const dlg = $('compose-dialog');
+  const openBtn = $('compose-open');
+  const text = $('compose-text');
+  const mediaBox = $('compose-media');
+  const status = $('compose-status');
+  const sendBtn = $('compose-send');
+  let media = [];
   let uploading = false;
 
   function reset() {
@@ -454,7 +711,6 @@ function wireComposer() {
     updateSend();
   }
   function updateSend() {
-    // Een lege post kan niet: tekst OF media, en nooit tijdens een upload.
     sendBtn.disabled = (!text.value.trim() && !media.length) || uploading;
   }
   function renderMedia() {
@@ -476,7 +732,6 @@ function wireComposer() {
 
   async function upload(file) {
     if (media.length >= 4) return;
-    // 32 MB is de servergrens; hier alvast vangen scheelt een mislukte upload.
     if (file.size > 32 * 1024 * 1024) { status.textContent = state.strings.tooBig; return; }
     uploading = true; status.textContent = state.strings.uploading; updateSend();
     try {
@@ -491,13 +746,13 @@ function wireComposer() {
   }
 
   openBtn.addEventListener('click', () => { reset(); dlg.showModal(); });
-  document.getElementById('compose-cancel').addEventListener('click', () => dlg.close());
+  $('compose-cancel').addEventListener('click', () => dlg.close());
   text.addEventListener('input', updateSend);
 
   dlg.querySelectorAll('input[type=file]').forEach((inp) => {
     inp.addEventListener('change', () => {
       if (inp.files[0]) upload(inp.files[0]);
-      inp.value = '';   // zelfde bestand opnieuw kunnen kiezen
+      inp.value = '';
     });
   });
 
@@ -511,85 +766,114 @@ function wireComposer() {
         body: JSON.stringify({
           text: text.value,
           media,
-          visibility: document.getElementById('compose-vis').value,
+          visibility: $('compose-vis').value,
         }),
       });
-      if (r.ok) { dlg.close(); loadFeed(); }
-      else status.textContent = 'Plaatsen lukte niet.';
+      if (r.ok) {
+        dlg.close();
+        showToast(state.strings.posted);
+        loadFeed();
+      } else {
+        const err = (await r.json().catch(() => ({}))).error;
+        status.textContent = err === 'gated_compose'
+          ? 'Je guardians hebben zelf posten nog dicht staan.'
+          : 'Plaatsen lukte niet.';
+      }
     } catch { status.textContent = 'Plaatsen lukte niet.'; }
     updateSend();
   });
 }
 
 /**
- * De themakiezer (SkyPalette): acht presets, gekozen kleur kleurt alles.
- * Een rij swatches in een dialoog; de keuze staat meteen en blijft bewaard.
+ * De themakiezer (Shaers SkyColourPicker): acht kleuren met directe live preview.
  */
 function wireTheme() {
-  const dlg = document.getElementById('theme-dialog');
-  const row = document.getElementById('theme-swatches');
+  const dlg = $('theme-dialog');
+  const row = $('theme-swatches');
   const current = loadColor();
   row.replaceChildren();
-  PRESETS.forEach((rgb) => {
-    const b = el('button', 'swatch');
-    b.type = 'button';
-    b.style.background = '#' + rgb.toString(16).padStart(6, '0');
-    b.setAttribute('aria-label', 'kleur ' + rgb.toString(16));
-    if (rgb === current) b.classList.add('chosen');
-    b.addEventListener('click', () => {
+
+  PRESETS.forEach((rgb, idx) => {
+    const label = PRESET_NAMES[idx] || rgb.toString(16);
+    const item = el('button', 'swatch-item');
+    item.type = 'button';
+    item.setAttribute('aria-label', label);
+
+    const circle = el('span', 'swatch-circle');
+    circle.style.background = '#' + rgb.toString(16).padStart(6, '0');
+    circle.style.color = onSky(rgb);
+    if (rgb === current) {
+      item.classList.add('chosen');
+      circle.textContent = '✓';
+    }
+
+    item.append(circle, el('span', 'swatch-name', label));
+    item.addEventListener('click', () => {
       saveColor(rgb);
-      row.querySelectorAll('.swatch').forEach((s) => s.classList.remove('chosen'));
-      b.classList.add('chosen');
-      // De hemel tekent de placeholder-schijfjes in het accent; even opnieuw.
+      row.querySelectorAll('.swatch-item').forEach((s) => {
+        s.classList.remove('chosen');
+        const c = s.querySelector('.swatch-circle');
+        if (c) c.textContent = '';
+      });
+      item.classList.add('chosen');
+      circle.textContent = '✓';
       window.dispatchEvent(new CustomEvent('ward-accent'));
     });
-    row.append(b);
+    row.append(item);
   });
-  document.getElementById('theme-open').addEventListener('click', () => dlg.showModal());
-  document.getElementById('theme-close').addEventListener('click', () => dlg.close());
+
+  $('theme-open').addEventListener('click', () => dlg.showModal());
+  $('theme-close').addEventListener('click', () => dlg.close());
 }
 
 /**
- * De mini-speler: audio blijft doorspelen terwijl je scrolt of van stand
- * wisselt.
- *
- * Een feed-kaart rendert een gewone <audio>, maar de feed wordt bij elke
- * verversing opnieuw getekend en dan sterft dat element -- de muziek stopt
- * midden in een nummer. Daarom is er ÉÉN blijvende speler buiten de feed; een
- * audiotegel geeft alleen zijn bron door en pauzeert zichzelf. Zo overleeft
- * het geluid een herteken en een wissel naar de hemel, precies als in de app.
+ * De mini-speler (Shaers MiniPlayerView): donkere glazen capsule die blijft
+ * spelen tijdens scrollen en wisselen naar de hemel.
  */
 function wireMiniPlayer() {
-  const bar = document.getElementById('mini-player');
-  const audio = document.getElementById('mini-audio');
-  const title = document.getElementById('mini-title');
-  const toggle = document.getElementById('mini-toggle');
+  const bar = $('mini-player');
+  const audio = $('mini-audio');
+  const title = $('mini-title');
+  const toggle = $('mini-toggle');
+  const progress = $('mini-progress');
 
-  // Vangen in de CAPTURE-fase: zodra een feed-audio wil spelen, neemt de
-  // gedeelde speler het over. Delegatie op document, want de kaarten komen en
-  // gaan.
   document.addEventListener('play', (e) => {
     const t = e.target;
     if (!(t instanceof HTMLAudioElement) || t === audio) return;
     e.preventDefault();
     t.pause();
-    const card = t.closest('.post');
-    title.textContent = card?.querySelector('.name')?.textContent || 'Audio';
-    if (audio.src !== new URL(t.currentSrc || t.src, location.href).href) {
-      audio.src = t.currentSrc || t.src;
+    const host = t.closest('.reader-card, .post, .bubble');
+    title.textContent = host?.querySelector('.name')?.textContent || $('reader-head')?.querySelector('.name')?.textContent || 'Audio';
+    const src = t.currentSrc || t.src;
+    if (src && audio.src !== new URL(src, location.href).href) {
+      audio.src = src;
+      progress.style.width = '0%';
     }
     audio.play().catch(() => {});
     bar.hidden = false;
   }, true);
 
-  toggle.addEventListener('click', () => { audio.paused ? audio.play() : audio.pause(); });
-  audio.addEventListener('play', () => { toggle.textContent = '⏸'; });
-  audio.addEventListener('pause', () => { toggle.textContent = '▶'; });
-  audio.addEventListener('ended', () => { bar.hidden = true; });
-  document.getElementById('mini-close').addEventListener('click', () => { audio.pause(); bar.hidden = true; });
+  toggle.addEventListener('click', () => { audio.paused ? audio.play().catch(() => {}) : audio.pause(); });
+  audio.addEventListener('play', () => { bar.classList.add('playing'); });
+  audio.addEventListener('pause', () => { bar.classList.remove('playing'); });
+  audio.addEventListener('timeupdate', () => {
+    if (audio.duration && Number.isFinite(audio.duration)) {
+      progress.style.width = `${Math.min(100, (audio.currentTime / audio.duration) * 100)}%`;
+    }
+  });
+  audio.addEventListener('ended', () => {
+    bar.classList.remove('playing');
+    progress.style.width = '0%';
+    bar.hidden = true;
+  });
+  $('mini-close').addEventListener('click', () => {
+    audio.pause();
+    bar.classList.remove('playing');
+    bar.hidden = true;
+  });
 }
 
-/** De controle kost per guardian een remote fetch, dus hij komt ná het tekenen. *//** De controle kost per guardian een remote fetch, dus hij komt ná het tekenen. */
+/** De §4-controle kost per guardian een remote fetch, dus hij komt ná het tekenen. */
 async function loadChecks() {
   if (!state.guardians.length) return;
   try {
@@ -609,10 +893,33 @@ function wireHelp() {
     return;
   }
   hint.textContent = `Gaat naar ${state.guardians.length} guardian(s).`;
-  btn.addEventListener('click', () => document.getElementById('buoy').click());
+  btn.addEventListener('click', () => openHelpDialog(null, null, ''));
 }
 
+// Buiten een glazen dialoog tikken sluit hem (zoals Shaers scrim); bij de
+// composer alleen als het tekstveld nog leeg is zodat niets per ongeluk wegvalt.
+['theme-dialog', 'wave-dialog', 'friends-dialog', 'help-dialog', 'compose-dialog'].forEach((id) => {
+  const d = $(id);
+  if (!d) return;
+  d.addEventListener('click', (e) => {
+    if (e.target !== d) return;
+    if (id === 'compose-dialog' && $('compose-text')?.value.trim()) return;
+    d.close();
+  });
+});
+
+// Reageer op schermbreedte-veranderingen zonder de feed opnieuw op te halen.
+if (typeof ResizeObserver !== 'undefined') {
+  new ResizeObserver(() => layoutMasonry(false)).observe($('card-list'));
+} else {
+  window.addEventListener('resize', () => layoutMasonry(false));
+}
+
+// Eerste indeling (zet de (+) kaart meteen op plek 0).
+layoutMasonry(true);
 renderGuardians(null);
+wireSafetyDrawer();
+wireReader();
 wireBuoy();
 wireSky();
 wireComposer();
