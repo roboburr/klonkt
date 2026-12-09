@@ -258,14 +258,14 @@ html:has(.fd-message-reply[open]) { overflow: hidden; }
   .fd-story-body > .tl-media:has(> :nth-child(2)) img { height: 100%; }
   /* Ook ingeklapte tekst moet om de foto blijven lopen. */
   .fd-story-body > .tl-content.tl-clamp { overflow: clip; }
-}
-/* Posts met alleen een cover/afbeelding en geen tekst: maximaal 50% breed en gecentreerd. */
-#hub-feed .tl-item > .tl-media,
-#hub-feed .tl-item > .nsfw-media > .tl-media,
-#krant .tl-item > .tl-media,
-#krant .tl-item > .nsfw-media > .tl-media {
-  max-width: 50%;
-  margin-inline: auto;
+  /* Posts met alleen een cover/afbeelding en geen tekst: op desktop maximaal 50% breed en gecentreerd (op mobiel 100%). */
+  #hub-feed .tl-item > .tl-media,
+  #hub-feed .tl-item > .nsfw-media > .tl-media,
+  #krant .tl-item > .tl-media,
+  #krant .tl-item > .nsfw-media > .tl-media {
+    max-width: 50%;
+    margin-inline: auto;
+  }
 }
 @media (width < 1000px) {
   #pcms-main:has(> .fd-layout) { padding-top: 0; overflow-x: clip; }
