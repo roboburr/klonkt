@@ -34,6 +34,10 @@ pub struct Config {
     /// eigen broncode (src/themes); een binary heeft geen broncode naast zich,
     /// dus standaard `src/themes` vanaf de werkmap, de wortel van de repo.
     pub themes_dir: PathBuf,
+    /// `SESSION_SECRET`, als hij gezet en niet leeg is. Anders leest
+    /// [`crate::session::resolve_secret`] hem bij het starten uit
+    /// `.session-secret` naast de database, of maakt hem daar aan.
+    pub session_secret: Option<String>,
 }
 
 impl Config {
@@ -61,6 +65,7 @@ impl Config {
             hsts_strict: get("HSTS_STRICT").as_deref() == Some("1"),
             version: package_version(),
             themes_dir: non_empty("THEMES_DIR").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("src/themes")),
+            session_secret: non_empty("SESSION_SECRET"),
         }
     }
 }

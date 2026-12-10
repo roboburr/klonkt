@@ -49,6 +49,9 @@ process.env.DATABASE_PATH = basis;
   console.log = stil;
 }
 const Database = (await import(path.join(root, 'node_modules/better-sqlite3/lib/index.js'))).default;
+const bcrypt = (await import(path.join(root, 'node_modules/bcryptjs/index.js'))).default;
+// Het wachtwoord van elke gebruiker hieronder: `geheim`, met kost 4 voor de snelheid.
+const WACHTWOORD = bcrypt.hashSync('geheim', 4);
 const I = await import(path.join(root, 'src/services/IdentityProof.js'));
 
 const seedOf = (n) => Buffer.alloc(32, n);
@@ -74,9 +77,15 @@ function vul(file, base, extra = () => {}) {
   fs.copyFileSync(basis, file);
   const db = new Database(file);
   const actor = (slug) => `${base}/ap/users/${slug}`;
-  db.prepare('INSERT INTO users (id, username, email, password_hash, role) VALUES (?,?,?,?,?)').run('u1', 'u1', 'u1@t', 'x', 'god');
+  db.prepare('INSERT INTO users (id, username, email, password_hash, role, palette, theme) VALUES (?,?,?,?,?,?,?)')
+    .run('u1', 'u1', 'u1@t', WACHTWOORD, 'god', 'sage', 'dark');
   db.prepare('INSERT INTO users (id, username, email, password_hash, role, pap_suspended_at) VALUES (?,?,?,?,?,?)')
-    .run('u2', 'u2', 'u2@t', 'x', 'member', '2026-12-01T00:00:00Z');
+    .run('u2', 'u2', 'u2@t', WACHTWOORD, 'member', '2026-12-01T00:00:00Z');
+  db.prepare('INSERT INTO users (id, username, email, password_hash, role, avatar_url) VALUES (?,?,?,?,?,?)')
+    .run('u3', 'kijk', 'kijk@t', WACHTWOORD, 'kijker', '/media/kijk.png');
+  db.prepare('INSERT INTO users (id, username, email, password_hash, role, readonly) VALUES (?,?,?,?,?,?)')
+    .run('u4', 'demo', 'demo@t', WACHTWOORD, 'god', 1);
+  db.prepare('INSERT INTO users (id, username, email, password_hash, role) VALUES (?,?,?,?,?)').run('u5', 'google', 'g@t', '!google-oauth', 'god');
   const site = (id, slug, owner, { primary = 0, isPublic = 1, created, proofs = null } = {}) => db.prepare(
     'INSERT INTO sites (id, slug, title, owner_id, is_primary, is_public, created_at, identity_proofs) VALUES (?,?,?,?,?,?,?,?)',
   ).run(id, slug, slug, owner, primary, isPublic, created, proofs && JSON.stringify(proofs));
@@ -519,6 +528,77 @@ function muziekCases({ dev = true } = {}) {
 }
 
 /** Een server op de URL van het profiel of een post: naar de AP-vorm. */
+/**
+ * Sessies en inloggen. Elke server maakt bij het inloggen zijn eigen sessie in
+ * dezelfde database; `bewaar` onthoudt beide cookies, en `koek: 'naam:node'`
+ * stuurt daarna die van Node naar BEIDE servers (en `:rust` die van Rust).
+ * Zo leest Rust een sessie van Node en Node een van Rust: bij de overstap
+ * blijft iedereen ingelogd.
+ *
+ * `pagina`: waar Node een pagina rendert (het formulier, de foutmelding, de
+ * kijkerpagina), die pas met stap 4 in Rust komt. Geeft Node daar 200, dan
+ * moet Rust 404 geven: dan zitten ze in dezelfde tak. `koppen`: alleen de
+ * status en deze headers vergelijken, want de body is zo'n pagina.
+ */
+function authCases({ pap = false, base }) {
+  const form = (body, extra = {}) => ({ method: 'POST', path: '/auth/login', body, headers: { 'content-type': 'application/x-www-form-urlencoded', ...extra } });
+  const telt = ['ratelimit-limit', 'ratelimit-remaining', 'ratelimit-policy', 'set-cookie', 'location'];
+  const host = new URL(base).host;
+  const kwaad = { origin: 'https://kwaad.example' };
+  return [
+    { path: '/auth/login', pagina: true },
+    { path: '/auth/login?next=%2Fdaar', pagina: true },
+    { ...form('username=u1&password=geheim&next=%2Fdaar'), bewaar: 'god' },
+    { path: '/auth/login?next=%2Fx', koek: 'god:node' },
+    { path: '/auth/login', koek: 'god:rust' },
+    { path: '/auth/login?next=%2F%2Fkwaad.example', koek: 'god:rust' },
+    { path: '/auth/login?next=a&next=b', koek: 'god:node' },
+    { path: '/auth/login?switch=1', koek: 'god:rust', pagina: pap },
+    { path: '/auth/admin?next=%2Fy', koek: 'god:node' },
+    { path: '/auth/register?next=%2Fz', koek: 'god:rust' },
+    { path: '/auth/register?next=%2Fz', pagina: true },
+    { path: '/auth/reset-request', koek: 'god:node' },
+    { path: '/auth/reset-request', pagina: true },
+    { path: '/auth/login', koek: 'god:onzin', pagina: true },
+    { path: '/ap/users/kid', koek: 'god:rust', headers: AP_JSON },
+    // Een vreemde Origin wijzigt niets; zonder Origin geen browser.
+    { ...form('username=u1&password=geheim', kwaad) },
+    { method: 'POST', path: '/nergens', headers: kwaad },
+    { method: 'POST', path: '/nergens', headers: { origin: 'null' } },
+    { method: 'DELETE', path: '/ap/users/kid', headers: kwaad },
+    { method: 'PUT', path: '/.well-known/webfinger', headers: kwaad },
+    { method: 'POST', path: '/nergens', headers: { origin: `http://${host}` }, koppen: [] },
+    { method: 'OPTIONS', path: '/auth/login' },
+    { method: 'OPTIONS', path: '/auth/logout' },
+    // Een kijker: alles zien, niets wijzigen, ook niet met een POST uitloggen.
+    { ...form('username=kijk&password=geheim'), bewaar: 'kijk' },
+    { method: 'POST', path: '/nergens', koek: 'kijk:node', koppen: ['content-type'] },
+    { method: 'POST', path: '/nergens', koek: 'kijk:rust', headers: { 'hx-request': 'true' }, koppen: ['hx-retarget', 'hx-reswap'] },
+    { method: 'POST', path: '/auth/logout', koek: 'kijk:rust', koppen: [] },
+    { method: 'DELETE', path: '/ap/users/kid', koek: 'kijk:node', koppen: ['ratelimit-limit', 'ratelimit-remaining'] },
+    { path: '/auth/logout', koek: 'kijk:rust' },
+    { method: 'POST', path: '/nergens', koek: 'kijk:rust', koppen: [] },
+    { ...form('username=demo&password=geheim'), bewaar: 'demo' },
+    { method: 'POST', path: '/nergens', koek: 'demo:node', koppen: [] },
+    // Uitloggen met een POST, en de sessie is weg op beide servers.
+    { method: 'POST', path: '/auth/logout', koek: 'god:node', headers: { origin: `http://${host}` } },
+    { path: '/auth/admin', koek: 'god:node', pagina: true },
+    { path: '/auth/admin', koek: 'god:rust' },
+    { path: '/auth/logout', koek: 'god:rust' },
+    { path: '/auth/admin', koek: 'god:rust', pagina: true },
+    // Mislukte pogingen tellen, een gelukte niet; de zesde is te veel.
+    { ...form('username=u1&password=fout'), koppen: telt },
+    { ...form('username=u1'), koppen: telt },
+    { ...form('username=google&password=geheim'), koppen: telt },
+    { ...form('username=u2&password=geheim'), koppen: telt, bewaar: pap ? undefined : 'lid' },
+    { ...form('', { 'content-type': 'application/json' }), koppen: telt },
+    { ...form('{"username":"u1@t","password":"geheim"}', { 'content-type': 'application/json' }), bewaar: 'json' },
+    { ...form('username=u1&password=fout'), koppen: telt },
+    { ...form('username=u1&password=geheim') },
+    { ...form('username=u1&password=geheim', { 'hx-request': 'true' }), koppen: telt },
+  ];
+}
+
 function mensenCases() {
   const ap = (p, accept = AP_JSON.accept) => ({ path: p, headers: { accept } });
   return [
@@ -540,7 +620,7 @@ const profielen = [
     env: {},
     host: 'klonkt.test',
     base: 'http://klonkt.test',
-    cases: [...wfCases('klonkt.test'), ...apCases(), ...noteCases(), ...outboxCases(), ...muziekCases(), ...mensenCases()],
+    cases: [...wfCases('klonkt.test'), ...apCases(), ...noteCases(), ...outboxCases(), ...muziekCases(), ...mensenCases(), ...authCases({ base: 'http://klonkt.test' })],
   },
   {
     naam: 'productie achter een proxy',
@@ -548,14 +628,14 @@ const profielen = [
     host: 'test.example',
     base: 'https://test.example',
     headers: { 'x-forwarded-proto': 'https', 'x-forwarded-for': '203.0.113.7' },
-    cases: [...wfCases('test.example'), ...apCases({ dev: false }), ...noteCases({ dev: false }), ...outboxCases(), ...muziekCases({ dev: false }), ...mensenCases()],
+    cases: [...wfCases('test.example'), ...apCases({ dev: false }), ...noteCases({ dev: false }), ...outboxCases(), ...muziekCases({ dev: false }), ...mensenCases(), ...authCases({ base: 'https://test.example' })],
   },
   {
     naam: 'PAP',
     env: { KLONKT_MODE: 'pap', PUBLIC_BASE_URL: 'https://pap.example' },
     host: 'pap.example',
     base: 'https://pap.example',
-    cases: [...wfCases('pap.example'), ...apCases(), ...noteCases(), ...outboxCases({ pap: true }), ...muziekCases()],
+    cases: [...wfCases('pap.example'), ...apCases(), ...noteCases(), ...outboxCases({ pap: true }), ...muziekCases(), ...authCases({ pap: true, base: 'https://pap.example' })],
   },
   {
     naam: 'federatie uit',
@@ -573,6 +653,10 @@ const profielen = [
       // De content negotiation hangt niet aan de federatie: het profiel wijst
       // nog naar een actor die er niet meer is.
       ...mensenCases(),
+      // Zonder federatie komt een AP-pad bij de rest van de app, en dus langs de poorten.
+      { method: 'DELETE', path: '/ap/users/kid', headers: { origin: 'https://kwaad.example' } },
+      { method: 'POST', path: '/nodeinfo/2.1', headers: { origin: 'https://kwaad.example' } },
+      { method: 'POST', path: '/nodeinfo/2.1', koppen: [] },
     ],
   },
 ];
@@ -587,15 +671,16 @@ function vrijePoort() {
   });
 }
 
-function vraag(port, { method = 'GET', path: p, headers = {} }) {
+function vraag(port, { method = 'GET', path: p, headers = {}, body }) {
   return new Promise((resolve, reject) => {
-    const req = http.request({ host: '127.0.0.1', port, method, path: p, headers, agent: false }, (res) => {
+    const h = body === undefined ? headers : { ...headers, 'content-length': Buffer.byteLength(body) };
+    const req = http.request({ host: '127.0.0.1', port, method, path: p, headers: h, agent: false }, (res) => {
       const chunks = [];
       res.on('data', (c) => chunks.push(c));
       res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks).toString('utf8') }));
     });
     req.on('error', reject);
-    req.end();
+    req.end(body);
   });
 }
 
@@ -624,7 +709,19 @@ async function start(naam, cmd, args, env) {
 // aan de klok; die moeten er bij beide zijn, de waarde mag een seconde schelen.
 const NEGEER = new Set(['date', 'connection', 'keep-alive', 'transfer-encoding']);
 const KLOK = new Set(['ratelimit-reset', 'retry-after']);
-const normaal = (name, v) => (name === 'content-security-policy' ? String(v).replace(/'nonce-[^']+'/, "'nonce-…'") : String(v));
+// Een sessiecookie heeft per server een eigen sid en een vervaldatum van nu
+// plus dertig dagen; de rest moet gelijk zijn (zie ook verlooptGelijk).
+const koekVorm = (c) => c.replace(/^([^=]+)=s%3A[^;]*/, '$1=s%3A…').replace(/; Expires=[^;]+/, '; Expires=…');
+const normaal = (name, v) => {
+  if (name === 'content-security-policy') return String(v).replace(/'nonce-[^']+'/, "'nonce-…'");
+  if (name === 'set-cookie') return [].concat(v).map(koekVorm).join('\n');
+  return String(v);
+};
+const verloopt = (v) => [].concat(v || []).map((c) => Date.parse((c.match(/; Expires=([^;]+)/) || [])[1]));
+function verlooptGelijk(x, y) {
+  const [a, b] = [verloopt(x), verloopt(y)];
+  return a.length === b.length && a.every((t, i) => Math.abs(t - b[i]) <= 5000);
+}
 
 /** Waar twee JSON-bodies verschillen, per pad, of null als het geen JSON is. */
 function jsonVerschil(x, y) {
@@ -645,10 +742,17 @@ function jsonVerschil(x, y) {
   return uit;
 }
 
-function verschillen(a, b, statusOnly) {
+function verschillen(a, b, statusOnly, koppen) {
   const uit = [];
   if (a.status !== b.status) uit.push(`status: node ${a.status}, rust ${b.status}`);
   if (statusOnly) return uit;
+  if (koppen) {
+    for (const n of koppen) {
+      const [x, y] = [a.headers[n], b.headers[n]];
+      if ((x === undefined) !== (y === undefined) || (x !== undefined && normaal(n, x) !== normaal(n, y))) uit.push(`${n}: node ${x ?? '(geen)'}, rust ${y ?? '(geen)'}`);
+    }
+    return uit;
+  }
   const namen = new Set([...Object.keys(a.headers), ...Object.keys(b.headers)]);
   for (const n of [...namen].sort()) {
     if (NEGEER.has(n)) continue;
@@ -658,6 +762,7 @@ function verschillen(a, b, statusOnly) {
       continue;
     }
     if (x === undefined || y === undefined || normaal(n, x) !== normaal(n, y)) uit.push(`${n}: node ${x ?? '(geen)'}, rust ${y ?? '(geen)'}`);
+    else if (n === 'set-cookie' && !verlooptGelijk(x, y)) uit.push(`${n}: vervaldatum node ${x}, rust ${y}`);
   }
   if (a.body !== b.body) {
     const paden = jsonVerschil(a.body, b.body);
@@ -694,13 +799,32 @@ try {
     const node = await start('node', process.execPath, [path.join(root, 'src/server.js')], env);
     const rust = await start('rust', binary, [], env);
     console.log(`\n${p.naam}`);
+    const koeken = {};
     try {
       for (const c of p.cases) {
         const geval = typeof c === 'string' ? { path: c } : c;
         const headers = { host: p.host, ...(p.headers || {}), ...(geval.headers || {}) };
-        const verzoek = { method: geval.method || 'GET', path: geval.path, headers };
+        let label = `${geval.method || 'GET'} ${geval.path}`;
+        if (geval.koek) {
+          const [naam, van] = geval.koek.split(':');
+          // Een cookie die geen sessie is (verkeerd ondertekend): voor beide gelijk.
+          headers.cookie = van === 'onzin' ? `${p.env.KLONKT_MODE === 'pap' ? 'pap' : 'pcms'}.sid=s%3Anep.handtekening` : koeken[naam]?.[van];
+          if (!headers.cookie) throw new Error(`${label}: geen cookie ${geval.koek}`);
+          label += ` [${geval.koek}]`;
+        }
+        if (geval.body !== undefined) label += ` ${geval.body || '(leeg)'}`;
+        const verzoek = { method: geval.method || 'GET', path: geval.path, headers, body: geval.body };
         let [a, b] = await Promise.all([vraag(node.port, verzoek), vraag(rust.port, verzoek)]);
-        let label = `${verzoek.method} ${geval.path}`;
+        if (geval.bewaar) {
+          const eerste = (r) => [].concat(r.headers['set-cookie'] || [])[0]?.split(';')[0];
+          koeken[geval.bewaar] = { node: eerste(a), rust: eerste(b) };
+        }
+        if (geval.pagina && a.status === 200 && b.status === 404) {
+          // Node rendert een pagina die pas met stap 4 in Rust komt.
+          getoetst++;
+          console.log(`  ✓ ${label} → node 200, rust 404: de pagina komt in stap 4`);
+          continue;
+        }
         if (geval.bewust) {
           // Een fout in Node die Rust wel repareert: niet vergelijken, wel tonen.
           bewust++;
@@ -709,7 +833,7 @@ try {
           for (const r of (a.status === b.status && jsonVerschil(a.body, b.body)) || []) console.log(`      ${r}`);
           continue;
         }
-        let uit = verschillen(a, b, geval.statusOnly);
+        let uit = verschillen(a, b, geval.statusOnly, geval.koppen);
         if (geval.conditional && !uit.length) {
           // Nog eens, met de ETag die elke server zelf gaf.
           [a, b] = await Promise.all([

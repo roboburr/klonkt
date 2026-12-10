@@ -19,6 +19,9 @@ use tower::ServiceExt;
 
 pub const SCHEMA: &str = include_str!("../fixtures/schema.sql");
 
+/// Het sessiegeheim van de toetsen.
+pub const SECRET: &str = "toetsgeheim-toetsgeheim-toetsgeheim";
+
 /// Een databasefile die na de toets weer verdwijnt, met zijn WAL-bestanden.
 pub struct TempFile(pub PathBuf);
 
@@ -56,6 +59,8 @@ pub fn fresh_file() -> Arc<TempFile> {
 pub fn config(env: &[(&str, &str)]) -> Config {
     let mut map: HashMap<String, String> = env.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
     map.entry("THEMES_DIR".into()).or_insert_with(|| concat!(env!("CARGO_MANIFEST_DIR"), "/../src/themes").into());
+    // Wat main bij het starten uit .session-secret zou lezen.
+    map.entry("SESSION_SECRET".into()).or_insert_with(|| SECRET.into());
     Config::from_lookup(|k| map.get(k).cloned())
 }
 
@@ -133,6 +138,18 @@ impl TestApp {
             b = b.header(*k, *v);
         }
         let mut req = b.body(Body::empty()).unwrap();
+        let peer: SocketAddr = "203.0.113.9:40000".parse().unwrap();
+        req.extensions_mut().insert(ConnectInfo(peer));
+        self.request(req).await
+    }
+
+    /// Een verzoek met methode, headers en body, van hetzelfde adres als `get_with`.
+    pub async fn send(&self, method: &str, uri: &str, headers: &[(&str, &str)], body: &str) -> TestResponse {
+        let mut b = Request::builder().method(method).uri(uri);
+        for (k, v) in headers {
+            b = b.header(*k, *v);
+        }
+        let mut req = b.body(Body::from(body.to_owned())).unwrap();
         let peer: SocketAddr = "203.0.113.9:40000".parse().unwrap();
         req.extensions_mut().insert(ConnectInfo(peer));
         self.request(req).await

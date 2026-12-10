@@ -85,6 +85,8 @@ src/row.rs                    een databaserij zoals JavaScript hem zag (`site.ti
 src/identity_proof.rs         FEP-c390: did:key, eddsa-jcs-2022, de verklaring
 src/sites.rs                  hoofdsite, openbare site, apEnabled, PAP-zichtbaarheid en -schorsing
 src/oauth.rs                  bearertokens: inspectBearer, verifyBearer, needFor, scopes, FEP-c180
+src/session.rs                express-session met de SqliteSessionStore: de ondertekende cookie, de
+                              tabel `sessions`, bewaren, aanraken, regenereren; SESSION_SECRET
 src/themes.rs                 de lay-outpakketten (src/themes), voor shaer:theme op de actor
 src/ap/mod.rs                 ActivityPub-primitieven: context, ids, sendAP, pagedCollection, paginaNr
 src/ap/context.json           AP_CONTEXT, gegenereerd uit de Node-code
@@ -106,6 +108,8 @@ src/routes/outbox.rs          /ap/users/:slug/outbox
 src/routes/music.rs           /ap/users/:slug/tracks[/:id], /library[/followers], /playlists[/:id],
                               /posts/:id/tracks
 src/routes/pages.rs           de terugvalroute: content negotiation op de menselijke URL's, verder 404
+src/routes/guard.rs           checkOrigin (CSRF) en de kijkerpoort, voor alles na de federatie
+src/routes/auth.rs            /auth/login, /auth/logout, en de doorverwijzingen van de inlogpagina's
 tests/common/mod.rs           een Klonkt in de toetsen: echte file, Node-schema, app zonder netwerk
 tests/*.rs                    per onderwerp, met de gevallen uit de Node-toetsen
 tests/fixtures/schema.sql     het schema dat Node aanmaakt (gegenereerd)
@@ -132,7 +136,9 @@ DATABASE_PATH=storage/database.sqlite PORT=3051 cargo run --manifest-path rust/C
 
 De server leest dezelfde variabelen als Node (`DATABASE_PATH`, `PORT`, `HOST`,
 `PUBLIC_BASE_URL`, `NODE_ENV`, `TRUST_PROXY`, `KLONKT_MODE`, `PAP_ENROLLMENT`,
-`HSTS_STRICT`) en ook een `.env` in de werkmap. Eén erbij: `THEMES_DIR`, de map
+`HSTS_STRICT`, `SESSION_SECRET`) en ook een `.env` in de werkmap. Zonder
+`SESSION_SECRET` leest hij `.session-secret` naast de database, net als Node,
+en maakt hem anders aan; zo ondertekenen beide servers met hetzelfde geheim. Eén erbij: `THEMES_DIR`, de map
 met lay-outpakketten. Node vond die naast zijn broncode; de binary zoekt
 standaard `src/themes` vanaf de werkmap, dus start hem vanuit de wortel van de
 repo of zet `THEMES_DIR`. Naast een draaiende Node-server
@@ -236,6 +242,44 @@ track met bestand, een gewone playlist, een onbekende soort, een id met een
 spatie, een post met losse tracks en twee fans-only uitgaven bij gekregen. De
 servers draaien nu met `TZ=UTC`.
 
+### Stap 3, ronde 1: sessies en inloggen (klaar)
+
+| Route of laag | Uit | Rust | Toetsen |
+|---|---|---|---|
+| de sessie: cookie `pcms.sid` (PAP `pap.sid`), HMAC-SHA256 over SESSION_SECRET, de tabel `sessions`; bewaren, aanraken, de Secure-cookie alleen over https | `server.js`, express-session 1.19, `SqliteSessionStore` | `session.rs` | `tests/auth.rs`, unit-toetsen in `session.rs` |
+| PAP: een geschorst account valt bij het volgende verzoek uit zijn sessie | `server.js`, `papAccountSuspended` | `session.rs` | `tests/auth.rs` |
+| `checkOrigin`: een wijzigend verzoek met een vreemde Origin is een 403 | `server.js` | `routes/guard.rs` | `tests/auth.rs` |
+| de kijkerpoort: een kijker (of `readonly`) wijzigt niets | `server.js`, `isViewer` | `routes/guard.rs` | `tests/auth.rs` |
+| `POST /auth/login`: wachtwoord tegen bcrypt, de gebruiker in de sessie, `loginLimiter`; in PAP eerst een nieuwe sessie | `routes/auth.js`, `middleware/rate-limit.js` | `routes/auth.rs` | `tests/auth.rs` |
+| `GET`, `POST /auth/logout` | `routes/auth.js` | idem | idem |
+| `GET /auth/login`, `/admin`, `/register`, `/reset-request`: wie ingelogd is gaat door, een verse installatie naar het eerste account | `routes/auth.js`, `safeNext` | idem | idem |
+
+De poorten draaien waar Node ze tegenkwam: in de terugvalroute, op de /auth-
+routes, en bij een verkeerde methode op een bestaand pad (`guard::fall_through`:
+in Express viel zo'n verzoek door naar de rest van de app). Een `DELETE` op
+`/ap/users/kid` met een vreemde Origin is dus in beide een 403, met de
+rate-limitheaders van de federatie erop.
+
+Wat een pagina toont, komt met de shell in stap 4: het formulier, de melding
+bij een mislukte inlog, de kijkerpagina. Tot dan geeft Rust daar de 404 (voor
+een GET), of de juiste status en headers met alleen de melding als body.
+
+`parity.mjs` logt nu ook in: elke server maakt bij `POST /auth/login` zijn eigen
+sessie, en de cookie van Node gaat daarna naar beide servers, net als die van
+Rust. Zo is bewezen dat Rust de sessies van Node leest en Node die van Rust:
+bij de overstap blijft iedereen ingelogd. Een geval met `pagina` telt als
+gelijk als Node 200 geeft en Rust 404 (de pagina van stap 4); `koppen`
+vergelijkt alleen de status en de genoemde headers. Een Set-Cookie wordt
+vergeleken zonder de sid en de handtekening, en met de vervaldatum binnen vijf
+seconden. Stand na ronde 1: 897 van de 897 verzoeken gelijk (waarvan 19 een
+pagina van stap 4), en 24 bewust anders, dezelfde als na stap 2.
+
+Ronde 2: het eerste account aanmaken (`/auth/register`), het wachtwoord
+herstellen (`/auth/reset-request`, `/auth/reset/:token`), aanmelden in PAP
+(`/auth/enroll`), en `?owt=` van OpenWebAuth (een token inwisselen voor een
+sessie). Wat daar een pagina toont, wacht ook op stap 4; `?zid=` en de rest van
+OpenWebAuth halen een andere server op en horen bij stap 5.
+
 ### Bewuste verschillen
 
 - **De 404-pagina** is de kale terugvalpagina uit server.js, niet `pages/404` in
@@ -271,10 +315,23 @@ servers draaien nu met `TZ=UTC`.
   `/playlists`) gaven in beide een 500. Op een verrijkte `/playlists` had Node
   dan al `Vary: Prefer` gezet; de 500 van Rust heeft die header niet.
 - **`?owt=` en `?zid=`** (OpenWebAuth) op een menselijke URL wisselde Node om
-  voor een sessie en stuurde dan door. Dat hoort bij de sessies (stap 3); Rust
-  kijkt er nog niet naar.
+  voor een sessie en stuurde dan door. `?owt=` komt in stap 3, ronde 2;
+  `?zid=` haalt een andere server op en komt met stap 5. Rust kijkt er nog
+  niet naar.
 - **Een optie in een peiling die `__proto__` of `toString` heet** las in Node
   een veld van Object.prototype als stand. Rust telt gewoon.
+- **Een JSON-body die niet te lezen is** gaf in Node op elk pad een 400:
+  bodyParser draaide voor alles. Rust leest een body alleen op de routes die
+  hem gebruiken (nu `POST /auth/login`); op de rest volgt dat met die routes.
+- **De wardpoort** (`wardProfileGate`: een site met guardians laat een
+  bezoeker alleen het profiel zien) komt met de pagina's in stap 4. Een
+  wijzigend verzoek op een ward-site gaf in Node daar al een lege 404; Rust
+  geeft de 404-pagina.
+- **Het sessieblok.** express-session rekende `originalMaxAge` na elk
+  verzoek opnieuw uit (`expires - Date.now()`), zodat hij soms een
+  milliseconde zakte; Rust houdt hem vast. Een cookieblok dat express-session
+  niet zelf schreef (een `originalMaxAge` als tekst, een `sameSite` die
+  cookie niet kent) liet Node gooien of vastlopen; Rust slaat het over.
 - **Datums** leest `js::date_to_iso` zoals V8 de vormen die in de database
   staan (ISO 8601 en `2026-03-01 12:00:00`). Wat V8's oude parser verder nog
   slikt ("March 1, 2026") geeft in Rust geen datum.
@@ -335,8 +392,9 @@ Een voorstel, nog niet vastgesteld:
    (ronde 2, klaar); de muziekcollecties en de content negotiation op de
    menselijke URL's (ronde 3, klaar).
 3. **Sessies en login**: de ondertekende `pcms.sid`-cookie en de
-   `sessions`-tabel lezen en schrijven, auth-middleware, de Origin-controle
-   tegen CSRF, de kijkerpoort.
+   `sessions`-tabel lezen en schrijven, de Origin-controle tegen CSRF, de
+   kijkerpoort, in- en uitloggen (ronde 1, klaar); het eerste account, het
+   wachtwoord herstellen, aanmelden in PAP en `?owt=` (ronde 2).
 4. **De shell in minijinja**: de render-pijplijn van `middleware/render.js`
    (htmx-fragment of hele pagina, i18n, thema, nonce in elke `<script>`), de
    404, daarna de openbare pagina's, feeds, sitemap, manifest, favicon, sw.js.

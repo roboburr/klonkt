@@ -20,7 +20,12 @@ async fn main() -> ExitCode {
         )
         .init();
 
-    let cfg = Config::from_env();
+    let mut cfg = Config::from_env();
+    // Voor de database, zoals in server.js: het geheim ligt naast hem.
+    if let Err(e) = klonkt::session::resolve_secret(&mut cfg) {
+        eprintln!("{e}");
+        return ExitCode::FAILURE;
+    }
     let db = match Db::open(&cfg.database_path, cfg.public_base_url.as_deref()) {
         Ok(db) => db,
         Err(e) => {

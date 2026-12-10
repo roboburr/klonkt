@@ -6,6 +6,8 @@
 //! functie via [`crate::db::Db::run`].
 
 pub mod actor;
+pub mod auth;
+pub mod guard;
 pub mod music;
 pub mod nodeinfo;
 pub mod notes;
@@ -130,7 +132,10 @@ pub async fn ap_gate(State(state): State<AppState>, req: Request, next: Next) ->
         // Federatie uit: de router van Node werd overgeslagen en de rest van de
         // app kreeg het verzoek. Op deze paden vindt die niets, op de content
         // negotiation na.
-        Ok(false) => return pages::page_reply(&state, method, headers, req.uri().clone()).await,
+        Ok(false) => {
+            let session = req.extensions().get::<crate::session::Session>().cloned();
+            return pages::page_reply(&state, method, headers, req.uri().clone(), session).await;
+        }
         Err(e) => return respond(&state, Err(e), &method, &headers),
     }
     let peer = req.extensions().get::<ConnectInfo<SocketAddr>>().map(|c| c.0);

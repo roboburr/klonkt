@@ -1,0 +1,164 @@
+//! De twee poorten die server.js voor de rest van de app zette, na de
+//! federatie, OpenWebAuth en OAuth:
+//!
+//! - `checkOrigin`, de lichte CSRF-verdediging: een verzoek dat iets wijzigt
+//!   en een Origin meestuurt van een andere host, krijgt een 403. Zonder
+//!   Origin mag het door (geen browser, dus geen CSRF), en `SameSite=Lax` op
+//!   de sessiecookie is de tweede laag;
+//! - de kijkerpoort: een kijkeraccount (rol `kijker`, of het oude
+//!   `readonly`) mag alles zien en niets wijzigen. Dit is de enige
+//!   schrijfpoort voor die accounts, dus hij sluit alles af wat geen GET, HEAD
+//!   of OPTIONS is.
+//!
+//! In Node kwam elk verzoek dat de routes daarvoor niet afhandelden, langs deze
+//! poorten: ook een POST op een pad dat alleen een GET-route heeft. Daarom
+//! draaien ze hier op drie plekken: in de terugvalroute, bij een verkeerde
+//! methode op een bestaand pad ([`fall_through`]), en in de routes die in Node
+//! na de poorten kwamen (/auth).
+//!
+//! WAT NOG NIET MEEKOMT: de pagina van de kijkerpoort. Node rendert daar
+//! pages/viewer-blocked in de shell; die komt met stap 4. Tot dan dezelfde
+//! status en headers, met een korte tekst als body.
+
+use axum::extract::{Request, State};
+use axum::http::{HeaderMap, HeaderName, Method, StatusCode};
+use axum::middleware::Next;
+use axum::response::Response;
+use serde_json::Value;
+use url::Url;
+
+use crate::ap::is_truthy;
+use crate::app::AppState;
+use crate::config::Config;
+use crate::http::reply::Reply;
+use crate::http::request::url_host;
+use crate::session::Session;
+
+/// GET, HEAD en OPTIONS wijzigen niets; de rest wel.
+pub fn mutating(method: &Method) -> bool {
+    !matches!(*method, Method::GET | Method::HEAD | Method::OPTIONS)
+}
+
+/// `req.get(name)`: de header als latin1-tekst, zoals Node hem gaf.
+fn raw_header(headers: &HeaderMap, name: &str) -> Option<String> {
+    headers.get(name).map(|v| v.as_bytes().iter().map(|&b| b as char).collect())
+}
+
+/// `checkOrigin(req, res, next)`.
+pub fn check_origin(cfg: &Config, method: &Method, headers: &HeaderMap) -> Option<Reply> {
+    if !mutating(method) {
+        return None;
+    }
+    let origin = raw_header(headers, "origin").filter(|o| !o.is_empty())?;
+    let Ok(parsed) = Url::parse(&origin) else {
+        return Some(Reply::new().status(StatusCode::FORBIDDEN).send("Ongeldige origin"));
+    };
+    let origin_host = url_host(&parsed);
+    // Achter een proxy is Host soms het adres van de backend; de host uit
+    // PUBLIC_BASE_URL en X-Forwarded-Host stelt de beheerder of de proxy in,
+    // en die kan een browser van een slachtoffer niet vervalsen.
+    let mut allowed = vec![raw_header(headers, "host"), raw_header(headers, "x-forwarded-host")];
+    if let Some(public) = cfg.public_base_url.as_deref().and_then(|b| Url::parse(b).ok()) {
+        allowed.push(Some(url_host(&public)));
+    }
+    if allowed.iter().flatten().any(|h| *h == origin_host) {
+        return None;
+    }
+    Some(Reply::new().status(StatusCode::FORBIDDEN).send("Cross-origin request geweigerd"))
+}
+
+/// `isViewer(user)` uit middleware/auth.js.
+pub fn is_viewer(user: Option<&Value>) -> bool {
+    let Some(user) = user.filter(|u| is_truthy(u)) else { return false };
+    user.get("role").and_then(Value::as_str) == Some("kijker") || user.get("readonly").is_some_and(is_truthy)
+}
+
+/// De kijkerpoort van server.js.
+pub fn viewer_gate(method: &Method, headers: &HeaderMap, session: Option<&Session>) -> Option<Reply> {
+    if !mutating(method) || !is_viewer(session.and_then(Session::user).as_ref()) {
+        return None;
+    }
+    // STAP 4: hier rendert Node pages/viewer-blocked in de shell.
+    let body = "<p>Kijker-modus: dit account kan alles zien, maar niets wijzigen.</p>";
+    if raw_header(headers, "hx-request").as_deref() == Some("true") {
+        // htmx wisselt niets om bij een 4xx; dus 200, en de melding in #pcms-main.
+        return Some(
+            Reply::new()
+                .set(HeaderName::from_static("hx-retarget"), "#pcms-main")
+                .set(HeaderName::from_static("hx-reswap"), "innerHTML")
+                .send(body),
+        );
+    }
+    Some(Reply::new().status(StatusCode::FORBIDDEN).send(body))
+}
+
+/// Beide poorten, in de volgorde van server.js.
+pub fn rest_of_app(cfg: &Config, method: &Method, headers: &HeaderMap, session: Option<&Session>) -> Option<Reply> {
+    check_origin(cfg, method, headers).or_else(|| viewer_gate(method, headers, session))
+}
+
+/// Een bestaand pad met een andere methode: in Express vond de router daar
+/// niets en ging het verzoek door naar de rest van de app, dus langs de
+/// poorten. axum geeft een 405; staat een poort dicht, dan wordt het diens
+/// antwoord, anders maakt `express_methods` er de 404 van. OPTIONS beantwoordt
+/// de router zelf, voor de poorten.
+///
+/// Binnen de ActivityPub-poort, zodat de rate-limitheaders die Node al gezet
+/// had, ook hier op het antwoord staan.
+pub async fn fall_through(State(state): State<AppState>, req: Request, next: Next) -> Response {
+    let (method, headers) = (req.method().clone(), req.headers().clone());
+    let session = req.extensions().get::<Session>().cloned();
+    let res = next.run(req).await;
+    if res.status() != StatusCode::METHOD_NOT_ALLOWED || method == Method::OPTIONS {
+        return res;
+    }
+    match rest_of_app(&state.cfg, &method, &headers, session.as_ref()) {
+        Some(reply) => reply.finish(&method, &headers),
+        None => res,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::http::HeaderValue;
+
+    fn cfg(public: Option<&str>) -> Config {
+        Config::from_lookup(|k| match k {
+            "PUBLIC_BASE_URL" => public.map(str::to_owned),
+            _ => None,
+        })
+    }
+
+    fn headers(pairs: &[(&'static str, &str)]) -> HeaderMap {
+        let mut h = HeaderMap::new();
+        for (k, v) in pairs {
+            h.insert(*k, HeaderValue::from_str(v).unwrap());
+        }
+        h
+    }
+
+    #[test]
+    fn alleen_een_vreemde_origin_wordt_geweigerd() {
+        let c = cfg(None);
+        let post = Method::POST;
+        let status = |h: &HeaderMap| check_origin(&c, &post, h).map(|r| r.status_code().as_u16());
+        assert_eq!(status(&headers(&[("host", "klonkt.test")])), None, "zonder Origin geen browser");
+        assert_eq!(status(&headers(&[("host", "klonkt.test"), ("origin", "http://klonkt.test")])), None);
+        assert_eq!(status(&headers(&[("host", "klonkt.test"), ("origin", "https://KLONKT.test:443")])), None);
+        assert_eq!(status(&headers(&[("host", "klonkt.test"), ("origin", "https://kwaad.test")])), Some(403));
+        assert_eq!(status(&headers(&[("host", "klonkt.test"), ("origin", "null")])), Some(403));
+        assert_eq!(status(&headers(&[("host", "localhost:3000"), ("x-forwarded-host", "klonkt.test"), ("origin", "https://klonkt.test")])), None);
+        assert_eq!(check_origin(&c, &Method::GET, &headers(&[("origin", "https://kwaad.test")])).map(|_| ()), None);
+        let achter_proxy = cfg(Some("https://klonkt.test/"));
+        assert!(check_origin(&achter_proxy, &post, &headers(&[("host", "127.0.0.1:3000"), ("origin", "https://klonkt.test")])).is_none());
+    }
+
+    #[test]
+    fn een_kijker_is_een_rol_of_het_oude_vlagje() {
+        assert!(is_viewer(Some(&serde_json::json!({ "role": "kijker" }))));
+        assert!(is_viewer(Some(&serde_json::json!({ "role": "god", "readonly": true }))));
+        assert!(!is_viewer(Some(&serde_json::json!({ "role": "god", "readonly": false }))));
+        assert!(!is_viewer(None));
+    }
+}

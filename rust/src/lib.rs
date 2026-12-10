@@ -16,6 +16,7 @@ pub mod js;
 pub mod oauth;
 pub mod routes;
 pub mod row;
+pub mod session;
 pub mod sites;
 pub mod themes;
 

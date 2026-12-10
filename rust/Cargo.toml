@@ -11,6 +11,7 @@ publish = false
 [dependencies]
 axum = "0.8.9"
 base64 = "0.23.1"
+bcrypt = "0.19.3"
 bs58 = "0.5.1"
 dotenvy = "0.15.7"
 ed25519-dalek = "3.0.0"
@@ -42,4 +43,12 @@ http-body-util = "0.1.5"
 opt-level = 3
 
 [profile.dev.package.rsa]
+opt-level = 3
+
+# bcrypt met kost 10 (de DUMMY_HASH bij inloggen) is in een debug-build
+# seconden werk; geoptimaliseerd een fractie.
+[profile.dev.package.blowfish]
+opt-level = 3
+
+[profile.dev.package.bcrypt]
 opt-level = 3

@@ -9,7 +9,7 @@
 //! Niet in PAP: daar is geen site per instance, en Node hing deze middleware
 //! alleen buiten PAP op.
 
-use axum::extract::State;
+use axum::extract::{Extension, State};
 use axum::http::{HeaderMap, Method, StatusCode, Uri};
 use axum::response::Response;
 use rusqlite::{Connection, OptionalExtension};
@@ -18,16 +18,28 @@ use super::{not_found_reply, respond};
 use crate::app::AppState;
 use crate::http::reply::Reply;
 use crate::row::JsRow;
+use crate::session::Session;
 use crate::{ap, js};
 
 /// De terugvalroute van de app.
-pub async fn fallback(State(state): State<AppState>, method: Method, headers: HeaderMap, uri: Uri) -> Response {
-    page_reply(&state, method, headers, uri).await
+pub async fn fallback(
+    State(state): State<AppState>,
+    session: Option<Extension<Session>>,
+    method: Method,
+    headers: HeaderMap,
+    uri: Uri,
+) -> Response {
+    page_reply(&state, method, headers, uri, session.map(|Extension(s)| s)).await
 }
 
 /// Ook de ActivityPub-poort komt hier als de federatie uit staat: Node sloeg
-/// dan de hele router over, en de rest van de app kreeg het verzoek.
-pub async fn page_reply(state: &AppState, method: Method, headers: HeaderMap, uri: Uri) -> Response {
+/// dan de hele router over, en de rest van de app kreeg het verzoek. Een
+/// verzoek dat iets wijzigt, gaat eerst langs de poorten van server.js
+/// (`guard`); de content negotiation is alleen voor GET.
+pub async fn page_reply(state: &AppState, method: Method, headers: HeaderMap, uri: Uri, session: Option<Session>) -> Response {
+    if let Some(r) = super::guard::rest_of_app(&state.cfg, &method, &headers, session.as_ref()) {
+        return r.finish(&method, &headers);
+    }
     if state.cfg.pap || method != Method::GET || !ap::ap_wants(&headers) {
         return not_found_reply().finish(&method, &headers);
     }

@@ -41,6 +41,20 @@ impl RateLimiter {
         Self::new(300, Duration::from_secs(60))
     }
 
+    /// `loginLimiter`: vijf mislukte pogingen per kwartier per IP.
+    pub fn login() -> Self {
+        Self::new(5, Duration::from_secs(15 * 60))
+    }
+
+    /// `store.decrement(key)`: met `skipSuccessfulRequests` telt een verzoek
+    /// dat lukte (status onder 400) achteraf niet mee.
+    pub fn decrement(&self, key: &str) {
+        let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(c) = guard.0.get_mut(key) {
+            c.hits = c.hits.saturating_sub(1);
+        }
+    }
+
     pub fn hit(&self, key: &str) -> Hit {
         self.hit_at(key, Instant::now())
     }

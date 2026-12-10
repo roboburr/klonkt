@@ -28,6 +28,9 @@ pub enum DbError {
     NoSchema(String),
     /// De blokkerende taak is weggevallen (paniek of afsluiten).
     Join(String),
+    /// Een fout die in Node een JavaScript-exceptie was (`TypeError`, een
+    /// mislukte `JSON.parse`): ook die werd de foutpagina met een 500.
+    Js(String),
 }
 
 impl fmt::Display for DbError {
@@ -42,6 +45,7 @@ impl fmt::Display for DbError {
                  van een bestaande installatie."
             ),
             DbError::Join(e) => write!(f, "databasetaak: {e}"),
+            DbError::Js(e) => f.write_str(e),
         }
     }
 }

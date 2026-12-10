@@ -14,7 +14,8 @@ use crate::db::Db;
 use crate::http::normalize_path;
 use crate::http::rate_limit::RateLimiter;
 use crate::http::security::security_headers;
-use crate::routes::{self, actor, music, nodeinfo, notes, outbox, pages, webfinger};
+use crate::routes::{self, actor, auth, guard, music, nodeinfo, notes, outbox, pages, webfinger};
+use crate::session;
 use crate::themes::Themes;
 
 #[derive(Clone)]
@@ -22,21 +23,30 @@ pub struct AppState {
     pub cfg: Arc<Config>,
     pub db: Db,
     pub ap_read_limiter: Arc<RateLimiter>,
+    pub login_limiter: Arc<RateLimiter>,
     pub themes: Arc<Themes>,
 }
 
 impl AppState {
     pub fn new(cfg: Config, db: Db) -> Self {
         let themes = Arc::new(Themes::new(cfg.themes_dir.clone()));
-        AppState { cfg: Arc::new(cfg), db, ap_read_limiter: Arc::new(RateLimiter::ap_read()), themes }
+        AppState {
+            cfg: Arc::new(cfg),
+            db,
+            ap_read_limiter: Arc::new(RateLimiter::ap_read()),
+            login_limiter: Arc::new(RateLimiter::login()),
+            themes,
+        }
     }
 }
 
 /// De routes, met de middleware van server.js eromheen. Lagen in axum draaien
 /// van buiten naar binnen in omgekeerde volgorde van `.layer`: eerst de
-/// beveiligingsheaders (helmet), dan de ActivityPub-poort (federatie aan,
-/// rate limit), dan de poort op `/ap/users/:slug` (bearer en scope), dan de
-/// route. Om het geheel zit de vertaling van axums 405 naar wat Express deed.
+/// beveiligingsheaders (helmet), dan de sessie, dan de ActivityPub-poort
+/// (federatie aan, rate limit), dan de poort op `/ap/users/:slug` (bearer en
+/// scope), dan wat een verkeerde methode op een bestaand pad doorgeeft aan de
+/// rest van de app (`guard::fall_through`), dan de route. Om het geheel zit de
+/// vertaling van axums 405 naar wat Express deed.
 pub fn router(state: AppState) -> Router {
     let routes = Router::new()
         // ActivityPub: ontdekken (routes/activitypub.js).
@@ -62,9 +72,17 @@ pub fn router(state: AppState) -> Router {
         // ActivityPub: de berichten.
         .route("/ap/notes/{id}", get(notes::note))
         .route("/ap/notes/{id}/replies", get(notes::replies))
+        // Inloggen (routes/auth.js), voor zover het zonder pagina kan.
+        .route("/auth/login", get(auth::login_page).post(auth::login))
+        .route("/auth/admin", get(auth::admin_page))
+        .route("/auth/register", get(auth::register_page))
+        .route("/auth/reset-request", get(auth::reset_request_page))
+        .route("/auth/logout", get(auth::logout).post(auth::logout))
         .fallback(pages::fallback)
+        .layer(from_fn_with_state(state.clone(), guard::fall_through))
         .layer(from_fn_with_state(state.clone(), actor::users_gate))
         .layer(from_fn_with_state(state.clone(), routes::ap_gate))
+        .layer(from_fn_with_state(state.clone(), session::layer))
         .layer(from_fn_with_state(state.clone(), security_headers))
         .with_state(state);
     // Om de hele router heen, niet per route: zie routes::express_methods.
