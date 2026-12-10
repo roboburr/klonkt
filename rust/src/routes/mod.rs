@@ -8,6 +8,7 @@
 pub mod actor;
 pub mod auth;
 pub mod circle;
+pub mod feeds;
 pub mod guard;
 pub mod listings;
 pub mod music;
@@ -20,6 +21,7 @@ pub mod posts;
 pub mod premium;
 pub mod reset;
 pub mod search;
+pub mod site_files;
 pub mod signup;
 pub mod ward_profile;
 pub mod webfinger;

@@ -746,7 +746,10 @@ function lijstCases() {
       '/type/post', '/type/FOTO', '/type/audio/', '/type/onzin', '/type/%20foto', '/type',
       '/users/u1', '/users/kijk', '/users/onbekend', '/users/%20', '/Users/U1',
       '/changelog', '/CHANGELOG/', '/changelog?x=1', '/cirkel',
+      '/feed.xml', '/manifest.webmanifest',
     ].map((p) => ({ path: p })),
+    // De kapotte datums laten Atom en de sitemap gooien (de 500 met de stack).
+    { path: '/atom.xml', statusOnly: true }, { path: '/sitemap.xml', statusOnly: true },
     { path: '/tag/%E0', statusOnly: true },
     { method: 'HEAD', path: '/tag/livemusic' },
     { method: 'POST', path: '/tag/livemusic', headers: { origin: 'http://klonkt.test' } },
@@ -789,7 +792,8 @@ function papRootCases() {
     login('kijk', 'papkijker'), { path: '/', koek: 'papkijker:node' }, { path: '/', koek: 'papkijker:rust' },
     // De taalkeuze hangt ook in PAP; tag, soort, auteur, changelog en Cirkel niet.
     { path: '/lang/en?r=/admin' }, { path: '/lang/de', koek: 'papbaas:node' },
-    ...['/tag/x', '/type/post', '/users/u1', '/changelog', '/cirkel'].map((p) => ({ path: p })),
+    ...['/tag/x', '/type/post', '/users/u1', '/changelog', '/cirkel',
+      '/feed.xml', '/sitemap.xml', '/manifest.webmanifest', '/favicon.svg', '/sw.js'].map((p) => ({ path: p })),
   ];
 }
 
@@ -1276,6 +1280,49 @@ function premiumMails() {
   return mailVerschil();
 }
 
+/**
+ * De feeds en de vaste bestanden (ronde 4): een site met alles ingevuld,
+ * posts met tekens die XML moet ontsnappen, en wat er niet in hoort (direct,
+ * concept). `kapot`: geen sitemap, een titel met een emoji op de snede van
+ * `short_name`, een ongeldige accentkleur en een datum die niet te lezen is.
+ */
+function feedSeed(db, { kapot = false } = {}) {
+  const zet = db.prepare(`UPDATE sites SET title = ?, description = ?, tagline = ?, language = ?, author = ?, accent = ?,
+    og_image_default = ?, profile_photo = ?, robots_index = ? WHERE id = 's1'`);
+  if (kapot) zet.run('Robins band\u{1F3B8} en meer', null, 'Een <tagline> & zo', null, null, 'rood', 'https://cdn.example/og.png', null, 0);
+  else zet.run('Kid & "co"', 'Over <ons> & \'zo\'', null, 'en', 'Kid Zelf', '#1A2b3c', null, '/media/kid.jpg', 1);
+  const post = db.prepare(`INSERT INTO posts (id, site_id, author_id, slug, title, excerpt, status, published_at, updated_at, fan_only, ap_visibility)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?)`);
+  post.run('f1', 's1', 'u1', 'feed-een', 'Rock & <roll>', 'Kort "en" krachtig', 'published', '2026-05-01T10:00:00.000Z', '2026-05-02T11:00:00.000Z', 0, null);
+  post.run('f2', 's1', 'u2', 'feed-fans', null, null, 'published', '2026-04-01 09:30:00', null, 1, null);
+  post.run('f3', 's1', 'u1', 'feed-direct', 'Direct', null, 'published', '2026-06-01T00:00:00Z', null, 0, 'direct');
+  post.run('f4', 's1', 'u1', 'feed-concept', 'Concept', null, 'draft', '2026-06-02T00:00:00Z', null, 0, null);
+  post.run('f5', 's1', 'u1', 'feed vrienden', 'Vrienden', 'x', 'published', '2026-03-01T00:00:00+02:00', null, 0, 'friends');
+  if (kapot) post.run('f6', 's1', 'u1', 'feed-kapot', 'Kapot', null, 'published', 'geen datum', null, 0, null);
+  db.prepare("INSERT INTO media (id, site_id, filename, storage_path, mime_type, size) VALUES ('fm1', 's1', '', 'audio/sub/met spatie.mp3', '', '2048')").run();
+  db.prepare(`INSERT INTO audio_tracks (id, site_id, title, artist, duration, media_id, position, created_at, cover_url, fedi_open)
+    VALUES ('ft1', 's1', '', 'A & B', '61.5', 'fm1', 3, '2026-05-01T12:00:00Z', 'https://cdn.example/c.jpg', 1)`).run();
+}
+
+function feedCases({ kapot = false } = {}) {
+  const fw = { 'x-forwarded-host': 'proxy.example', 'x-forwarded-proto': 'https' };
+  // Een datum die niet te lezen is, laat Atom gooien: de 500, en in de
+  // ontwikkelmodus met de stack van Node erin. Dan telt alleen de status.
+  const gooit = (p) => kapot && /atom/i.test(p);
+  return [
+    ...['/feed.xml', '/tracks.xml', '/atom.xml', '/sitemap.xml', '/FEED.XML/', '/Atom.xml/', '/feed.xml?x=1', '/feed.xml/x', '/sitemap.xml//',
+      '/manifest.webmanifest', '/favicon.svg', '/favicon.ico', '/sw.js', '/SW.JS/', '/Manifest.webmanifest/', '/robots.txt']
+      .map((p) => (gooit(p) ? { path: p, statusOnly: true } : { path: p })),
+    { method: 'HEAD', path: '/feed.xml' }, { method: 'HEAD', path: '/sw.js' }, { method: 'HEAD', path: '/sitemap.xml' },
+    { path: '/feed.xml', headers: fw }, { path: '/atom.xml', headers: fw, statusOnly: kapot }, { path: '/sitemap.xml', headers: fw },
+    { path: '/tracks.xml', headers: { 'x-forwarded-proto': 'https' } },
+    { path: '/manifest.webmanifest', headers: { accept: AP_JSON.accept } },
+    { path: '/feed.xml', headers: { accept: AP_JSON.accept } },
+    { method: 'POST', path: '/feed.xml', headers: { origin: 'http://klonkt.test' } },
+    { method: 'POST', path: '/sw.js' },
+  ];
+}
+
 const profielen = [
   {
     naam: 'ontwikkeling, basis uit het verzoek',
@@ -1290,7 +1337,9 @@ const profielen = [
     host: 'test.example',
     base: 'https://test.example',
     headers: { 'x-forwarded-proto': 'https', 'x-forwarded-for': '203.0.113.7' },
-    cases: [...wfCases('test.example'), ...apCases({ dev: false }), ...noteCases({ dev: false }), ...outboxCases(), ...muziekCases({ dev: false }), ...mensenCases(), ...authCases({ base: 'https://test.example' })],
+    cases: [...wfCases('test.example'), ...apCases({ dev: false }), ...noteCases({ dev: false }), ...outboxCases(), ...muziekCases({ dev: false }), ...mensenCases(), ...authCases({ base: 'https://test.example' }),
+      // Achter de proxy: de feed neemt het protocol uit X-Forwarded-Proto.
+      { path: '/feed.xml' }, { path: '/sitemap.xml' }, { path: '/manifest.webmanifest' }],
   },
   {
     naam: 'PAP',
@@ -1349,6 +1398,22 @@ const profielen = [
       db.prepare("UPDATE users SET bio = 'Over <mij> & zo' WHERE id = 'u1'").run();
     },
     cases: [...paginaCases(), ...lijstCases()],
+  },
+  {
+    naam: 'feeds',
+    env: {},
+    host: 'klonkt.test',
+    base: 'http://klonkt.test',
+    extra: (db) => feedSeed(db),
+    cases: feedCases(),
+  },
+  {
+    naam: 'feeds, kapot',
+    env: {},
+    host: 'klonkt.test',
+    base: 'http://klonkt.test',
+    extra: (db) => feedSeed(db, { kapot: true }),
+    cases: feedCases({ kapot: true }),
   },
   {
     naam: 'zoeken',

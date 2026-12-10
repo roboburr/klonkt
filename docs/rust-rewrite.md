@@ -155,6 +155,9 @@ src/routes/listings.rs        /tag/:tag, /type/:type, /users/:username, /changel
 src/routes/circle.rs          /cirkel: de posts van uitgelichte accounts en eigen boosts
 src/routes/premium.rs         de premium- en audiopagina's: /pers, /nieuwsbrief, /downloads, /download/:id,
 src/routes/premium/*.rs       /links, /embed, /shows, en de inschrijvingen (SubscriberService.js)
+src/routes/feeds.rs           /feed.xml, /tracks.xml, /atom.xml, /sitemap.xml (routes/feed.js)
+src/routes/site_files.rs      /manifest.webmanifest, /favicon.svg en .ico, /sw.js (uit server.js)
+src/routes/sw.js              de service worker, letterlijk uit server.js (een toets bewaakt dat)
 tests/common/mod.rs           een Klonkt in de toetsen: echte file, Node-schema, app zonder netwerk
 tests/*.rs                    per onderwerp, met de gevallen uit de Node-toetsen
 tests/fixtures/schema.sql     het schema dat Node aanmaakt (gegenereerd)
@@ -457,7 +460,7 @@ Wat nog niet meekomt:
 - `maybeCrawlThread`: Node haalt bij het bekijken van een post op de
   achtergrond de draad eronder uit het fediverse op. Dat is federatie
   schrijven (stap 5).
-- Feeds, sitemap en de rest (ronde 4).
+- Feeds, sitemap en de rest: ronde 4.
 - `ap::text::detect_provider` is een kleinere kopie van
   `embed::detect_provider`; die kan erop gaan steunen.
 - `js::json_number` schrijft een geheel getal vanaf 2^53 als float, JavaScript
@@ -536,6 +539,33 @@ Wat nog niet meekomt:
 - Niet getoetst: het verlopen van het downloadvenster van 15 minuten, SMTP
   met STARTTLS of TLS, links in een mail uit `PUBLIC_BASE_URL`, en vreemde
   IDN-domeinen in een adres.
+
+### Stap 4, ronde 4: feeds, sitemap en de vaste bestanden (bezig)
+
+| Route | Uit | Rust | Toetsen |
+|---|---|---|---|
+| `GET /feed.xml`: RSS 2.0 met de iTunes-velden, posts en open nummers door elkaar, nieuwste eerst | `routes/feed.js` | `routes/feeds.rs` | `tests/feeds.rs`, parity |
+| `GET /tracks.xml`: alleen de open nummers, als muziekkanaal | idem | idem | idem |
+| `GET /atom.xml`, `GET /sitemap.xml` (404 met `X-Robots-Tag: noindex` als de site niet geïndexeerd wil worden) | idem | idem | idem |
+| `GET /manifest.webmanifest`, `/favicon.svg`, `/favicon.ico`, `/sw.js` | `server.js` | `routes/site_files.rs` | idem |
+
+Ze hangen waar Node ze hing: de feeds voor de Cirkel, de vaste bestanden
+achter de posts (hun namen zijn gereserveerde slugs), en geen van alle in
+PAP. `/robots.txt` heeft in Node geen route: de 404-pagina, in Rust ook.
+
+- `new Date(v)` op een tijd uit de database zonder zone leest Rust als UTC
+  (`js::db_date_parse`), Node als lokale tijd: het verschil dat al in de rest
+  van Rust zit. Parity draait beide servers in UTC; `tests/feeds.rs` legt het
+  Rust-gedrag vast.
+- Een datum die niet te lezen is, laat Atom en de sitemap in Node gooien
+  (`toISOString`, de 500). Rust geeft dezelfde 500; in de ontwikkelmodus staat
+  de stack van Node in de body, dus parity vergelijkt daar alleen de status.
+- `short_name` in het manifest is `title.slice(0, 12)`. Valt die snede in een
+  emoji, dan schreef `JSON.stringify` de losse helft als `\udXXX`; Rust doet
+  dat na (`site_files::short_name_json`).
+- `parity.mjs` kreeg de profielen `feeds` en `feeds, kapot`, en
+  feedgevallen in PAP, achter de proxy en over de kapotte datums van de
+  pagina's.
 
 ### Bewuste verschillen
 

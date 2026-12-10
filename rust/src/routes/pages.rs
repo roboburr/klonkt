@@ -72,6 +72,12 @@ fn site_page(conn: &Connection, state: &AppState, req: &PageRequest) -> rusqlite
     }
     if read
         && !state.cfg.pap
+        && let Some(route) = super::feeds::route(&req.path)
+    {
+        return super::feeds::reply(conn, &state.cfg, &req.headers, route);
+    }
+    if read
+        && !state.cfg.pap
         && super::circle::is_route(&req.path)
         && let Some(r) = super::circle::page(conn, state, req)?
     {
@@ -94,6 +100,12 @@ fn site_page(conn: &Connection, state: &AppState, req: &PageRequest) -> rusqlite
             if let Some(reply) = super::posts::post_page(conn, state, req, &slug)? {
                 return Ok(reply);
             }
+        }
+        // Het manifest, de favicon en de service worker hingen in server.js
+        // achter de posts.
+        if let Some(route) = super::site_files::route(&req.path) {
+            let site = crate::render::primary_site(conn)?;
+            return Ok(super::site_files::reply(site.as_ref(), route));
         }
     }
     not_found(conn, state, req)
