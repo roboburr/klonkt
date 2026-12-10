@@ -120,7 +120,8 @@ function vul(file, base, extra = () => {}, { leeg = false } = {}) {
     ap_aliases: JSON.stringify(['https://oud.example/users/kid', 'ftp://oud.example/x', 5, actor('kid'), 'HTTP://Oud.example/2']),
     profile_links: JSON.stringify([
       { platform: 'Mastodon', url: 'https://m.example/@kid' }, { url: 'http://<b>"x"</b>.example' }, { platform: 'Ftp', url: 'ftp://x' },
-      'los', null, { platform: 7, url: ['https://lijst.example'] }, { url: 'HTTPS://Groot.example' },
+      'los', { platform: 7, url: ['https://lijst.example'] }, { url: 'HTTPS://Groot.example' },
+      { platform: 'email', url: 'kid@klonkt.test' }, { platform: 'email', url: 'mailto:kid@klonkt.test' }, { platform: 'website', url: '' },
     ]),
   });
   zet('oma', { description: 'Een beschrijving', profile_photo: 'https://cdn.example/oma.png', moved_to: 'https://nieuw.example/users/oma', layout: 'bestaat-niet' });
@@ -614,6 +615,20 @@ function authCases({ pap = false, base }) {
   ];
 }
 
+/** `/` in PAP: geen site, dus naar het inloggen, het beheer (de beheerder)
+ * of het eigen account (een kijker). Een gelukte login telt niet mee voor de
+ * limiet van authCases. */
+function papRootCases() {
+  const login = (wie, naam) => ({ method: 'POST', path: '/auth/login', body: `username=${wie}&password=geheim`,
+    headers: { 'content-type': 'application/x-www-form-urlencoded' }, bewaar: naam });
+  return [
+    { path: '/' }, { method: 'HEAD', path: '/' }, { path: '/', headers: { accept: AP_JSON.accept } },
+    { path: '/?x=1', headers: { 'hx-request': 'true' } },
+    login('u1', 'papbaas'), { path: '/', koek: 'papbaas:node' }, { path: '/', koek: 'papbaas:rust' },
+    login('kijk', 'papkijker'), { path: '/', koek: 'papkijker:node' }, { path: '/', koek: 'papkijker:rust' },
+  ];
+}
+
 function mensenCases() {
   const ap = (p, accept = AP_JSON.accept) => ({ path: p, headers: { accept } });
   return [
@@ -621,11 +636,99 @@ function mensenCases() {
     ap('/gewoon', 'application/ld+json; profile="https://www.w3.org/ns/activitystreams"'),
     ap('/gewoon', 'application/activity+json, text/html'),
     ap('/gewoon', 'text/plain, application/activity+json'),
-    // Wat niet naar een Note gaat, valt door naar de pagina's: hier de 404.
-    // Een fans-only post, HEAD en een concept (/twee, 403) krijgen in Node de
-    // postpagina, die nog niet in Rust staat.
+    // Wat niet naar een Note gaat, valt door naar de pagina's: de 404, de
+    // vriendenpoort, de 403 van een concept.
     ap('/onbekend'),
     ap('/a/b'),
+    ap('/fans'),
+    ap('/twee'),
+    { method: 'HEAD', path: '/gewoon', headers: { accept: AP_JSON.accept } },
+  ];
+}
+
+/**
+ * De pagina's van een site: de voorpagina als gast, als lid, als beheerder
+ * (met de bel) en als kijker, en "meer laden". Een eigen profiel, zodat de
+ * aanmeldingen hier niet tellen voor de rate limit van `authCases`.
+ */
+function paginaCases() {
+  const login = (wie, naam) => ({ ...stuur('/auth/login', `username=${wie}&password=geheim`), bewaar: naam });
+  return [
+    { path: '/' },
+    { method: 'HEAD', path: '/' },
+    { path: '/', headers: { 'hx-request': 'true' } },
+    { path: '/?append=1' },
+    { path: '/?append=1&offset=1' },
+    { path: '/?append=1&offset=72' },
+    { path: '/?offset=abc' },
+    { path: '/?offset=-5&append=1' },
+    { path: '/?append=1&append=1' },
+    { path: '/?offset=1e3&append=1' },
+    login('u1', 'baas'),
+    { path: '/', koek: 'baas:node' },
+    { path: '/', koek: 'baas:rust', headers: { 'hx-request': 'true' } },
+    { path: '/?append=1', koek: 'baas:rust' },
+    login('u2', 'lid'),
+    { path: '/', koek: 'lid:node' },
+    login('kijk', 'kijker'),
+    { path: '/', koek: 'kijker:rust' },
+    { path: '/archive' },
+    { path: '/ARCHIVE/' },
+    { path: '/archive?partial=1', headers: { 'hx-request': 'true' } },
+    { method: 'HEAD', path: '/archive' },
+    { path: '/archive', koek: 'baas:node' },
+    { path: '/archive/x' },
+    // De pagina van één bericht: gewoon, met reacties, muziek, een peiling,
+    // de betaalde poort en de vriendenpoort; een concept (403), een post voor
+    // alleen de mensen erin en een gereserveerd woord (404).
+    ...['/een', '/een/', '/gewoon', '/audio', '/links', '/mixtape', '/album', '/paid', '/paid-excerpt', '/paid-leeg', '/poll',
+      '/poll-dicht', '/quiet', '/fans', '/friends', '/direct', '/twee', '/tags', '/kapot', '/met-spatie', '/oud', '/losse',
+      '/lijst', '/lijst-fans', '/losse-fans', '/datum-kapot', '/datum-getal', '/oudjaar', '/onbekend', '/EEN', '/comments',
+      '/a%2Fb', '/een?u=nep'].map((p) => ({ path: p })),
+    // Niet te decoderen: de 400 van de router, met in ontwikkeling een stack.
+    { path: '/%E0', statusOnly: true },
+    { path: '/gewoon?partial=1', headers: { 'hx-request': 'true' } },
+    { method: 'HEAD', path: '/gewoon' },
+    { path: '/fans?owa_error=1' },
+    { path: '/gewoon', koek: 'baas:node' },
+    { path: '/twee', koek: 'baas:rust' },
+    { path: '/direct', koek: 'baas:node' },
+    { path: '/paid-excerpt', koek: 'baas:rust' },
+    { path: '/fans', koek: 'lid:node' },
+    { path: '/twee', koek: 'lid:rust' },
+    { path: '/poll', koek: 'kijker:node' },
+  ];
+}
+
+/**
+ * De wardmodus: kid heeft guardians. Een bezoeker ziet op `/` alleen het
+ * profiel, elke andere pagina stuurt terug, wat geen pagina is krijgt een
+ * lege 404. De beheerder en een kijker zien alles.
+ */
+function wardCases() {
+  const login = (wie, naam) => ({ ...stuur('/auth/login', `username=${wie}&password=geheim`), bewaar: naam });
+  return [
+    { path: '/' },
+    { method: 'HEAD', path: '/' },
+    { path: '/', headers: { 'hx-request': 'true' } },
+    { path: '/een' },
+    { path: '/een', headers: { 'hx-request': 'true' } },
+    { path: '/een', headers: { accept: 'application/json' } },
+    { path: '/een', headers: { accept: '*/*' } },
+    { method: 'POST', path: '/een', headers: { origin: 'http://klonkt.test' } },
+    { path: '/archive' },
+    { path: '/auth/login' },
+    { path: '/robots.txt', statusOnly: true },
+    { path: '/authx' },
+    // De content negotiation hangt voor de poort: ook een ward-site wijst een
+    // server naar zijn actor.
+    { path: '/', headers: AP_JSON },
+    login('u1', 'baas'),
+    { path: '/', koek: 'baas:node' },
+    { path: '/onbekend', koek: 'baas:rust' },
+    login('u2', 'lid'),
+    { path: '/', koek: 'lid:rust' },
+    { path: '/een', koek: 'lid:node' },
   ];
 }
 
@@ -745,7 +848,7 @@ const profielen = [
     env: { KLONKT_MODE: 'pap', PUBLIC_BASE_URL: 'https://pap.example' },
     host: 'pap.example',
     base: 'https://pap.example',
-    cases: [...wfCases('pap.example'), ...apCases(), ...noteCases(), ...outboxCases({ pap: true }), ...muziekCases(), ...authCases({ pap: true, base: 'https://pap.example' })],
+    cases: [...wfCases('pap.example'), ...apCases(), ...noteCases(), ...outboxCases({ pap: true }), ...muziekCases(), ...papRootCases(), ...authCases({ pap: true, base: 'https://pap.example' })],
   },
   {
     naam: 'federatie uit',
@@ -766,6 +869,45 @@ const profielen = [
       { method: 'DELETE', path: '/ap/users/kid', headers: { origin: 'https://kwaad.example' } },
       { method: 'POST', path: '/nodeinfo/2.1', headers: { origin: 'https://kwaad.example' } },
       { method: 'POST', path: '/nodeinfo/2.1' },
+    ],
+  },
+  {
+    naam: 'pagina\'s van de site',
+    env: {},
+    host: 'klonkt.test',
+    base: 'http://klonkt.test',
+    // Datums waar het archief over kan struikelen: ongeldig, een getal, de
+    // jaarwisseling, en een lege.
+    extra: (db) => {
+      const post = db.prepare("INSERT INTO posts (id, site_id, author_id, slug, title, status, published_at) VALUES (?, 's1', 'u1', ?, ?, 'published', ?)");
+      post.run('d-kapot', 'datum-kapot', 'Kapotte datum', 'garbage');
+      post.run('d-getal', 'datum-getal', 'Datum als getal', 1700000000000);
+      post.run('d-oudjaar', 'oudjaar', 'Oudjaar', '2024-12-31 23:30:00');
+      post.run('d-leeg', 'datum-leeg', 'Lege datum', '');
+      post.run('d-iso', 'datum-iso', 'ISO met zone', '2025-01-01T00:30:00+02:00');
+    },
+    cases: paginaCases(),
+  },
+  {
+    naam: 'wardmodus',
+    env: {},
+    host: 'klonkt.test',
+    base: 'http://klonkt.test',
+    extra: (db) => {
+      const voogd = db.prepare("INSERT INTO ap_guardianships (slug, role, other_uri, status, created_at) VALUES (?,?,?,?,?)");
+      voogd.run('kid', 'ward', 'https://voogd.example/users/a', 'accepted', '2026-01-01 00:00:00');
+      voogd.run('kid', 'ward', 'https://voogd.example/users/z', 'offered', '2026-01-02 00:00:00');
+    },
+    cases: wardCases(),
+  },
+  {
+    naam: 'kapotte profiellinks',
+    env: {},
+    host: 'klonkt.test',
+    base: 'http://klonkt.test',
+    extra: (db) => db.prepare('UPDATE sites SET profile_links = ? WHERE slug = ?').run(JSON.stringify([{ platform: 'Mastodon', url: 'https://m.example/@kid' }, null]), 'kid'),
+    cases: [
+      { path: '/', bewust: 'Node gooit op een null in profile_links (null.platform) en geeft een 500; Rust slaat hem over' },
     ],
   },
   {
@@ -915,11 +1057,16 @@ function authRelatief(pad) {
 /** De nonce uit de CSP van een antwoord, of null. */
 const nonceVan = (r) => (String(r.headers['content-security-policy'] || '').match(/'nonce-([^']+)'/) || [])[1] || null;
 
-/** Een HTML-body zonder zijn nonce: die staat in elke <script> en is per
- * verzoek nieuw. */
+/** Een HTML-body zonder wat per verzoek nieuw is: de nonce (in elke
+ * <script>) en het DOM-id van een albumblok, dat AudioEmbedService met
+ * Math.random() maakt. Die ids worden `album-~1`, `album-~2` ... in de volgorde
+ * waarin ze voor het eerst staan. */
 function zonderNonce(r) {
   const n = nonceVan(r);
-  return n && r.body.includes(n) ? r.body.split(n).join('…') : r.body;
+  let body = n && r.body.includes(n) ? r.body.split(n).join('…') : r.body;
+  const ids = [...body.matchAll(/<div class="post-album" id="(album-[0-9a-z]{1,8})" data-pcms-album='/g)].map((m) => m[1]);
+  [...new Set(ids)].forEach((id, k) => { body = body.split(`"${id}"`).join(`"album-~${k + 1}"`); });
+  return body;
 }
 
 /** Waar twee teksten verschillen, als regels: het eerste en het laatste

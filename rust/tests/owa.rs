@@ -68,7 +68,7 @@ async fn de_federatie_zelf_raakt_de_token_niet_aan() {
 #[tokio::test]
 async fn wat_geen_token_is_gaat_gewoon_door() {
     let t = klonkt(&[]);
-    for (method, path) in [("GET", "/?owt="), ("HEAD", "/?owt=vers"), ("POST", "/?owt=vers")] {
+    for (method, path) in [("GET", "/nergens?owt="), ("HEAD", "/nergens?owt=vers"), ("POST", "/nergens?owt=vers")] {
         let r = t.send(method, path, &[], "").await;
         assert_eq!(r.status, 404, "{method} {path}");
     }

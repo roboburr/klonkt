@@ -14,8 +14,10 @@ pub mod notes;
 pub mod outbox;
 pub mod owa;
 pub mod pages;
+pub mod posts;
 pub mod reset;
 pub mod signup;
+pub mod ward_profile;
 pub mod webfinger;
 
 use axum::extract::{ConnectInfo, Request, State};

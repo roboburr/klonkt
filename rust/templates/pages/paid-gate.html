@@ -1,0 +1,66 @@
+<div class="container pg-navwrap">
+  {% with newerPost = (newerPost if newerPost is defined else none), olderPost = (olderPost if olderPost is defined else none) %}{% include "partials/post-nav.html" %}{% endwith %}
+</div>
+
+<article class="pg-page" id="pg-page">
+  {% if pgTitle is defined and (pgTitle is truthy) %}<h1 class="pg-title">{{ pgTitle }}</h1>{% endif %}
+
+  {% if pgTeaser is defined and (pgTeaser is truthy) %}
+    <div class="pg-teaser"><p>{{ pgTeaser }}</p></div>
+  {% endif %}
+
+  {# De opengezette muziek staat VOOR de poort en niet erachter: wie hem in een
+      hub of in Mastodon al kan afspelen, hoort hem ook hier te kunnen afspelen.
+      Alleen de tekst zit achter de poort, en die staat hier niet -- de route
+      geeft alleen de audio-shortcodes mee (paidOpenAudioHtml). #}
+  {% if pgAudio is defined and (pgAudio is truthy) %}
+    <div class="pg-audio post-content">{{ pgAudio|raw }}</div>
+  {% endif %}
+
+  {% set pg_hasPatron = pgPatronUrl if pgPatronUrl is defined else false %}
+  <section class="pg-card">
+    <div class="pg-lock">💶</div>
+    <h2 class="pg-h2">{{ t('pgate.h') }}</h2>
+    <p class="pg-sub">
+      {% if pgCents is defined and (pgCents is truthy) %}{{ t('pgate.sub_cents', {'eur': (pgCents / 100)|toFixed(2)}) }}{% else %}{{ t('pgate.sub') }}{% endif %}
+    </p>
+
+    <div class="pg-actions">
+      {% if (pg_hasPatron is truthy) %}
+        <a class="pg-btn" href="{{ pgPatronUrl }}" target="_blank" rel="noopener">{{ t('pgate.join') }}</a>
+        <button type="button" id="pg-unlock" class="pg-btn pg-btn-ghost">{{ t('pgate.unlock_have') }}</button>
+      {% else %}
+        <button type="button" id="pg-unlock" class="pg-btn">{{ t('pgate.unlock') }}</button>
+      {% endif %}
+    </div>
+    <p id="pg-status" class="pg-status" hidden></p>
+  </section>
+</article>
+
+{# Het script staat in assets/js/mod/paid-gate.js; de gegevens via partials/page-data.ejs (shaer-bqr).
+    De WebAuthn-bibliotheek stond hier als `<script src>` en is weg (shaer-0i6):
+    deze pagina komt via een link binnen de site als htmx-fragment binnen, en
+    dan draagt zo'n tag de nonce van een ander verzoek en weigert de CSP hem.
+    De module haalt hem nu zelf op met loadWebAuthn() uit lib.js. #}
+
+<style>
+  .pg-navwrap { max-width: 720px; margin: 0.5rem auto 1.5rem; padding: 0 1rem; }
+  .pg-page { max-width: 720px; margin: 0 auto 3rem; padding: 0 1rem; }
+  .pg-title { font-family: var(--font-display, serif); font-size: clamp(1.6rem, 4vw, 2.2rem); margin: 0 0 1rem; }
+  .pg-teaser { font-family: var(--font-body, serif); font-size: 1.1rem; line-height: 1.7; color: var(--ink); opacity: .95;
+    -webkit-mask-image: linear-gradient(180deg, #000 55%, transparent); mask-image: linear-gradient(180deg, #000 55%, transparent); }
+  .pg-audio { margin: 1.5rem 0 0; }
+  .pg-card { margin: 1.5rem 0 0; border: 1px solid color-mix(in srgb, var(--ink, #000) 16%, transparent); border-radius: 18px; padding: 30px 26px; text-align: center; }
+  .pg-lock { font-size: 38px; margin-bottom: 6px; }
+  .pg-h2 { font-size: 22px; margin: 0 0 8px; }
+  .pg-sub { opacity: .85; line-height: 1.6; margin: 0 auto 12px; max-width: 34em; }
+  .pg-btn { display: inline-block; text-align: center; text-decoration: none; padding: 12px 24px; border: none; border-radius: 10px; font: inherit; font-weight: 600; cursor: pointer;
+    background: var(--accent, #6b8f71); color: #fff; }
+  .pg-btn:disabled { opacity: .6; cursor: default; }
+  .pg-btn:hover { filter: brightness(1.05); }
+  .pg-actions { display: flex; flex-direction: column; gap: 10px; align-items: stretch; max-width: 320px; margin: 0 auto; }
+  .pg-btn-ghost { background: transparent; color: var(--ink, #222); border: 1px solid color-mix(in srgb, var(--ink, #000) 22%, transparent); }
+  .pg-status { margin: 12px 0 0; opacity: .9; }
+  .pg-status.is-err { color: #c0392b; }
+</style>
+{% with pageData = {'base': siteUrlBase|js_or(''), 'slug': pgSlug, 'hasPatron': pg_hasPatron is truthy, 'i18n': {'join': t('pgate.join_short'), 'confirm': t('pgate.confirm'), 'failed': t('pgate.failed'), 'error': t('pgate.error')}} %}{% include "partials/page-data.html" %}{% endwith %}

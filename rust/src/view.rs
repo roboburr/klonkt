@@ -47,14 +47,46 @@ pub fn environment(dir: &Path, reload: bool) -> Environment<'static> {
     env.add_filter("raw", raw);
     env.add_filter("attr", attr);
     env.add_filter("json", json);
-    env.add_filter("encodeURIComponent", |v: Value| js::encode_uri_component(&js_string(&v)));
+    env.add_filter("encodeURIComponent", |v: Value| js::encode_uri_component(&js_string_strict(&v)));
     env.add_filter("toUpperCase", |v: Value| js_string(&v).to_uppercase());
     env.add_filter("toLowerCase", |v: Value| js_string(&v).to_lowercase());
     env.add_filter("slice16", slice16);
+    env.add_filter("slice_from", |v: Value, n: usize| -> String {
+        let s = js_string(&v);
+        let head = js::slice_utf16(&s, n).len();
+        s[head..].to_owned()
+    });
     env.add_filter("charAt", char_at);
     env.add_filter("nonEmptyLines", non_empty_lines);
     env.add_filter("stringify", |v: Value| -> Result<String, Error> { Ok(json(v)?.as_str().unwrap_or_default().to_owned()) });
     env.add_filter("js_or", |a: Value, b: Value| if truthy(&a) { a } else { b });
+    env.add_filter("js_string", |v: Value| js_string(&v));
+    env.add_filter("profile_links", profile_links);
+    env.add_filter("link_href", link_href);
+    env.add_filter("link_val", link_val);
+    env.add_filter("ward_link_href", ward_link_href);
+    env.add_filter("known_platforms", known_platforms);
+    env.add_filter("since_date", since_date);
+    env.add_filter("ddmmyyyy", |v: Value| crate::cards::ddmmyyyy(&to_json(&v)));
+    env.add_filter("toFixed", to_fixed);
+    env.add_filter("toLocaleString", |v: Value| to_locale_string(&to_json(&v)));
+    env.add_filter("String", |v: Value| js_string_strict(&v));
+    env.add_filter("json_script", |v: Value| -> Result<Value, Error> {
+        let text = json(v)?;
+        Ok(Value::from_safe_string(text.as_str().unwrap_or_default().replace('<', "\\u003c")))
+    });
+    env.add_function("emojiHtml", |html: Value, tags: Value| {
+        Value::from_safe_string(crate::note_render::emoji_html(&to_json(&html), &to_json(&tags)))
+    });
+    env.add_function("emojiName", |text: Value, tags: Value| {
+        Value::from_safe_string(crate::note_render::emoji_name(&to_json(&text), &to_json(&tags)))
+    });
+    env.add_function("post_card", |post: Value, base: Value, locked: Value| {
+        value(crate::cards::post_card(&to_json(&post), &js_string(&base), &js_string(&locked)))
+    });
+    env.add_function("post_tile", |post: Value, base: Value, locked: Value| {
+        value(crate::cards::post_tile(&to_json(&post), &js_string(&base), &js_string(&locked)))
+    });
     env.add_test("truthy", |v: Value| truthy(&v));
     env.add_function("startsWith", |s: Value, prefix: Value| js_string(&s).starts_with(&js_string(&prefix)));
     env.add_function("includes", |s: Value, part: Value| js_string(&s).contains(&js_string(&part)));
@@ -69,6 +101,170 @@ pub fn environment(dir: &Path, reload: bool) -> Environment<'static> {
 fn regex_test(pattern: String, s: Value) -> Result<bool, Error> {
     let re = regex::Regex::new(&pattern).map_err(|e| Error::new(ErrorKind::InvalidOperation, e.to_string()))?;
     Ok(re.is_match(&js_string(&s)))
+}
+
+/// `JSON.parse(site.profile_links) || []` uit de profielkop: de lijst met
+/// links, of een lege.
+///
+/// BEWUST ANDERS DAN NODE: een waarde die geen lijst is (een object, een getal,
+/// tekst) liet de kop daar gooien bij `forEach`, en dan de hele pagina. Hier is
+/// het een lege lijst; een regel in de lijst die geen object is, slaat de
+/// template over.
+fn profile_links(v: Value) -> Value {
+    let parsed = match v.as_str() {
+        Some(s) => serde_json::from_str::<serde_json::Value>(s).ok(),
+        None => None,
+    };
+    match parsed {
+        Some(list @ serde_json::Value::Array(_)) => value(list),
+        _ => Value::from(Vec::<Value>::new()),
+    }
+}
+
+/// `_linkHref(platform, url)` uit de profielkop (`linkHref` in
+/// PlatformIcons.js): `mailto:` en `tel:` ervoor waar dat moet.
+fn link_href(url: Value, platform: Value) -> String {
+    let u = js::trim(&js_string(&url)).to_owned();
+    let p = platform.as_str();
+    if p == Some("email") && !u.is_empty() && !u.starts_with("mailto:") {
+        return format!("mailto:{u}");
+    }
+    if p == Some("phone") && !u.is_empty() && !u.get(..4).is_some_and(|h| h.eq_ignore_ascii_case("tel:")) {
+        return format!("tel:{}", u.chars().filter(|c| c.is_ascii_digit() || *c == '+').collect::<String>());
+    }
+    u
+}
+
+/// `_href(platform, url)` van het wardprofiel: als `link_href`, maar ook een
+/// lege link krijgt `mailto:` of `tel:` ervoor.
+fn ward_link_href(url: Value, platform: Value) -> String {
+    let u = js::trim(&js_string(&url)).to_owned();
+    match platform.as_str() {
+        Some("email") if !u.starts_with("mailto:") => format!("mailto:{u}"),
+        Some("phone") if !u.get(..4).is_some_and(|h| h.eq_ignore_ascii_case("tel:")) => {
+            format!("tel:{}", u.chars().filter(|c| c.is_ascii_digit() || *c == '+').collect::<String>())
+        }
+        _ => u,
+    }
+}
+
+/// `links.filter(l => l && catalog[l.platform])`: de links met een platform
+/// dat we kennen.
+fn known_platforms(list: Value, catalog: Value) -> Result<Value, Error> {
+    let mut out = Vec::new();
+    if let Ok(items) = list.try_iter() {
+        for l in items {
+            if !truthy(&l) {
+                continue;
+            }
+            let key = js_string(&l.get_attr("platform").unwrap_or_default());
+            if truthy(&catalog.get_attr(&key).unwrap_or_default()) {
+                out.push(l);
+            }
+        }
+    }
+    Ok(Value::from(out))
+}
+
+/// `_linkVal(url)`: de link zoals hij leest, zonder `mailto:`, `tel:`,
+/// `http(s)://` en een slash aan het eind.
+fn link_val(url: Value) -> String {
+    let u = js_string(&url);
+    let lower = u.to_ascii_lowercase();
+    let cut = ["mailto:", "tel:", "http://", "https://"].iter().find(|p| lower.starts_with(**p)).map_or(0, |p| p.len());
+    let rest = &u[cut..];
+    rest.strip_suffix('/').unwrap_or(rest).to_owned()
+}
+
+/// Het "lid sinds" van de profielkop (zie `dates::short_date`).
+fn since_date(v: Value) -> String {
+    match v.kind() {
+        ValueKind::String => crate::dates::short_date(v.as_str().unwrap_or_default()),
+        ValueKind::Number => match f64::try_from(v).ok().and_then(js::epoch_ms) {
+            Some(ts) => crate::dates::short_date(&ts.to_string()),
+            None => "Invalid Date".into(),
+        },
+        _ => String::new(),
+    }
+}
+
+/// Een contextwaarde terug als serde-waarde.
+fn to_json(v: &Value) -> serde_json::Value {
+    serde_json::to_value(v).unwrap_or(serde_json::Value::Null)
+}
+
+/// `n.toFixed(d)`: afgerond op de exacte waarde, en bij precies de helft
+/// naar boven (in grootte), zoals de spec het wil. Rust rondt een exacte helft
+/// naar even af, dus het afronden gebeurt hier zelf, op de volledige decimale
+/// uitschrijving van het getal.
+fn to_fixed(v: Value, digits: usize) -> String {
+    let n = f64::try_from(v).unwrap_or(f64::NAN);
+    js_to_fixed(n, digits)
+}
+
+pub fn js_to_fixed(n: f64, digits: usize) -> String {
+    if n.is_nan() {
+        return "NaN".into();
+    }
+    if n.abs() >= 1e21 || n.is_infinite() {
+        return js::number_to_string(n);
+    }
+    let neg = n < 0.0;
+    // Een f64 heeft een eindige decimale vorm van hooguit 1074 cijfers achter
+    // de komma; 1100 is dus exact.
+    let exact = format!("{:.1100}", n.abs());
+    let (int, frac) = exact.split_once('.').unwrap_or((&exact, ""));
+    let mut ds: Vec<u8> = int.bytes().chain(frac.bytes().take(digits)).map(|b| b - b'0').collect();
+    let round_up = frac.as_bytes().get(digits).is_some_and(|&b| b >= b'5');
+    if round_up {
+        let mut i = ds.len();
+        loop {
+            if i == 0 {
+                ds.insert(0, 1);
+                break;
+            }
+            i -= 1;
+            if ds[i] == 9 {
+                ds[i] = 0;
+            } else {
+                ds[i] += 1;
+                break;
+            }
+        }
+    }
+    let int_len = ds.len() - digits;
+    let mut out = String::new();
+    let all_zero = ds.iter().all(|&d| d == 0);
+    if neg && !all_zero {
+        out.push('-');
+    }
+    out.extend(ds[..int_len].iter().map(|d| char::from(b'0' + d)));
+    if digits > 0 {
+        out.push('.');
+        out.extend(ds[int_len..].iter().map(|d| char::from(b'0' + d)));
+    }
+    out
+}
+
+/// `new Date(v).toLocaleString()` in de standaardtaal van Node (`en-US`) en de
+/// tijdzone van de server: `1/1/2099, 1:00:00 AM`.
+fn to_locale_string(v: &serde_json::Value) -> String {
+    let ts = match v {
+        serde_json::Value::Number(n) => n.as_f64().and_then(js::epoch_ms),
+        serde_json::Value::String(s) => js::date_parse(s),
+        serde_json::Value::Null => js::epoch_ms(0.0),
+        serde_json::Value::Bool(b) => js::epoch_ms(if *b { 1.0 } else { 0.0 }),
+        _ => None,
+    };
+    let Some(ts) = ts else { return "Invalid Date".into() };
+    let d = ts.to_zoned(jiff::tz::TimeZone::system());
+    let (h, ampm) = match d.hour() {
+        0 => (12, "AM"),
+        h @ 1..=11 => (h, "AM"),
+        12 => (12, "PM"),
+        h => (h - 12, "PM"),
+    };
+    format!("{}/{}/{}, {}:{:02}:{:02} {}", d.month(), d.day(), d.year(), h, d.minute(), d.second(), ampm)
 }
 
 /// `s.charAt(i)`: één UTF-16-eenheid. Een halve surrogaat schrijft Node als

@@ -1,0 +1,21 @@
+<div class="container welcome-page">
+  <h1>{{ t('welcome.title') }}</h1>
+  <p class="welcome-tagline">{{ t('welcome.tagline') }}</p>
+
+  {% if not (user is truthy) %}
+    <div class="welcome-actions">
+      <a href="/auth/register" class="btn btn-primary">{{ t('auth.create_admin') }}</a>
+      <a href="/auth/login" class="btn">{{ t('welcome.have_account') }}</a>
+    </div>
+    <p class="welcome-note">{{ t('welcome.note') }}</p>
+  {% else %}
+    <p>{{ t('welcome.nosite', {'user': user.username}) }}</p>
+  {% endif %}
+</div>
+<style>
+.welcome-page { max-width: 600px; margin: 4rem auto; padding: 0 1rem; text-align: center; }
+.welcome-page h1 { font-family: var(--font-display, serif); font-size: 2.5rem; margin: 0 0 0.5rem; }
+.welcome-tagline { color: var(--ink-muted); margin-bottom: 2rem; font-size: 1.1rem; }
+.welcome-actions { display: flex; gap: 1rem; justify-content: center; flex-wrap: wrap; margin: 2rem 0; }
+.welcome-note { color: var(--ink-muted); font-size: 0.9rem; margin-top: 2rem; }
+</style>

@@ -27,6 +27,52 @@ pub async fn fallback(State(state): State<AppState>, page: PageRequest) -> Respo
     page_reply(&state, page).await
 }
 
+/// De pagina's van routes/posts.js, en anders de 404. Express laat een
+/// GET-route ook HEAD beantwoorden. In PAP hangt de router er niet.
+fn site_page(conn: &Connection, state: &AppState, req: &PageRequest) -> rusqlite::Result<Reply> {
+    let read = req.method == Method::GET || req.method == Method::HEAD;
+    if read && state.cfg.pap && req.path == "/" {
+        return pap_home(conn, req);
+    }
+    if read && !state.cfg.pap {
+        // Express matcht een pad zonder op hoofdletters te letten, en met of
+        // zonder slash aan het eind.
+        let path = req.path.to_ascii_lowercase();
+        if req.path == "/" {
+            return super::posts::home(conn, state, req);
+        }
+        if path == "/archive" || path == "/archive/" {
+            return super::posts::archive(conn, state, req);
+        }
+        if let Some(raw) = super::posts::slug_segment(&req.path) {
+            // `req.params.slug`, gedecodeerd zoals de router van Express het
+            // deed; niet te decoderen is de 400 van de router.
+            let Some(slug) = js::decode_uri_component(raw) else { return Ok(super::bad_param(&state.cfg, raw)) };
+            if let Some(reply) = super::posts::post_page(conn, state, req, &slug)? {
+                return Ok(reply);
+            }
+        }
+    }
+    not_found(conn, state, req)
+}
+
+/// `GET /` in PAP: er is geen site per instance, dus naar het inloggen, het
+/// beheer (wie een beheerrol heeft) of het eigen account.
+fn pap_home(conn: &Connection, req: &PageRequest) -> rusqlite::Result<Reply> {
+    let to = match req.user.as_ref().filter(|u| crate::ap::is_truthy(u)) {
+        None => "/auth/login",
+        Some(user) => {
+            let id = crate::db::bind_js(user.get("id").unwrap_or(&serde_json::Value::Null)).unwrap_or(rusqlite::types::Value::Null);
+            let account = conn
+                .query_row("SELECT role, readonly, pap_moderator, pap_status, pap_suspended_at FROM users WHERE id = ?", [id], crate::render::row_object)
+                .optional()?;
+            let role = account.map(|a| crate::render::pap_management_role(&a)).unwrap_or(serde_json::Value::Null);
+            if crate::ap::is_truthy(&role) { "/admin" } else { "/account" }
+        }
+    };
+    Ok(Reply::redirect(StatusCode::FOUND, to, &req.headers))
+}
+
 /// De 404 van server.js: `pages/404` in de shell.
 pub fn not_found(conn: &Connection, state: &AppState, req: &PageRequest) -> rusqlite::Result<Reply> {
     let mut data = serde_json::Map::new();
@@ -44,19 +90,22 @@ pub fn not_found(conn: &Connection, state: &AppState, req: &PageRequest) -> rusq
 /// verzoek dat iets wijzigt, gaat eerst langs de poorten van server.js
 /// (`guard`); de content negotiation is alleen voor GET.
 pub async fn page_reply(state: &AppState, page: PageRequest) -> Response {
+    let (method, headers) = (page.method.clone(), page.headers.clone());
+    // De content negotiation hing in server.js direct na resolveSite, voor de
+    // poorten: ook een ward-site wijst een server naar zijn actor.
+    if !state.cfg.pap && method == Method::GET && ap::ap_wants(&headers) {
+        let (path, h) = (page.path.clone(), headers.clone());
+        match state.db.run(move |conn| negotiate(conn, &path, &h)).await {
+            Ok(Some(redirect)) => return respond(state, Ok(redirect), &method, &headers),
+            Ok(None) => {}
+            Err(e) => return respond(state, Err(e), &method, &headers),
+        }
+    }
     if let Some(r) = super::guard::rest_of_app(state, &page).await {
         return r;
     }
-    let (method, headers) = (page.method.clone(), page.headers.clone());
-    let negotiates = !state.cfg.pap && method == Method::GET && ap::ap_wants(&headers);
-    let (st, h) = (state.clone(), headers.clone());
-    let result = state
-        .db
-        .run(move |conn| match negotiates.then(|| negotiate(conn, &page.path, &h)).transpose()? {
-            Some(Some(redirect)) => Ok(redirect),
-            _ => not_found(conn, &st, &page),
-        })
-        .await;
+    let st = state.clone();
+    let result = state.db.run(move |conn| site_page(conn, &st, &page)).await;
     respond(state, result, &method, &headers)
 }
 

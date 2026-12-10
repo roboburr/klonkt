@@ -1,0 +1,8 @@
+{% set lm_oob = oob is defined and (oob is truthy) %}{% set lm_target = moreTarget if moreTarget is defined and (moreTarget is truthy) else '#feed' %}{% set lm_path = morePath if morePath is defined and (morePath is truthy) else '' %}{% set lm_base = moreBase if moreBase is defined and (moreBase is truthy) else '' %}
+<div id="load-more" class="load-more-wrap"{% if (lm_oob is truthy) %} hx-swap-oob="true"{% endif %}>
+  {% if (hasMore is truthy) %}
+    <button type="button" class="btn load-more-btn"
+      hx-get="{{ lm_base }}{{ lm_path }}?append=1&offset={{ nextOffset }}{{ ('&dashboard=1' if (dashboard is truthy) and lm_path == '/messages' else '') }}"
+      hx-target="{{ lm_target }}" hx-swap="beforeend">{{ t('feed.load_more') }}</button>
+  {% endif %}
+</div>

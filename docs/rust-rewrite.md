@@ -101,6 +101,23 @@ src/shell.rs                  wat shell.ejs bovenaan uitrekende: titel, robots, 
                               og- en twitterkaart, JSON-LD, feeds, palet, lay-out
 src/mail.rs                   config/mailer.js: SMTP uit Beheer of de omgeving, zoals nodemailer
 src/themes.rs                 de lay-outpakketten (src/themes), voor shaer:theme op de actor
+src/dates.rs                  datums zoals de views ze schreven: toLocaleDateString en toLocaleString
+                              (nl-NL, ICU), formatDate en formatDateTime
+src/platforms.rs              de platformen van de profiellinks (PlatformIcons.js), uit data/platforms.json
+src/inbox.rs                  de bel van een beheerder: getNotifications, de tellers, getBellNotifications
+src/access.rs                 wie een post mag lezen (PostAccessService) en wie er kijkt (viewerFor)
+src/cards.rs                  wat post-card.ejs en post-tile.ejs vooraf uitrekenden: link, beeld, titel, tags
+src/stats.rs                  de paginateller van StatsService.js: pageviews en bezoekers zonder cookies
+src/note_render.rs            eigen emoji's (FEP-9098) in een reactie en een naam, uit NoteRender.js
+src/embed.rs                  AudioEmbedService.js: spelers en embeds (YouTube, Spotify, Bandcamp ...),
+                              [[track:]], [[album:]], [[playlist:]], [[link:]], het bandje
+src/post_body.rs              het lijf van een post zoals de pagina het toont (renderPostBodyHtml,
+                              bakePostContent, linkifyBody) en de teaser van een betaalde post
+src/interactions.rs           getInteractions: de reacties uit het fediverse onder een post, likes, boosts
+src/poll_view.rs              ownPollView en pollTally: een peiling op een eigen post, met de stand
+src/music_meta.rs             MusicMeta.build: schema.org MusicRecording of MusicAlbum als JSON-LD
+src/paid.rs                   betaalde posts: signBlob en verifyBlob (CryptoBox.js, scrypt-sleutel uit
+                              PAID_SECRET of .paid-secret), de minimumprijs, de Patreon-link
 src/ap/mod.rs                 ActivityPub-primitieven: context, ids, sendAP, pagedCollection, paginaNr
 src/ap/context.json           AP_CONTEXT, gegenereerd uit de Node-code
 src/ap/actor.rs               buildActor, channelUrls, sleutels, guardianship-velden, buildActorRef
@@ -129,14 +146,22 @@ src/routes/auth.rs            /auth/login, /auth/logout, de doorverwijzingen van
 src/routes/signup.rs          /auth/register (het eerste account), /auth/enroll (PAP)
 src/routes/reset.rs           /auth/reset-request, /auth/reset/:token
 src/routes/owa.rs             ?owt= inwisselen (OpenWebAuth), /owa/logout
+src/routes/ward_profile.rs    de wardmodus: een site met guardians laat een bezoeker alleen het profiel zien
+src/routes/posts.rs           de voorpagina, het archief en de pagina van één bericht (routes/posts.js)
 tests/common/mod.rs           een Klonkt in de toetsen: echte file, Node-schema, app zonder netwerk
 tests/*.rs                    per onderwerp, met de gevallen uit de Node-toetsen
 tests/fixtures/schema.sql     het schema dat Node aanmaakt (gegenereerd)
+tests/fixtures/embed-cases.json, post-services-cases.json
+                              wat Node teruggaf voor de embeds en de postdiensten (gegenereerd)
 templates/                    de views van Node als minijinja (gegenereerd, zie ejs2jinja.py)
 locales/i18n.json             het woordenboek uit services/i18n.js (gegenereerd)
+data/platforms.json           de platformen uit PlatformIcons.js (gegenereerd)
 tools/dump-schema.mjs         genereert schema.sql
 tools/dump-ap-context.mjs     genereert src/ap/context.json
 tools/dump-i18n.mjs           genereert locales/i18n.json
+tools/dump-platforms.mjs      genereert data/platforms.json
+tools/dump-embed-cases.mjs    genereert tests/fixtures/embed-cases.json
+tools/dump-post-services.mjs  genereert tests/fixtures/post-services-cases.json
 tools/ejs2jinja.py            genereert templates/ uit src/views, streng: wat niet vanzelf gaat,
 tools/ejs2jinja/<view>.py     staat per view in een tabel; --check ziet of ze nog kloppen
 tools/parity.mjs              Node en Rust naast elkaar op dezelfde database
@@ -390,6 +415,47 @@ een kop), home, een post en het archief, en de wardpoort. Ronde 3: de andere
 openbare pagina's. Ronde 4: feeds, sitemap, manifest, favicon, `sw.js`,
 `robots.txt` en de og-afbeeldingen.
 
+### Stap 4, ronde 2: de bel, de profielkop, home, een post, het archief en de wardpoort (klaar)
+
+| Route of laag | Uit | Rust | Toetsen |
+|---|---|---|---|
+| de bel van een beheerder: volgers, reacties, vermeldingen, meldingen en afgelopen eigen peilingen, de tellers, ongelezen directe berichten | `ActivityPubService.js` (`getNotifications`, `getBellNotifications`) | `inbox.rs` | `tests/site_pages.rs`, parity |
+| de profielkop en de view-switcher, met de profiellinks en hun platformen | `partials/profile-header.ejs`, `view-switcher.ejs`, `PlatformIcons.js` | `templates/partials/`, `platforms.rs` | parity |
+| de voorpagina: vastgepind eerst, dan per 72 als tijdlijn, leesstroom en grid; "meer laden"; zonder site de welkomstpagina; de paginateller | `routes/posts.js`, `StatsService.js`, `PostAccessService.js` | `routes/posts.rs`, `cards.rs`, `access.rs`, `stats.rs` | `tests/site_pages.rs`, parity |
+| het archief, per jaar en maand in de tijdzone van de server | `routes/posts.js` | `routes/posts.rs` | `tests/site_pages.rs`, parity (ook in Europe/Amsterdam) |
+| de pagina van één bericht: concept (403), direct (404), de betaalde poort en de vriendenpoort, de buren, verwante berichten, reacties uit het fediverse, de peiling, de muziek als JSON-LD, en het lijf met spelers en embeds | `routes/posts.js`, `AudioEmbedService.js`, `ap-polls.js`, `MusicMeta.js`, `NoteRender.js` | `routes/posts.rs`, `post_body.rs`, `embed.rs`, `interactions.rs`, `poll_view.rs`, `music_meta.rs`, `paid.rs`, `note_render.rs` | `tests/site_pages.rs`, `tests/embed.rs`, `tests/post_services.rs`, parity |
+| de wardmodus: een site met guardians toont een bezoeker alleen het profiel; de rest stuurt terug of is een lege 404 | `middleware/ward-profile.js` | `routes/ward_profile.rs` | `tests/site_pages.rs`, parity |
+| `/` in PAP: naar het inloggen, het beheer of het account | `server.js` | `routes/pages.rs` | `tests/music.rs`, parity |
+
+Datums schrijft `dates.rs` zoals de views ze kregen: `toLocaleString()`
+zonder taal is in Node en-US, met `'nl-NL'` de vorm van ICU, en daarnaast
+`formatDate` en `formatDateTime`. Wat V8 deed als een sorteerfunctie NaN gaf
+(het archief met een kapotte datum), doet `js::v8_sort` na; de volgorde van
+de sleutels van een object (gehele getallen eerst) `js::object_key_order`.
+
+`parity.mjs` kreeg drie profielen: de pagina's van de site (met posts waarvan
+de datum kapot, een getal, oudjaar of leeg is, en de sessies van de beheerder,
+een lid en een kijker), de wardmodus, en kapotte profiellinks. Het DOM-id van
+een albumblok, dat Node met `Math.random()` maakt, zet het script in beide
+bodies gelijk (`album-~1`). `ejs2jinja.py` slikt nu de regelovergang na `-%>`
+in, zoals EJS.
+
+Stand na ronde 2: 1081 van de 1081 verzoeken gelijk, en 26 bewust anders (die
+van stap 2 en 3, en de kapotte profiellinks). De pagina's ook in
+Europe/Amsterdam: 68 van 68. 239 Rust-toetsen, npm test 1673/1673.
+
+Wat nog niet meekomt:
+
+- `maybeCrawlThread`: Node haalt bij het bekijken van een post op de
+  achtergrond de draad eronder uit het fediverse op. Dat is federatie
+  schrijven (stap 5).
+- De andere openbare pagina's (ronde 3) en feeds, sitemap en de rest (ronde 4).
+- `ap::text::detect_provider` is een kleinere kopie van
+  `embed::detect_provider`; die kan erop gaan steunen.
+- `js::json_number` schrijft een geheel getal vanaf 2^53 als float, JavaScript
+  tot 1e21 als geheel getal. `interactions::js_numbers` vangt dat daar op,
+  `js.rs` zelf nog niet.
+
 ### Bewuste verschillen
 
 - **Hoofdletters in paden.** Express matcht zonder op hoofdletters te letten
@@ -433,15 +499,21 @@ openbare pagina's. Ronde 4: feeds, sitemap, manifest, favicon, `sw.js`,
 - **Een JSON-body die niet te lezen is** gaf in Node op elk pad een 400:
   bodyParser draaide voor alles. Rust leest een body alleen op de routes die
   hem gebruiken (nu `POST /auth/login`); op de rest volgt dat met die routes.
-- **De wardpoort** (`wardProfileGate`: een site met guardians laat een
-  bezoeker alleen het profiel zien) komt met de pagina's in stap 4, ronde 2. Een
-  wijzigend verzoek op een ward-site gaf in Node daar al een lege 404; Rust
-  geeft de 404-pagina.
 - **Het sessieblok.** express-session rekende `originalMaxAge` na elk
   verzoek opnieuw uit (`expires - Date.now()`), zodat hij soms een
   milliseconde zakte; Rust houdt hem vast. Een cookieblok dat express-session
   niet zelf schreef (een `originalMaxAge` als tekst, een `sameSite` die
   cookie niet kent) liet Node gooien of vastlopen; Rust slaat het over.
+- **Waarden die er niet horen te staan.** Waar Node gooide op data van het
+  verkeerde soort, geeft Rust iets redelijks: `escape()` in AudioEmbedService
+  op een getal (Rust: de tekst, zoals `String()`), `tracks` die geen lijst is
+  (de shortcode blijft staan, een playlist telt als leeg), een boolean of
+  object als query-parameter voor better-sqlite3 (NULL), een
+  `content_rendered` die een getal is (tekst), `posts.tags` als JSON die geen
+  lijst is (de pagina zonder tags), een `mediaType` die een getal is in de
+  media van een reactie. Zonder sleutel voor betaalde
+  posts (PAID_SECRET te kort en `.paid-secret` niet te schrijven) gaf Node een
+  500; Rust ontgrendelt dan niets.
 - **Datums** leest `js::date_to_iso` zoals V8 de vormen die in de database
   staan (ISO 8601 en `2026-03-01 12:00:00`). Wat V8's oude parser verder nog
   slikt ("March 1, 2026") geeft in Rust geen datum.
@@ -495,6 +567,12 @@ als `shaer-o4xw`. Is Node gerepareerd, dan gaat de markering weg.
   token (een array is waar), en de middleware haalde daarna alleen de sleutel
   `owt` zelf uit de URL. Rust haalt alles weg wat qs als `owt` of `zid` las.
   Node-kant: shaer-r4ib.
+- **Een kapotte `profile_links` gaf een 500 op elke pagina met de
+  profielkop** (de voorpagina, het archief, een post, het wardprofiel).
+  `profile-header.ejs` las een element dat `null` is als `null.platform`, en
+  geldige JSON die geen lijst is liet `forEach` vallen. De beheerroute schrijft
+  zulke rijen niet, een import of handwerk wel. Rust neemt alleen een lijst en
+  slaat een element zonder platform over. Node-kant: shaer-5jer.
 
 ### Gevonden in Node, overgenomen en nog te beslissen
 
@@ -522,7 +600,7 @@ Een voorstel, nog niet vastgesteld:
 4. **De shell in minijinja**: de render-pijplijn van `middleware/render.js`
    (htmx-fragment of hele pagina, i18n, thema, nonce in elke `<script>`), de
    404 en de inlogpagina's (ronde 1, klaar); de pagina's met een kop, home,
-   een post, het archief, de bel en de wardpoort (ronde 2); de andere
+   een post, het archief, de bel en de wardpoort (ronde 2, klaar); de andere
    openbare pagina's (ronde 3); feeds, sitemap, manifest, favicon, sw.js,
    robots.txt en og-afbeeldingen (ronde 4).
 5. **Federatie schrijven**: HTTP-signatures, de inbox, bezorging met backoff,

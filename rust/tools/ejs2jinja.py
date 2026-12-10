@@ -21,6 +21,8 @@ Een tabel kent:
   MAP = {...}     tag (soort-teken plus tekst, of '#' en de hash) -> Jinja
   SUFFIX = '...'  achteraan, om een blok te sluiten dat de tabel opende (een
                   vroege `return` in EJS)
+  PREFIX = '...'  vooraan: `{% set %}`s die voor de hele view gelden (geen
+                  blokken)
 """
 import hashlib
 import re
@@ -33,7 +35,7 @@ IDENT = r'[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*'
 def load(path):
     ns = {}
     exec(open(path).read(), ns)
-    return ns.get('SKIP_TAGS', 0), ns.get('MAP', {}), ns.get('RENAME', {}), ns.get('SUFFIX', '')
+    return ns.get('SKIP_TAGS', 0), ns.get('MAP', {}), ns.get('RENAME', {}), ns.get('SUFFIX', ''), ns.get('PREFIX', '')
 
 
 def rename(s, ren):
@@ -74,6 +76,9 @@ def cond(js, ren):
         elif re.fullmatch(IDENT, t):
             # Gevolgd door een vergelijking of |length: de waarde zelf.
             nxt = ''.join(x for x in toks[i + 1:i + 3] if not x.isspace())
+            # Een aanroep (`f(x)`) is geen eenvoudige voorwaarde.
+            if nxt.startswith('('):
+                return None
             if nxt.startswith(('===', '!==', '|length', '>', '<')):
                 out.append(t)
             else:
@@ -93,7 +98,7 @@ def include_with(b, ren):
     m = re.fullmatch(r"include\(\s*'([^']+)'\s*(?:,\s*(locals|\{(.*)\}))?\s*\)\s*;?", b, re.S)
     if not m:
         return None
-    name = re.sub(r'^\./', '', m.group(1))
+    name = re.sub(r'^(\./|\.\./)', '', m.group(1))
     path = name if name.startswith(('partials/', 'pages/')) else 'partials/' + name
     inc = '{% include "' + path + '.html" %}'
     if m.group(3) is None:
@@ -124,9 +129,12 @@ def simple_out(js, ren, kind):
     if m and kind == '-':
         return m.group(1) + '|json }}'
     end = ' }}' if kind == '=' else '|raw }}'
-    m = re.fullmatch(r"avatar\((" + IDENT + r"),\s*(\d+)\)", s)
+    m = re.fullmatch(r"(avatar|thumb)\((" + IDENT + r"),\s*(\d+)\)", s)
     if m:
-        return 'avatar(' + m.group(1) + ', ' + m.group(2) + ')' + end
+        return m.group(1) + '(' + m.group(2) + ', ' + m.group(3) + ')' + end
+    m = re.fullmatch(r"(formatDate|formatDateTime)\((" + IDENT + r")\)", s)
+    if m:
+        return m.group(1) + '(' + m.group(2) + ')' + end
     m = re.fullmatch(r"(" + IDENT + r")\.charAt\(0\)\.toUpperCase\(\)", s)
     if m:
         return m.group(1) + '|charAt(0)|toUpperCase' + end
@@ -167,16 +175,30 @@ def simple_out(js, ren, kind):
 
 
 def convert(src, table):
-    skip, mapping, ren, suffix = table
-    out, stack, missing = [], [], []
+    skip, mapping, ren, suffix, prefix = table
+    out, stack, missing = [prefix], [], []
     pos = 0
     n = 0
+    # De witruimte die EJS weghaalt: `-%>` slikt de regelovergang erna in,
+    # `_%>` de spaties en tabs erna, `<%_` die ervoor.
+    trim = ''
+
+    def trimmed(text, after, before=''):
+        if after == '-':
+            text = re.sub(r'^(?:\r\n|\r|\n)', '', text)
+        elif after == '_':
+            text = re.sub(r'^[ \t]*', '', text)
+        if before == '_':
+            text = re.sub(r'[ \t]*$', '', text)
+        return text
+
     for m in TAG.finditer(src):
-        text = src[pos:m.start()]
+        text = trimmed(src[pos:m.start()], trim, m.group(1))
         if re.search(r'\{\{|\{%|\{#', text):
             text = '{% raw %}' + text + '{% endraw %}'
         out.append(text)
         pos = m.end()
+        trim = m.group(3)
         n += 1
         if n <= skip:
             # Uitgerekend in Rust; alleen MOD_V blijft hier, naast de rest van
@@ -242,7 +264,7 @@ def convert(src, table):
         else:
             missing.append(key)
             out.append('{# ONTBREEKT #}')
-    tail = src[pos:]
+    tail = trimmed(src[pos:], trim)
     if re.search(r'\{\{|\{%|\{#', tail):
         tail = '{% raw %}' + tail + '{% endraw %}'
     out.append(tail)

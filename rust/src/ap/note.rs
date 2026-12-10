@@ -144,14 +144,14 @@ fn story_with_render(story: Value, render_abs: impl Fn(&str) -> String) -> Value
 }
 
 /// Een eigen peiling (`parseOwnPoll`).
-struct Poll {
-    multiple: bool,
-    options: Vec<String>,
-    end_time: Value,
-    closed: bool,
+pub(crate) struct Poll {
+    pub(crate) multiple: bool,
+    pub(crate) options: Vec<String>,
+    pub(crate) end_time: Value,
+    pub(crate) closed: bool,
 }
 
-fn parse_own_poll(raw: Option<String>) -> Option<Poll> {
+pub(crate) fn parse_own_poll(raw: Option<String>) -> Option<Poll> {
     let d: Value = serde_json::from_str(&raw?).ok()?;
     if !is_truthy(&d) {
         return None;

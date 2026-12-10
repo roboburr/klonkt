@@ -1,0 +1,28 @@
+{% set pt = post_tile(post, siteUrlBase|js_or(''), t('fgate.title')) %}
+<a class="grid-tile{{ ('' if (pt.showCover is truthy) else ' grid-tile-gradient') }}{{ (' grid-tile-audio' if (pt.cWave is truthy) else '') }}{{ (' is-pinned' if (pt.isPinned is truthy) or (pt.isBoost is truthy) else '') }}{{ (' nsfw-media' if (post.nsfw is truthy) else '') }}"
+   href="{{ pt.href }}"
+   style="--tile-hue: {{ pt.tileHue }};"
+   {% if (pt.ext is truthy) %}target="_blank" rel="noopener"{% else %}hx-get="{{ pt.href }}?partial=1" hx-target="#pcms-main" hx-swap="innerHTML" hx-push-url="{{ pt.href }}" hx-indicator="#pcms-loading"{% endif %}>
+
+  {% if (post.cover_image_url is truthy) %}<img class="grid-tile-img" src="{{ thumb(post.cover_image_url, 480) }}" alt="" loading="lazy" decoding="async"{% if (post.cover_video_url is truthy) %} data-ios-mp4="{{ post.cover_video_url }}"{% endif %}>{% elif (post.cover_video_url is truthy) %}<video class="grid-tile-img" src="{{ post.cover_video_url }}" poster="{{ thumb(post.cover_video_url, 480) }}" autoplay loop muted playsinline></video>{% elif (pt.cVideo is truthy) %}<video class="grid-tile-img" src="{{ pt.cVideo }}"{% if (pt.cPoster is truthy) %} poster="{{ pt.cPoster }}"{% endif %} autoplay loop muted playsinline preload="metadata"></video>{% elif (pt.cImg is truthy) %}<img class="grid-tile-img" src="{{ pt.cImg }}" alt="" loading="lazy" decoding="async">{% elif (pt.cWave is truthy) %}<img class="grid-tile-img grid-tile-wave" src="{{ pt.cWave }}" alt="" loading="lazy" decoding="async">{% endif %}
+
+  {% if (pt.typeLabel is truthy) %}
+    <span class="grid-tile-type">{{ pt.typeLabel }}</span>
+  {% endif %}
+  {% if (pt.isBoost is truthy) %}
+    <span class="grid-tile-pin grid-tile-boost"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></svg>Boost</span>
+  {% elif (pt.isPinned is truthy) %}
+    <span class="grid-tile-pin"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>Pinned</span>
+  {% endif %}
+
+  {% if (pt.hasCover is truthy) %}
+    <div class="grid-tile-overlay">
+      <strong>{{ pt.title }}</strong>
+      {% if (pt.src is truthy) %}<span class="grid-tile-overlay-src">van {{ pt.src }}</span>{% endif %}
+    </div>
+  {% else %}
+    <span class="grid-tile-title">{{ pt.title }}</span>
+    {% if (pt.src is truthy) %}<span class="grid-tile-gradient-src">van {{ pt.src }}</span>{% endif %}
+  {% endif %}
+  {% if (post.nsfw is truthy) %}<div class="nsfw-veil">{% with cw = post.content_warning %}{% include "partials/nsfw-veil.html" %}{% endwith %}</div>{% endif %}
+</a>

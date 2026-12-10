@@ -291,7 +291,7 @@ pub fn derive_handle(uri: &str) -> String {
 }
 
 /// `actorDisplay(slug, uri)`: naam, handle en avatar uit wat we al weten.
-fn actor_display(conn: &Connection, slug: &str, uri: &str) -> (Option<String>, String, Option<String>) {
+pub(crate) fn actor_display(conn: &Connection, slug: &str, uri: &str) -> (Option<String>, String, Option<String>) {
     let queries: [(&str, bool); 5] = [
         ("SELECT name, handle, icon FROM ap_followers WHERE slug = ?1 AND actor_uri = ?2", true),
         ("SELECT name, handle, icon FROM ap_following WHERE slug = ?1 AND actor_uri = ?2", true),

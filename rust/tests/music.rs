@@ -288,19 +288,23 @@ async fn een_server_op_een_mensen_url_gaat_naar_de_ap_vorm() {
     let ld = ("accept", r#"application/ld+json; profile="https://www.w3.org/ns/activitystreams""#);
     assert_eq!(t.get_with("/hallo-wereld", &[ld]).await.status, 302);
 
-    // Wat niet naar een Note gaat, krijgt de pagina; die is er nog niet.
-    for (path, headers) in [
-        ("/alleen-fans", vec![AP]),
-        ("/hallo-wereld", vec![("accept", "text/html")]),
-        ("/hallo-wereld", vec![]),
-        ("/onbekend", vec![AP]),
-        ("/a/b", vec![AP]),
+    // Wat niet naar een Note gaat, krijgt de pagina: de vriendenpoort, de post,
+    // of de 404.
+    for (path, headers, status) in [
+        ("/alleen-fans", vec![AP], 200),
+        ("/hallo-wereld", vec![("accept", "text/html")], 200),
+        ("/hallo-wereld", vec![], 200),
+        ("/onbekend", vec![AP], 404),
+        ("/a/b", vec![AP], 404),
     ] {
         let r = t.get_with(path, &headers).await;
-        assert_eq!(r.status, 404, "{path} {headers:?}");
+        assert_eq!(r.status, status, "{path} {headers:?}");
     }
+    assert!(t.get_with("/alleen-fans", &[AP]).await.body.contains("fg-h1"), "de vriendenpoort");
+    // PAP kent geen site per instance: `/` stuurt naar het inloggen.
     let pap = t.restart(&[("PUBLIC_BASE_URL", BASE), ("KLONKT_MODE", "pap")]);
-    assert_eq!(pap.get_with("/", &[AP]).await.status, 404, "PAP kent geen site per instance");
+    let r = pap.get_with("/", &[AP]).await;
+    assert_eq!((r.status.as_u16(), to(&r).as_deref()), (302, Some("/auth/login")));
 }
 
 /// Bewust anders dan Node: een openbare collectie leent alleen wat de post

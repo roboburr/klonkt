@@ -597,6 +597,21 @@ pub fn slice_utf16(s: &str, n: usize) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sorteren_zoals_v8() {
+        let num = |s: &String| s.parse::<f64>().unwrap_or(f64::NAN);
+        let mut v: Vec<String> = ["2024", "2026", "2025", "NaN"].iter().map(|s| s.to_string()).collect();
+        v8_sort(&mut v, |a, b| num(b) - num(a));
+        assert_eq!(v, ["2026", "2025", "2024", "NaN"]);
+        let mut v: Vec<String> = ["NaN", "2024", "2026"].iter().map(|s| s.to_string()).collect();
+        v8_sort(&mut v, |a, b| num(b) - num(a));
+        assert_eq!(v, ["NaN", "2026", "2024"]);
+        let mut v: Vec<String> = ["2026", "NaN", "2024", "2025"].iter().map(|s| s.to_string()).collect();
+        v8_sort(&mut v, |a, b| num(b) - num(a));
+        assert_eq!(v, ["2026", "NaN", "2025", "2024"]);
+        assert_eq!(object_key_order(&["b".into(), "10".into(), "2".into(), "-1".into(), "02".into()]), ["2", "10", "b", "-1", "02"]);
+    }
     use serde_json::json;
 
     #[test]
@@ -710,4 +725,67 @@ mod tests {
         assert_eq!(sql_date_iso(&Sql::Text("2026-03-01T10:00:00+02:00".into())).as_deref(), Some("2026-03-01T08:00:00.000Z"));
         assert_eq!(v8("2026-03-01").as_deref(), Some("2026-03-01T00:00:00.000Z"), "een kale datum was al UTC");
     }
+}
+
+/// `array.sort(comparefn)` zoals V8 het doet. Een vergelijker die NaN geeft,
+/// telt als gelijk.
+///
+/// Onder de 64 elementen is dat één run: `CountAndMakeRun` en dan
+/// `BinaryInsertionSort` uit V8's array-sort.tq, stap voor stap nagedaan, zodat
+/// ook een vergelijker die niet consequent is (NaN) dezelfde volgorde geeft.
+/// Daarboven voegt TimSort runs samen; dat is stabiel en geeft bij een
+/// consequente vergelijker dezelfde volgorde als elke stabiele sortering.
+pub fn v8_sort<T>(items: &mut [T], mut cmp: impl FnMut(&T, &T) -> f64) {
+    let n = items.len();
+    if n < 2 {
+        return;
+    }
+    let mut compare = |a: &T, b: &T| {
+        let v = cmp(a, b);
+        if v.is_nan() { 0.0 } else { v }
+    };
+    if n >= 64 {
+        items.sort_by(|a, b| compare(a, b).partial_cmp(&0.0).unwrap_or(std::cmp::Ordering::Equal));
+        return;
+    }
+    // CountAndMakeRun(0, n)
+    let mut run = 2;
+    let descending = compare(&items[1], &items[0]) < 0.0;
+    for idx in 2..n {
+        let order = compare(&items[idx], &items[idx - 1]);
+        if (descending && order >= 0.0) || (!descending && order < 0.0) {
+            break;
+        }
+        run += 1;
+    }
+    if descending {
+        items[..run].reverse();
+    }
+    // BinaryInsertionSort(0, run, n)
+    for start in run..n {
+        let (mut left, mut right) = (0, start);
+        while left < right {
+            let mid = left + ((right - left) >> 1);
+            if compare(&items[start], &items[mid]) < 0.0 {
+                right = mid;
+            } else {
+                left = mid + 1;
+            }
+        }
+        items[left..=start].rotate_right(1);
+    }
+}
+
+/// `Object.keys(obj)` voor sleutels in invoegvolgorde: eerst de array-indexen
+/// oplopend, dan de rest zoals ze erbij kwamen.
+pub fn object_key_order(keys: &[String]) -> Vec<String> {
+    let index = |k: &str| -> Option<u32> {
+        let n: u32 = k.parse().ok()?;
+        (n.to_string() == k && n != u32::MAX).then_some(n)
+    };
+    let mut idx: Vec<(u32, String)> = keys.iter().filter_map(|k| index(k).map(|n| (n, k.clone()))).collect();
+    idx.sort_by_key(|(n, _)| *n);
+    let mut out: Vec<String> = idx.into_iter().map(|(_, k)| k).collect();
+    out.extend(keys.iter().filter(|k| index(k).is_none()).cloned());
+    out
 }

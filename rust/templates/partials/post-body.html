@@ -1,0 +1,38 @@
+{% set pb_acc = access if access is defined and (access is truthy) else 'full' %}{% set pb_teaser = teaser if teaser is defined and (teaser is truthy) else '' %}{% set pb_b = _base if _base is defined and (_base is truthy) else '' %}{% set pb_href = pb_b ~ '/' ~ (post.slug|js_string) %}{% set pb_html = content_html if content_html is defined and (content_html is truthy) else '' %}
+
+{% if pb_acc == 'full' %}
+  <div class="post-content">{{ pb_html|raw }}</div>
+
+{% elif pb_acc == 'paid' %}
+  {# Dezelfde woorden als de hele pagina (pgate.*), want het is dezelfde
+      boodschap -- alleen op een andere plek. Eigen teksten hier zouden na één
+      wijziging uiteen gaan lopen. #}
+  <div class="post-content post-content--gated pb-paid">
+    {% if (pb_teaser is truthy) %}<div class="pg-teaser"><p>{{ pb_teaser }}</p></div>{% endif %}
+    <div class="pb-gate">
+      <h2 class="pg-h2">{{ t('pgate.h') }}</h2>
+      <p class="pg-sub">
+        {% if (post.paid_min_cents is truthy) %}{{ t('pgate.sub_cents', {'eur': (post.paid_min_cents / 100)|toFixed(2)}) }}{% else %}{{ t('pgate.sub') }}{% endif %}
+      </p>
+      {# De ontgrendeling zelf blijft op de eigen pagina: daar staat de
+          passkey-code (pageJs paid-gate) die hier niet geladen is. Eén knop die
+          ernaartoe gaat is eerlijker dan een halve poort in de stroom. #}
+      <p><a class="pg-btn" href="{{ pb_href }}">{{ t('pgate.unlock') }}</a></p>
+    </div>
+  </div>
+
+{% elif pb_acc == 'fan' %}
+  <div class="post-content post-content--gated pb-fan">
+    {% if (pb_teaser is truthy) %}<div class="pg-teaser"><p>{{ pb_teaser }}</p></div>{% endif %}
+    <div class="pb-gate">
+      <h2 class="pg-h2">{{ t('fgate.title') }}</h2>
+      <p class="pg-sub">{{ t('fgate.sub') }}</p>
+      <p><a class="fg-btn" href="/auth/login?next={{ pb_href|encodeURIComponent }}">{{ t('fgate.login') }}</a></p>
+    </div>
+  </div>
+
+{% else %}
+  {# 'forbidden' hoort de tijdlijn niet eens te bereiken: die haalt alleen
+      gepubliceerde berichten op. Staat er voor het geval een aanroeper ooit
+      iets anders doorgeeft -- dan liever niets dan een concept. #}
+{% endif %}

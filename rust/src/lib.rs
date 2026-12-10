@@ -6,17 +6,29 @@
 //! URL's met hetzelfde antwoord. De aanpak en de volgorde staan in
 //! docs/rust-rewrite.md.
 
+pub mod access;
 pub mod ap;
 pub mod app;
+pub mod cards;
 pub mod config;
+pub mod dates;
 pub mod db;
+pub mod embed;
 pub mod http;
 pub mod identity_proof;
 pub mod i18n;
+pub mod inbox;
+pub mod interactions;
 pub mod js;
 pub mod mail;
+pub mod music_meta;
+pub mod note_render;
 pub mod oauth;
+pub mod paid;
 pub mod password;
+pub mod platforms;
+pub mod poll_view;
+pub mod post_body;
 pub mod random;
 pub mod render;
 pub mod routes;
@@ -24,6 +36,7 @@ pub mod row;
 pub mod session;
 pub mod settings;
 pub mod shell;
+pub mod stats;
 pub mod sites;
 pub mod themes;
 pub mod view;

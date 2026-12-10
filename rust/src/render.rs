@@ -11,11 +11,7 @@
 //!
 //! In beide krijgt elke `<script>` de nonce van dit verzoek (`injectCspNonce`).
 //!
-//! WAT NOG NIET MEEKOMT (stap 4, ronde 2): de bel van een sitebeheerder
-//! (`notifUnread`, `directMessageUnread`, `bellNotifications`, `hasCirkel`).
-//! Die rekent op `getNotifications`, de inbox van Berichten. Tot dan krijgt
-//! een beheerder een lege bel. Ook `formatDate`, `platforms_catalog`, `thumb`
-//! en de wardmodus volgen met de pagina's die ze gebruiken.
+//! De bel van een sitebeheerder rekent `inbox.rs` uit.
 
 use std::collections::HashSet;
 
@@ -46,6 +42,11 @@ pub struct PageRequest {
     pub session_lang: Option<Value>,
     /// `res.locals.cspNonce`.
     pub nonce: String,
+    /// `req.session.owa.actor`: de fediverse-actor die zich met OpenWebAuth
+    /// aanmeldde (`guestActor`), als hij een niet-lege tekst is.
+    pub owa_actor: Option<String>,
+    /// Het adres aan de andere kant van de socket (`req.socket.remoteAddress`).
+    pub peer: Option<std::net::SocketAddr>,
 }
 
 impl PageRequest {
@@ -60,6 +61,10 @@ impl PageRequest {
             user: session.and_then(|s| s.user()),
             session_lang: session.and_then(|s| s.get("lang")),
             nonce: nonce.to_owned(),
+            owa_actor: session
+                .and_then(|s| s.get("owa"))
+                .and_then(|g| g.get("actor").and_then(Value::as_str).filter(|a| !a.is_empty()).map(str::to_owned)),
+            peer: None,
         }
     }
 
@@ -68,7 +73,9 @@ impl PageRequest {
     pub fn from_parts(method: &Method, headers: &HeaderMap, uri: &axum::http::Uri, ext: &axum::http::Extensions) -> Self {
         let uri = ext.get::<axum::extract::OriginalUri>().map_or(uri, |o| &o.0);
         let nonce = ext.get::<crate::http::security::CspNonce>().map_or("", |n| n.0.as_str());
-        Self::new(method, headers, uri, ext.get::<crate::session::Session>(), nonce)
+        let mut page = Self::new(method, headers, uri, ext.get::<crate::session::Session>(), nonce);
+        page.peer = ext.get::<axum::extract::ConnectInfo<std::net::SocketAddr>>().map(|c| c.0);
+        page
     }
 
     pub(crate) fn header(&self, name: &str) -> Option<String> {
@@ -170,7 +177,7 @@ fn bind(v: Option<&Value>) -> rusqlite::types::Value {
 }
 
 /// `papManagementRole(account)`.
-fn pap_management_role(account: &Map<String, Value>) -> Value {
+pub(crate) fn pap_management_role(account: &Map<String, Value>) -> Value {
     let truthy = |k: &str| account.get(k).is_some_and(is_truthy);
     let is = |k: &str, v: &str| account.get(k).and_then(Value::as_str) == Some(v);
     if truthy("pap_suspended_at") {
@@ -508,15 +515,30 @@ pub fn render_page(
         ),
     );
     put("timezone", json!(settings::get(conn, "timezone", "")?));
-    // STAP 4, RONDE 2: de bel van een beheerder (getNotifications).
-    put("notifUnread", json!(0));
-    put("directMessageUnread", json!(false));
-    put("bellNotifications", json!([]));
+    // De bel van een beheerder (getNotifications): het getal, of er een direct
+    // bericht ongelezen is, en de laatste acht regels. Een htmx-fragment
+    // (fragmentOnly) zonder eigen bel slaat de laatste twee over.
+    let site_slug = site.as_ref().map(|s| js::to_js_string(s.get("slug").unwrap_or(&Value::Null)));
+    let bell_slug = site_slug.as_deref().filter(|_| can_manage_fedi);
+    let base_url = cfg.public_base_url.as_deref();
+    let with_bell = federation && (!truthy("fragmentOnly") || truthy("messageBellOob"));
+    put("notifUnread", json!(bell_slug.map_or(0, |s| crate::inbox::count_unseen(conn, base_url, s))));
+    put(
+        "directMessageUnread",
+        json!(match bell_slug.filter(|_| with_bell) {
+            Some(s) => crate::inbox::has_unread_direct_messages(conn, base_url, s)?,
+            None => false,
+        }),
+    );
+    put(
+        "bellNotifications",
+        Value::Array(bell_slug.filter(|_| with_bell).map_or_else(Vec::new, |s| crate::inbox::bell_notifications(conn, base_url, s, 8))),
+    );
     put("userOwnsSite", json!(user_owns_site));
     put("canSeeBeheer", json!(can_see_beheer));
     put("canManageFedi", json!(can_manage_fedi));
     put("apEnabled", json!(federation));
-    put("hasCirkel", json!(false));
+    put("hasCirkel", json!(federation && site_slug.as_deref().is_some_and(|s| crate::inbox::has_cirkel(conn, s))));
     put("isViewer", json!(is_viewer));
     put("canMutate", json!(!is_viewer));
     put("isPremium", json!(is_premium));
@@ -533,7 +555,11 @@ pub fn render_page(
         },
     );
     put("siteUrlBase", json!(""));
-    put("wardProfile", json!(false));
+    // De wardmodus (routes/ward_profile.rs): een bezoeker van een ward-site ziet
+    // alleen het profiel, en de chrome biedt dan niets aan wat toch dicht is.
+    // Met de gebruiker uit de sessie, zoals de poort van Node hem las.
+    put("wardProfile", json!(crate::routes::ward_profile::ward_visitor(conn, cfg, req.user.as_ref())?));
+    put("platforms_catalog", crate::platforms::catalog().clone());
     put("footerNewsletter", json!(settings::get(conn, "footer_newsletter", "")? == "1"));
     put("agendaEnabled", json!(settings::get(conn, "agenda_enabled", "")? == "1"));
     put("pageTitle", page_title);
@@ -567,6 +593,16 @@ pub fn render_page(
     // `site` die ze zien.
     let may_post = can_create_post(conn, locals.get("user"), locals.get("site"))?;
     locals.insert("permissions_canCreatePost".into(), json!(may_post));
+    // `permissions.canEditPost` en `canDeletePost(user, post, site)` op de
+    // postpagina; de twee regels zijn in PermissionsService gelijk.
+    if view_name == "pages/post"
+        && let Some(post) = locals.get("post").filter(|p| is_truthy(p))
+    {
+        let user = locals.get("user").filter(|u| is_truthy(u));
+        let may_edit = crate::access::can_edit_post(conn, user, post, locals.get("site"))?;
+        locals.insert("permissions_canEditPost".into(), json!(may_edit));
+        locals.insert("permissions_canDeletePost".into(), json!(may_edit));
+    }
 
     // De live-knop: welke pagina's hun eigen verandering melden.
     let appending = req.query_str("append") == Some("1");
@@ -589,11 +625,17 @@ pub fn render_page(
         )
     };
 
+    // De tijdzone van de datums op de pagina. Een naam die ICU niet kent, gooide
+    // in Node pas als een view een datum schreef; hier ook.
+    let tz = crate::dates::zone(locals.get("timezone").and_then(Value::as_str).unwrap_or(""));
     let env = &state.views;
     let ctx = |extra: Vec<(String, View)>| {
         let mut m: Vec<(String, View)> = locals.iter().map(|(k, v)| (k.clone(), view::value(v))).collect();
         m.push(("t".into(), translator(lang)));
         m.push(("avatar".into(), avatar_fn(state)));
+        m.push(("thumb".into(), thumb_fn(state)));
+        m.push(("formatDate".into(), date_fn(&tz, crate::dates::format_date)));
+        m.push(("formatDateTime".into(), date_fn(&tz, crate::dates::format_date_time)));
         m.extend(extra);
         // Een map (geen lijst van paren); bij een dubbele naam wint de laatste.
         View::from(m.into_iter().collect::<std::collections::BTreeMap<String, View>>())
@@ -654,6 +696,17 @@ pub fn render_page(
     }
 }
 
+/// `formatDate` en `formatDateTime` voor in de context, in de tijdzone van de
+/// site.
+fn date_fn(tz: &Result<jiff::tz::TimeZone, String>, f: fn(&Value, &jiff::tz::TimeZone) -> String) -> View {
+    let tz = tz.clone();
+    View::from_function(move |v: View| -> Result<String, minijinja::Error> {
+        let tz = tz.as_ref().map_err(|e| minijinja::Error::new(minijinja::ErrorKind::InvalidOperation, e.clone()))?;
+        let v: Value = serde_json::to_value(&v).unwrap_or(Value::Null);
+        Ok(f(&v, tz))
+    })
+}
+
 /// De foutpagina van renderPage: in productie kaal, in ontwikkeling met de
 /// oorzaak.
 fn render_error(dev: bool, view_name: &str, err: &minijinja::Error) -> Reply {
@@ -673,10 +726,21 @@ fn render_error(dev: bool, view_name: &str, err: &minijinja::Error) -> Reply {
 /// `avatar(url, w)`: een lokale `/media/`-afbeelding via de thumb-route, een
 /// van buiten via de ondertekende proxy.
 fn avatar_fn(state: &AppState) -> View {
+    image_fn(state, "128")
+}
+
+/// `thumb(url, w)`: een omslag als scherpe kleine versie, standaard 480 breed.
+fn thumb_fn(state: &AppState) -> View {
+    image_fn(state, "480")
+}
+
+/// `avatar` en `thumb` uit render.js: een lokale `/media/`-afbeelding via de
+/// thumb-route, een van een andere server via de ondertekende proxy.
+fn image_fn(state: &AppState, default_width: &'static str) -> View {
     let secret = state.cfg.session_secret.clone().unwrap_or_else(|| "klonkt-img-proxy".into());
     View::from_function(move |url: View, w: Option<View>| -> View {
         let Some(u) = url.as_str().filter(|u| !u.is_empty()) else { return url };
-        let width = w.filter(|w| view::truthy(w)).map(|w| view::js_string(&w)).unwrap_or_else(|| "128".into());
+        let width = w.filter(|w| view::truthy(w)).map(|w| view::js_string(&w)).unwrap_or_else(|| default_width.into());
         if u.starts_with("/media/") && !u.starts_with("/media/thumb/") {
             return View::from(format!("/media/thumb/{width}/{}", &u[7..]));
         }

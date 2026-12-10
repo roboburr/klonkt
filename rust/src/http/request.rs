@@ -82,9 +82,13 @@ pub fn ascii_host(h: &str) -> String {
 /// `req.ip` met de rate-limit-sleutel van middleware/rate-limit.js eroverheen:
 /// IPv4 los, IPv6 per /64 (één aansluiting krijgt een heel /64-blok).
 pub fn client_key(cfg: &Config, headers: &HeaderMap, peer: Option<SocketAddr>) -> String {
+    normalize_key(&request_ip(cfg, headers, peer))
+}
+
+/// `req.ip`: met één vertrouwde proxy het laatste adres in X-Forwarded-For,
+/// het adres dat die proxy zag. Zonder vertrouwen telt alleen de socket.
+pub fn request_ip(cfg: &Config, headers: &HeaderMap, peer: Option<SocketAddr>) -> String {
     let socket = peer.map(|p| p.ip().to_string()).unwrap_or_default();
-    // Eén vertrouwde proxy: req.ip is het laatste adres in X-Forwarded-For, het
-    // adres dat die proxy zag. Zonder vertrouwen telt alleen de socket.
     let forwarded = if cfg.trust_proxy {
         header(headers, "x-forwarded-for")
             .and_then(|h| h.rsplit(',').next())
@@ -93,7 +97,7 @@ pub fn client_key(cfg: &Config, headers: &HeaderMap, peer: Option<SocketAddr>) -
     } else {
         None
     };
-    normalize_key(forwarded.as_deref().unwrap_or(&socket))
+    forwarded.unwrap_or(socket)
 }
 
 /// `clientKey(req)` uit middleware/rate-limit.js, op een al bekend adres.

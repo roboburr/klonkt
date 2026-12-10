@@ -87,7 +87,8 @@ pub async fn viewer_gate(state: &AppState, page: &PageRequest) -> Option<Respons
     }
     let htmx = page.header("hx-request").as_deref() == Some("true");
     let status = if htmx { StatusCode::OK } else { StatusCode::FORBIDDEN };
-    let data = page_data! { "pageTitle": "Kijker-modus", "bodyClass": "on-special" };
+    // De wardpoort komt in server.js pas na deze poort: de vlag staat nog uit.
+    let data = page_data! { "pageTitle": "Kijker-modus", "bodyClass": "on-special", "wardProfile": false };
     let (st, p) = (state.clone(), page.clone());
     let result = state
         .db
@@ -102,12 +103,16 @@ pub async fn viewer_gate(state: &AppState, page: &PageRequest) -> Option<Respons
     Some(super::respond(state, result, &page.method, &page.headers))
 }
 
-/// Beide poorten, in de volgorde van server.js.
+/// De poorten, in de volgorde van server.js: checkOrigin, de kijkerpoort en
+/// de wardpoort.
 pub async fn rest_of_app(state: &AppState, page: &PageRequest) -> Option<Response> {
     if let Some(r) = check_origin(&state.cfg, &page.method, &page.headers) {
         return Some(r.finish(&page.method, &page.headers));
     }
-    viewer_gate(state, page).await
+    if let Some(r) = viewer_gate(state, page).await {
+        return Some(r);
+    }
+    super::ward_profile::gate(state, page).await
 }
 
 /// `loginRedirect(req, res)` uit middleware/auth.js: naar het inlogformulier,
