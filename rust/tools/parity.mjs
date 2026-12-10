@@ -139,8 +139,102 @@ function vul(file, base, extra = () => {}) {
   for (const [naam, t] of Object.entries(TOKENS)) {
     token.run(hashToken(t.token), t.client, t.user, t.site, t.scope);
   }
+  vulBerichten(db, base);
   extra(db);
   db.close();
+}
+
+/**
+ * Posts, antwoorden en muziek voor /ap/notes en featured: elk pad door
+ * buildNote ergens gevuld, en ergens kapot.
+ */
+function vulBerichten(db, base) {
+  const note = (id) => `${base}/ap/notes/${id}`;
+  const media = db.prepare('INSERT INTO media (id, site_id, filename, storage_path, mime_type, size) VALUES (?,?,?,?,?,?)');
+  media.run('m2', 's1', 'b.flac', 'audio/b.flac', 'audio/flac', 4000000);
+  media.run('m3', 's8', '', 'audio/sub/c.ogg', 'audio/ogg', 0);
+  const track = db.prepare(`INSERT INTO audio_tracks (id, site_id, title, artist, duration, media_id, position, created_at, cover_url, album,
+    license, link_spotify, link_youtube, fedi_open) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`);
+  track.run('t3', 's1', 'Alleen link', null, null, null, 0, '2026-01-03 00:00:00', null, null, null, 'https://open.spotify.com/track/abc', 'ftp://geen', 0);
+  track.run('t4', 's1', 'Vier', 'De Band', 200, 'm2', 2, '2026-02-01 00:00:00', '/media/t4.jpg', 'Plaat', 'CC BY 4.0', null, null, 1);
+  track.run('t5', 's8', 'Kapot', null, 10, 'm3', 0, '2026-02-02 00:00:00', null, null, 'eigen', null, null, 1);
+  const pl = db.prepare('INSERT INTO playlists (id, site_id, title, artist, year, cover_url, kind, created_at, release_date, mb_release_id) VALUES (?,?,?,?,?,?,?,?,?,?)');
+  pl.run('pl-mix', 's1', 'Bandje', 'Diverse', null, '/media/mix.jpg', 'mixtape', '2026-01-10 00:00:00', null, null);
+  pl.run('pl-album', 's1', 'Plaat-pl', 'De Band', 2026, 'https://cdn.example/plaat.png', 'album', '2026-01-15 00:00:00', null, 'mb-1');
+  pl.run('pl-kapot', 's8', 'Kapot', null, null, null, 'mixtape', '2026-01-10 00:00:00', null, null);
+  const pt = db.prepare('INSERT INTO playlist_tracks (playlist_id, track_id, position) VALUES (?,?,?)');
+  pt.run('pl-mix', 't4', 1); pt.run('pl-mix', 't1', 2); pt.run('pl-album', 't4', 1); pt.run('pl-kapot', 't5', 1);
+
+  const kolommen = ['id', 'site_id', 'author_id', 'slug', 'title', 'status', 'content', 'excerpt', 'cover_image_url', 'cover_video_url', 'cover_alt',
+    'pinned', 'tags', 'published_at', 'created_at', 'fan_only', 'nsfw', 'content_warning', 'language', 'poll_json', 'quote_uri', 'quote_actor',
+    'ap_visibility', 'paid', 'emoji_story_json', 'c2s_attachments'];
+  const insert = db.prepare(`INSERT INTO posts (${kolommen.join(', ')}) VALUES (${kolommen.map(() => '?').join(', ')})`);
+  const post = (id, velden) => insert.run(...kolommen.map((k) => ({
+    id, site_id: 's1', author_id: 'u1', slug: id.replace(/^n-/, ''), status: 'published', pinned: 0, created_at: '2026-03-01 09:00:00', ...velden,
+  })[k] ?? null));
+  const story = JSON.stringify({ cells: [{ r: 1, c: 2, e: '🐱', b: 'miauw' }, { r: 0, c: 0, e: '🌳' }], render: '/media/story.png' });
+  post('n-gewoon', {
+    title: 'Hallo <wereld> & co',
+    content: '<p>Eerste regel\nmet #Hashtag en https://voorbeeld.example/pad.</p><img src="/media/x.png" alt="Alt"><img src="relatief.png"><video src="/media/v.mp4"></video><p>(#tweede) <a href="https://al.example">https://al.example</a></p>',
+    tags: JSON.stringify(['Live Music', 'hashtag', 'x y_z', 5, null]), language: 'nl', cover_image_url: '/media/cover.jpg', cover_alt: 'Omslag',
+    published_at: '2026-03-01 10:00:00', nsfw: 1, content_warning: 'Let op', quote_uri: 'https://q.example/n/1', quote_actor: 'https://q.example/users/q',
+    emoji_story_json: story, pinned: 2,
+    c2s_attachments: JSON.stringify([{ url: '/media/v.mp4', mediaType: 'video/mp4', name: 'Clip', poster: '/media/v.jpg' }, { url: 'https://cdn.example/x.m4a', mediaType: 'audio/mp4' }, { name: 'zonder url' }]),
+  });
+  post('n-audio', { title: 'Muziek', content: 'Luister [[track:t1]] en [[track:t3]] [[album:Plaat]] [[album:Leeg]] [[playlist:pl-mix]]', cover_image_url: '/media/hoes.png', cover_alt: 'Hoes', pinned: 1, published_at: '2026-03-02T08:00:00Z' });
+  post('n-links', { title: null, content: 'Alleen [[track:t3]] en [[embed:https://www.youtube.com/watch?v=dQw4w9WgXcQ&amp;list=PL1234567890]]', cover_image_url: 'media/c.webp' });
+  post('n-mixtape', { title: 'Het bandje', content: '[[playlist:pl-mix]]' });
+  post('n-album', { title: 'De Plaat', content: '[[playlist:pl-album]]', excerpt: 'Over de plaat', tags: 'plaat, band', published_at: '2026-02-20 12:00:00' });
+  post('n-paid', { title: 'Betaald', content: '<p>Eerste <b>alinea</b> &amp; meer\t \n tekst</p><p>Geheim</p> [[playlist:pl-mix]] #betaald', paid: 1, nsfw: 1, pinned: 3, created_at: '2026-03-03 00:00:00' });
+  post('n-paid-excerpt', { content: '<p>Geheim</p>', excerpt: '  Korte <teaser>  ', paid: 1, published_at: '2026-03-04 00:00:00' });
+  post('n-paid-leeg', { content: 'geen alinea', paid: 1 });
+  post('n-poll', { title: 'Peiling', content: 'Wat vind je?', poll_json: JSON.stringify({ options: ['Ja', 'Nee', { name: 'Misschien' }, { name: '' }], endTime: '2099-01-01T00:00:00Z' }), pinned: 1, c2s_attachments: JSON.stringify([{ url: '/media/p.png', mediaType: 'image/png' }]) });
+  post('n-poll-dicht', { content: 'Oud', poll_json: JSON.stringify({ options: ['A', 'B'], multiple: true, endTime: '2001-01-01T00:00:00Z' }) });
+  post('n-quiet', { content: 'Stil <a href="https://m.example/@anna" class="u-url mention" data-actor="https://m.example/users/anna">@anna</a> en <a href="https://m.example/@anna" class="u-url mention" data-actor="https://m.example/users/anna">@anna</a>', ap_visibility: 'quiet', pinned: 1, quote_uri: 'ftp://geen', quote_actor: 'https://q.example/users/q' });
+  post('n-fans', { content: 'Voor fans', fan_only: 1, pinned: 5 });
+  post('n-friends', { content: 'Vrienden', ap_visibility: 'friends' });
+  post('n-direct', { content: 'Direct', ap_visibility: 'direct', pinned: 5 });
+  post('n-oma', { site_id: 's2', content: 'Van oma', pinned: 1, language: 'Nederlands' });
+  post('n-tags', { content: '#a tekst #A', tags: 'a, b ,,c', language: 'pt-BR' });
+  post('n-kapot', { content: 'x', c2s_attachments: '{"url":"x"}', poll_json: 'kapot', emoji_story_json: '{"cells":[]}', tags: '[kapot' });
+  post('n-kapot-mix', { site_id: 's8', content: '[[playlist:pl-kapot]]' });
+  post('n-datum', { site_id: 's7', content: 'x', published_at: 'garbage', pinned: 1 });
+  post('a b', { content: 'Met spatie in het id', slug: 'met-spatie' });
+  db.prepare("UPDATE posts SET content = 'Gewoon', pinned = 1 WHERE id = 'p1'").run();
+
+  const stem = db.prepare('INSERT INTO poll_votes (post_id, actor_uri, choice) VALUES (?,?,?)');
+  stem.run('n-poll', 'https://a.example/1', 'Ja'); stem.run('n-poll', 'https://a.example/2', 'Ja'); stem.run('n-poll', 'https://a.example/2', 'Nee');
+  stem.run('n-poll-dicht', 'https://a.example/1', 'A');
+
+  const uit = db.prepare(`INSERT INTO ap_outbox (id, site_slug, post_id, post_slug, in_reply_to, to_actor, content, created_at, language, attachments,
+    visibility, to_actors, help_request, wave, away_until, emoji_story_json, context) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`);
+  const antwoord = (id, v) => uit.run(id, v.site ?? 'kid', v.post ?? 'n-gewoon', v.slug ?? 'gewoon', v.op ?? note('n-gewoon'), v.aan ?? null,
+    v.content ?? '<p>Antwoord</p>', v.wanneer ?? '2026-03-02 10:00:00', v.taal ?? null, v.bijlagen ?? null, v.zicht ?? null, v.aanAllen ?? null,
+    v.hulp ?? null, v.zwaai ?? null, v.weg ?? null, v.story ?? null, v.context ?? null);
+  antwoord('r-public', {
+    content: '<p>Antwoord <a href="http://klonkt.test/tag/tag" class="mention hashtag" rel="tag">#Tag</a> <a href="https://m.example/@anna" class="u-url mention" data-actor="https://m.example/users/anna">@anna</a></p>',
+    taal: 'nl', context: 'https://klonkt.example/ctx/1', story,
+    bijlagen: JSON.stringify([{ url: '/media/r.png', mediaType: 'image/png', name: 'R' }, { url: 'https://cdn.example/a.mp3', mediaType: 'audio/mpeg' }, { mediaType: 'video/mp4' }]),
+  });
+  antwoord('r-remote', { op: 'https://elders.example/notes/9', aan: 'https://elders.example/users/e', wanneer: '2026-03-02T11:00:00Z', slug: null });
+  antwoord('r-nested', { op: note('r-public'), wanneer: '2026-03-02 12:00:00' });
+  antwoord('r-friends', { zicht: 'friends', bijlagen: '[{"url":"/x","mediaType":5}]' });
+  antwoord('r-direct', { zicht: 'direct', aanAllen: JSON.stringify(['https://m.example/users/anna']), hulp: 1, zwaai: 1, weg: '2026-12-31T00:00:00Z', op: null });
+  antwoord('r-oma', { site: 'oma', post: 'n-oma', op: note('n-oma'), bijlagen: 'geen json' });
+  antwoord('r-geschorst', { site: 'geschorst', post: 'p3', op: note('p3') });
+  antwoord('r-browser', { op: 'ftp://elders', post: 'n-quiet' });
+  antwoord('r-quiet', { post: 'n-quiet', op: note('n-quiet') });
+  antwoord('r-badurl', { post: 'n-quiet', op: `${base}/ap/notes/%E0%A4%A` });
+  antwoord('r-na', { post: 'n-quiet', op: note('n-quiet') });
+
+  const reactie = db.prepare(`INSERT INTO ap_interactions (kind, post_id, object_uri, actor_uri, parent_uri, visibility, created_at) VALUES (?,?,?,?,?,?,?)`);
+  reactie.run('reply', 'n-gewoon', 'https://m.example/notes/1', 'https://m.example/users/anna', note('n-gewoon'), 'public', '2026-03-01 11:00:00');
+  reactie.run('reply', 'n-gewoon', 'https://m.example/notes/2', 'https://m.example/users/bob', note('r-public'), null, '2026-03-01 12:00:00');
+  reactie.run('reply', 'n-gewoon', 'https://m.example/notes/3', 'https://m.example/users/bob', 'https://m.example/notes/1', 'public', '2026-03-01 13:00:00');
+  reactie.run('reply', 'n-gewoon', 'https://m.example/notes/4', 'https://m.example/users/cleo', note('n-gewoon'), 'followers', '2026-03-01 14:00:00');
+  reactie.run('reply', 'n-gewoon', 'https://m.example/notes/5', `${base}/ap/users/geschorst`, note('n-gewoon'), 'public', '2026-03-01 15:00:00');
+  reactie.run('reply', 'n-gewoon', '', 'https://m.example/users/dirk', note('n-gewoon'), 'public', '2026-03-01 16:00:00');
+  reactie.run('like', 'n-gewoon', 'https://m.example/notes/6', 'https://m.example/users/eva', note('n-gewoon'), 'public', '2026-03-01 17:00:00');
 }
 
 // ── De verzoeken ─────────────────────────────────────────────────────
@@ -254,13 +348,61 @@ function apCases({ dev = true } = {}) {
   ];
 }
 
+/** De berichten: /ap/notes, de replies en featured. */
+function noteCases({ dev = true } = {}) {
+  const ap = (p, extra = {}) => ({ ...extra, path: p, headers: { ...AP_JSON, ...(extra.headers || {}) } });
+  const notes = ['n-gewoon', 'n-audio', 'n-links', 'n-mixtape', 'n-album', 'n-paid', 'n-paid-excerpt', 'n-paid-leeg', 'n-poll', 'n-poll-dicht',
+    'n-quiet', 'n-oma', 'n-tags', 'n-kapot', 'n-kapot-mix', 'p1', 'p3', 'a%20b', 'n-fans', 'n-friends', 'n-direct', 'p2', 'nobody', 'a%2Fb',
+    'r-public', 'r-remote', 'r-nested', 'r-oma', 'r-geschorst', 'r-browser', 'r-friends', 'r-direct'];
+  return [
+    ...notes.map((id) => ap(`/ap/notes/${id}`)),
+    ap('/ap/notes/n-gewoon/'),
+    { ...ap('/ap/notes/n-gewoon'), conditional: true },
+    { ...ap('/ap/notes/n-gewoon'), method: 'HEAD' },
+    { path: '/ap/notes/%E0%A4%A', headers: AP_JSON, statusOnly: dev },
+    // Een browser: naar de post, of naar waar een antwoord op antwoordt.
+    '/ap/notes/n-gewoon',
+    { path: '/ap/notes/n-gewoon', headers: { accept: 'text/html' } },
+    '/ap/notes/r-public',
+    '/ap/notes/r-browser',
+    '/ap/notes/n-fans',
+    // Een direct of friends-only antwoord: alleen de schrijver zelf.
+    ap('/ap/notes/r-friends', { headers: bearer('eigenaar') }),
+    ap('/ap/notes/r-direct', { headers: bearer('eigenaar') }),
+    ap('/ap/notes/r-direct', { headers: bearer('lezen') }),
+    ap('/ap/notes/r-direct', { headers: bearer('oma') }),
+    ap('/ap/notes/r-direct', { headers: bearer('deur') }),
+    ap('/ap/notes/r-direct', { headers: { authorization: 'Bearer onbekend-token-dat-lang-genoeg-is' } }),
+    // De antwoorden eronder.
+    '/ap/notes/n-gewoon/replies',
+    '/ap/notes/n-gewoon/replies?page=2',
+    '/ap/notes/r-public/replies',
+    '/ap/notes/n-quiet/replies',
+    '/ap/notes/nobody/replies',
+    '/ap/notes/a%20b/replies',
+    '/ap/notes/p3/replies',
+    '/ap/notes/n-oma/replies',
+    { path: '/ap/notes/%E0%A4%A/replies', statusOnly: dev },
+    // Vastgezet.
+    '/ap/users/kid/featured',
+    '/ap/users/kid/featured?page=1',
+    '/ap/users/kid/featured?page=2',
+    '/ap/users/oma/featured',
+    '/ap/users/besloten/featured',
+    '/ap/users/nobody/featured',
+    '/ap/users/kapot/featured',
+    { path: '/ap/users/datum/featured', statusOnly: true },
+    { path: '/ap/users/kid/featured', conditional: true },
+  ];
+}
+
 const profielen = [
   {
     naam: 'ontwikkeling, basis uit het verzoek',
     env: {},
     host: 'klonkt.test',
     base: 'http://klonkt.test',
-    cases: [...wfCases('klonkt.test'), ...apCases()],
+    cases: [...wfCases('klonkt.test'), ...apCases(), ...noteCases()],
   },
   {
     naam: 'productie achter een proxy',
@@ -268,14 +410,14 @@ const profielen = [
     host: 'test.example',
     base: 'https://test.example',
     headers: { 'x-forwarded-proto': 'https', 'x-forwarded-for': '203.0.113.7' },
-    cases: [...wfCases('test.example'), ...apCases({ dev: false })],
+    cases: [...wfCases('test.example'), ...apCases({ dev: false }), ...noteCases({ dev: false })],
   },
   {
     naam: 'PAP',
     env: { KLONKT_MODE: 'pap', PUBLIC_BASE_URL: 'https://pap.example' },
     host: 'pap.example',
     base: 'https://pap.example',
-    cases: [...wfCases('pap.example'), ...apCases()],
+    cases: [...wfCases('pap.example'), ...apCases(), ...noteCases()],
   },
   {
     naam: 'federatie uit',
@@ -285,7 +427,7 @@ const profielen = [
     extra: (db) => db.prepare("INSERT INTO app_settings (key, value) VALUES ('ap_enabled', '0')").run(),
     // De 404 van Node is de shell-pagina, die nog niet in Rust staat: hier telt
     // alleen dat de route weg is.
-    cases: ['/.well-known/nodeinfo', '/nodeinfo/2.1', '/.well-known/webfinger?resource=acct:kid@klonkt.test', '/ap/users/kid', '/ap/users/kid/followers']
+    cases: ['/.well-known/nodeinfo', '/nodeinfo/2.1', '/.well-known/webfinger?resource=acct:kid@klonkt.test', '/ap/users/kid', '/ap/users/kid/followers', '/ap/notes/n-gewoon', '/ap/users/kid/featured']
       .map((p) => ({ path: p, statusOnly: true })),
   },
 ];

@@ -11,7 +11,6 @@ use std::sync::LazyLock;
 use regex::Regex;
 use rsa::RsaPrivateKey;
 use rsa::pkcs8::{EncodePrivateKey, EncodePublicKey, LineEnding};
-use rusqlite::types::Value as Sql;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Map, Value, json};
 
@@ -137,36 +136,6 @@ fn absolute(base: &str, u: &str) -> String {
     }
 }
 
-/// `new Date(v).toISOString()` voor een databasewaarde.
-fn date_iso(v: &Sql) -> Option<String> {
-    match v {
-        Sql::Text(t) => js::date_to_iso(t),
-        Sql::Integer(n) => epoch_ms_iso(*n as f64),
-        Sql::Real(f) => epoch_ms_iso(*f),
-        _ => None,
-    }
-}
-
-fn epoch_ms_iso(ms: f64) -> Option<String> {
-    if !ms.is_finite() || ms.abs() > 8.64e15 {
-        return None;
-    }
-    let ts = jiff::Timestamp::from_millisecond(ms.trunc() as i64).ok()?;
-    let dt = ts.to_zoned(jiff::tz::TimeZone::UTC).datetime();
-    (0..=9999).contains(&dt.year()).then(|| {
-        format!(
-            "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}.{:03}Z",
-            dt.year(),
-            dt.month(),
-            dt.day(),
-            dt.hour(),
-            dt.minute(),
-            dt.second(),
-            dt.millisecond()
-        )
-    })
-}
-
 /// `JSON.parse(row[col] || '[]')`, of `None` waar JSON.parse een fout gooit.
 fn parse_json_column(site: &JsRow, col: &str) -> Option<Value> {
     let raw = site.or(col).unwrap_or_else(|| "[]".into());
@@ -248,7 +217,7 @@ pub fn build_actor(conn: &Connection, env: &ActorEnv<'_>, site: &JsRow) -> rusql
         a.insert("icon".into(), json!({ "type": "Image", "url": absolute(base, &photo) }));
     }
     if site.truthy("created_at") {
-        if let Some(published) = date_iso(site.value("created_at")) {
+        if let Some(published) = js::sql_date_iso(site.value("created_at")) {
             a.insert("published".into(), published.into());
         }
     }
@@ -376,7 +345,8 @@ mod tests {
 
     #[test]
     fn datums_als_getal_zijn_milliseconden() {
-        assert_eq!(epoch_ms_iso(0.0).as_deref(), Some("1970-01-01T00:00:00.000Z"));
-        assert_eq!(epoch_ms_iso(1.5e15), None, "voorbij het jaar 9999 schrijft JS een ander formaat");
+        use rusqlite::types::Value as Sql;
+        assert_eq!(js::sql_date_iso(&Sql::Integer(0)).as_deref(), Some("1970-01-01T00:00:00.000Z"));
+        assert_eq!(js::sql_date_iso(&Sql::Real(1.5e15)), None, "voorbij het jaar 9999 schrijft JS een ander formaat");
     }
 }

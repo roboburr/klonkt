@@ -310,7 +310,8 @@ static DATE: LazyLock<Regex> = LazyLock::new(|| {
     .unwrap()
 });
 
-/// `new Date(s).toISOString()`, of `None` waar JavaScript een RangeError gooit.
+/// `new Date(s)` voor tekst: het tijdstip, of `None` waar JavaScript een
+/// ongeldige datum maakt (en `toISOString` een RangeError gooit).
 ///
 /// Zoals V8: een datum zonder tijd in strikte ISO-vorm is UTC, alles met een
 /// tijd en zonder zone is LOKALE tijd -- ook `2026-03-01 12:00:00` uit SQLite,
@@ -318,7 +319,7 @@ static DATE: LazyLock<Regex> = LazyLock::new(|| {
 /// schuift door (30 februari is 2 maart), 24:00:00 is de volgende dag. Andere
 /// vormen die V8's oude parser ook nog slikt ("March 1, 2026") staan niet in
 /// de database en geven hier `None`.
-pub fn date_to_iso(s: &str) -> Option<String> {
+pub fn date_parse(s: &str) -> Option<jiff::Timestamp> {
     use jiff::tz::{Offset, TimeZone};
     let caps = DATE.captures(trim(s))?;
     let num = |i: usize| caps.get(i).map(|m| m.as_str().parse::<i64>().unwrap_or(0));
@@ -352,7 +353,17 @@ pub fn date_to_iso(s: &str) -> Option<String> {
         None if caps.get(4).is_none() && strict_date => TimeZone::UTC,
         None => TimeZone::system(),
     };
-    let utc = civil.to_zoned(tz).ok()?.with_time_zone(TimeZone::UTC).datetime();
+    let ts = civil.to_zoned(tz).ok()?.timestamp();
+    iso(ts).map(|_| ts)
+}
+
+/// `Date.prototype.toISOString()`; `None` buiten de jaren 0 tot en met 9999,
+/// waar JavaScript een ander formaat schrijft (`+010000-...`).
+pub fn iso(ts: jiff::Timestamp) -> Option<String> {
+    let utc = ts.to_zoned(jiff::tz::TimeZone::UTC).datetime();
+    if !(0..=9999).contains(&utc.year()) {
+        return None;
+    }
     Some(format!(
         "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}.{:03}Z",
         utc.year(),
@@ -363,6 +374,98 @@ pub fn date_to_iso(s: &str) -> Option<String> {
         utc.second(),
         utc.millisecond()
     ))
+}
+
+/// `new Date(s).toISOString()`, of `None` waar JavaScript een RangeError gooit.
+pub fn date_to_iso(s: &str) -> Option<String> {
+    iso(date_parse(s)?)
+}
+
+/// `new Date(ms)` voor een getal: milliseconden sinds 1970, afgekapt.
+pub fn epoch_ms(ms: f64) -> Option<jiff::Timestamp> {
+    if !ms.is_finite() || ms.abs() > 8.64e15 {
+        return None;
+    }
+    jiff::Timestamp::from_millisecond(ms.trunc() as i64).ok()
+}
+
+/// `new Date(v).toISOString()` voor een databasewaarde: tekst wordt gelezen,
+/// een getal is milliseconden.
+pub fn sql_date_iso(v: &rusqlite::types::Value) -> Option<String> {
+    use rusqlite::types::Value as Sql;
+    match v {
+        Sql::Text(t) => date_to_iso(t),
+        Sql::Integer(n) => iso(epoch_ms(*n as f64)?),
+        Sql::Real(f) => iso(epoch_ms(*f)?),
+        _ => None,
+    }
+}
+
+/// `new Date(v).toISOString()` voor een JSON-waarde, zoals een pollveld.
+pub fn json_date_iso(v: &Value) -> Option<String> {
+    match v {
+        Value::String(t) => date_to_iso(t),
+        Value::Number(n) => iso(epoch_ms(n.as_f64()?)?),
+        Value::Null => iso(epoch_ms(0.0)?),
+        Value::Bool(b) => iso(epoch_ms(if *b { 1.0 } else { 0.0 })?),
+        Value::Array(_) | Value::Object(_) => date_to_iso(&to_js_string(v)),
+    }
+}
+
+/// `new Date().toISOString()`.
+pub fn now_iso() -> String {
+    iso(jiff::Timestamp::now()).expect("het is nu tussen 0 en 9999")
+}
+
+/// `Number(v)` voor een JSON-waarde.
+pub fn json_to_number(v: &Value) -> f64 {
+    match v {
+        Value::Null => 0.0,
+        Value::Bool(b) => f64::from(u8::from(*b)),
+        Value::Number(n) => n.as_f64().unwrap_or(f64::NAN),
+        Value::String(s) => to_number(s),
+        Value::Array(_) => to_number(&to_js_string(v)),
+        Value::Object(_) => f64::NAN,
+    }
+}
+
+/// `Number(v)` voor een databasewaarde.
+pub fn sql_to_number(v: &rusqlite::types::Value) -> f64 {
+    use rusqlite::types::Value as Sql;
+    match v {
+        Sql::Null => 0.0,
+        Sql::Integer(n) => *n as f64,
+        Sql::Real(f) => *f,
+        Sql::Text(t) => to_number(t),
+        Sql::Blob(_) => f64::NAN,
+    }
+}
+
+/// `Math.round(x)`: bij een half naar boven, ook onder nul (-2.5 wordt -2).
+pub fn math_round(x: f64) -> f64 {
+    if !x.is_finite() {
+        return x;
+    }
+    let f = x.floor();
+    if x - f >= 0.5 { f + 1.0 } else { f }
+}
+
+/// Een getal als JSON-waarde. Gehele getallen als geheel getal, zodat
+/// `serde_json` en de vergelijkingen in de toetsen ze herkennen; NaN en
+/// Infinity worden `null`, zoals JSON.stringify doet.
+pub fn json_number(n: f64) -> Value {
+    if !n.is_finite() {
+        Value::Null
+    } else if n.fract() == 0.0 && n.abs() < 9.007_199_254_740_992e15 {
+        Value::from(n as i64)
+    } else {
+        serde_json::Number::from_f64(n).map_or(Value::Null, Value::Number)
+    }
+}
+
+/// `s.length`: het aantal UTF-16-code-eenheden.
+pub fn utf16_len(s: &str) -> usize {
+    s.encode_utf16().count()
 }
 
 /// `s.slice(0, n)`: de eerste `n` UTF-16-code-eenheden. Valt de snede midden

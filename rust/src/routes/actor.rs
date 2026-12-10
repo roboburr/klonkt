@@ -68,13 +68,7 @@ pub async fn users_gate(State(state): State<AppState>, mut req: Request, next: N
     let Some((raw, rest)) = split_users_path(&path) else { return next.run(req).await };
     let (method, headers) = (req.method().clone(), req.headers().clone());
     let Some(slug) = js::decode_uri_component(raw) else {
-        let body = if state.cfg.is_dev {
-            let msg = format!("URIError: Failed to decode param '{raw}'");
-            format!("<pre>{}</pre>", msg.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;"))
-        } else {
-            "Internal Server Error".into()
-        };
-        return Reply::new().status(StatusCode::BAD_REQUEST).send(body).finish(&method, &headers);
+        return super::bad_param(&state.cfg, raw).finish(&method, &headers);
     };
     let rest = if rest.is_empty() { "/".to_owned() } else { rest.to_owned() };
     let authorization = header_str(&headers, AUTHORIZATION).map(str::to_owned);

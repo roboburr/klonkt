@@ -89,11 +89,17 @@ src/themes.rs                 de lay-outpakketten (src/themes), voor shaer:theme
 src/ap/mod.rs                 ActivityPub-primitieven: context, ids, sendAP, pagedCollection, paginaNr
 src/ap/context.json           AP_CONTEXT, gegenereerd uit de Node-code
 src/ap/actor.rs               buildActor, channelUrls, sleutels, guardianship-velden, buildActorRef
+src/ap/note.rs                buildNote (post, betaalde teaser, antwoord), peilingen, Emoji Story, quotes
+src/ap/music.rs               de muziek in een Note: open tracks, het bandje, het album, de uitgaveregel
+src/ap/text.rs                linkHashtags, linkUrls, Hashtag- en Mention-tags, tagParts, mediaType,
+                              welke URL een speler is (detectProvider)
+src/ap/thread.rs              de replies onder een note, en wie een verzonden note mag lezen
 src/routes/mod.rs             de ActivityPub-poort (federatie aan/uit, rate limit), 404, fouten,
                               en Express' methoden (geen 405; OPTIONS met Allow)
 src/routes/webfinger.rs       /.well-known/webfinger, host-meta, host-meta.json
 src/routes/nodeinfo.rs        /.well-known/nodeinfo, /nodeinfo/2.1
 src/routes/actor.rs           de poort op /ap/users/:slug, de actor, followers, following
+src/routes/notes.rs           /ap/notes/:id, /ap/notes/:id/replies, /ap/users/:slug/featured
 tests/common/mod.rs           een Klonkt in de toetsen: echte file, Node-schema, app zonder netwerk
 tests/*.rs                    per onderwerp, met de gevallen uit de Node-toetsen
 tests/fixtures/schema.sql     het schema dat Node aanmaakt (gegenereerd)
@@ -170,15 +176,33 @@ Meegekomen infrastructuur: OAuth-bearertokens (`oauth.rs`), `res.redirect` en
 SPKI en PKCS#8 in PEM zoals Node), en de SQL-functie `pap_local_actor_slug` op
 elke verbinding.
 
-### Stap 2, deel 2: de berichten (volgende)
+### Stap 2, deel 2, ronde 1: de berichten (klaar)
 
-`/ap/notes/:id`, `/ap/notes/:id/replies`, `/ap/users/:slug/featured` en
-`/outbox` delen één bouwer: `buildNote` (400 regels, met hashtags, bijlagen,
-audio, betaalde posts, polls, quotes en Emoji Stories), en de outbox ook
-`outboxSlice` en de tracks. Daarna de content negotiation op de menselijke
-URL's van posts. De geautoriseerde varianten (een ondertekend verzoek van een
-volger, een geblokkeerde actor) hangen aan HTTP-signatures en komen met stap 5;
-de eigenaar-varianten met een bearertoken kunnen nu al.
+| Route | Uit | Rust | Toetsen |
+|---|---|---|---|
+| `GET /ap/notes/:id`: een post of een verzonden antwoord, 302 voor een browser; een DM of friends-only antwoord alleen voor de schrijver (bearer) | `routes/activitypub.js`, `buildNote`, `getOutboxNote` | `routes/notes.rs`, `ap/note.rs`, `ap/music.rs` | `tests/notes.rs` |
+| `GET /ap/notes/:id/replies`: alleen de directe antwoorden | `getReplyUris` | `routes/notes.rs`, `ap/thread.rs` | `tests/notes.rs` |
+| `GET /ap/users/:slug/featured`: de vastgezette posts | `buildFeatured` | `routes/notes.rs` | `tests/notes.rs` |
+
+`buildNote` staat er helemaal: titel in de inhoud, hashtags en kale URL's als
+links, het tagveld erachter, afbeeldingen en C2S-media als bijlage, audio als
+link naar de speler of als Audio als hij open staat, het bandje (Mixtape) met
+zijn nummers en hun album, de teaser van een betaalde post, de peiling als
+Question met de stand, quotes (FEP-044f), Emoji Stories, de guardianship-hint
+en wie er vermeld wordt.
+
+`parity.mjs` na ronde 1: 463 van de 463 verzoeken gelijk. Er staan nu ruim
+twintig posts, elf verzonden antwoorden en zeven binnengekomen reacties in,
+elk pad door `buildNote` ergens gevuld en ergens kapot.
+
+### Stap 2, deel 2, ronde 2: de outbox (volgende)
+
+`/ap/users/:slug/outbox` (met `outboxSlice`, de tracks als Create(Audio), de
+eigenaar-weergave met een bearertoken), de collecties van de muziek
+(`/tracks`, `/playlists`, `/library`, de tracks van een post), en de content
+negotiation op de menselijke URL's van posts. De geautoriseerde varianten (een
+ondertekend verzoek van een volger, een geblokkeerde actor) hangen aan
+HTTP-signatures en komen met stap 5.
 
 ### Bewuste verschillen
 
@@ -198,6 +222,17 @@ de eigenaar-varianten met een bearertoken kunnen nu al.
   vraagt, zette in Node een verversing van oude namen en avatars in gang
   (`refreshStaleDisplaysSoon`). Dat haalt actors op bij andere servers en komt
   met stap 5; het antwoord is gelijk.
+- **Ondertekende verzoeken** op `/ap/notes/:id` en de replies behandelt Rust
+  als onondertekend. Node controleerde de handtekening (de sleutel ophalen bij
+  de server van de vrager): een volger kreeg dan een friends-only note en de
+  friends-only antwoorden in de lijst, een geblokkeerde actor een 404. Dat komt
+  met stap 5. Zonder handtekening, of met een die niet te controleren is, is
+  het antwoord gelijk.
+- **Een post met een onleesbare datum** liet `buildNote` een RangeError
+  gooien. Op `/ap/notes/:id` (een async route in Express 4) bleef het verzoek
+  dan hangen; Rust geeft een 500. Featured gaf in beide een 500.
+- **Een optie in een peiling die `__proto__` of `toString` heet** las in Node
+  een veld van Object.prototype als stand. Rust telt gewoon.
 - **Datums** leest `js::date_to_iso` zoals V8 de vormen die in de database
   staan (ISO 8601 en `2026-03-01 12:00:00`). Wat V8's oude parser verder nog
   slikt ("March 1, 2026") geeft in Rust geen datum.
@@ -209,6 +244,15 @@ de eigenaar-varianten met een bearertoken kunnen nu al.
   `new Date()` leest die vorm als lokale tijd. Op een server in CET staat de
   aanmaakdatum van elke site er een uur naast. Rust doet hetzelfde, want de
   regel is parity; repareren is een besluit voor beide kanten.
+- **Posts en antwoorden lezen dezelfde tijd anders.** Een post gebruikt
+  `new Date(published_at)` (lokale tijd, zoals de actor), een antwoord uit
+  `ap_outbox` gebruikt `toISO`, dat er een `Z` achter zet (UTC). Dezelfde
+  SQLite-tijd geeft zo op een server in CET twee verschillende momenten.
+- **Node herschrijft data bij het opstarten.** `server.js` draait eenmalige
+  bewerkingen, zoals `hashtag-backfill.js`, dat de hashtags uit de tekst in
+  `posts.tags` zet. In de parity-toets ziet Rust dus rijen die Node al
+  aangepast heeft. Op een bestaande installatie is dat al gebeurd; voor een
+  verse installatie hoort het bij stap 8.
 - **De `rsa`-crate** heeft een openstaand advies (RUSTSEC-2023-0071, timing bij
   het ontsleutelen en ondertekenen). Nu maakt Rust er alleen sleutels mee; bij
   het ondertekenen (stap 5) opnieuw kiezen.
@@ -218,8 +262,9 @@ de eigenaar-varianten met een bearertoken kunnen nu al.
 Een voorstel, nog niet vastgesteld:
 
 2. **De rest van ActivityPub-lezen**: actor, followers en following (deel 1,
-   klaar); notes, replies, featured, outbox en de content negotiation op de
-   menselijke URL's (deel 2).
+   klaar); notes, replies en featured (deel 2, ronde 1, klaar); de outbox, de
+   muziekcollecties en de content negotiation op de menselijke URL's (deel 2,
+   ronde 2).
 3. **Sessies en login**: de ondertekende `pcms.sid`-cookie en de
    `sessions`-tabel lezen en schrijven, auth-middleware, de Origin-controle
    tegen CSRF, de kijkerpoort.

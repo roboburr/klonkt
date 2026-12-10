@@ -7,6 +7,7 @@
 
 pub mod actor;
 pub mod nodeinfo;
+pub mod notes;
 pub mod webfinger;
 
 use axum::extract::{ConnectInfo, Request, State};
@@ -50,6 +51,18 @@ pub fn respond(state: &AppState, result: Result<Reply, DbError>, method: &Method
             Reply::new().status(StatusCode::INTERNAL_SERVER_ERROR).send(body).finish(method, headers)
         }
     }
+}
+
+/// Een routeparameter die `decodeURIComponent` niet kan lezen: Express gaf een
+/// 400 uit de router, met de melding in ontwikkeling (Node toonde de stack).
+pub fn bad_param(cfg: &crate::config::Config, raw: &str) -> Reply {
+    let body = if cfg.is_dev {
+        let msg = format!("URIError: Failed to decode param '{raw}'");
+        format!("<pre>{}</pre>", msg.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;"))
+    } else {
+        "Internal Server Error".into()
+    };
+    Reply::new().status(StatusCode::BAD_REQUEST).send(body)
 }
 
 /// De 404 van server.js. Node rendert hier pages/404 in de shell; zolang de

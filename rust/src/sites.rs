@@ -32,6 +32,25 @@ pub fn local_actor_slug(public_base_url: Option<&str>, uri: &str) -> Option<Stri
     (!slug.is_empty() && crate::js::encode_uri_component(&slug) == path).then_some(slug)
 }
 
+/// `papNoteSuspended(id)`: in PAP is een note weg als de eigenaar van zijn site
+/// geschorst is, of het nu een post is of een van onze verzonden antwoorden.
+pub fn pap_note_suspended(conn: &Connection, pap: bool, id: &str) -> rusqlite::Result<bool> {
+    if !pap || id.is_empty() {
+        return Ok(false);
+    }
+    Ok(conn
+        .query_row(
+            "SELECT 1 FROM sites s JOIN users u ON u.id = s.owner_id
+    WHERE u.pap_suspended_at IS NOT NULL AND (
+      s.id = (SELECT site_id FROM posts WHERE id = ?) OR s.slug = (SELECT site_slug FROM ap_outbox WHERE id = ?)
+    ) LIMIT 1",
+            params![id, id],
+            |_| Ok(()),
+        )
+        .optional()?
+        .is_some())
+}
+
 /// `papSiteSuspended(slug)`: in PAP is de site van een geschorste eigenaar weg.
 pub fn pap_site_suspended(conn: &Connection, pap: bool, slug: &str) -> rusqlite::Result<bool> {
     if !pap || slug.is_empty() {
