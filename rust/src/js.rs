@@ -320,12 +320,27 @@ static DATE: LazyLock<Regex> = LazyLock::new(|| {
 /// ongeldige datum maakt (en `toISOString` een RangeError gooit).
 ///
 /// Zoals V8: een datum zonder tijd in strikte ISO-vorm is UTC, alles met een
-/// tijd en zonder zone is LOKALE tijd -- ook `2026-03-01 12:00:00` uit SQLite,
-/// hoewel SQLite die in UTC schrijft. Een dag voorbij het eind van de maand
+/// tijd en zonder zone is LOKALE tijd. Voor een tijd uit de database is dat
+/// fout (SQLite schrijft UTC); die gaat door [`db_date_parse`]. Een dag voorbij het eind van de maand
 /// schuift door (30 februari is 2 maart), 24:00:00 is de volgende dag. Andere
 /// vormen die V8's oude parser ook nog slikt ("March 1, 2026") staan niet in
 /// de database en geven hier `None`.
 pub fn date_parse(s: &str) -> Option<jiff::Timestamp> {
+    parse_date(s, jiff::tz::TimeZone::system())
+}
+
+/// Een tijd uit de database. Zonder zone is hij UTC, want zo schrijft SQLite
+/// hem (`CURRENT_TIMESTAMP`) en zo leest `toISO` hem voor de antwoorden.
+///
+/// BEWUST ANDERS DAN NODE: `new Date(v)` las die vorm als lokale tijd, zodat
+/// een post, een site of een track op een server in CET een uur naast zijn
+/// werkelijke moment stond, en naast een antwoord uit dezelfde seconde.
+pub fn db_date_parse(s: &str) -> Option<jiff::Timestamp> {
+    parse_date(s, jiff::tz::TimeZone::UTC)
+}
+
+/// `date_parse` met `local` als zone voor een tijd zonder zone.
+fn parse_date(s: &str, local: jiff::tz::TimeZone) -> Option<jiff::Timestamp> {
     use jiff::tz::{Offset, TimeZone};
     let caps = DATE.captures(trim(s))?;
     let num = |i: usize| caps.get(i).map(|m| m.as_str().parse::<i64>().unwrap_or(0));
@@ -357,7 +372,7 @@ pub fn date_parse(s: &str) -> Option<jiff::Timestamp> {
             TimeZone::fixed(Offset::from_seconds(sign * (h * 3600 + m * 60)).ok()?)
         }
         None if caps.get(4).is_none() && strict_date => TimeZone::UTC,
-        None => TimeZone::system(),
+        None => local,
     };
     let ts = civil.to_zoned(tz).ok()?.timestamp();
     iso(ts).map(|_| ts)
@@ -396,11 +411,11 @@ pub fn epoch_ms(ms: f64) -> Option<jiff::Timestamp> {
 }
 
 /// `new Date(v).toISOString()` voor een databasewaarde: tekst wordt gelezen,
-/// een getal is milliseconden.
+/// zonder zone als UTC (zie [`db_date_parse`]), een getal is milliseconden.
 pub fn sql_date_iso(v: &rusqlite::types::Value) -> Option<String> {
     use rusqlite::types::Value as Sql;
     match v {
-        Sql::Text(t) => date_to_iso(t),
+        Sql::Text(t) => iso(db_date_parse(t)?),
         Sql::Integer(n) => iso(epoch_ms(*n as f64)?),
         Sql::Real(f) => iso(epoch_ms(*f)?),
         _ => None,
@@ -590,5 +605,18 @@ mod tests {
     fn stringify_houdt_de_volgorde_en_schrijft_1_als_1() {
         let v: Value = serde_json::from_str(r#"{"b":1.0,"a":[true,null,"\u0001"]}"#).unwrap();
         assert_eq!(stringify(&v), r#"{"b":1,"a":[true,null,"\u0001"]}"#);
+    }
+
+    #[test]
+    fn een_databasetijd_zonder_zone_is_utc() {
+        use rusqlite::types::Value as Sql;
+        let cet = jiff::tz::TimeZone::fixed(jiff::tz::offset(1));
+        let v8 = |s: &str| parse_date(s, cet.clone()).and_then(iso);
+        assert_eq!(v8("2026-03-01 10:00:00").as_deref(), Some("2026-03-01T09:00:00.000Z"), "zo las V8 hem in CET");
+        for s in ["2026-03-01 10:00:00", "2026-03-01T10:00:00", "2026-03-01T10:00:00Z"] {
+            assert_eq!(sql_date_iso(&Sql::Text(s.into())).as_deref(), Some("2026-03-01T10:00:00.000Z"), "{s}");
+        }
+        assert_eq!(sql_date_iso(&Sql::Text("2026-03-01T10:00:00+02:00".into())).as_deref(), Some("2026-03-01T08:00:00.000Z"));
+        assert_eq!(v8("2026-03-01").as_deref(), Some("2026-03-01T00:00:00.000Z"), "een kale datum was al UTC");
     }
 }

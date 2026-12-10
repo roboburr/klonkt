@@ -6,9 +6,11 @@
 //! functie via [`crate::db::Db::run`].
 
 pub mod actor;
+pub mod music;
 pub mod nodeinfo;
 pub mod notes;
 pub mod outbox;
+pub mod pages;
 pub mod webfinger;
 
 use axum::extract::{ConnectInfo, Request, State};
@@ -66,15 +68,11 @@ pub fn bad_param(cfg: &crate::config::Config, raw: &str) -> Reply {
     Reply::new().status(StatusCode::BAD_REQUEST).send(body)
 }
 
+const NOT_FOUND_HTML: &str = "<!doctype html><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><div style=\"font-family:system-ui;max-width:500px;margin:4rem auto;text-align:center;padding:2rem\"><h1 style=\"font-size:4rem;margin:0\">404</h1><p>Pagina niet gevonden</p><a href=\"/\">← Home</a></div>";
+
 /// De 404 van server.js. Node rendert hier pages/404 in de shell; zolang de
 /// shell niet in Rust staat, is dit de kale terugvalpagina die server.js zelf
 /// ook gebruikt als het renderen mislukt.
-pub async fn not_found(method: Method, headers: HeaderMap) -> Response {
-    not_found_reply().finish(&method, &headers)
-}
-
-const NOT_FOUND_HTML: &str = "<!doctype html><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><div style=\"font-family:system-ui;max-width:500px;margin:4rem auto;text-align:center;padding:2rem\"><h1 style=\"font-size:4rem;margin:0\">404</h1><p>Pagina niet gevonden</p><a href=\"/\">← Home</a></div>";
-
 fn not_found_reply() -> Reply {
     Reply::new().status(StatusCode::NOT_FOUND).send(NOT_FOUND_HTML)
 }
@@ -130,8 +128,9 @@ pub async fn ap_gate(State(state): State<AppState>, req: Request, next: Next) ->
     match state.db.run(sites::ap_enabled).await {
         Ok(true) => {}
         // Federatie uit: de router van Node werd overgeslagen en de rest van de
-        // app vond niets, dus een 404.
-        Ok(false) => return not_found_reply().finish(&method, &headers),
+        // app kreeg het verzoek. Op deze paden vindt die niets, op de content
+        // negotiation na.
+        Ok(false) => return pages::page_reply(&state, method, headers, req.uri().clone()).await,
         Err(e) => return respond(&state, Err(e), &method, &headers),
     }
     let peer = req.extensions().get::<ConnectInfo<SocketAddr>>().map(|c| c.0);

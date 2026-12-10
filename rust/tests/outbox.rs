@@ -82,8 +82,8 @@ async fn een_vreemde_ziet_het_openbare_de_eigen_app_ook_de_rest() {
     let me = &c["orderedItems"][0]["object"]["attributedTo"];
     assert_eq!(
         *me,
-        json!({ "id": "https://test.example/ap/users/band", "type": "Person", "name": "band", "preferredUsername": "band", "url": "https://test.example/user/band" }),
-        "de eigen byline, met de pagina zoals de outbox hem kent"
+        json!({ "id": "https://test.example/ap/users/band", "type": "Person", "name": "band", "preferredUsername": "band", "url": "https://test.example/" }),
+        "de eigen byline wijst naar de hoofdpagina, zoals de actor (Node: /user/band, een pagina die er niet meer is)"
     );
 }
 

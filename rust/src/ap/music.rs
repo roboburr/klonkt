@@ -1,20 +1,20 @@
-//! De muziekkant van een Note: welke tracks een post insluit, de open tracks
-//! als AS2 `Audio`, het album en het bandje (mixtape) als object, en de
-//! Link-tags naar de collecties. Uit services/music/index.js en de gedeelde
-//! regel in assets/js/shared/post-music-type.js.
-//!
-//! Alleen wat buildNote nodig heeft. De collecties zelf (`/tracks`,
-//! `/playlists`, `/library`) komen met de outbox.
+//! De muziekkant van ActivityPub: welke tracks een post insluit, de open
+//! tracks als AS2 `Audio`, het album en het bandje (mixtape) als object, de
+//! Link-tags naar de collecties, en die collecties zelf (`/tracks`,
+//! `/playlists`, `/library`, de losse tracks van een post). Uit
+//! services/music/index.js en de gedeelde regel in
+//! assets/js/shared/post-music-type.js.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
 use regex::Regex;
 use rusqlite::{Connection, OptionalExtension, params};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
-use super::text::{Obj, absolute, image};
-use crate::ap::{PUBLIC, actor_id, is_mbid, note_id};
+use super::note::{note_audience, paid_teaser_text, text_column};
+use super::text::{Obj, absolute, build_hashtag_list, image, js_re};
+use crate::ap::{PUBLIC, Paging, actor_id, is_mbid, is_truthy, note_id, paged_collection};
 use crate::js;
 use crate::row::JsRow;
 
@@ -240,8 +240,11 @@ pub fn open_audio_attachments(conn: &Connection, base: &str, site: &JsRow, post:
     out
 }
 
-/// `playlistOpenTracks(playlistId)`.
-fn playlist_open_tracks(conn: &Connection, playlist_id: &rusqlite::types::Value) -> rusqlite::Result<Vec<JsRow>> {
+/// `playlistOpenTracks(playlistId, { alles })`. Met `all` ook de gesloten
+/// nummers: de instantie waar een account naartoe verhuist krijgt de hele
+/// plaat (FEP-1580).
+pub fn playlist_open_tracks(conn: &Connection, playlist_id: &rusqlite::types::Value, all: bool) -> rusqlite::Result<Vec<JsRow>> {
+    let open = if all { "" } else { " AND t.fedi_open = 1" };
     rows(
         conn,
         &format!(
@@ -249,11 +252,39 @@ fn playlist_open_tracks(conn: &Connection, playlist_id: &rusqlite::types::Value)
      FROM playlist_tracks pt
      JOIN audio_tracks t ON t.id = pt.track_id
      JOIN media m ON m.id = t.media_id
-     WHERE pt.playlist_id = ? AND t.fedi_open = 1
+     WHERE pt.playlist_id = ?{open}
      ORDER BY pt.position"
         ),
         [playlist_id],
     )
+}
+
+/// `siteOpenTracks(siteId, { alles })`: alles wat een site aan de federatie
+/// heeft opengezet, ook wat in geen enkele playlist staat. Met `all` ook de
+/// gesloten tracks, voor een verhuizing.
+pub fn site_open_tracks(conn: &Connection, site_id: &rusqlite::types::Value, all: bool) -> rusqlite::Result<Vec<JsRow>> {
+    let open = if all { "" } else { " AND t.fedi_open = 1" };
+    rows(
+        conn,
+        &format!(
+            "SELECT {TRACK_COLUMNS}
+     FROM audio_tracks t JOIN media m ON m.id = t.media_id
+     WHERE t.site_id = ?{open}
+     ORDER BY t.position, t.created_at, t.id"
+        ),
+        [site_id],
+    )
+}
+
+/// `openTrack(siteId, trackId)`: één open track, of `None`. Een gesloten
+/// track is afwezig, niet leeg.
+pub fn open_track(conn: &Connection, site_id: &rusqlite::types::Value, track_id: &str) -> rusqlite::Result<Option<JsRow>> {
+    let sql = format!(
+        "SELECT {TRACK_COLUMNS}
+     FROM audio_tracks t JOIN media m ON m.id = t.media_id
+     WHERE t.site_id = ? AND t.id = ? AND t.fedi_open = 1"
+    );
+    conn.query_row(&sql, params![site_id, track_id], JsRow::from_row).optional()
 }
 
 /// `isoSql(expr)` uit database.js: sorteren en vergelijken op ISO-tijd.
@@ -261,19 +292,32 @@ pub fn iso_sql(expr: &str) -> String {
     format!("COALESCE(strftime('%Y-%m-%dT%H:%M:%SZ', {expr}), {expr})")
 }
 
+/// Een post die iedereen mag lezen (`noteAudience` is `public`), als
+/// SQL-voorwaarde op de tabel achter `p`.
+fn public_post_sql(p: &str) -> String {
+    format!("({p}fan_only IS NULL OR {p}fan_only = 0) AND IFNULL({p}ap_visibility, '') NOT IN ('direct', 'friends')")
+}
+
 /// `uitgavePost(siteId, playlistId)`: de nieuwste post die deze playlist als
 /// zijn ene muzikale eenheid uitbrengt, of `None`.
+///
+/// BEWUST ANDERS DAN NODE: alleen een post die iedereen mag lezen. Node nam
+/// ook een fans-only, friends-only of direct bericht, en dan stonden zijn
+/// titel en tekst in de openbare collectie. `paid` gaat mee, zodat een
+/// betaalde post alleen zijn teaser uitleent.
 pub fn release_post(conn: &Connection, site_id: &rusqlite::types::Value, playlist_id: &str) -> Option<JsRow> {
     if !sql_truthy(site_id) || playlist_id.is_empty() {
         return None;
     }
     let when = iso_sql("COALESCE(published_at, created_at)");
+    let public = public_post_sql("");
     let sql = format!(
-        "SELECT id, slug, title, excerpt, content, cover_image_url, tags,
+        "SELECT id, slug, title, excerpt, content, cover_image_url, tags, paid,
              {when} AS uit_wanneer
       FROM posts
       WHERE site_id = ? AND status = 'published'
         AND content LIKE '%[[playlist:' || ? || ']]%'
+        AND {public}
       ORDER BY {when} DESC"
     );
     let candidates = rows(conn, &sql, params![site_id, playlist_id]).ok()?;
@@ -296,17 +340,25 @@ fn site_str(v: &rusqlite::types::Value) -> Option<String> {
 /// De post die een track uitbrengt (`trackHostPosts`): rechtstreeks ingesloten
 /// gaat voor een album-playlist, die voor een gewone playlist en een
 /// albumnaam, en een mixtape is de laatste terugval.
+///
+/// BEWUST ANDERS DAN NODE: alleen posts die iedereen mag lezen. Een open track
+/// wees in Node ook naar een fans-only post (`url` met zijn slug, `context`
+/// met zijn id), terwijl `/ap/notes/:id` het bestaan van zo'n post juist voor
+/// een vreemde verborgen houdt.
 /// Per track-id: het id en de slug van die post.
 pub type HostPosts = HashMap<String, (Value, String)>;
 
 pub fn track_host_posts(conn: &Connection, site_id: &rusqlite::types::Value) -> rusqlite::Result<HostPosts> {
-    let sql = "
+    let public = public_post_sql("p.");
+    let sql = format!(
+        "
     SELECT tid, post_id, post_slug, rang, wanneer FROM (
       SELECT t.id AS tid, p.id AS post_id, p.slug AS post_slug, 1 AS rang,
              COALESCE(p.published_at, p.created_at) AS wanneer
         FROM audio_tracks t
         JOIN posts p ON p.site_id = t.site_id AND p.status = 'published'
                     AND p.content LIKE '%[[track:' || t.id || ']]%'
+                    AND {public}
        WHERE t.site_id = ? AND t.fedi_open = 1
       UNION ALL
       SELECT t.id, p.id, p.slug,
@@ -319,26 +371,32 @@ pub fn track_host_posts(conn: &Connection, site_id: &rusqlite::types::Value) -> 
         LEFT JOIN playlists pl ON pl.id = pt.playlist_id AND pl.site_id = t.site_id
         JOIN posts p ON p.site_id = t.site_id AND p.status = 'published'
                     AND p.content LIKE '%[[playlist:' || pt.playlist_id || ']]%'
+                    AND {public}
        WHERE t.site_id = ? AND t.fedi_open = 1
       UNION ALL
       SELECT t.id, p.id, p.slug, 4, COALESCE(p.published_at, p.created_at)
         FROM audio_tracks t
         JOIN posts p ON p.site_id = t.site_id AND p.status = 'published'
                     AND p.content LIKE '%[[album:' || t.album || ']]%'
+                    AND {public}
        WHERE t.site_id = ? AND t.fedi_open = 1 AND t.album IS NOT NULL AND t.album <> ''
     ) ORDER BY rang, wanneer DESC
-  ";
+  "
+    );
     let mut out = HashMap::new();
-    for r in rows(conn, sql, params![site_id, site_id, site_id])? {
+    for r in rows(conn, &sql, params![site_id, site_id, site_id])? {
         let tid = r.str("tid").unwrap_or_default();
         out.entry(tid).or_insert_with(|| (sql_json(r.value("post_id")), r.str("post_slug").unwrap_or_else(|| "null".into())));
     }
     Ok(out)
 }
 
+/// Per track-id: het album (een playlist-rij) en de post die het uitbrengt.
+pub type Albums = HashMap<String, (JsRow, Option<JsRow>)>;
+
 /// `trackAlbums(siteId)`: per track het album (een playlist van soort album)
 /// waar hij op staat, met de post die het uitbrengt.
-fn track_albums(conn: &Connection, site_id: &rusqlite::types::Value) -> rusqlite::Result<HashMap<String, (JsRow, Option<JsRow>)>> {
+pub fn track_albums(conn: &Connection, site_id: &rusqlite::types::Value) -> rusqlite::Result<Albums> {
     let sql = "
     SELECT pt.track_id AS tid, p.id, p.title, p.artist, p.year, p.cover_url,
            p.release_date, p.mb_release_id, p.created_at
@@ -421,23 +479,26 @@ fn licence_uri(v: Option<String>) -> Option<String> {
     )
 }
 
-/// `buildTrackAudio(base, site, r, { coverFallback, hostPosts })`: één track
-/// als Audio met een eigen id. `hosts` is de kaart die een collectie in één
-/// keer ophaalde; zonder kaart zoekt hij het per track op, zoals Node.
-fn build_track_audio(
-    conn: &Connection,
-    base: &str,
-    site: &JsRow,
-    r: &JsRow,
-    cover_fallback: Option<String>,
-    hosts: Option<&HostPosts>,
-) -> rusqlite::Result<Value> {
+/// De opties van `buildTrackAudio`. `hosts` en `albums` zijn de kaarten die
+/// een collectie in één keer ophaalde; zonder kaart zoekt hij het per track
+/// op, zoals Node. `standalone` voor een track die los wordt opgehaald: dan
+/// draagt hij zijn eigen `@context`.
+#[derive(Default)]
+pub struct TrackOpts<'a> {
+    pub cover_fallback: Option<String>,
+    pub hosts: Option<&'a HostPosts>,
+    pub albums: Option<&'a Albums>,
+    pub standalone: bool,
+}
+
+/// `buildTrackAudio(base, site, r, opts)`: één track als Audio met een eigen id.
+pub fn build_track_audio(conn: &Connection, base: &str, site: &JsRow, r: &JsRow, opts: &TrackOpts) -> rusqlite::Result<Value> {
     let slug = site.str("slug").unwrap_or_default();
     let fname = r.or("filename").unwrap_or_else(|| {
         r.or("storage_path").unwrap_or_default().rsplit('/').next().unwrap_or_default().to_owned()
     });
     let tid = r.str("id").unwrap_or_default();
-    let post = match hosts {
+    let post = match opts.hosts {
         Some(map) => map.get(&tid).cloned(),
         None if site.truthy("id") => track_host_posts(conn, site.value("id"))?.remove(&tid),
         None => None,
@@ -462,6 +523,9 @@ fn build_track_audio(
     }
     urls.push(file.build());
     let mut a = Obj::new();
+    if opts.standalone {
+        a.set("@context", crate::ap::CONTEXT.clone());
+    }
     a.set("id", id.clone())
         .set("type", "Audio")
         .set("name", name.clone())
@@ -489,7 +553,11 @@ fn build_track_audio(
         track.set("position", js::json_number(position));
     }
     track.set("artist_credit", artist_credit(base, site, r.value("artist"), &when)?);
-    let album = if site.truthy("id") { track_albums(conn, site.value("id"))?.remove(&tid) } else { None };
+    let album = match opts.albums {
+        Some(map) => map.get(&tid).cloned(),
+        None if site.truthy("id") => track_albums(conn, site.value("id"))?.remove(&tid),
+        None => None,
+    };
     let mut album_id = None;
     if let Some((pl, release)) = album {
         let obj = build_album_object(base, site, &pl, release.as_ref())?;
@@ -508,7 +576,7 @@ fn build_track_audio(
         a.set("position", js::json_number(position));
     }
     a.opt("license", licence_uri(r.str("license")));
-    if let Some(art) = r.or("cover_url").or(cover_fallback) {
+    if let Some(art) = r.or("cover_url").or_else(|| opts.cover_fallback.clone()) {
         let plate = image(&absolute(base, &art));
         a.set("icon", plate.clone()).set("image", plate);
     }
@@ -518,7 +586,7 @@ fn build_track_audio(
 /// `buildTrackCreate(base, site, r, { hostPosts })`: een track als publicatie,
 /// met een vast id, zodat dezelfde track altijd dezelfde activiteit is.
 pub fn build_track_create(conn: &Connection, base: &str, site: &JsRow, r: &JsRow, hosts: Option<&HostPosts>) -> rusqlite::Result<Value> {
-    let audio = build_track_audio(conn, base, site, r, None, hosts)?;
+    let audio = build_track_audio(conn, base, site, r, &TrackOpts { hosts, ..Default::default() })?;
     let me = actor_id(base, &site.str("slug").unwrap_or_default());
     let mut c = Obj::new();
     c.set("@context", crate::ap::CONTEXT.clone())
@@ -589,14 +657,19 @@ fn build_album_object(base: &str, site: &JsRow, pl: &JsRow, release: Option<&JsR
 
 /// `buildMixtapeObject(base, site, pl, rows)`: het bandje als één object, de
 /// nummers erin op volgorde.
-fn build_mixtape_object(conn: &Connection, base: &str, site: &JsRow, pl: &JsRow, release: &JsRow, tracks: &[JsRow]) -> rusqlite::Result<Value> {
+fn build_mixtape_object(
+    conn: &Connection,
+    base: &str,
+    site: &JsRow,
+    pl: &JsRow,
+    release: Option<&JsRow>,
+    tracks: &[JsRow],
+) -> rusqlite::Result<Value> {
     let slug = site.str("slug").unwrap_or_default();
-    let (_, when) = release_when(pl, Some(release))?;
-    let title = release_title(pl, Some(release));
-    let items = tracks
-        .iter()
-        .map(|r| build_track_audio(conn, base, site, r, pl.or("cover_url"), None))
-        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let (_, when) = release_when(pl, release)?;
+    let title = release_title(pl, release);
+    let cover = TrackOpts { cover_fallback: pl.or("cover_url"), ..Default::default() };
+    let items = tracks.iter().map(|r| build_track_audio(conn, base, site, r, &cover)).collect::<rusqlite::Result<Vec<_>>>()?;
     let mut tape = Obj::new();
     tape.set("type", "Mixtape")
         .set("id", format!("{}/playlists/{}", actor_id(base, &slug), pl.str("id").unwrap_or_else(|| "undefined".into())))
@@ -636,8 +709,8 @@ pub fn mixtape_attachment(conn: &Connection, base: &str, site: &JsRow, post: &Js
         .ok()?
         .into_iter()
         .next()?;
-    let tracks = playlist_open_tracks(conn, pl.value("id")).ok()?;
-    build_mixtape_object(conn, base, site, &pl, post, &tracks).ok()
+    let tracks = playlist_open_tracks(conn, pl.value("id"), false).ok()?;
+    build_mixtape_object(conn, base, site, &pl, Some(post), &tracks).ok()
 }
 
 /// `playlistLinkTags(base, site, content, post)`: een Link naar elke
@@ -675,18 +748,275 @@ pub fn playlist_link_tags(conn: &Connection, base: &str, site: &JsRow, content: 
 
 /// Hoeveel van deze tracks open staan (`losseTracksVanPost(...).length`).
 fn loose_track_count(conn: &Connection, site_id: &rusqlite::types::Value, ids: &[String]) -> rusqlite::Result<usize> {
+    Ok(loose_tracks_of_post(conn, site_id, ids)?.len())
+}
+
+/// `losseTracksVanPost(siteId, ids)`: de open tracks uit een lijst ids, in de
+/// volgorde van die lijst. Een id dat als getal in de database staat, vond de
+/// `Map` van Node niet terug met de tekst uit de post; hier ook niet.
+fn loose_tracks_of_post(conn: &Connection, site_id: &rusqlite::types::Value, ids: &[String]) -> rusqlite::Result<Vec<JsRow>> {
     if !sql_truthy(site_id) || ids.is_empty() {
-        return Ok(0);
+        return Ok(Vec::new());
     }
     let holes = vec!["?"; ids.len()].join(",");
     let sql = format!(
-        "SELECT t.id FROM audio_tracks t JOIN media m ON m.id = t.media_id WHERE t.site_id = ? AND t.fedi_open = 1 AND t.id IN ({holes})"
+        "SELECT {TRACK_COLUMNS}
+     FROM audio_tracks t JOIN media m ON m.id = t.media_id
+     WHERE t.site_id = ? AND t.fedi_open = 1 AND t.id IN ({holes})"
     );
     let mut args: Vec<rusqlite::types::Value> = vec![site_id.clone()];
     args.extend(ids.iter().map(|i| rusqlite::types::Value::Text(i.clone())));
-    let found: HashSet<String> =
-        rows(conn, &sql, rusqlite::params_from_iter(args))?.into_iter().filter_map(|r| r.str("id")).collect();
-    Ok(ids.iter().filter(|i| found.contains(*i)).count())
+    let mut by_id: HashMap<String, JsRow> = HashMap::new();
+    for r in rows(conn, &sql, rusqlite::params_from_iter(args))? {
+        if let rusqlite::types::Value::Text(id) = r.value("id") {
+            by_id.insert(id.clone(), r);
+        }
+    }
+    Ok(ids.iter().filter_map(|i| by_id.get(i).cloned()).collect())
+}
+
+// ── De collecties ────────────────────────────────────────────────────
+
+/// `libraryId(base, site)`: het AS2-id van de bibliotheek van een site.
+pub fn library_id(base: &str, site: &JsRow) -> String {
+    format!("{}/library", actor_id(base, &site.str("slug").unwrap_or_default()))
+}
+
+/// De kaarten die een collectie één keer ophaalt in plaats van per track:
+/// welke post een track uitbrengt, en op welk album hij staat.
+fn collection_maps(conn: &Connection, site: &JsRow) -> rusqlite::Result<(Option<HostPosts>, Option<Albums>)> {
+    if !site.truthy("id") {
+        return Ok((None, None));
+    }
+    let hosts = track_host_posts(conn, site.value("id"))?;
+    let albums = track_albums(conn, site.value("id"))?;
+    Ok((Some(hosts), Some(albums)))
+}
+
+/// De tracks als Audio, met de kaarten van de collectie.
+fn audio_items(conn: &Connection, base: &str, site: &JsRow, tracks: &[JsRow], opts: &TrackOpts) -> rusqlite::Result<Vec<Value>> {
+    tracks.iter().map(|r| build_track_audio(conn, base, site, r, opts)).collect()
+}
+
+/// `{ attributedTo: actorId(base, site.slug) }`.
+fn attributed(me: &str) -> Map<String, Value> {
+    let mut extra = Map::new();
+    extra.insert("attributedTo".into(), json!(me));
+    extra
+}
+
+/// `buildTrackCollection(base, site, rows, { page })`: alle open tracks van
+/// een site, de kanonieke plek voor de muziek.
+pub fn build_track_collection(conn: &Connection, base: &str, site: &JsRow, tracks: &[JsRow], page: Option<f64>) -> rusqlite::Result<Value> {
+    let (hosts, albums) = collection_maps(conn, site)?;
+    let opts = TrackOpts { hosts: hosts.as_ref(), albums: albums.as_ref(), ..Default::default() };
+    let items = audio_items(conn, base, site, tracks, &opts)?;
+    let me = actor_id(base, &site.str("slug").unwrap_or_default());
+    Ok(paged_collection(&format!("{me}/tracks"), items, Paging { page, extra: attributed(&me), ..Default::default() }))
+}
+
+/// `buildLibrary(base, site, rows, { page })`: de site als Funkwhale-Library.
+/// Een platenkast is geen tijdlijn: `Collection`, niet `OrderedCollection`.
+/// `audience` moet erop staan, anders geeft Funkwhale een 500.
+pub fn build_library(conn: &Connection, base: &str, site: &JsRow, tracks: &[JsRow], page: Option<f64>) -> rusqlite::Result<Value> {
+    let id = library_id(base, site);
+    let (hosts, albums) = collection_maps(conn, site)?;
+    let opts = TrackOpts { hosts: hosts.as_ref(), albums: albums.as_ref(), ..Default::default() };
+    let items = audio_items(conn, base, site, tracks, &opts)?;
+    let me = actor_id(base, &site.str("slug").unwrap_or_default());
+    let mut extra = Map::new();
+    extra.insert("type".into(), json!("Library"));
+    extra.insert("name".into(), if site.truthy("title") { sql_json(site.value("title")) } else { sql_json(site.value("slug")) });
+    extra.insert("attributedTo".into(), json!(me));
+    extra.insert("audience".into(), json!(PUBLIC));
+    extra.insert("followers".into(), json!(format!("{id}/followers")));
+    if let Some(d) = site.or("description") {
+        extra.insert("summary".into(), json!(js::slice_utf16(&d, 500)));
+    }
+    Ok(paged_collection(&id, items, Paging { page, unordered: true, extra, ..Default::default() }))
+}
+
+/// `listPlaylistsAP(base, site, enriched, { page })`: de playlist-collecties
+/// van een site. Kaal de URI's; verrijkt (FEP-9876) per playlist een stub met
+/// de eerlijke telling, zonder de tracks zelf.
+pub fn list_playlists(conn: &Connection, base: &str, site: &JsRow, enriched: bool, page: Option<f64>) -> rusqlite::Result<Value> {
+    let found = rows(
+        conn,
+        "SELECT id, title, artist, year, cover_url FROM playlists WHERE site_id = ? ORDER BY created_at, id",
+        [site.value("id")],
+    )?;
+    let me = actor_id(base, &site.str("slug").unwrap_or_default());
+    let items = found
+        .iter()
+        .map(|p| {
+            if !enriched {
+                return Ok(json!(format!("{me}/playlists/{}", p.str("id").unwrap_or_else(|| "null".into()))));
+            }
+            let tracks = playlist_open_tracks(conn, p.value("id"), false)?;
+            let mut stub = build_playlist_collection(conn, base, site, p, &tracks)?;
+            if let Value::Object(m) = &mut stub {
+                // Genest draagt hij de context van zijn omhulsel, en wie de
+                // tracks wil, haalt de collectie op.
+                m.shift_remove("@context");
+                m.shift_remove("orderedItems");
+            }
+            Ok(stub)
+        })
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(paged_collection(&format!("{me}/playlists"), items, Paging { page, extra: attributed(&me), ..Default::default() }))
+}
+
+/// `buildPlaylistCollection(base, site, playlist, rows)`: een playlist als
+/// collectie. Een album draagt de velden van een uitgave, een bandje die van
+/// een mixtape, en de post die hem uitbrengt leent zijn naam, tekst, hoes en
+/// tags uit. Zonder `page`: Node gaf hier altijd de wortel.
+pub fn build_playlist_collection(conn: &Connection, base: &str, site: &JsRow, playlist: &JsRow, tracks: &[JsRow]) -> rusqlite::Result<Value> {
+    let (hosts, albums) = collection_maps(conn, site)?;
+    let post = if site.truthy("id") {
+        release_post(conn, site.value("id"), &playlist.str("id").unwrap_or_default())
+    } else {
+        None
+    };
+    let opts = TrackOpts { cover_fallback: playlist.or("cover_url"), hosts: hosts.as_ref(), albums: albums.as_ref(), ..Default::default() };
+    let items = audio_items(conn, base, site, tracks, &opts)?;
+    let me = actor_id(base, &site.str("slug").unwrap_or_default());
+    let mut extra = Map::new();
+    extra.insert("name".into(), sql_json(playlist.value("title")));
+    extra.insert("attributedTo".into(), json!(me));
+    let id = format!("{me}/playlists/{}", playlist.str("id").unwrap_or_else(|| "null".into()));
+    let Value::Object(mut out) = paged_collection(&id, items, Paging { extra, ..Default::default() }) else {
+        unreachable!("een collectie is een object")
+    };
+    let parts: Vec<String> =
+        ["artist", "year"].iter().filter(|c| playlist.truthy(c)).map(|c| js::to_js_string(&sql_json(playlist.value(c)))).collect();
+    if !parts.is_empty() {
+        out.insert("summary".into(), json!(parts.join(" · ")));
+    }
+    if let Some(cover) = playlist.or("cover_url") {
+        out.insert("icon".into(), image(&absolute(base, &cover)));
+    }
+    let kind = match playlist.value("kind") {
+        rusqlite::types::Value::Text(k) if KINDS.contains(&k.as_str()) => k.as_str(),
+        _ => "album",
+    };
+    let copy = |out: &mut Map<String, Value>, from: &Value, fields: &[&str]| {
+        for f in fields {
+            if let Some(v) = from.get(*f) {
+                out.insert((*f).into(), v.clone());
+            }
+        }
+    };
+    if kind == "album" {
+        let album = build_album_object(base, site, playlist, post.as_ref())?;
+        copy(&mut out, &album, &["published", "released", "musicbrainzId", "artist_credit", "image"]);
+    }
+    if kind == "mixtape" {
+        let tape = build_mixtape_object(conn, base, site, playlist, post.as_ref(), tracks)?;
+        copy(&mut out, &tape, &["published", "artist_credit", "image", "duration", "alsoKnownAs"]);
+    }
+    lend_from_post(base, &mut out, post.as_ref());
+    Ok(Value::Object(out))
+}
+
+/// `buildPostTrackCollection(base, site, post)`: de losse tracks van een post
+/// als één uitgave, of `None` als de post geen muzikale eenheid van losse
+/// tracks is, of als er geen open track in staat.
+///
+/// BEWUST ANDERS DAN NODE: ook `None` voor een post die niet iedereen mag
+/// lezen. Node gaf de collectie van een fans-only post gewoon, met zijn titel
+/// en tekst erin.
+pub fn build_post_track_collection(conn: &Connection, base: &str, site: &JsRow, post: &JsRow) -> rusqlite::Result<Option<Value>> {
+    if !post.truthy("id") || note_audience(post) != "public" {
+        return Ok(None);
+    }
+    let content = post.or("content").unwrap_or_default();
+    let Some(unit) = post_music_type(conn, &content, site_str(site.value("id")).as_deref()) else { return Ok(None) };
+    if unit.collection.is_some() || unit.tracks.is_empty() {
+        return Ok(None);
+    }
+    let tracks = loose_tracks_of_post(conn, site.value("id"), &unit.tracks)?;
+    if tracks.is_empty() {
+        return Ok(None);
+    }
+    let host = (sql_json(post.value("id")), post.str("slug").unwrap_or_else(|| "null".into()));
+    let hosts: HostPosts = tracks.iter().map(|r| (r.str("id").unwrap_or_default(), host.clone())).collect();
+    let items = audio_items(conn, base, site, &tracks, &TrackOpts { hosts: Some(&hosts), ..Default::default() })?;
+    let me = actor_id(base, &site.str("slug").unwrap_or_default());
+    let id = format!("{me}/posts/{}/tracks", js::encode_uri_component(&js::to_js_string(&sql_json(post.value("id")))));
+    let Value::Object(mut out) = paged_collection(&id, items, Paging { extra: attributed(&me), ..Default::default() }) else {
+        unreachable!("een collectie is een object")
+    };
+    lend_from_post(base, &mut out, Some(post));
+    Ok(Some(Value::Object(out)))
+}
+
+/// `leenVanPost(base, site, obj, post)`: de post is de uitgave, en leent zijn
+/// titel, tekst, hoes, tags en adres aan de collectie. De eigen naam blijft als
+/// `alsoKnownAs` staan als hij afwijkt.
+fn lend_from_post(base: &str, obj: &mut Map<String, Value>, post: Option<&JsRow>) {
+    let Some(post) = post else { return };
+    if post.truthy("title") {
+        let title = sql_json(post.value("title"));
+        if let Some(name) = obj.get("name").filter(|n| is_truthy(n)).cloned() {
+            if name != title {
+                obj.insert("alsoKnownAs".into(), name);
+            }
+        }
+        obj.insert("name".into(), title);
+    }
+    if let Some(text) = post_text(post) {
+        obj.insert("content".into(), json!(text));
+    }
+    if let Some(cover) = post.or("cover_image_url") {
+        let plate = image(&absolute(base, &cover));
+        obj.insert("image".into(), plate.clone());
+        if !obj.get("icon").is_some_and(is_truthy) {
+            obj.insert("icon".into(), plate);
+        }
+    }
+    // Van een betaalde post alleen de hashtags uit de teaser: de rest van het
+    // lijf staat achter de betaalmuur.
+    let content = post.or("content").unwrap_or_default();
+    let body = if post.truthy("paid") { paid_teaser_text(post, &content) } else { content };
+    let tags = build_hashtag_list(base, text_column(post, "tags").as_deref(), &body, true);
+    if !tags.is_empty() {
+        obj.insert("tag".into(), Value::Array(tags));
+    }
+    obj.insert("url".into(), json!(format!("{base}/{}", post.str("slug").unwrap_or_else(|| "null".into()))));
+    obj.insert("context".into(), json!(note_id(base, &js::to_js_string(&sql_json(post.value("id"))))));
+}
+
+/// `tekstVanPost(post)`: de excerpt, anders het lijf zonder shortcodes (die
+/// zijn de muziek, niet het verhaal erover), opmaak en hashtags. `None` als er
+/// niets overblijft.
+///
+/// BEWUST ANDERS DAN NODE: van een betaalde post alleen de teaser die zijn
+/// Note ook toont. Node leende het hele lijf, betaalmuur en al.
+fn post_text(post: &JsRow) -> Option<String> {
+    if post.truthy("paid") {
+        let content = post.or("content").unwrap_or_default();
+        let teaser = paid_teaser_text(post, &content);
+        return (!teaser.is_empty()).then_some(teaser);
+    }
+    let excerpt = post.or("excerpt").unwrap_or_default();
+    let excerpt = js::trim(&excerpt);
+    if !excerpt.is_empty() {
+        return Some(excerpt.to_owned());
+    }
+    // De klassen staan uitgeschreven: JavaScripts /[a-z]/i kent geen ſ of K
+    // (kelvin), de Unicode-vouwing van de regex-crate wel.
+    static SHORTCODE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\[\[[A-Za-z]+:[^\]]*\]\]").unwrap());
+    static TAG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"<[^>]+>").unwrap());
+    static NBSP: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"&[nN][bB][sS][pP];").unwrap());
+    static ENTITY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"&[A-Za-z#0-9]+;").unwrap());
+    static HASHTAG: LazyLock<Regex> = LazyLock::new(|| js_re(r"(^|[JS_SPACE])#[\p{L}\p{M}\p{N}_]+"));
+    static SPACE: LazyLock<Regex> = LazyLock::new(|| js_re(r"[JS_SPACE]+"));
+    let mut bare = post.or("content").unwrap_or_default();
+    for re in [&*SHORTCODE, &*TAG, &*NBSP, &*ENTITY, &*HASHTAG, &*SPACE] {
+        bare = re.replace_all(&bare, " ").into_owned();
+    }
+    let bare = js::trim(&bare);
+    (!bare.is_empty()).then(|| bare.to_owned())
 }
 
 #[cfg(test)]
@@ -715,6 +1045,22 @@ mod tests {
         assert_eq!(kind("[[playlist:raar]]").map(|k| k.0), Some("album"), "een onbekende soort is een album");
         assert_eq!(kind("[[playlist:alb]] [[album:Naam]]").map(|k| (k.0, k.3)), Some(("post", false)));
         assert_eq!(kind("[[playlist:weg]] [[track:x]]").map(|k| (k.0, k.2)), Some(("post", vec!["x".into()])));
+    }
+
+    #[test]
+    fn de_omschrijving_uit_het_lijf_van_de_post() {
+        let row = |excerpt: Option<&str>, content: &str| {
+            let conn = Connection::open_in_memory().unwrap();
+            conn.query_row("SELECT ? AS excerpt, ? AS content", params![excerpt, content], JsRow::from_row).unwrap()
+        };
+        assert_eq!(post_text(&row(Some("  Kort  "), "lang")).as_deref(), Some("Kort"), "de excerpt gaat voor");
+        assert_eq!(
+            post_text(&row(Some(" "), "<p>Drie&nbsp;schetsen &amp; meer.</p>[[track:a]]<div>&NBSP;</div>")).as_deref(),
+            Some("Drie schetsen meer.")
+        );
+        assert_eq!(post_text(&row(None, "[[track:a]]<div>#lofi #zolder</div>")), None, "alleen tags is geen tekst");
+        assert_eq!(post_text(&row(None, "Zie\u{feff}#tag en a#b")).as_deref(), Some("Zie en a#b"), "JavaScripts witruimte");
+        assert_eq!(post_text(&row(None, "[[ſtrack:a]] [[Track:b]]")).as_deref(), Some("[[ſtrack:a]]"), "geen Unicode-vouwing");
     }
 
     #[test]

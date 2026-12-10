@@ -35,8 +35,9 @@ pub struct NoteEnv<'a> {
 static HTTP: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^https?:").unwrap());
 static HTTP_SLASHES: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^https?://").unwrap());
 
-/// `toISO(v)` uit ActivityPubService: SQLite-tijd als UTC (anders dan
-/// `new Date(v)`), en bij niets of onzin het huidige moment.
+/// `toISO(v)` uit ActivityPubService: SQLite-tijd als UTC, en bij niets of
+/// onzin het huidige moment. Een tijd met `T` maar zonder zone las Node hier
+/// lokaal; Rust leest elke databasetijd als UTC (zie `js::db_date_parse`).
 fn to_iso(v: &rusqlite::types::Value) -> String {
     if !sql_truthy(v) {
         return js::now_iso();
@@ -48,7 +49,7 @@ fn to_iso(v: &rusqlite::types::Value) -> String {
         _ => String::new(),
     };
     let s = if s.contains('T') || s.contains('Z') { s } else { format!("{}Z", s.replacen(' ', "T", 1)) };
-    js::date_to_iso(&s).unwrap_or_else(js::now_iso)
+    js::db_date_parse(&s).and_then(js::iso).unwrap_or_else(js::now_iso)
 }
 
 /// `new Date(a || b || Date.now()).toISOString()`.
@@ -578,7 +579,7 @@ pub fn build_note(conn: &Connection, env: &NoteEnv<'_>, site: &JsRow, post: &JsR
         cc
     };
     note.set("cc", cc);
-    let mut tags = text::build_hashtag_list(base, text_column(post, "tags").as_deref(), &body);
+    let mut tags = text::build_hashtag_list(base, text_column(post, "tags").as_deref(), &body, false);
     tags.extend(mentions);
     tags.extend(music::playlist_link_tags(conn, base, site, &content, Some(post)));
     note.set("tag", tags).set("replies", format!("{id}/replies")).set("sensitive", post.truthy("nsfw"));
@@ -620,7 +621,7 @@ pub fn build_note(conn: &Connection, env: &NoteEnv<'_>, site: &JsRow, post: &JsR
 
 /// Een kolom als tekst, alleen als hij tekst is: `normalizeTags` doet niets
 /// met een getal.
-fn text_column(post: &JsRow, col: &str) -> Option<String> {
+pub fn text_column(post: &JsRow, col: &str) -> Option<String> {
     match post.value(col) {
         rusqlite::types::Value::Text(t) => Some(t.clone()),
         _ => None,
@@ -736,6 +737,25 @@ fn c2s_attachments(base: &str, post: &JsRow, urls: &mut Vec<Media>) {
     }
 }
 
+/// Wat er van een betaalde post openbaar is: de excerpt, of anders de eerste
+/// alinea van `content` zonder opmaak, op 280 tekens.
+pub fn paid_teaser_text(post: &JsRow, content: &str) -> String {
+    static FIRST_P: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)<p[^>]*>([\s\S]*?)</p>").unwrap());
+    static TAG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"<[^>]+>").unwrap());
+    static ENTITY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)&[a-z#0-9]+;").unwrap());
+    let first_p = FIRST_P.captures(content).map(|c| c[1].to_owned()).unwrap_or_default();
+    let excerpt = post.or("excerpt").unwrap_or_default();
+    match js::trim(&excerpt) {
+        "" => {
+            let t = TAG.replace_all(&first_p, " ");
+            let t = ENTITY.replace_all(&t, " ");
+            let t = collapse_js_space(&t);
+            js::slice_utf16(js::trim(&t), 280).to_owned()
+        }
+        e => e.to_owned(),
+    }
+}
+
 /// De betaalde post: een openbare teaser met een link, nooit de volledige
 /// tekst. De opengezette audio reist wel mee, met het bandje als er iets open
 /// in zit.
@@ -751,21 +771,8 @@ fn paid_teaser(
     title_html: &str,
     content: &str,
 ) -> rusqlite::Result<Value> {
-    static FIRST_P: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)<p[^>]*>([\s\S]*?)</p>").unwrap());
-    static TAG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"<[^>]+>").unwrap());
-    static ENTITY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)&[a-z#0-9]+;").unwrap());
     let base = env.base;
-    let first_p = FIRST_P.captures(content).map(|c| c[1].to_owned()).unwrap_or_default();
-    let excerpt = post.or("excerpt").unwrap_or_default();
-    let teaser = match js::trim(&excerpt) {
-        "" => {
-            let t = TAG.replace_all(&first_p, " ");
-            let t = ENTITY.replace_all(&t, " ");
-            let t = collapse_js_space(&t);
-            js::slice_utf16(js::trim(&t), 280).to_owned()
-        }
-        e => e.to_owned(),
-    };
+    let teaser = paid_teaser_text(post, content);
     let mut open = music::open_audio_attachments(conn, base, site, post);
     if let Some(tape) = music::mixtape_attachment(conn, base, site, post) {
         if !open.is_empty() {

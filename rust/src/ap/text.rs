@@ -248,12 +248,39 @@ pub fn tag_parts(raw: &Value) -> Option<TagParts> {
     Some(TagParts { label, slug })
 }
 
-/// `buildHashtagList(base, tagsField, content)`: de hashtags uit het lijf eerst,
-/// dan het tagveld, ontdubbeld op slug.
-pub fn build_hashtag_list(base: &str, tags_field: Option<&str>, content: &str) -> Vec<Value> {
+/// `hashtagTagsRuw(base, content)`: de hashtags in een lijf dat nog niet door
+/// de renderer is geweest, als kale tekst. Een tag begint met een letter:
+/// `#12` in "issue #12" is een nummer.
+pub fn hashtag_tags_raw(base: &str, content: &str) -> Vec<Value> {
+    static RE: LazyLock<Regex> =
+        LazyLock::new(|| re(r"(^|[JS_SPACE>(\[])#(\p{L}[\p{L}\p{M}\p{N}_]*)"));
+    let mut seen = HashSet::new();
+    let mut tags = Vec::new();
+    for c in RE.captures_iter(content) {
+        let k = c[2].to_lowercase();
+        if !seen.insert(k.clone()) {
+            continue;
+        }
+        tags.push(json!({
+            "type": "Hashtag",
+            "href": format!("{base}/tag/{}", js::encode_uri_component(&k)),
+            "name": format!("#{}", &c[2]),
+        }));
+    }
+    tags
+}
+
+/// `buildHashtagList(base, tagsField, content, { ruw })`: de hashtags uit het
+/// lijf eerst, dan het tagveld, ontdubbeld op slug. Met `raw` telt ook een
+/// kale #tag in het lijf mee, voor wie rechtstreeks uit `posts.content` leest.
+pub fn build_hashtag_list(base: &str, tags_field: Option<&str>, content: &str, raw: bool) -> Vec<Value> {
     let mut out = Vec::new();
     let mut seen = HashSet::new();
-    for h in hashtag_tags(base, content) {
+    let mut from_body = hashtag_tags(base, content);
+    if raw {
+        from_body.extend(hashtag_tags_raw(base, content));
+    }
+    for h in from_body {
         let name = h["name"].as_str().unwrap_or_default();
         if seen.insert(name[1..].to_lowercase()) {
             out.push(h);
@@ -467,7 +494,7 @@ mod tests {
         let html = link_hashtags("https://k", "#Één (#twee) a#drie\n#Één");
         assert!(html.starts_with("<a href=\"https://k/tag/%C3%A9%C3%A9n\" class=\"mention hashtag\" rel=\"tag\">#Één</a>"));
         assert!(html.contains("a#drie"), "geen tag midden in een woord");
-        let tags = build_hashtag_list("https://k", Some(r#"["live music", "één", 5, null]"#), &html);
+        let tags = build_hashtag_list("https://k", Some(r#"["live music", "één", 5, null]"#), &html, false);
         let names: Vec<&str> = tags.iter().map(|t| t["name"].as_str().unwrap()).collect();
         assert_eq!(names, ["#Één", "#twee", "#LiveMusic", "#5"]);
         assert_eq!(normalize_tags(Some(" a, b ,,c")), [json!("a"), json!("b"), json!("c")]);
@@ -501,5 +528,14 @@ mod tests {
         assert_eq!(guess_media_type("/media/a"), "image/jpeg");
         assert_eq!(absolute("https://k", "media/a.png"), "https://k/media/a.png");
         assert_eq!(absolute("https://k", "HTTP://x"), "HTTP://x");
+    }
+
+    #[test]
+    fn kale_hashtags_beginnen_met_een_letter() {
+        let names = |c: &str| -> Vec<String> {
+            hashtag_tags_raw("https://k", c).iter().map(|t| t["name"].as_str().unwrap().to_owned()).collect()
+        };
+        assert_eq!(names("#Lofi issue #12 (#Één) a#b [#x] >#y #LOFI"), ["#Lofi", "#Één", "#x", "#y"]);
+        assert_eq!(hashtag_tags_raw("https://k", "#Één")[0]["href"], "https://k/tag/%C3%A9%C3%A9n");
     }
 }

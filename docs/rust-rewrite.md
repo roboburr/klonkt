@@ -90,18 +90,22 @@ src/ap/mod.rs                 ActivityPub-primitieven: context, ids, sendAP, pag
 src/ap/context.json           AP_CONTEXT, gegenereerd uit de Node-code
 src/ap/actor.rs               buildActor, channelUrls, sleutels, guardianship-velden, buildActorRef
 src/ap/note.rs                buildNote (post, betaalde teaser, antwoord), peilingen, Emoji Story, quotes
-src/ap/music.rs               de muziek in een Note: open tracks, het bandje, het album, de uitgaveregel
+src/ap/music.rs               de muziek: open tracks als Audio, het bandje, het album, de uitgaveregel,
+                              en de collecties (tracks, library, playlists, de losse tracks van een post)
 src/ap/text.rs                linkHashtags, linkUrls, Hashtag- en Mention-tags, tagParts, mediaType,
                               welke URL een speler is (detectProvider)
 src/ap/thread.rs              de replies onder een note, en wie een verzonden note mag lezen
 src/ap/outbox.rs              outboxSlice, buildOutbox, de byline, citaat- en linkkaart voor de eigen app
-src/routes/mod.rs             de ActivityPub-poort (federatie aan/uit, rate limit), 404, fouten,
+src/routes/mod.rs             de ActivityPub-poort (federatie aan/uit, rate limit), de 404, fouten,
                               en Express' methoden (geen 405; OPTIONS met Allow)
 src/routes/webfinger.rs       /.well-known/webfinger, host-meta, host-meta.json
 src/routes/nodeinfo.rs        /.well-known/nodeinfo, /nodeinfo/2.1
 src/routes/actor.rs           de poort op /ap/users/:slug, de actor, followers, following
 src/routes/notes.rs           /ap/notes/:id, /ap/notes/:id/replies, /ap/users/:slug/featured
 src/routes/outbox.rs          /ap/users/:slug/outbox
+src/routes/music.rs           /ap/users/:slug/tracks[/:id], /library[/followers], /playlists[/:id],
+                              /posts/:id/tracks
+src/routes/pages.rs           de terugvalroute: content negotiation op de menselijke URL's, verder 404
 tests/common/mod.rs           een Klonkt in de toetsen: echte file, Node-schema, app zonder netwerk
 tests/*.rs                    per onderwerp, met de gevallen uit de Node-toetsen
 tests/fixtures/schema.sql     het schema dat Node aanmaakt (gegenereerd)
@@ -209,12 +213,28 @@ De linkkaart volgt de poort van de guardians: voor een ward alleen als
 `parity.mjs` na ronde 2: 536 van de 536 verzoeken gelijk, met citaat- en linkkaarten in
 elke vorm die Node aankan, een post van voor 2000 en een track zonder datum.
 
-### Stap 2, deel 2, ronde 3: muziek en mensen-URL's (volgende)
+### Stap 2, deel 2, ronde 3: muziek en mensen-URL's (klaar)
 
-De collecties van de muziek (`/tracks`, `/tracks/:id`, `/playlists`,
-`/playlists/:id`, `/library`, de tracks van een post) en de content
-negotiation op de menselijke URL's van posts. Daarmee is ActivityPub-lezen
-af, op de ondertekende varianten na (stap 5).
+| Route | Uit | Rust | Toetsen |
+|---|---|---|---|
+| `GET /ap/users/:slug/tracks`: alle open tracks; de eigen app (bearer) ook de gesloten | `buildTrackCollection`, `siteOpenTracks`, `magAlles` | `routes/music.rs`, `ap/music.rs` | `tests/music.rs`, uit `ap-tracks`, `ap-fw-track` |
+| `GET /ap/users/:slug/tracks/:id`: één open track met eigen `@context`; een gesloten is een 404 | `openTrack`, `buildTrackAudio` | idem | idem |
+| `GET /ap/users/:slug/library`, `/library/followers`: de site als Funkwhale-Library, en een lege volgerslijst | `buildLibrary` | idem | `tests/music.rs`, uit `ap-library` |
+| `GET /ap/users/:slug/playlists`: kaal de URI's, verrijkt (FEP-9876) stubs met de open telling | `listPlaylistsAP` | idem | `tests/music.rs`, uit `ap-playlist-discovery` |
+| `GET /ap/users/:slug/playlists/:id`: een playlist met zijn open nummers, als album of bandje, met wat de uitgavepost uitleent | `buildPlaylistCollection`, `leenVanPost` | idem | `tests/music.rs`, uit `ap-playlist`, `music-uitgave` |
+| `GET /ap/users/:slug/posts/:id/tracks`: de losse tracks van een post als één uitgave | `buildPostTrackCollection` | idem | `tests/music.rs`, uit `music-uitgave` |
+| content negotiation: een AP-verzoek op `/` gaat naar de actor, op `/<slug>` van een post naar zijn Note | `server.js` | `routes/pages.rs` | `tests/music.rs` |
+
+Daarmee is ActivityPub-lezen af, op de ondertekende varianten na (stap 5).
+Wat de content negotiation niet doorstuurt (een onbekende slug, een fans-only
+post, `HEAD`, een pad met een `/` erin) krijgt in Node de pagina; Rust geeft
+daar tot stap 4 de 404.
+
+`parity.mjs` na ronde 3: 756 van de 756 verzoeken gelijk, en 24 bewust anders
+(zie "In Rust gerepareerd, in Node nog niet"). De seed heeft er een gesloten
+track met bestand, een gewone playlist, een onbekende soort, een id met een
+spatie, een post met losse tracks en twee fans-only uitgaven bij gekregen. De
+servers draaien nu met `TZ=UTC`.
 
 ### Bewuste verschillen
 
@@ -234,40 +254,69 @@ af, op de ondertekende varianten na (stap 5).
   vraagt, zette in Node een verversing van oude namen en avatars in gang
   (`refreshStaleDisplaysSoon`). Dat haalt actors op bij andere servers en komt
   met stap 5; het antwoord is gelijk.
-- **Ondertekende verzoeken** op `/ap/notes/:id`, de replies en de outbox
-  behandelt Rust als onondertekend. Node controleerde de handtekening (de
+- **Ondertekende verzoeken** op `/ap/notes/:id`, de replies, de outbox en de
+  muziekcollecties behandelt Rust als onondertekend. Node controleerde de handtekening (de
   sleutel ophalen bij de server van de vrager): een volger kreeg dan een
   friends-only note, de friends-only antwoorden en de vriendenposts in de
   outbox, een geblokkeerde actor een 404 of een lege outbox, de lezer de DM's
   die aan hem gericht waren, en de instantie waar het account naartoe
-  verhuisde de rauwe inhoud (FEP-1580). Dat komt met stap 5. Zonder
+  verhuisde de rauwe inhoud en de gesloten tracks (FEP-1580). Dat komt met
+  stap 5. Zonder
   handtekening, of met een die niet te controleren is, is het antwoord gelijk.
 - **Een onleesbare datum** liet `buildNote` of de track-Create een RangeError
   gooien, en een citaat- of linkkaart met `media` dat geen array is een
-  TypeError. Op `/ap/notes/:id` en de outbox (async routes in Express 4) bleef
-  het verzoek dan hangen; Rust geeft een 500. Featured gaf in beide een 500.
+  TypeError. Op `/ap/notes/:id`, de outbox, `/tracks` en `/playlists/:id`
+  (async routes in Express 4) bleef het verzoek dan hangen; Rust geeft een
+  500. De synchrone routes (featured, `/library`, `/tracks/:id`,
+  `/playlists`) gaven in beide een 500. Op een verrijkte `/playlists` had Node
+  dan al `Vary: Prefer` gezet; de 500 van Rust heeft die header niet.
+- **`?owt=` en `?zid=`** (OpenWebAuth) op een menselijke URL wisselde Node om
+  voor een sessie en stuurde dan door. Dat hoort bij de sessies (stap 3); Rust
+  kijkt er nog niet naar.
 - **Een optie in een peiling die `__proto__` of `toString` heet** las in Node
   een veld van Object.prototype als stand. Rust telt gewoon.
 - **Datums** leest `js::date_to_iso` zoals V8 de vormen die in de database
   staan (ISO 8601 en `2026-03-01 12:00:00`). Wat V8's oude parser verder nog
   slikt ("March 1, 2026") geeft in Rust geen datum.
 
+### In Rust gerepareerd, in Node nog niet
+
+Fouten in Node die Rust niet overneemt (Robin, 10-12-2026: "fix only in rust
+for now"). `parity.mjs` markeert deze gevallen met `bewust` en toont welke
+velden verschillen, zonder ze als fout te tellen. De Node-kant staat als
+issue in shaer-frontend: het lek als `shaer-gbyz` (P1), de tijd en de byline
+als `shaer-o4xw`. Is Node gerepareerd, dan gaat de markering weg.
+
+- **Een openbare collectie leende van een post die niet openbaar is.**
+  `uitgavePost` nam de nieuwste gepubliceerde post die de playlist als zijn
+  ene muzikale eenheid insluit, zonder te kijken naar `fan_only`,
+  `ap_visibility` of `paid`. Een fans-only of direct bericht gaf dan zijn
+  titel en tekst aan `/playlists/:id`, aan de stub in een verrijkte
+  `/playlists` en (als album) aan elke track erop; een betaalde post zonder
+  excerpt zijn hele lijf, ook wat achter de betaalmuur staat.
+  `/posts/:id/tracks` gaf de collectie van een fans-only post gewoon, en
+  `trackHostPosts` liet een open track naar een fans-only post wijzen (zijn
+  slug in `url`, zijn id in `context`), terwijl `/ap/notes/:id` het bestaan
+  van zo'n post voor een vreemde juist verbergt. Rust leent alleen van een
+  post die iedereen mag lezen, en van een betaalde post alleen de teaser die
+  zijn Note ook toont (en de hashtags daaruit).
+- **Een tijd uit de database zonder zone is UTC.** SQLite schrijft
+  `CURRENT_TIMESTAMP` in UTC (`2026-03-01 10:00:00`), en `toISO` leest hem
+  zo voor de antwoorden. Maar `new Date()` las die vorm als lokale tijd, voor
+  posts, tracks, albums en de aanmaakdatum van een site op de actor. Op een
+  server in CET stond zo alles een uur naast zijn moment, en een post naast
+  een antwoord uit dezelfde seconde. Rust leest elke databasetijd als UTC
+  (`js::db_date_parse`); tijden van buiten (een poll-`endTime`, een citaat)
+  houden de regel van V8. `parity.mjs` draait daarom met `TZ=UTC`, waar beide
+  hetzelfde lezen.
+- **De byline in de outbox van de hoofdsite wees naar `/user/<slug>`.**
+  `selfAuthor` herkent de hoofdsite aan `primary_slug` op de rij, en de
+  outbox gaf de kale rij uit `publicSite` mee. De pagina `/user/<slug>`
+  bestaat sinds één eigenaar per instance niet meer; de actor zei al `/`.
+  Rust zet `primary_slug` erop, zoals de actor-route.
+
 ### Gevonden in Node, overgenomen en nog te beslissen
 
-- **`published` op de actor schuift met de tijdzone van de server.** SQLite
-  schrijft `created_at` in UTC zonder zone (`2026-01-01 00:00:00`), en
-  `new Date()` leest die vorm als lokale tijd. Op een server in CET staat de
-  aanmaakdatum van elke site er een uur naast. Rust doet hetzelfde, want de
-  regel is parity; repareren is een besluit voor beide kanten.
-- **Posts en antwoorden lezen dezelfde tijd anders.** Een post gebruikt
-  `new Date(published_at)` (lokale tijd, zoals de actor), een antwoord uit
-  `ap_outbox` gebruikt `toISO`, dat er een `Z` achter zet (UTC). Dezelfde
-  SQLite-tijd geeft zo op een server in CET twee verschillende momenten.
-- **De byline in de outbox wijst voor de hoofdsite naar `/user/<slug>`.**
-  `selfAuthor` leest de pagina uit `channelUrls`, en die herkent de hoofdsite
-  aan `primary_slug` op de rij. De outbox geeft de kale rij uit `publicSite`
-  mee, zonder dat veld, dus is geen enkele site daar de hoofdsite. De actor
-  zelf zegt wel `/`. Rust doet hetzelfde.
 - **Node herschrijft data bij het opstarten.** `server.js` draait eenmalige
   bewerkingen, zoals `hashtag-backfill.js`, dat de hashtags uit de tekst in
   `posts.tags` zet. In de parity-toets ziet Rust dus rijen die Node al
@@ -284,7 +333,7 @@ Een voorstel, nog niet vastgesteld:
 2. **De rest van ActivityPub-lezen**: actor, followers en following (deel 1,
    klaar); notes, replies en featured (deel 2, ronde 1, klaar); de outbox
    (ronde 2, klaar); de muziekcollecties en de content negotiation op de
-   menselijke URL's (ronde 3).
+   menselijke URL's (ronde 3, klaar).
 3. **Sessies en login**: de ondertekende `pcms.sid`-cookie en de
    `sessions`-tabel lezen en schrijven, auth-middleware, de Origin-controle
    tegen CSRF, de kijkerpoort.

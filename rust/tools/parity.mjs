@@ -256,6 +256,25 @@ function vulBerichten(db, base) {
   db.prepare("UPDATE sites SET external_embeds = 1 WHERE slug = 'oma'").run();
   post('n-oud', { content: 'Van vroeger', published_at: '1999-06-01 00:00:00' });
   db.prepare("INSERT INTO audio_tracks (id, site_id, title, media_id, fedi_open, created_at) VALUES ('t6','s1','Zonder datum','m1',1,NULL)").run();
+
+  // De muziekcollecties: een gesloten track MET bestand (die ziet alleen de
+  // eigenaar), een gewone playlist, een onbekende soort, een id met een spatie,
+  // en een post met alleen losse tracks.
+  media.run('m4', 's1', 'd.mp3', 'audio/d.mp3', 'audio/mpeg', 2500);
+  track.run('t7', 's1', 'Nog dicht', 'Zelf', 61.4, 'm4', 1, '2026-02-03 00:00:00', null, null, null, null, null, 0);
+  pl.run('pl-lijst', 's1', 'Lijstje', null, '2025', null, 'playlist', '2026-01-12 00:00:00', null, null);
+  pl.run('pl-raar', 's1', 'Raar', 'Iemand', 1999, 'raar.jpg', 'iets', '2026-01-13 00:00:00', '1999-12-31', null);
+  pl.run('pl leeg', 's1', 'Leeg', null, null, null, null, '2026-01-14 00:00:00', null, null);
+  pt.run('pl-album', 't7', 2); pt.run('pl-lijst', 't6', 1); pt.run('pl-lijst', 't4', 2); pt.run('pl-raar', 't1', 1);
+  post('n-losse', {
+    title: 'Drie losse', content: '<p>Drie losse #Nummers en issue #12 &amp; meer</p>[[track:t6]][[track:t1]][[track:t7]][[track:t2]]',
+    tags: JSON.stringify(['Los Werk', 'nummers']), cover_image_url: '/media/los.jpg', published_at: '2026-03-05 00:00:00',
+  });
+  post('n-lijst', { title: 'Mijn lijstje', content: '[[playlist:pl-lijst]]', excerpt: '  Een lijst  ', published_at: '2026-03-06T00:00:00Z' });
+  // Niet openbaar, en toch een uitgave in Node (in Rust bewust niet). De
+  // losse is ouder dan n-losse, zodat hij in Node t1 niet overneemt.
+  post('n-lijst-fans', { title: 'Alleen fans', content: '<p>Geheim voor fans</p>[[playlist:pl-lijst]]', fan_only: 1, published_at: '2026-03-07 00:00:00' });
+  post('n-losse-fans', { title: 'Losse fans', content: '<p>Geheim</p>[[track:t1]]', fan_only: 1, published_at: '2026-02-01 00:00:00' });
 }
 
 // ── De verzoeken ─────────────────────────────────────────────────────
@@ -418,14 +437,18 @@ function noteCases({ dev = true } = {}) {
 }
 
 /** De outbox: openbaar, voor de eigenaar, en doorbladeren. */
-function outboxCases() {
+function outboxCases({ pap = false } = {}) {
   const kid = '/ap/users/kid/outbox';
+  // In PAP is de byline de actor zelf; daar is er geen verschil.
+  const byline = pap ? undefined : 'byline naar / in plaats van /user/kid';
   return [
     kid,
     ...['1', '2', '3', '0x2', 'abc', '1e17', '1e300'].map((n) => `${kid}?page=${n}`),
-    { path: kid, headers: bearer('eigenaar') },
-    { path: `${kid}?page=2`, headers: bearer('eigenaar') },
-    { path: kid, headers: bearer('lezen') },
+    // Bewust anders: de byline van de hoofdsite wijst in Rust naar /, zoals de
+    // actor; Node schreef /user/kid, een pagina die er niet meer is.
+    { path: kid, headers: bearer('eigenaar'), bewust: byline },
+    { path: `${kid}?page=2`, headers: bearer('eigenaar'), bewust: byline },
+    { path: kid, headers: bearer('lezen'), bewust: byline },
     { path: kid, headers: bearer('deur') },
     { path: kid, headers: bearer('oma') },
     { path: '/ap/users/oma/outbox', headers: bearer('oma') },
@@ -444,13 +467,80 @@ function outboxCases() {
   ];
 }
 
+/** De muziek als collecties: open, voor de eigenaar, en wat ontbreekt. */
+function muziekCases({ dev = true } = {}) {
+  const kid = '/ap/users/kid';
+  const eigen = bearer('eigenaar');
+  const verrijkt = { prefer: 'return=representation' };
+  return [
+    `${kid}/tracks`, `${kid}/tracks?page=1`, `${kid}/tracks?page=2`, `${kid}/tracks/`,
+    { path: `${kid}/tracks`, headers: eigen },
+    { path: `${kid}/tracks`, headers: bearer('lezen') },
+    { path: `${kid}/tracks`, headers: bearer('oma') },
+    { path: `${kid}/tracks`, headers: bearer('deur') },
+    { path: `${kid}/tracks`, conditional: true },
+    { path: `${kid}/tracks`, method: 'HEAD' },
+    '/ap/users/oma/tracks', '/ap/users/besloten/tracks', '/ap/users/nobody/tracks', '/ap/users/geschorst/tracks', '/ap/users/met%20spatie/tracks',
+    // Niet /ap/users/kapot/tracks en /playlists/pl-kapot: de Audio leest daar
+    // de onleesbare aanmaakdatum van de site, en die routes zijn async in
+    // Node, dus die blijft hangen (Rust: 500). De synchrone geven allebei 500.
+    ...['t1', 't4', 't6', 't7', 't2', 't3', 'nergens'].map((id) => `${kid}/tracks/${id}`),
+    { path: `${kid}/tracks/t7`, headers: eigen },
+    '/ap/users/oma/tracks/t2',
+    { path: '/ap/users/kapot/tracks/t5', statusOnly: dev },
+    { path: `${kid}/tracks/%E0%A4%A`, statusOnly: dev },
+    `${kid}/library`, `${kid}/library?page=1`, `${kid}/library?page=2`, '/ap/users/oma/library', '/ap/users/nobody/library',
+    { path: `${kid}/library`, headers: eigen },
+    { path: '/ap/users/kapot/library', statusOnly: dev },
+    `${kid}/library/followers`, `${kid}/library/followers?page=1`, '/ap/users/nobody/library/followers',
+    `${kid}/playlists`, `${kid}/playlists?page=1`,
+    { path: `${kid}/playlists`, headers: verrijkt, bewust: 'de stub van pl-mix leent alleen de teaser van n-paid, die van pl-lijst niet van een fans-only post' },
+    { path: `${kid}/playlists?page=1`, headers: verrijkt, bewust: 'idem' },
+    { path: `${kid}/playlists`, conditional: true },
+    '/ap/users/oma/playlists', '/ap/users/kapot/playlists', '/ap/users/nobody/playlists',
+    // Node zette Vary: Prefer al voor de fout; de 500 van Rust heeft hem niet.
+    { path: '/ap/users/kapot/playlists', headers: verrijkt, statusOnly: true },
+    ...['pl-album', 'pl-raar', 'pl%20leeg', 'nergens'].map((id) => `${kid}/playlists/${id}`),
+    // Bewust anders: Node leende het hele lijf van de betaalde n-paid (ook
+    // "Geheim", achter de betaalmuur) en de titel en tekst van de fans-only
+    // n-lijst-fans. Rust leent alleen wat de post zelf openbaar laat zien.
+    { path: `${kid}/playlists/pl-mix`, bewust: 'van een betaalde post alleen de teaser' },
+    { path: `${kid}/playlists/pl-lijst`, bewust: 'niet van een fans-only post' },
+    { path: `${kid}/playlists/pl-album`, headers: eigen },
+    { path: `${kid}/playlists/pl-mix`, headers: eigen, bewust: 'van een betaalde post alleen de teaser' },
+    `${kid}/playlists/pl-album?page=2`,
+    '/ap/users/oma/playlists/pl-mix',
+    { path: `${kid}/playlists/%E0%A4%A`, statusOnly: dev },
+    ...['n-losse', 'n-audio', 'n-links', 'n-mixtape', 'n-album', 'p1', 'p2', 'nergens', 'a%20b'].map((id) => `${kid}/posts/${id}/tracks`),
+    { path: `${kid}/posts/n-losse-fans/tracks`, bewust: 'geen uitgave van een fans-only post (404)' },
+    '/ap/users/oma/posts/n-losse/tracks',
+    { path: `${kid}/posts/%E0%A4%A/tracks`, statusOnly: dev },
+  ];
+}
+
+/** Een server op de URL van het profiel of een post: naar de AP-vorm. */
+function mensenCases() {
+  const ap = (p, accept = AP_JSON.accept) => ({ path: p, headers: { accept } });
+  return [
+    ap('/'), ap('/gewoon'), ap('/gewoon/'), ap('//gewoon?x=1'), ap('/een'), ap('/direct'), ap('/met-spatie'),
+    ap('/gewoon', 'application/ld+json; profile="https://www.w3.org/ns/activitystreams"'),
+    ap('/gewoon', 'application/activity+json, text/html'),
+    ap('/gewoon', 'text/plain, application/activity+json'),
+    // Wat niet naar een Note gaat, valt door naar de pagina's, en die staan
+    // nog niet in Rust. Een fans-only post en HEAD krijgen in Node een pagina.
+    // Een concept (/twee) geeft in Node 403 van de postpagina.
+    { ...ap('/onbekend'), statusOnly: true },
+    { ...ap('/a/b'), statusOnly: true },
+  ];
+}
+
 const profielen = [
   {
     naam: 'ontwikkeling, basis uit het verzoek',
     env: {},
     host: 'klonkt.test',
     base: 'http://klonkt.test',
-    cases: [...wfCases('klonkt.test'), ...apCases(), ...noteCases(), ...outboxCases()],
+    cases: [...wfCases('klonkt.test'), ...apCases(), ...noteCases(), ...outboxCases(), ...muziekCases(), ...mensenCases()],
   },
   {
     naam: 'productie achter een proxy',
@@ -458,14 +548,14 @@ const profielen = [
     host: 'test.example',
     base: 'https://test.example',
     headers: { 'x-forwarded-proto': 'https', 'x-forwarded-for': '203.0.113.7' },
-    cases: [...wfCases('test.example'), ...apCases({ dev: false }), ...noteCases({ dev: false }), ...outboxCases()],
+    cases: [...wfCases('test.example'), ...apCases({ dev: false }), ...noteCases({ dev: false }), ...outboxCases(), ...muziekCases({ dev: false }), ...mensenCases()],
   },
   {
     naam: 'PAP',
     env: { KLONKT_MODE: 'pap', PUBLIC_BASE_URL: 'https://pap.example' },
     host: 'pap.example',
     base: 'https://pap.example',
-    cases: [...wfCases('pap.example'), ...apCases(), ...noteCases(), ...outboxCases()],
+    cases: [...wfCases('pap.example'), ...apCases(), ...noteCases(), ...outboxCases({ pap: true }), ...muziekCases()],
   },
   {
     naam: 'federatie uit',
@@ -475,8 +565,15 @@ const profielen = [
     extra: (db) => db.prepare("INSERT INTO app_settings (key, value) VALUES ('ap_enabled', '0')").run(),
     // De 404 van Node is de shell-pagina, die nog niet in Rust staat: hier telt
     // alleen dat de route weg is.
-    cases: ['/.well-known/nodeinfo', '/nodeinfo/2.1', '/.well-known/webfinger?resource=acct:kid@klonkt.test', '/ap/users/kid', '/ap/users/kid/followers', '/ap/notes/n-gewoon', '/ap/users/kid/featured', '/ap/users/kid/outbox']
-      .map((p) => ({ path: p, statusOnly: true })),
+    cases: [
+      ...['/.well-known/nodeinfo', '/nodeinfo/2.1', '/.well-known/webfinger?resource=acct:kid@klonkt.test', '/ap/users/kid', '/ap/users/kid/followers',
+        '/ap/notes/n-gewoon', '/ap/users/kid/featured', '/ap/users/kid/outbox', '/ap/users/kid/tracks', '/ap/users/kid/library',
+        '/ap/users/kid/playlists/pl-mix', '/ap/users/kid/posts/n-losse/tracks']
+        .map((p) => ({ path: p, statusOnly: true })),
+      // De content negotiation hangt niet aan de federatie: het profiel wijst
+      // nog naar een actor die er niet meer is.
+      ...mensenCases(),
+    ],
   },
 ];
 
@@ -571,6 +668,10 @@ function verschillen(a, b, statusOnly) {
 }
 
 const basisEnv = {
+  // Rust leest een databasetijd zonder zone als UTC (bewust: zo schrijft
+  // SQLite hem); Node las hem als lokale tijd. In UTC is dat hetzelfde, dus
+  // daar vergelijken we de rest. Het verschil zelf staat in de Rust-toetsen.
+  TZ: 'UTC',
   PATH: process.env.PATH,
   HOME: process.env.HOME,
   HOST: '127.0.0.1',
@@ -584,6 +685,7 @@ const basisEnv = {
 
 let fouten = 0;
 let getoetst = 0;
+let bewust = 0;
 try {
   for (const [i, p] of profielen.entries()) {
     const db = path.join(work, `profiel-${i}.sqlite`);
@@ -599,6 +701,14 @@ try {
         const verzoek = { method: geval.method || 'GET', path: geval.path, headers };
         let [a, b] = await Promise.all([vraag(node.port, verzoek), vraag(rust.port, verzoek)]);
         let label = `${verzoek.method} ${geval.path}`;
+        if (geval.bewust) {
+          // Een fout in Node die Rust wel repareert: niet vergelijken, wel tonen.
+          bewust++;
+          const zelfde = !verschillen(a, b, false).length;
+          console.log(`  ≈ ${label} → node ${a.status}, rust ${b.status}: bewust anders, ${geval.bewust}${zelfde ? ' (MAAR GELIJK)' : ''}`);
+          for (const r of (a.status === b.status && jsonVerschil(a.body, b.body)) || []) console.log(`      ${r}`);
+          continue;
+        }
         let uit = verschillen(a, b, geval.statusOnly);
         if (geval.conditional && !uit.length) {
           // Nog eens, met de ETag die elke server zelf gaf.
@@ -628,5 +738,5 @@ try {
   else console.log(`\n(databases staan in ${work})`);
 }
 
-console.log(`\n${getoetst - fouten}/${getoetst} gelijk${fouten ? `, ${fouten} verschillend` : ''}`);
+console.log(`\n${getoetst - fouten}/${getoetst} gelijk${fouten ? `, ${fouten} verschillend` : ''}${bewust ? `; ${bewust} bewust anders` : ''}`);
 process.exit(fouten ? 1 : 0);

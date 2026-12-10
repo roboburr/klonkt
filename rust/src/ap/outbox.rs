@@ -364,7 +364,13 @@ pub fn decorate_for_owner(
     posts: &[JsRow],
     outbox: &mut Value,
 ) -> rusqlite::Result<()> {
-    let me = self_author(env.base, env.pap, site);
+    // BEWUST ANDERS DAN NODE: de rij krijgt `primary_slug`, zoals de actor
+    // hem krijgt. Node gaf de kale rij uit `publicSite` mee, en dan wees de
+    // byline van de hoofdsite naar `/user/<slug>`, een pagina die er sinds
+    // één eigenaar per instance niet meer is; de actor zelf zegt `/`.
+    let mut site_row = site.clone();
+    site_row.set("primary_slug", crate::sites::primary_slug(conn)?.map(rusqlite::types::Value::Text).unwrap_or(rusqlite::types::Value::Null));
+    let me = self_author(env.base, env.pap, &site_row);
     let own_id = actor_id(env.base, &site.str("slug").unwrap_or_default());
     let by_note: std::collections::HashMap<String, &JsRow> =
         posts.iter().map(|p| (note_id(env.base, &p.str("id").unwrap_or_else(|| "null".into())), p)).collect();

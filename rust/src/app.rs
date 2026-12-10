@@ -14,7 +14,7 @@ use crate::db::Db;
 use crate::http::normalize_path;
 use crate::http::rate_limit::RateLimiter;
 use crate::http::security::security_headers;
-use crate::routes::{self, actor, nodeinfo, notes, outbox, webfinger};
+use crate::routes::{self, actor, music, nodeinfo, notes, outbox, pages, webfinger};
 use crate::themes::Themes;
 
 #[derive(Clone)]
@@ -51,10 +51,18 @@ pub fn router(state: AppState) -> Router {
         .route("/ap/users/{slug}/following", get(actor::following))
         .route("/ap/users/{slug}/outbox", get(outbox::outbox))
         .route("/ap/users/{slug}/featured", get(notes::featured))
+        // ActivityPub: de muziek.
+        .route("/ap/users/{slug}/playlists", get(music::playlists))
+        .route("/ap/users/{slug}/tracks", get(music::tracks))
+        .route("/ap/users/{slug}/library", get(music::library))
+        .route("/ap/users/{slug}/library/followers", get(music::library_followers))
+        .route("/ap/users/{slug}/tracks/{id}", get(music::track))
+        .route("/ap/users/{slug}/posts/{id}/tracks", get(music::post_tracks))
+        .route("/ap/users/{slug}/playlists/{id}", get(music::playlist))
         // ActivityPub: de berichten.
         .route("/ap/notes/{id}", get(notes::note))
         .route("/ap/notes/{id}/replies", get(notes::replies))
-        .fallback(routes::not_found)
+        .fallback(pages::fallback)
         .layer(from_fn_with_state(state.clone(), actor::users_gate))
         .layer(from_fn_with_state(state.clone(), routes::ap_gate))
         .layer(from_fn_with_state(state.clone(), security_headers))

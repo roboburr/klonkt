@@ -329,3 +329,18 @@ async fn featured_toont_de_vastgezette_openbare_posts() {
     );
     assert_eq!(t.get("/ap/users/nergens/featured").await.status, 404);
 }
+
+/// Bewust anders dan Node: een tijd uit SQLite zonder zone is UTC, voor een
+/// post net zo goed als voor een antwoord. Node las de post als lokale tijd,
+/// en op een server in CET stonden ze een uur uit elkaar.
+#[tokio::test]
+async fn een_post_en_een_antwoord_uit_dezelfde_seconde_vallen_samen() {
+    let t = klonkt(&[]);
+    post(&t, "p-tijd", &[("published_at", json!("2026-03-01 10:00:00")), ("created_at", json!("2026-03-01 10:00:00"))]);
+    t.exec(
+        "INSERT INTO ap_outbox (id, site_slug, post_id, in_reply_to, content, created_at) VALUES (?,?,?,?,?,?)",
+        params!["r-tijd", "band", "p-tijd", format!("{BASE}/ap/notes/p-tijd"), "<p>Ja</p>", "2026-03-01 10:00:00"],
+    );
+    assert_eq!(note(&t, "p-tijd").await["published"], "2026-03-01T10:00:00.000Z");
+    assert_eq!(note(&t, "r-tijd").await["published"], "2026-03-01T10:00:00.000Z");
+}
