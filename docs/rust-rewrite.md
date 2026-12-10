@@ -153,7 +153,8 @@ src/routes/posts.rs           de voorpagina, het archief en de pagina van één 
 src/routes/search.rs          /search en /search/results: posts (FTS5), nummers, optredens, pagina's
 src/routes/listings.rs        /tag/:tag, /type/:type, /users/:username, /changelog, /lang/:code
 src/routes/circle.rs          /cirkel: de posts van uitgelichte accounts en eigen boosts
-src/routes/premium.rs         de premium- en audiopagina's van een site (zie stap 4, ronde 3)
+src/routes/premium.rs         de premium- en audiopagina's: /pers, /nieuwsbrief, /downloads, /download/:id,
+src/routes/premium/*.rs       /links, /embed, /shows, en de inschrijvingen (SubscriberService.js)
 tests/common/mod.rs           een Klonkt in de toetsen: echte file, Node-schema, app zonder netwerk
 tests/*.rs                    per onderwerp, met de gevallen uit de Node-toetsen
 tests/fixtures/schema.sql     het schema dat Node aanmaakt (gegenereerd)
@@ -474,10 +475,21 @@ Wat nog niet meekomt:
 | `GET /changelog`: `CHANGELOG.<taal>.md`, anders de Engelse, als HTML | `routes/changelog.js`, `MarkdownService.js` | `routes/listings.rs`, `markdown.rs` | `tests/markdown.rs` (de drie changelogs en 30 losse gevallen tegen marked), parity |
 | `GET /lang/:code`: de taal in de sessie en op het account, terug naar een pad op deze site; ook in PAP | `routes/lang.js` | `routes/listings.rs` | `tests/public_pages.rs`, parity |
 | `GET /cirkel`: uitgelichte accounts en eigen boosts, alleen wat openbaar is, als tijdlijn en grid, met "meer laden"; zonder zulke accounts door naar de posts | `routes/circle.js`, `ap-cirkel.js` | `routes/circle.rs` | idem |
+| `GET /pers`: de perskit (premium) | `routes/epk.js` | `routes/premium/epk.rs` | `tests/premium_pages.rs`, parity |
+| `GET`, `POST /nieuwsbrief`, `/nieuwsbrief/bevestigen/:token`, `/nieuwsbrief/uitschrijven/:token`: inschrijven met een bevestigingsmail, bevestigen en uitschrijven (premium) | `routes/newsletter.js`, `SubscriberService.js`, `config/mailer.js` | `routes/premium/newsletter.rs`, `subscribers.rs`, `mail.rs` | idem, met een nep-SMTP-server |
+| `GET /downloads`, `GET`, `POST /download/:id`, `/download/:id/bestand`: downloads tegen een e-mailadres, met een venster van 15 minuten (audio) | `routes/download.js` | `routes/premium/download.rs` | idem |
+| `GET /links`, `/links/go/:i`: link-in-bio met klikteller (premium) | `routes/linkbio.js` | `routes/premium/linkbio.rs` | idem |
+| `GET /embed`: de inbedbare speler, zonder `X-Frame-Options` (audio) | `routes/embed.js` | `routes/premium/embed.rs`, `http::security::Removed` | idem |
+| `GET /shows`, `POST /shows/notify`: de agenda en "laat het me weten" (premium) | `routes/shows.js` | `routes/premium/shows.rs` | idem |
 
 De routes hangen in `routes/pages.rs` aan de terugvalroute, in de volgorde van
 `server.js` en alleen buiten PAP (behalve de taalkeuze). Een route schrijft nu
-in de sessie via `PageRequest::session`.
+in de sessie via `PageRequest::session`. De terugvalroute leest de body
+(`PageRequest::body`) vóór de poorten, zoals bodyParser, maar alleen op de
+paden van een route die hem gebruikt (`premium::reads_body`). `mail.rs` zet
+het domein van de ontvanger in kleine letters en punycode, zoals nodemailer
+(`Fan@Band.NL` gaat naar `Fan@band.nl`); dat geldt ook voor de resetmail.
+`AUDIO_PATH` (standaard `storage/audio`) staat nu in `config.rs`.
 
 Markdown: `markdown.rs` volgt marked 11 met gfm en breaks, op pulldown-cmark:
 `<br>` voor elke regelovergang, `&#39;` voor een apostrof, strakke lijsten
@@ -490,7 +502,16 @@ letterlijk; de changelogs hebben er geen.
 `parity.mjs` kreeg vijf profielen (zoeken, zoeken met premium en agenda, en
 drie voor de Cirkel) en gevallen voor tag, soort, auteur, changelog en taal
 in de pagina's van de site, in PAP en zonder federatie. De posts staan voor
-het zoeken met de hand in `posts_fts`, zoals `toPlainText` ze schreef.
+het zoeken met de hand in `posts_fts`, zoals `toPlainText` ze schreef. Voor
+premium en audio kwamen er zeven `premium: …`-profielen bij, met een
+nep-SMTP-server per kant: na de gevallen vergelijkt het script de mails van
+Node en Rust (`na()`). Een geval met `hangt` wacht kort en verwacht dat Node
+nooit antwoordt; een profiel kan met `rust(db)` alleen de database van Rust
+aanpassen; tokens van 48 hextekens worden gelijkgezet.
+
+Stand na ronde 3: 1413 van de 1413 verzoeken gelijk, en 35 bewust anders. In
+Europe/Amsterdam de pagina's 225 van 225 en premium 172 van 172. 276
+Rust-toetsen, npm test 1673/1673.
 
 Wat nog niet meekomt:
 
@@ -503,6 +524,18 @@ Wat nog niet meekomt:
   (`recheckCirkelOnce`, shaer-7jkp) haalt ze ondertekend op: ook stap 5.
   Zonder herkeuring blijven die rijen van de Cirkel af, zoals in Node zolang
   de herkeuring niet klaar is.
+- Een download leest Rust helemaal in het geheugen in plaats van hem te
+  streamen (de crate heeft geen `tokio::fs`, `tokio-util` of `futures`). De
+  headers en de bytes zijn gelijk; een groot bestand kost geheugen.
+- `OPTIONS` op een pad van één segment waar geen route van is (`/embed` met
+  audio uit): Node gaf uit zijn postrouter 200 met `Allow: GET,HEAD`, Rust een
+  404. Dat zit in de terugvalroute.
+- Een afzender zonder `@` (`smtp_from` leeg, de gebruikersnaam als `from`):
+  nodemailer stuurde dat, lettre wil een geldig adres. Rust toont dan de
+  foutpagina van de mail.
+- Niet getoetst: het verlopen van het downloadvenster van 15 minuten, SMTP
+  met STARTTLS of TLS, links in een mail uit `PUBLIC_BASE_URL`, en vreemde
+  IDN-domeinen in een adres.
 
 ### Bewuste verschillen
 
@@ -632,6 +665,18 @@ als `shaer-o4xw`. Is Node gerepareerd, dan gaat de markering weg.
   andere server met `[null]` legde `/cirkel` en "meer laden" plat, net als
   het `"[]"`-geval dat de comment daar beschrijft. Rust slaat een element
   zonder url over. Node-kant: shaer-bxby.
+- **`/embed` liet een tracktitel met `</script>` uit het script breken.** De
+  view zette de tracks met `JSON.stringify` in een `<script>`, en dat
+  ontsnapt geen `<`: een XSS op de speler die juist in andermans iframe
+  staat. Rust schrijft `<` als `\u003c`. Node-kant: shaer-ti9c.
+- **Een e-mailveld dat geen tekst is liet `POST /nieuwsbrief` en
+  `/shows/notify` hangen.** Een herhaald veld of JSON met een getal liet de
+  controle gooien in een async route, en Express 4 antwoordt dan nooit. Rust
+  geeft de foutpagina. Node-kant: shaer-hu66.
+- **`/links` viel om op een kapotte `profile_links`** (geen lijst, of een
+  null erin), net als de profielkop. Rust toont dan geen links of slaat het
+  element over; de nummers van `/links/go/:i` blijven gelijk. Node-kant:
+  shaer-5jer.
 
 ### Gevonden in Node, overgenomen en nog te beslissen
 

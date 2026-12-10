@@ -991,6 +991,291 @@ function owaCases() {
   ];
 }
 
+// ── Premium en audio ─────────────────────────────────────────────────
+//
+// De perskit, de nieuwsbrief, de downloads voor een e-mailadres, de
+// link-in-bio, de speler voor in een iframe en de agenda (routes/epk.js,
+// newsletter.js, download.js, linkbio.js, embed.js, shows.js). Ze bestaan
+// alleen met premium (`patreon_entitled`); downloads en de speler ook alleen
+// met audio, de agenda alleen als Beheer hem aanzette.
+//
+// `hangt: true` bij een geval: Node antwoordt nooit, de runner wacht drie
+// seconden. Een profiel met `rust(db)` past de kopie van Rust aan (zijn eigen
+// nep-SMTP); `na()` vergelijkt na de gevallen wat buiten de antwoorden
+// gebeurde: de mails.
+
+/**
+ * Een nep-SMTP-server die elke mail aanneemt en bewaart: afzender,
+ * ontvangers en het bericht zelf. Eén per server, zodat de mails van Node en
+ * Rust naast elkaar kunnen.
+ */
+function nepSmtp() {
+  return new Promise((resolve) => {
+    const mails = [];
+    const server = net.createServer((sock) => {
+      let rest = '';
+      let data = null;
+      let login = 0;
+      let mail = { van: null, aan: [] };
+      const zeg = (s) => sock.write(`${s}\r\n`);
+      zeg('220 nep.test ESMTP');
+      sock.on('error', () => {});
+      sock.on('data', (d) => {
+        rest += d.toString('latin1');
+        let i;
+        while ((i = rest.indexOf('\r\n')) !== -1) {
+          const regel = rest.slice(0, i);
+          rest = rest.slice(i + 2);
+          if (data !== null) {
+            if (regel === '.') {
+              mails.push({ ...mail, bericht: Buffer.from(data.join('\r\n'), 'latin1').toString('utf8') });
+              mail = { van: null, aan: [] };
+              data = null;
+              zeg('250 2.0.0 aangenomen');
+            } else data.push(regel.startsWith('..') ? regel.slice(1) : regel);
+            continue;
+          }
+          if (login) { login--; zeg(login ? '334 UGFzc3dvcmQ6' : '235 2.7.0 goed'); continue; }
+          const opdracht = regel.toUpperCase();
+          if (opdracht.startsWith('EHLO')) zeg('250-nep.test\r\n250-AUTH PLAIN LOGIN\r\n250 8BITMIME');
+          else if (opdracht.startsWith('AUTH LOGIN')) { login = 2; zeg('334 VXNlcm5hbWU6'); }
+          else if (opdracht === 'AUTH PLAIN') { login = 1; zeg('334 '); }
+          else if (opdracht.startsWith('AUTH')) zeg('235 2.7.0 goed');
+          else if (opdracht.startsWith('MAIL FROM:')) { mail.van = regel.slice(10).replace(/^\s*<([^>]*)>.*$/, '$1'); zeg('250 2.0.0 goed'); }
+          else if (opdracht.startsWith('RCPT TO:')) { mail.aan.push(regel.slice(8).replace(/^\s*<([^>]*)>.*$/, '$1')); zeg('250 2.0.0 goed'); }
+          else if (opdracht === 'DATA') { data = []; zeg('354 ga je gang'); }
+          else if (opdracht === 'QUIT') { zeg('221 dag'); sock.end(); }
+          else zeg('250 2.0.0 goed');
+        }
+      });
+    });
+    server.unref();
+    server.listen(0, '127.0.0.1', () => resolve({ port: server.address().port, mails }));
+  });
+}
+const smtpNode = await nepSmtp();
+const smtpRust = await nepSmtp();
+
+/** Een mail zoals een mens hem leest: onderwerp, en de delen (tekst, HTML)
+ * gedecodeerd. nodemailer en lettre coderen anders; dit is wat erin staat. */
+function leesMail({ van, aan, bericht }) {
+  const qp = (s) => Buffer.from(s.replace(/=\r\n/g, '').replace(/=([0-9A-Fa-f]{2})/g, (_, x) => String.fromCharCode(parseInt(x, 16))), 'latin1').toString('utf8');
+  const woord = (s) => s.replace(/\?=\s+=\?/g, '?==?').replace(/=\?utf-8\?([bq])\?([^?]*)\?=/gi, (_, e, t) => (e.toLowerCase() === 'b'
+    ? Buffer.from(t, 'base64').toString('utf8') : qp(t.replace(/_/g, ' '))));
+  const deel = (ruw) => {
+    const i = ruw.indexOf('\r\n\r\n');
+    const kop = {};
+    for (const r of ruw.slice(0, i).replace(/\r\n[ \t]+/g, ' ').split('\r\n')) {
+      const j = r.indexOf(':');
+      kop[r.slice(0, j).toLowerCase()] = r.slice(j + 1).trim();
+    }
+    const lijf = ruw.slice(i + 4);
+    const type = kop['content-type'] || 'text/plain';
+    const grens = (type.match(/boundary="?([^";]+)"?/i) || [])[1];
+    if (/^multipart\//i.test(type) && grens) {
+      return { kop, delen: lijf.split(`--${grens}`).slice(1, -1).flatMap((d) => deel(d.replace(/^\r\n/, '')).delen) };
+    }
+    const cte = (kop['content-transfer-encoding'] || '').toLowerCase();
+    const tekst = cte === 'base64' ? Buffer.from(lijf, 'base64').toString('utf8') : cte === 'quoted-printable' ? qp(lijf) : lijf;
+    return { kop, delen: [{ type: type.split(';')[0].trim().toLowerCase(), tekst: tekst.replace(/\r\n/g, '\n').trimEnd() }] };
+  };
+  const { kop, delen } = deel(bericht);
+  const token = (s) => s.replace(/\b[0-9a-f]{48}\b/g, '<token>');
+  return JSON.stringify({ van, aan, onderwerp: woord(kop.subject || ''), delen: delen.map((d) => ({ ...d, tekst: token(d.tekst) })) });
+}
+
+/** De mails van beide servers, naast elkaar. */
+function mailVerschil() {
+  const [n, r] = [smtpNode.mails.splice(0).map(leesMail).sort(), smtpRust.mails.splice(0).map(leesMail).sort()];
+  if (JSON.stringify(n) === JSON.stringify(r)) return { uit: [], tel: n.length };
+  return { uit: [`mails:\n        node ${n.join('\n             ')}\n        rust ${r.join('\n             ')}`], tel: n.length };
+}
+
+/**
+ * Wat een premiumprofiel in de database zet: premium aan, de agenda, de
+ * perskit, nummers om te downloaden (met en zonder bestand op schijf, en een
+ * pad dat niet mag), optredens, inschrijvingen met een bekende token, en een
+ * bericht `downloads` waar de lijst bij hoort.
+ */
+function premiumVul(db, { premium = true, agenda = true, smtp = null, links } = {}) {
+  const zet = db.prepare('INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)');
+  if (premium) zet.run('patreon_entitled', '1');
+  if (agenda) zet.run('agenda_enabled', '1');
+  zet.run('epk_contact', ' boekingen@kid.example ');
+  zet.run('epk_tracks_s1', JSON.stringify(['t4', 'onbekend', 5, 't4', 't3', 't1']));
+  if (smtp) {
+    for (const [k, v] of Object.entries({ smtp_host: '127.0.0.1', smtp_port: String(smtp), smtp_user: 'klonkt', smtp_pass: 'geheim', smtp_from: 'Klonkt <noreply@klonkt.test>' })) zet.run(k, v);
+  }
+  if (links !== undefined) db.prepare("UPDATE sites SET profile_links = ? WHERE id = 's1'").run(links);
+  db.prepare("UPDATE audio_tracks SET downloadable = 1 WHERE id = 't4'").run();
+  const media = db.prepare('INSERT INTO media (id, site_id, filename, storage_path, mime_type, size) VALUES (?,?,?,?,?,1)');
+  media.run('m-weg', 's1', 'weg.mp3', 'audio/weg.mp3', 'audio/mpeg');
+  media.run('m-pad', 's1', 'x..y.mp3', 'audio/x..y.mp3', 'audio/mpeg');
+  media.run('m-ogg', 's1', 'c.OGG', 'audio/c.OGG', 'audio/ogg');
+  media.run('m-kaal', 's1', 'kaal', 'audio/kaal', 'application/octet-stream');
+  const track = db.prepare('INSERT INTO audio_tracks (id, site_id, title, artist, duration, media_id, position, downloadable, play_count) VALUES (?,?,?,?,?,?,?,?,?)');
+  track.run('t-weg', 's1', 'Weg', null, 61, 'm-weg', 5, 1, 3);
+  track.run('t-pad', 's1', 'Pad', 'X', '7 min', 'm-pad', 6, 1, 0);
+  track.run('t-ogg', 's1', 'Één — "speciaal"/#1', 'De Band', 3605, 'm-ogg', 7, 1, 9);
+  track.run('t-kaal', 's1', '€€€', null, null, 'm-kaal', 8, 1, 0);
+  fs.mkdirSync(path.join(work, 'audio'), { recursive: true });
+  fs.writeFileSync(path.join(work, 'audio', 'b.flac'), 'fLaC nep-flac');
+  fs.writeFileSync(path.join(work, 'audio', 'c.OGG'), 'OggS nep-ogg');
+  fs.writeFileSync(path.join(work, 'audio', 'kaal'), 'kaal');
+  const show = db.prepare('INSERT INTO shows (id, site_id, date, time, city, venue, country, ticket_url, notes) VALUES (?,?,?,?,?,?,?,?,?)');
+  show.run('sh-oud', 's1', '2001-02-03', '20:00', 'Vroeger', 'Oud', null, null, null);
+  show.run('sh-vandaag', 's1', new Date().toISOString().slice(0, 10), null, 'Utrecht', null, 'NL', null, null);
+  show.run('sh-later', 's1', '2999-05-04', '21:30', 'Gent', 'Vooruit', 'BE', 'https://tickets.example/?a=1&b=<2>', 'Met <voorprogramma>');
+  show.run('sh-alleen', 's1', '2999-05-04', '19:00', 'Gent', null, null, null, null);
+  show.run('sh-anders', 's2', '2999-01-01', null, 'Elders', null, null, null, null);
+  const abonnee = db.prepare('INSERT INTO subscribers (id, site_id, email, status, source, token, confirmed_at) VALUES (?,?,?,?,?,?,?)');
+  abonnee.run('ab-wacht', 's1', 'wacht@fan.example', 'pending', 'widget', 'tok-wacht', null);
+  abonnee.run('ab-vast', 's1', 'vast@fan.example', 'confirmed', 'widget', 'tok-vast', '2026-01-01 00:00:00');
+  abonnee.run('ab-weg', 's1', 'weg@fan.example', 'unsub', 'notify', 'tok-weg', '2026-01-01 00:00:00');
+  db.prepare("INSERT INTO posts (id, site_id, author_id, slug, title, status, created_at) VALUES ('n-dl', 's1', 'u1', 'downloads', 'Downloads', 'published', '2026-03-01 09:30:00')").run();
+}
+
+const HANGT = 'Node: een fout in een async route (email geen tekst) laat het verzoek in Express 4 hangen; Rust geeft de foutpagina (shaer-hu66)';
+
+function premiumCases() {
+  const json = { 'content-type': 'application/json' };
+  const nb = (body, extra) => stuur('/nieuwsbrief', body, extra);
+  const dl = (id, body) => ({ ...stuur(`/download/${id}`, body), koek: 'dl:eigen' });
+  return [
+    // De perskit.
+    { path: '/pers' },
+    { path: '/PERS/' },
+    { path: '//pers' },
+    { method: 'HEAD', path: '/pers' },
+    { method: 'OPTIONS', path: '/pers' },
+    { method: 'PUT', path: '/pers' },
+    { path: '/pers/x' },
+    { path: '/pers?partial=1', headers: { 'hx-request': 'true' } },
+    // De nieuwsbrief.
+    { path: '/nieuwsbrief' },
+    { method: 'OPTIONS', path: '/nieuwsbrief/' },
+    nb('email=%20Nieuw%40Fan.Example%20'),
+    nb('email=geen-adres'),
+    nb(''),
+    nb('email=vast%40fan.example'),
+    nb('email=weg%40fan.example'),
+    { ...nb('email=a%40b.nl&email=c%40d.nl'), hangt: true, bewust: HANGT },
+    { ...stuur('/nieuwsbrief', '{"email":5}', json), hangt: true, bewust: HANGT },
+    stuur('/nieuwsbrief', '{"email":0}', json),
+    { ...stuur('/nieuwsbrief', '{kapot', json), statusOnly: true },
+    { path: '/nieuwsbrief/bevestigen/tok-wacht' },
+    { path: '/nieuwsbrief/bevestigen/onbekend' },
+    { path: '/nieuwsbrief/uitschrijven/tok-vast' },
+    { path: '/nieuwsbrief/uitschrijven/onbekend' },
+    { path: '/nieuwsbrief/Uitschrijven/tok-weg/' },
+    { path: '/nieuwsbrief/bevestigen/%E0', statusOnly: true },
+    { method: 'POST', path: '/nieuwsbrief/bevestigen/%E0', statusOnly: true },
+    { path: '/nieuwsbrief/bevestigen/a%2Fb' },
+    { method: 'HEAD', path: '/nieuwsbrief/uitschrijven/onbekend' },
+    // Downloads: de lijst, het formulier, het adres en dan het bestand.
+    { path: '/downloads' },
+    { path: '/download/t4' },
+    { path: '/download/t1' },
+    { path: '/download/onbekend' },
+    { path: '/download/t4/bestand' },
+    { path: '/download/%E0/bestand', statusOnly: true },
+    { method: 'OPTIONS', path: '/download/t4' },
+    { method: 'OPTIONS', path: '/download/t4/bestand' },
+    stuur('/download/t4', 'email=nee'),
+    stuur('/download/t4', ''),
+    stuur('/download/t1', 'email=a%40b.nl'),
+    { ...stuur('/download/t4', 'email=a&email=b'), statusOnly: true },
+    { ...stuur('/download/t4', 'email=Download%40Fan.Example'), bewaar: 'dl' },
+    { path: '/download/t4/bestand', koek: 'dl:eigen' },
+    { path: '/Download/T4/Bestand/', koek: 'dl:eigen' },
+    { method: 'HEAD', path: '/download/t4/bestand', koek: 'dl:eigen' },
+    { path: '/download/t4/bestand', koek: 'dl:onzin' },
+    { path: '/download/t-weg/bestand', koek: 'dl:eigen' },
+    dl('t-weg', 'email=download%40fan.example'),
+    dl('t-pad', 'email=download%40fan.example'),
+    dl('t-ogg', 'email=download%40fan.example'),
+    dl('t-kaal', 'email=download%40fan.example'),
+    { path: '/download/t-weg/bestand', koek: 'dl:eigen' },
+    { path: '/download/t-pad/bestand', koek: 'dl:eigen' },
+    { path: '/download/t-ogg/bestand', koek: 'dl:eigen' },
+    { path: '/download/t-kaal/bestand', koek: 'dl:eigen' },
+    { path: '/download/t-ogg', koek: 'dl:eigen' },
+    // De link-in-bio: elk soort link uit de profiellinks van kid.
+    { path: '/links' },
+    { path: '/links/' },
+    ...[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) => ({ path: `/links/go/${i}` })),
+    { path: '/links/go/0' },
+    ...['-0', '01', '1x', '-1', 'abc', '1e3', '%200'].map((i) => ({ path: `/links/go/${i}` })),
+    { path: '/LINKS/GO/7/' },
+    { path: '/links/go/%E0', statusOnly: true },
+    { method: 'OPTIONS', path: '/links/go/0' },
+    // De speler, ook voor één bericht.
+    { path: '/embed' },
+    { path: '/embed?post=audio' },
+    { path: '/embed?post=links' },
+    { path: '/embed?post=paid' },
+    { path: '/embed?post=mixtape' },
+    { path: '/embed?post=onbekend' },
+    { path: '/embed?post=' },
+    { path: '/embed?post[]=audio' },
+    { path: '/embed?post=audio&post=x' },
+    { method: 'HEAD', path: '/embed' },
+    // De agenda.
+    { path: '/shows' },
+    { path: '/shows?ok=1' },
+    { path: '/shows?check=1' },
+    { path: '/shows?ok=&check=0' },
+    { path: '/shows?ok[]=' },
+    { path: '/shows/notify' },
+    { method: 'OPTIONS', path: '/shows/notify' },
+    { method: 'HEAD', path: '/shows/notify' },
+    stuur('/shows/notify', 'email=Show%40Fan.Example'),
+    stuur('/shows/notify', 'email=x'),
+    stuur('/shows/notify', 'email=vast%40fan.example'),
+    { ...stuur('/shows/notify', 'email=a&email=b'), hangt: true, bewust: HANGT },
+    // Ingelogd: het adres staat al in het formulier.
+    { ...stuur('/auth/login', 'username=u1&password=geheim'), bewaar: 'god' },
+    { path: '/nieuwsbrief', koek: 'god:eigen' },
+    { path: '/download/t4', koek: 'god:eigen' },
+    { path: '/pers', koek: 'god:eigen' },
+    { path: '/shows', koek: 'god:eigen' },
+  ];
+}
+
+/** Zonder premium: alles naar de 404, behalve afmelden (dat kan altijd), de
+ * router zelf (OPTIONS, een parameter die niet te decoderen is) en bodyParser. */
+function premiumUitCases() {
+  return [
+    ...['/pers', '/nieuwsbrief', '/nieuwsbrief/bevestigen/tok-wacht', '/downloads', '/download/t4', '/download/t4/bestand', '/links', '/links/go/0', '/embed', '/shows']
+      .map((p) => ({ path: p })),
+    stuur('/nieuwsbrief', 'email=a%40b.nl'),
+    stuur('/download/t4', 'email=a%40b.nl'),
+    stuur('/shows/notify', 'email=a%40b.nl'),
+    { path: '/nieuwsbrief/uitschrijven/tok-vast' },
+    { path: '/nieuwsbrief/uitschrijven/onbekend' },
+    { method: 'OPTIONS', path: '/pers' },
+    { method: 'OPTIONS', path: '/download/t4' },
+    { path: '/nieuwsbrief/bevestigen/%E0', statusOnly: true },
+    { path: '/links/go/%E0', statusOnly: true },
+    { ...stuur('/nieuwsbrief', '{kapot', { 'content-type': 'application/json' }), statusOnly: true },
+    { ...stuur('/nieuwsbrief', 'email=a&email=b') },
+  ];
+}
+
+/** Zonder audio: geen downloads en geen speler; de rest blijft. */
+function zonderAudioCases() {
+  return [
+    ...['/embed', '/downloads', '/download/t4', '/download/t4/bestand', '/download/%E0', '/pers', '/links', '/shows'].map((p) => ({ path: p })),
+    stuur('/download/t4', 'email=a%40b.nl'),
+    { method: 'OPTIONS', path: '/download/t4' },
+  ];
+}
+
+/** Na de gevallen: de mails die beide servers stuurden. */
+function premiumMails() {
+  return mailVerschil();
+}
+
 const profielen = [
   {
     naam: 'ontwikkeling, basis uit het verzoek',
@@ -1209,6 +1494,105 @@ const profielen = [
     tabellen: ['owa_tokens', 'sessions'],
     cases: owaCases(),
   },
+  {
+    naam: 'premium: pagina\'s en formulieren',
+    apart: true,
+    env: {},
+    host: 'klonkt.test',
+    base: 'http://klonkt.test',
+    extra: (db) => premiumVul(db),
+    tabellen: ['subscribers', 'link_clicks', 'sessions'],
+    cases: premiumCases(),
+  },
+  {
+    naam: 'premium: uit',
+    apart: true,
+    env: {},
+    host: 'klonkt.test',
+    base: 'http://klonkt.test',
+    extra: (db) => premiumVul(db, { premium: false }),
+    tabellen: ['subscribers', 'link_clicks', 'sessions'],
+    cases: premiumUitCases(),
+  },
+  {
+    naam: 'premium: zonder audio',
+    env: { KLONKT_AUDIO: 'off' },
+    host: 'klonkt.test',
+    base: 'http://klonkt.test',
+    extra: (db) => premiumVul(db),
+    cases: zonderAudioCases(),
+  },
+  {
+    naam: 'premium: agenda uit, links als object',
+    env: {},
+    host: 'klonkt.test',
+    base: 'http://klonkt.test',
+    extra: (db) => premiumVul(db, { agenda: false, links: JSON.stringify({ 0: { platform: 'Mastodon', url: 'https://obj.example/' }, x: { url: 'https://x.example' } }) }),
+    cases: [
+      { path: '/shows' },
+      stuur('/shows/notify', 'email=a%40b.nl'),
+      { method: 'OPTIONS', path: '/shows' },
+      { path: '/links', bewust: 'Node: profile_links die geen lijst is, gooit bij .map (500); Rust toont geen links (shaer-5jer)' },
+      { path: '/links/go/0' },
+      { path: '/links/go/1' },
+      { path: '/pers' },
+    ],
+  },
+  {
+    naam: 'premium: links met null, titel met script',
+    env: {},
+    host: 'klonkt.test',
+    base: 'http://klonkt.test',
+    extra: (db) => {
+      premiumVul(db, { links: JSON.stringify([{ platform: 'Mastodon', url: 'https://m.example/@kid' }, null, { url: 'https://twee.example' }]) });
+      db.prepare("UPDATE audio_tracks SET title = ? WHERE id = 't4'").run('Vier </script><script>alert(1)</script>');
+    },
+    cases: [
+      { path: '/links', bewust: 'Node: een null in profile_links gooit (null.platform, 500); Rust slaat hem over (shaer-5jer)' },
+      { path: '/links/go/1' },
+      { path: '/links/go/2' },
+      { path: '/embed', bewust: 'Node: JSON.stringify in een <script> laat een titel met </script> uitbreken (XSS); Rust schrijft < als \\u003c (shaer-ti9c)' },
+      { path: '/embed?post=links' },
+      { path: '/pers' },
+      { path: '/downloads', bewust: 'Node: de profielkop (on-special) gooit op een null in profile_links (500); Rust slaat hem over (shaer-5jer)' },
+    ],
+  },
+  {
+    naam: 'premium: met SMTP',
+    apart: true,
+    env: {},
+    host: 'klonkt.test',
+    base: 'http://klonkt.test',
+    extra: (db) => premiumVul(db, { smtp: smtpNode.port }),
+    // Elke server zijn eigen nep-SMTP, zodat de mails naast elkaar kunnen.
+    rust: (db) => db.prepare("UPDATE app_settings SET value = ? WHERE key = 'smtp_port'").run(String(smtpRust.port)),
+    tabellen: ['subscribers', 'sessions'],
+    cases: [
+      stuur('/nieuwsbrief', 'email=%20Post%40Fan.Example'),
+      stuur('/nieuwsbrief', 'email=vast%40fan.example'),
+      stuur('/nieuwsbrief', 'email=wacht%40fan.example'),
+      stuur('/nieuwsbrief', 'email=fout'),
+      stuur('/shows/notify', 'email=show%40fan.example'),
+      stuur('/shows/notify', 'email=vast%40fan.example'),
+      stuur('/download/t4', 'email=dl%40fan.example'),
+      { ...stuur('/nieuwsbrief', 'email=proxy%40fan.example'), headers: { ...FORMULIER, host: 'Elders.Example:8080' } },
+    ],
+    na: premiumMails,
+  },
+  {
+    naam: 'premium: SMTP onbereikbaar',
+    apart: true,
+    env: { PUBLIC_BASE_URL: 'https://kid.example/' },
+    host: 'klonkt.test',
+    base: 'http://klonkt.test',
+    // Een poort waar niemand luistert.
+    extra: (db) => premiumVul(db, { smtp: 9 }),
+    tabellen: ['subscribers'],
+    cases: [
+      stuur('/nieuwsbrief', 'email=post%40fan.example'),
+      stuur('/shows/notify', 'email=show%40fan.example'),
+    ],
+  },
 ];
 
 // ── Servers ──────────────────────────────────────────────────────────
@@ -1221,7 +1605,7 @@ function vrijePoort() {
   });
 }
 
-function vraag(port, { method = 'GET', path: p, headers = {}, body }) {
+function vraag(port, { method = 'GET', path: p, headers = {}, body }, wacht = 0) {
   return new Promise((resolve, reject) => {
     const h = body === undefined ? headers : { ...headers, 'content-length': Buffer.byteLength(body) };
     const req = http.request({ host: '127.0.0.1', port, method, path: p, headers: h, agent: false }, (res) => {
@@ -1229,7 +1613,9 @@ function vraag(port, { method = 'GET', path: p, headers = {}, body }) {
       res.on('data', (c) => chunks.push(c));
       res.on('end', () => resolve({ method, status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks).toString('utf8') }));
     });
-    req.on('error', reject);
+    // `wacht`: een server die na zoveel ms niets zei, blijft hangen.
+    if (wacht) req.setTimeout(wacht, () => { req.destroy(); resolve({ method, status: 'geen antwoord', headers: {}, body: '' }); });
+    req.on('error', (e) => (req.destroyed && wacht ? null : reject(e)));
     req.end(body);
   });
 }
@@ -1431,6 +1817,7 @@ function gelijkgetrokken(diff, t0) {
     .replace(/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/g, id)
     .replace(/(\$2[aby]\$\d\d\$)[./A-Za-z0-9]{53}/g, '$1<hash>')
     .replace(/\b[0-9a-f]{64}\b/g, '<sha256>')
+    .replace(/\b[0-9a-f]{48}\b/g, '<token>')
     .replace(/"sid":"[^"]+"/g, '"sid":"<sid>"')
     .replace(/(originalMaxAge\\?":)(\d+)/g, (_, k, n) => `${k}${Math.round(n / 1000)}s`)
     .replace(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z/g, (t) => tijd(Date.parse(t)))
@@ -1487,6 +1874,11 @@ try {
     // database (backfills), dus de kopie komt van daarna.
     const dbRust = p.apart ? path.join(work, `profiel-${i}-rust.sqlite`) : db;
     if (p.apart) kopie(db, dbRust);
+    if (p.apart && p.rust) {
+      const d = new Database(dbRust);
+      p.rust(d);
+      d.close();
+    }
     const rust = await start('rust', binary, [], { ...env, DATABASE_PATH: dbRust });
     const voor = p.apart && { node: stand(db, p.tabellen), rust: stand(dbRust, p.tabellen) };
     console.log(`\n${p.naam}${p.apart ? ' (elk een eigen database)' : ''}`);
@@ -1516,7 +1908,9 @@ try {
         if (geval.koek) label += ` [${geval.koek}]`;
         if (geval.body !== undefined) label += ` ${geval.body || '(leeg)'}`;
         const verzoek = { node: verzoekVoor('node'), rust: verzoekVoor('rust') };
-        let [a, b] = await Promise.all([vraag(node.port, verzoek.node), vraag(rust.port, verzoek.rust)]);
+        // `hangt`: een verzoek waar Node nooit op antwoordt.
+        const wacht = geval.hangt ? 3000 : 0;
+        let [a, b] = await Promise.all([vraag(node.port, verzoek.node, wacht), vraag(rust.port, verzoek.rust, wacht)]);
         // BEWUST ANDERS: in een gemounte router (/auth, /admin, /search ...)
         // is req.path van Node relatief (/login), en zo komt het als
         // currentPath in de pagina: een canonical naar /login (een 404), de
@@ -1597,6 +1991,18 @@ try {
           for (const r of uit) console.log(`      ${r}`);
         } else {
           console.log(`  ✓ ${label} → ${a.status}`);
+        }
+      }
+      if (p.na) {
+        // Wat buiten de antwoorden gebeurde (de mails), naast elkaar.
+        const { uit, tel } = await p.na();
+        getoetst++;
+        if (uit.length) {
+          fouten++;
+          console.log('  ✗ na de gevallen');
+          for (const u of uit) console.log(`      ${u}`);
+        } else {
+          console.log(`  ✓ na de gevallen (${tel} mails)`);
         }
       }
       if (p.apart) {

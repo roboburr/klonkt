@@ -22,8 +22,19 @@ use crate::render::{PageRequest, render_page};
 use crate::row::JsRow;
 use crate::{ap, js};
 
-/// De terugvalroute van de app.
-pub async fn fallback(State(state): State<AppState>, page: PageRequest) -> Response {
+/// De terugvalroute van de app. bodyParser las in Node de body van elk
+/// verzoek, voor alle poorten; hier alleen op de paden van een route die hem
+/// gebruikt (`premium::reads_body`), ook voor de poorten. Onleesbaar is de
+/// 400 van bodyParser.
+pub async fn fallback(State(state): State<AppState>, req: axum::extract::Request) -> Response {
+    let (parts, body) = req.into_parts();
+    let mut page = PageRequest::from_parts(&parts.method, &parts.headers, &parts.uri, &parts.extensions);
+    if !state.cfg.pap && super::premium::reads_body(&page) {
+        match super::read_body(&state, &page.method, &page.headers, body).await {
+            Ok(b) => page.body = b,
+            Err(res) => return res,
+        }
+    }
     page_reply(&state, page).await
 }
 

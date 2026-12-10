@@ -51,6 +51,10 @@ pub struct Config {
     pub audio: bool,
     /// `premiumEnabled()`: `KLONKT_PREMIUM_ENABLED` is niet `off`.
     pub premium_enabled: bool,
+    /// `AUDIO_PATH`: de map met de audiobestanden. Node nam anders
+    /// `storage/audio` naast zijn broncode; hier vanaf de werkmap, de wortel
+    /// van de repo (zoals `THEMES_DIR`).
+    pub audio_path: PathBuf,
     /// `buildRevision` uit BuildVersion.js: de commit waar deze code van is,
     /// voor de cache-buster op de assets en de versie in de footer. Gezet bij
     /// het starten ([`build_revision`]); in de toetsen leeg.
@@ -102,6 +106,7 @@ impl Config {
                 .unwrap_or_else(|| PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/templates"))),
             audio: get("KLONKT_AUDIO").unwrap_or_else(|| "on".into()).to_lowercase() != "off",
             premium_enabled: non_empty("KLONKT_PREMIUM_ENABLED").unwrap_or_else(|| "on".into()).to_lowercase() != "off",
+            audio_path: non_empty("AUDIO_PATH").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("storage/audio")),
             revision: None,
             smtp: SmtpEnv {
                 host: get("SMTP_HOST").unwrap_or_default(),

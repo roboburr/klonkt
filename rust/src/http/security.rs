@@ -83,6 +83,12 @@ pub fn headers_for(nonce: &str, hsts_strict: bool) -> Vec<(HeaderName, String)> 
     ]
 }
 
+/// Headers die een route weghaalde (`res.removeHeader`), op de extensies van
+/// het antwoord. In Node had helmet ze al gezet en haalde de route ze weg;
+/// hier komen ze er dus niet bij.
+#[derive(Clone, Debug)]
+pub struct Removed(pub &'static [&'static str]);
+
 fn apply(headers: &mut HeaderMap, list: Vec<(HeaderName, String)>) {
     for (name, value) in list {
         if !headers.contains_key(&name) {
@@ -96,7 +102,10 @@ pub async fn security_headers(State(state): State<AppState>, mut req: Request, n
     let nonce = CspNonce::generate();
     req.extensions_mut().insert(nonce.clone());
     let mut res = next.run(req).await;
-    apply(res.headers_mut(), headers_for(&nonce.0, state.cfg.hsts_strict));
+    let removed = res.extensions_mut().remove::<Removed>();
+    let list = headers_for(&nonce.0, state.cfg.hsts_strict);
+    let list = list.into_iter().filter(|(n, _)| !removed.as_ref().is_some_and(|r| r.0.contains(&n.as_str()))).collect();
+    apply(res.headers_mut(), list);
     // Voor de 404 van een verkeerde methode (routes::express_methods), die
     // buiten deze laag de pagina rendert.
     res.extensions_mut().insert(nonce);

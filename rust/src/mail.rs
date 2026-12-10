@@ -86,6 +86,19 @@ fn hello_name() -> ClientId {
     }
 }
 
+/// `_normalizeAddress` van nodemailer: het domein in kleine letters en als
+/// punycode, in de envelop en in de header. `Fan@Band.NL` gaat zo naar
+/// `Fan@band.nl`.
+fn normalize_address(address: &str) -> String {
+    let Some(at) = address.rfind('@') else { return address.to_owned() };
+    let domain = address[at + 1..].to_lowercase();
+    let ascii = match url::Host::parse(&domain) {
+        Ok(url::Host::Domain(d)) => d,
+        _ => domain,
+    };
+    format!("{}@{ascii}", &address[..at])
+}
+
 /// `sendMail({ to, subject, text, html })`: tekst en HTML als alternatieven.
 pub async fn send(c: &MailConfig, mail: Mail<'_>) -> Result<(), String> {
     if !c.configured() {
@@ -96,7 +109,8 @@ pub async fn send(c: &MailConfig, mail: Mail<'_>) -> Result<(), String> {
     }
     let port = c.port as u16;
     let from: Mailbox = c.from.parse().map_err(|e| format!("afzender {:?}: {e}", c.from))?;
-    let to: Mailbox = mail.to.parse().map_err(|e| format!("ontvanger {:?}: {e}", mail.to))?;
+    let to = normalize_address(mail.to);
+    let to: Mailbox = to.parse().map_err(|e| format!("ontvanger {to:?}: {e}"))?;
     let message = Message::builder()
         .from(from)
         .to(to)

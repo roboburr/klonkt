@@ -49,6 +49,9 @@ pub struct PageRequest {
     pub peer: Option<std::net::SocketAddr>,
     /// `req.session`, voor een route die erin schrijft.
     pub session: Option<crate::session::Session>,
+    /// `req.body`, zoals bodyParser hem las. Leeg, tenzij de terugvalroute
+    /// hem las voor een route die hem gebruikt (`routes::premium::reads_body`).
+    pub body: Map<String, Value>,
 }
 
 impl PageRequest {
@@ -68,6 +71,7 @@ impl PageRequest {
                 .and_then(|g| g.get("actor").and_then(Value::as_str).filter(|a| !a.is_empty()).map(str::to_owned)),
             peer: None,
             session: session.cloned(),
+            body: Map::new(),
         }
     }
 
@@ -237,7 +241,7 @@ pub fn live_version(conn: &Connection, key: &str) -> rusqlite::Result<Value> {
 }
 
 /// `loadAudioTracks`: de tracks van de site voor de speler, of niets.
-fn audio_tracks(conn: &Connection, audio: bool, site: Option<&Value>) -> Value {
+pub(crate) fn audio_tracks(conn: &Connection, audio: bool, site: Option<&Value>) -> Value {
     let Some(site) = site.filter(|_| audio) else { return json!([]) };
     if site.get("enable_audio_player").is_some_and(|v| v.as_f64() == Some(0.0)) {
         return json!([]);

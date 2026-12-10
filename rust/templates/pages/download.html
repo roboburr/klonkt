@@ -1,0 +1,45 @@
+{% set dl_ready_h1 = t('dl.ready_title') %}{% set dl_ready_sub = t('dl.ready_sub') %}{% set dl_manual = t('dl.manual') %}{% set dl_capture_sub = t('dl.capture_sub') %}{% set dl_email_ph = t('dl.email_ph') %}{% set dl_download_btn = t('dl.download_btn') %}
+{% set dl_tr = dlTrack if dlTrack is defined else {} %}{% set dl_st = dlState if dlState is defined else 'form' %}{% set dl_fileUrl = (siteUrlBase|String) ~ '/download/' ~ (dl_tr.id|String) ~ '/bestand' %}
+<section class="dl">
+  <div class="dl-card">
+    <div class="dl-head">
+      {% if (dl_tr.cover_url is truthy) %}<span class="dl-cover" style="background-image:url('{{ dl_tr.cover_url }}')"></span>{% else %}<span class="dl-cover dl-cover-empty">♪</span>{% endif %}
+      <div>
+        <div class="dl-title">{{ dl_tr.title }}</div>
+        {% if (dl_tr.artist is truthy) %}<div class="dl-artist">{{ dl_tr.artist }}</div>{% endif %}
+      </div>
+    </div>
+
+    {% if dl_st == 'ready' %}
+      <h1 class="dl-h1">{{ dl_ready_h1 }}</h1>
+      <p class="dl-sub">{{ dl_ready_sub }}</p>
+      <p><a class="dl-go" href="{{ dl_fileUrl }}">{{ dl_manual }}</a></p>
+      {# Het script staat in assets/js/mod/download.js; de servergegevens gaan via partials/page-data.ejs (shaer-bqr). #}
+    {% else %}
+      <h1 class="dl-h1">{{ dl_download_btn }} {{ dl_tr.title }}</h1>
+      <p class="dl-sub">{{ dl_capture_sub }}</p>
+      {% if dlError is defined and (dlError is truthy) %}<p class="dl-err">{{ dlError }}</p>{% endif %}
+      <form method="POST" action="{{ siteUrlBase }}/download/{{ dl_tr.id }}" class="dl-form">
+        <input type="email" name="email" required placeholder="{{ dl_email_ph }}" value="{{ (dlPrefill if dlPrefill is defined else '') }}" autocomplete="email">
+        <button type="submit" class="dl-go">⬇ {{ dl_download_btn }}</button>
+      </form>
+    {% endif %}
+  </div>
+</section>
+
+<style>
+  .dl { max-width: 520px; margin: 0 auto; padding: 48px 18px; }
+  .dl-card { border: 1px solid rgba(128,128,128,.2); border-radius: 18px; padding: 28px; }
+  .dl-head { display: flex; align-items: center; gap: 14px; margin-bottom: 18px; }
+  .dl-cover { width: 56px; height: 56px; border-radius: 10px; background-size: cover; background-position: center; display: grid; place-items: center; flex: 0 0 auto; }
+  .dl-cover-empty { background: var(--accent,#6b8f71); color: #fff; opacity: .85; }
+  .dl-title { font-weight: 700; font-size: 17px; }
+  .dl-artist { opacity: .65; font-size: 13px; }
+  .dl-h1 { font-size: clamp(22px,4.5vw,30px); margin: 0 0 8px; }
+  .dl-sub { opacity: .85; line-height: 1.55; margin: 0 0 18px; }
+  .dl-err { color: #c43c3c; margin: 0 0 12px; }
+  .dl-form { display: flex; gap: 10px; flex-wrap: wrap; }
+  .dl-form input { flex: 1 1 200px; padding: 12px 14px; border-radius: 10px; border: 1px solid rgba(128,128,128,.4); background: transparent; color: inherit; font-size: 15px; }
+  .dl-go { padding: 12px 20px; border-radius: 10px; border: none; background: var(--accent,#6b8f71); color: #fff; font-weight: 600; font-size: 15px; cursor: pointer; text-decoration: none; display: inline-block; }
+</style>
+{% with pageData = {'fileUrl': dl_fileUrl} %}{% include "partials/page-data.html" %}{% endwith %}
