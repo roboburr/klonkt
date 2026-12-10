@@ -21,6 +21,7 @@ pub mod inbox;
 pub mod interactions;
 pub mod js;
 pub mod mail;
+pub mod markdown;
 pub mod music_meta;
 pub mod note_render;
 pub mod oauth;

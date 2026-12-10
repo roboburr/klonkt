@@ -88,7 +88,7 @@ pub fn can_edit_post(conn: &Connection, user: Option<&Value>, post: &Value, site
 
 /// `seesFriendsOnly({ user, isFollower })`: een vriendenpost is voor wie
 /// ingelogd is of de site volgt.
-fn sees_friends_only(v: &Viewer) -> bool {
+pub fn sees_friends_only(v: &Viewer) -> bool {
     v.user.is_some() || v.is_follower
 }
 
@@ -120,6 +120,12 @@ pub fn post_access(conn: &Connection, post: &Value, v: &Viewer) -> rusqlite::Res
         return Ok(Access::Fan);
     }
     Ok(Access::Full)
+}
+
+/// `openbaarSql(a)`: alleen wat iedereen mag lezen. Voor de lijsten die uit
+/// de inhoud putten (zoeken, de tagpagina): daar is meedoen al prijsgeven.
+pub fn openbaar_sql(a: &str) -> String {
+    format!("({a}fan_only IS NULL OR {a}fan_only = 0) AND COALESCE({a}ap_visibility, '') NOT IN ('friends', 'direct')")
 }
 
 /// `nietDirectSql(a)`: geen post voor alleen de mensen erin.

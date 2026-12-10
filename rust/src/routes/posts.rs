@@ -240,7 +240,7 @@ fn js_date_ms(v: &Value) -> f64 {
 
 /// `postNeighbors(site, post)`: het nieuwere en het oudere bericht, in de
 /// volgorde van de voorpagina (vastgepind eerst).
-fn post_neighbors(conn: &Connection, site: &Value, post: &Value) -> rusqlite::Result<(Value, Value)> {
+pub fn post_neighbors(conn: &Connection, site: &Value, post: &Value) -> rusqlite::Result<(Value, Value)> {
     let sql = format!(
         "SELECT id, slug, title, pinned FROM posts
          WHERE site_id = ? AND status = 'published' AND {}

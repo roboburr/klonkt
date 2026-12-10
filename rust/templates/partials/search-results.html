@@ -1,0 +1,119 @@
+{#
+  Wat er onder de zoekbalk staat. EEN render voor beide ingangen: het live
+  resultatenvak (via /search/results) en de pagina /search?q=... zelf. Zo zien
+  ze er per constructie hetzelfde uit; twee renders lopen gegarandeerd uit de
+  pas.
+
+  Verwacht: query, results (posts), tracks, events, pages, queryError,
+  remoteUri, remote, remoteKind, mayLookup, remoteReacted, siteTitle,
+  siteUrlBase, formatDate, t.
+
+  GEEN SCRIPT hierin: het live vak zet dit via innerHTML neer, en daar draait
+  niets. Gedrag (afspelen, waarderen, htmx-links) luistert op document.
+#}
+{% set sr_base = siteUrlBase|js_or('') if siteUrlBase is defined else '' %}{% set sr_results = results if (results is defined and results is truthy) else [] %}{% set sr_tracks = tracks if (tracks is defined and tracks is truthy) else [] %}{% set sr_events = events if (events is defined and events is truthy) else [] %}{% set sr_pages = pages if (pages is defined and pages is truthy) else [] %}{% set sr_remote = remoteUri if (remoteUri is defined and remoteUri is truthy) else '' %}{% set sr_queryError = queryError is defined and queryError is truthy %}{% set sr_mayLookup = mayLookup is defined and mayLookup is truthy %}{% set sr_found = remote if (remote is defined and remote is truthy) else none %}{% set sr_kind = remoteKind if (remoteKind is defined and remoteKind is truthy) else none %}{% set sr_reacted = remoteReacted if (remoteReacted is defined and remoteReacted is truthy) else {'liked': false, 'boosted': false} %}{% set sr_siteTitle = siteTitle if (siteTitle is defined and siteTitle is truthy) else '' %}{% set sr_inPost = t('search.in_post') %}{% set sr_any = sr_results|length or sr_tracks|length or sr_events|length or sr_pages|length %}
+{% if (query is truthy) %}
+<div class="sr">
+  {% if (sr_remote is truthy) %}
+    {# Een geplakt adres is geen zoekterm maar een aanwijzing (shaer-utpi).
+        Ophalen doen we alleen namens een ingelogde beheerder van de site. #}
+    <section class="sr-section sr-fediverse">
+      <h2 class="sr-title">{{ t('search.section_fediverse') }}</h2>
+      {% if not (sr_mayLookup is truthy) %}
+        <p class="sr-note">{{ t('search.fedi_signin') }}</p>
+      {% elif (sr_found is truthy) and sr_kind == 'note' %}
+        {% with target = sr_found, uri = sr_remote, reacted = sr_reacted, siteTitle = sr_siteTitle, compact = true %}{% include "partials/remote-object.html" %}{% endwith %}
+      {% elif (sr_found is truthy) and sr_kind == 'actor' %}
+        {% with actor = sr_found, siteTitle = sr_siteTitle, compact = true %}{% include "partials/remote-actor.html" %}{% endwith %}
+      {% else %}
+        <p class="sr-note">{{ t('fedi.remote_notfound') }}</p>
+      {% endif %}
+      {% if (sr_found is truthy) %}{% include "partials/fedi-interact-styles.html" %}{% endif %}
+    </section>
+  {% endif %}
+
+  {% if (sr_queryError is truthy) %}
+    <p class="sr-note">{{ t('search.error') }}</p>
+  {% endif %}
+
+  {% if sr_tracks|length %}
+    <section class="sr-section">
+      <h2 class="sr-title">{{ t('search.section_tracks') }}</h2>
+      <div class="sr-tracks">
+        {% for tr in sr_tracks %}{% set tj = {'id': tr.id, 'url': tr.url, 'title': tr.title, 'artist': tr.artist|js_or(''), 'cover': tr.cover|js_or('')}|stringify|replace('&', '&amp;')|replace("'", '&#39;')|replace('<', '&lt;') %}
+          <div class="post-audio-track sr-track" id="track-{{ tr.id }}"
+               data-pcms-track-id="{{ tr.id }}" data-pcms-track-url="{{ tr.url }}"
+               data-pcms-track='{{ tj|raw }}'>
+            <button type="button" class="pat-play" aria-label="{{ tr.title }}">
+              <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 4l12 8-12 8z"/></svg>
+            </button>
+            {% if (tr.cover is truthy) %}
+              <span class="sr-track-cover" style="background-image:url('{{ tr.cover }}')" aria-hidden="true"></span>
+            {% endif %}
+            <div class="pat-info">
+              <div class="pat-title">{{ tr.title }}</div>
+              {% if (tr.artist is truthy) or (tr.album is truthy) %}
+                <div class="pat-artist">{{ tr.artist }}{% if (tr.artist is truthy) and (tr.album is truthy) %} &middot; {% endif %}{{ tr.album }}</div>
+              {% endif %}
+            </div>
+            {% if (tr.postUrl is truthy) %}
+              <a class="sr-track-link" href="{{ tr.postUrl }}"
+                 hx-get="{{ tr.postUrl }}?partial=1" hx-target="#pcms-main" hx-swap="innerHTML" hx-push-url="{{ tr.postUrl }}">{{ sr_inPost }}</a>
+            {% endif %}
+          </div>
+        {% endfor %}
+      </div>
+    </section>
+  {% endif %}
+
+  {% if sr_results|length %}
+    <section class="sr-section">
+      <h2 class="sr-title">{{ t('search.section_posts') }}</h2>
+      <ol class="sr-list">
+        {% for r in sr_results %}
+          <li>
+            <a class="sr-item" href="{{ sr_base }}/{{ r.slug }}"
+               hx-get="{{ sr_base }}/{{ r.slug }}?partial=1" hx-target="#pcms-main" hx-swap="innerHTML"
+               hx-push-url="{{ sr_base }}/{{ r.slug }}" hx-indicator="#pcms-loading">
+              <span class="sr-item-title">{{ r.title|js_or('(zonder titel)') }}</span>
+              <span class="sr-item-meta">{{ r.author_username }}{% if (r.published_at is truthy) %} &middot; {{ formatDate(r.published_at) }}{% endif %}</span>
+              {% if (r.snippet is truthy) %}<span class="sr-item-snippet">{{ r.snippet|raw }}</span>{% endif %}
+            </a>
+          </li>
+        {% endfor %}
+      </ol>
+    </section>
+  {% endif %}
+
+  {% if sr_events|length %}
+    <section class="sr-section">
+      <h2 class="sr-title">{{ t('search.section_events') }}</h2>
+      <ol class="sr-list">
+        {% for ev in sr_events %}
+          <li>
+            <a class="sr-item" href="{{ ev.url }}">
+              <span class="sr-item-title">{{ ev.where|js_or(ev.date) }}</span>
+              <span class="sr-item-meta">{{ [ev.date, ev.time]|select('truthy')|join(' ') }}</span>
+            </a>
+          </li>
+        {% endfor %}
+      </ol>
+    </section>
+  {% endif %}
+
+  {% if sr_pages|length %}
+    <section class="sr-section">
+      <h2 class="sr-title">{{ t('search.section_pages') }}</h2>
+      <ul class="sr-list">
+        {% for pg in sr_pages %}
+          <li><a class="sr-item sr-item-row" href="{{ pg.url }}"><span class="sr-item-title">{{ pg.label }}</span><span aria-hidden="true">→</span></a></li>
+        {% endfor %}
+      </ul>
+    </section>
+  {% endif %}
+
+  {% if not (sr_queryError is truthy) and not (sr_any is truthy) and not (sr_remote is truthy) %}
+    <p class="sr-empty">{{ t('search.empty') }}</p>
+  {% endif %}
+</div>
+{% endif %}

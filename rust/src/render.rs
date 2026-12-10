@@ -47,6 +47,8 @@ pub struct PageRequest {
     pub owa_actor: Option<String>,
     /// Het adres aan de andere kant van de socket (`req.socket.remoteAddress`).
     pub peer: Option<std::net::SocketAddr>,
+    /// `req.session`, voor een route die erin schrijft.
+    pub session: Option<crate::session::Session>,
 }
 
 impl PageRequest {
@@ -65,6 +67,7 @@ impl PageRequest {
                 .and_then(|s| s.get("owa"))
                 .and_then(|g| g.get("actor").and_then(Value::as_str).filter(|a| !a.is_empty()).map(str::to_owned)),
             peer: None,
+            session: session.cloned(),
         }
     }
 
@@ -337,6 +340,21 @@ fn app_version(state: &AppState) -> String {
     v
 }
 
+/// `isPremium()` uit PatreonService.js: Patreon gaf recht, en dat is niet
+/// verlopen.
+pub fn is_premium(conn: &Connection) -> rusqlite::Result<bool> {
+    let entitled = settings::get(conn, "patreon_entitled", "")? == "1";
+    let exp = js::to_number(&settings::get(conn, "patreon_token_exp", "0")?);
+    let exp = if exp.is_nan() { 0.0 } else { exp };
+    Ok(entitled && !(exp != 0.0 && exp * 1000.0 < jiff::Timestamp::now().as_millisecond() as f64))
+}
+
+/// `premiumUnlocked()`: zonder premium-slot (`KLONKT_PREMIUM_ENABLED=off`)
+/// staat alles open, anders alleen met premium.
+pub fn premium_unlocked(conn: &Connection, cfg: &crate::config::Config) -> rusqlite::Result<bool> {
+    Ok(!cfg.premium_enabled || is_premium(conn)?)
+}
+
 /// `renderPage(req, res, view, data)`, met de status die de route al zette.
 pub fn render_page(
     conn: &Connection,
@@ -494,12 +512,7 @@ pub fn render_page(
     };
     let og_origin = og_origin.trim_end_matches('/').to_owned();
     let premium_enabled = cfg.premium_enabled;
-    let is_premium = premium_enabled && {
-        let entitled = settings::get(conn, "patreon_entitled", "")? == "1";
-        let exp = js::to_number(&settings::get(conn, "patreon_token_exp", "0")?);
-        let exp = if exp.is_nan() { 0.0 } else { exp };
-        entitled && !(exp != 0.0 && exp * 1000.0 < jiff::Timestamp::now().as_millisecond() as f64)
-    };
+    let is_premium = premium_enabled && is_premium(conn)?;
     let mut locals = Map::new();
     let mut put = |k: &str, v: Value| {
         locals.insert(k.to_owned(), v);
@@ -694,6 +707,23 @@ pub fn render_page(
             Ok(render_error(cfg.is_dev, view_name, &err))
         }
     }
+}
+
+/// Een partial los gerenderd, zoals `ejs.renderFile` hem zag: alleen de
+/// meegegeven waarden, met `t` in `lang` en `formatDate` in de tijdzone van de
+/// site (`siteTimezone()`).
+pub fn render_partial(
+    conn: &Connection,
+    state: &AppState,
+    view_name: &str,
+    lang: &'static str,
+    data: Map<String, Value>,
+) -> Result<String, minijinja::Error> {
+    let tz = crate::dates::zone(&settings::get(conn, "timezone", "").unwrap_or_default());
+    let mut m: std::collections::BTreeMap<String, View> = data.iter().map(|(k, v)| (k.clone(), view::value(v))).collect();
+    m.insert("t".into(), translator(lang));
+    m.insert("formatDate".into(), date_fn(&tz, crate::dates::format_date));
+    state.views.get_template(&format!("{view_name}.html"))?.render(View::from(m))
 }
 
 /// `formatDate` en `formatDateTime` voor in de context, in de tijdzone van de

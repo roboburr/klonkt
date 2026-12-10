@@ -29,6 +29,26 @@ pub fn encode_uri_component(s: &str) -> String {
     utf8_percent_encode(s, URI_COMPONENT).to_string()
 }
 
+/// Wat `encodeURI` daarbovenop laat staan: de tekens met een betekenis in een
+/// URL, `; , / ? : @ & = + $ #`.
+const URI: &AsciiSet = &URI_COMPONENT
+    .remove(b';')
+    .remove(b',')
+    .remove(b'/')
+    .remove(b'?')
+    .remove(b':')
+    .remove(b'@')
+    .remove(b'&')
+    .remove(b'=')
+    .remove(b'+')
+    .remove(b'$')
+    .remove(b'#');
+
+/// `encodeURI(s)`.
+pub fn encode_uri(s: &str) -> String {
+    utf8_percent_encode(s, URI).to_string()
+}
+
 /// Witruimte volgens ECMAScript (WhiteSpace en LineTerminator), wat
 /// `String.prototype.trim` weghaalt.
 pub fn is_js_whitespace(c: char) -> bool {
@@ -594,9 +614,25 @@ pub fn slice_utf16(s: &str, n: usize) -> &str {
     s
 }
 
+/// `s.slice(0, n)` zoals Node hem schreef: valt de snede midden in een
+/// surrogaatpaar, dan werd de losse helft in UTF-8 een U+FFFD.
+pub fn slice_utf16_lossy(s: &str, n: usize) -> String {
+    let head = slice_utf16(s, n);
+    let half = utf16_len(head) < n && utf16_len(s) > utf16_len(head);
+    if half { format!("{head}\u{fffd}") } else { head.to_owned() }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn een_halve_surrogaat_wordt_een_vervangteken() {
+        assert_eq!(slice_utf16_lossy("ab😀", 3), "ab\u{fffd}");
+        assert_eq!(slice_utf16_lossy("ab😀", 4), "ab😀");
+        assert_eq!(slice_utf16_lossy("ab", 5), "ab");
+        assert_eq!(slice_utf16_lossy("abc", 2), "ab");
+    }
 
     #[test]
     fn sorteren_zoals_v8() {

@@ -1,0 +1,9 @@
+{#
+  /search?q=... is geen eigen pagina meer met een eigen uiterlijk (Robins
+  ontwerp, 30-9): het is het zoekvlak, open, met de resultaten al op de server
+  gerenderd. Een gedeelde link en Enter zonder JavaScript komen zo op precies
+  hetzelfde beeld uit als de zoekbalk op elke andere pagina.
+
+  De opmaak staat in partials/search-styles.ejs, die de topnav al meebrengt.
+#}
+{% with mode = 'page' %}{% include "partials/search-surface.html" %}{% endwith %}

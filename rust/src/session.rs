@@ -403,6 +403,12 @@ struct SessionState {
 #[derive(Clone)]
 pub struct Session(Arc<Mutex<SessionState>>);
 
+impl std::fmt::Debug for Session {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Session")
+    }
+}
+
 impl Session {
     fn lock(&self) -> MutexGuard<'_, SessionState> {
         self.0.lock().unwrap_or_else(|e| e.into_inner())

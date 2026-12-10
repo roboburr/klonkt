@@ -615,6 +615,167 @@ function authCases({ pap = false, base }) {
   ];
 }
 
+/**
+ * De Cirkel: uitgelichte accounts (auto_boost) en wat de site zelf boostte.
+ * Rijen met elke zichtbaarheid, titels uit <strong>, uit tekst en uit de
+ * naam, media in elke vorm, en met `veel` meer dan vijf leden (de modal).
+ */
+function cirkelSeed(db, { veel }) {
+  const anna = 'https://m.example/users/anna', dirk = 'https://m.example/users/dirk';
+  const volg = db.prepare('UPDATE ap_following SET auto_boost = 1, url = ? WHERE slug = ? AND actor_uri = ?');
+  volg.run(null, 'kid', anna);
+  volg.run('https://m.example/@dirk', 'kid', dirk);
+  if (veel) {
+    const lid = db.prepare("INSERT INTO ap_following (slug, actor_uri, name, url, icon, status, auto_boost) VALUES ('kid', ?, ?, ?, ?, 'accepted', 1)");
+    lid.run('https://x.example/users/1', 'Zoë <b>', 'https://x.example/@1', 'https://x.example/1.png');
+    lid.run('https://x.example/users/2', '', 'javascript:alert(1)', 'ftp://x.example/2.png');
+    lid.run('https://x.example/users/3', 'émile', null, null);
+    lid.run('https://x.example/users/4', '🎵 muziek', 'https://x.example/@4', null);
+    lid.run('https://x.example/users/5', 'Bert', 'https://x.example/@5', null);
+  }
+  const rij = db.prepare(`INSERT INTO ap_timeline (id, slug, author_uri, author_name, author_handle, content, url, published, media_json, nsfw, cw, visibility, created_at)
+    VALUES (?, 'kid', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+  const r = (id, v) => rij.run(id, v.van ?? anna, v.naam ?? null, v.handle ?? null, v.tekst ?? null, v.url ?? null, v.op ?? null, v.media ?? null,
+    v.nsfw ?? 0, v.cw ?? null, v.zicht === undefined ? 'public' : v.zicht, v.gemaakt ?? '2026-01-01 00:00:00');
+  r('https://m.example/n/a1', { naam: 'Anna', tekst: '<p> <STRONG>Titel &amp; <em>zo</em></STRONG></p><p>rest</p>', url: 'https://m.example/@anna/1',
+    op: '2026-03-10T10:00:00Z', media: JSON.stringify([{ url: 'https://m.example/v.mp4', type: 'Video' }, { url: 'https://m.example/i.png', type: 'Image' }]) });
+  r('https://m.example/n/a2', { handle: '@anna@m.example', tekst: `RE: https://x.example/n/9 <p>Een antwoord ${'lang '.repeat(30)}</p>`, url: 'javascript:alert(1)',
+    op: '2026-03-09 08:00:00', media: '"[]"', nsfw: 1, cw: 'Let <op>' });
+  r('https://m.example/n/a3', { naam: '', handle: '', tekst: '', op: null, gemaakt: '2026-03-08 00:00:00',
+    media: JSON.stringify([{ url: 'https://m.example/x.mp3', type: 'Audio' }, { url: 'https://m.example/y.jpg' }]) });
+  r('https://m.example/n/a4', { naam: 'Anna', tekst: '<p>Niet in openbare tijdlijnen</p>', zicht: 'unlisted', op: '2026-03-07T00:00:00Z' });
+  r('https://m.example/n/a5', { naam: 'Anna', tekst: '<p>Nog niet nagekeken</p>', zicht: null, op: '2026-03-07T00:00:00Z' });
+  r('https://m.example/n/a6', { naam: 'Anna', tekst: '<p>Vrienden</p>', zicht: 'friends', op: '2026-03-07T00:00:00Z' });
+  r('https://m.example/n/d1', { van: dirk, naam: 'Dirk', tekst: `<p>${'a'.repeat(89)}😀 en verder</p>`, op: '2026-03-06T00:00:00Z',
+    media: JSON.stringify([1, 'x', { url: 5 }, { url: 'https://m.example/d.gif', type: 'image/gif' }]) });
+  r('https://m.example/n/d2', { van: dirk, naam: 'Dirk', tekst: 'https://kaal.example/link en tekst', op: 'geen datum', media: '{kapot' });
+  // Van iemand die we niet volgen, maar wel boostten: 'unlisted' mag dan.
+  r('https://o.example/n/b1', { van: 'https://o.example/users/olga', naam: 'Olga', tekst: '<p>Geboost</p>', zicht: 'unlisted', op: '2026-01-01T00:00:00Z' });
+  r('https://o.example/n/b2', { van: 'https://o.example/users/olga', naam: 'Olga', tekst: '<p>Alleen geliket</p>', op: '2026-03-11T00:00:00Z' });
+  const reactie = db.prepare('INSERT INTO ap_my_reactions (site_slug, target_uri, kind, created_at) VALUES (?,?,?,?)');
+  reactie.run('kid', 'https://o.example/n/b1', 'boost', '2026-03-12 00:00:00');
+  reactie.run('kid', 'https://o.example/n/b2', 'like', '2026-03-12 00:00:00');
+  reactie.run('kid', 'https://o.example/n/weg', 'boost', '2026-03-12 00:00:00');
+  // Een andere site telt niet mee.
+  db.prepare(`INSERT INTO ap_timeline (id, slug, author_uri, author_name, content, published, visibility)
+    VALUES ('https://m.example/n/oma', 'oma', ?, 'Anna', '<p>Van oma</p>', '2026-03-13T00:00:00Z', 'public')`).run(anna);
+}
+
+function cirkelCases() {
+  return [
+    ...['/cirkel', '/CIRKEL/', '/cirkel?append=1', '/cirkel?append=1&offset=2', '/cirkel?offset=-5', '/cirkel?offset=abc', '/cirkel?offset=3x',
+      '/cirkel?offset=99999999999999999999', '/cirkel?offset=99999999999999999999&append=1', '/cirkel?append=true', '/cirkel?offset[]=1', '/cirkel/x',
+    ].map((p) => ({ path: p })),
+    { path: '/cirkel?partial=1', headers: { 'hx-request': 'true' } },
+    { method: 'HEAD', path: '/cirkel' },
+    { method: 'POST', path: '/cirkel', headers: { origin: 'http://klonkt.test' } },
+    { method: 'POST', path: '/auth/login', body: 'username=u1&password=geheim', headers: { 'content-type': 'application/x-www-form-urlencoded' }, bewaar: 'cirkelbaas' },
+    { path: '/cirkel', koek: 'cirkelbaas:node' },
+    { path: '/cirkel', koek: 'cirkelbaas:rust' },
+  ];
+}
+
+/**
+ * Zoeken: posts in de FTS-index (zoals toPlainText ze schreef), met elke
+ * zichtbaarheid, een betaalde, een concept en een van een andere site.
+ */
+function zoekSeed(db) {
+  const fts = db.prepare('INSERT INTO posts_fts (content, title, author, post_id) VALUES (?,?,?,?)');
+  fts.run('Eerste regel met #Hashtag en https://voorbeeld.example/pad. Hallo wereld &amp; co', 'Hallo <wereld> & co', 'u1', 'n-gewoon');
+  fts.run('Luister [[track:t1]] en > een citaat over muziek ![hoes](/media/h.png) **vet** `code` ~weg~', 'Muziek', 'u1', 'n-audio');
+  fts.run('Voor fans en muziek', '', 'u1', 'n-fans');
+  fts.run('Vrienden en muziek', '', 'u1', 'n-friends');
+  fts.run('Direct en muziek', '', 'u1', 'n-direct');
+  fts.run('Eerste alinea & meer tekst Geheim muziek', 'Betaald', 'u1', 'n-paid');
+  fts.run('Geheim muziek', '', 'u1', 'n-paid-excerpt');
+  fts.run('Van oma muziek', '', 'u1', 'n-oma');
+  fts.run('Wat < vind > je van muziek?', 'Peiling', 'u1', 'n-poll');
+  fts.run('muziek', 'Leeg fragment', 'u1', 'n-leeg-fragment');
+  fts.run('Concept muziek', 'Concept', 'u1', 'n-concept');
+  fts.run('Zonder post muziek', 'Weg', 'u1', 'n-bestaat-niet');
+  db.prepare("INSERT INTO posts (id, site_id, author_id, slug, title, status, content, excerpt) VALUES ('n-concept', 's1', 'u1', 'concept', 'Concept', 'draft', 'x', null)").run();
+  db.prepare("INSERT INTO posts (id, site_id, author_id, slug, title, status, content, excerpt, published_at) VALUES ('n-leeg-fragment', 's1', 'u1', 'leeg-fragment', 'Leeg fragment', 'published', 'muziek', ?, '2026-01-05 00:00:00')")
+    .run(`Een <excerpt> & ${'lang '.repeat(40)}😀`);
+  // Een nummer zonder bestand telt niet; een met een % in de titel wel.
+  db.prepare("INSERT INTO audio_tracks (id, site_id, title, artist, album, media_id, play_count) VALUES ('z6', 's1', '50% _korting_', 'Band\\x', null, 'm1', 3)").run();
+  db.prepare("INSERT INTO audio_tracks (id, site_id, title, artist, album, media_id, play_count) VALUES ('z7', 's1', '', 'Muziekband', 'Los', 'm2', 9)").run();
+  db.prepare("INSERT INTO audio_tracks (id, site_id, title, artist, media_id) VALUES ('z8', 's2', 'Open elders', 'De Band', 'm1')").run();
+}
+
+function zoekCases() {
+  const login = (wie, naam) => ({ method: 'POST', path: '/auth/login', body: `username=${wie}&password=geheim`,
+    headers: { 'content-type': 'application/x-www-form-urlencoded' }, bewaar: naam });
+  const q = (x) => `/search?q=${encodeURIComponent(x)}`;
+  const r = (x) => `/search/results?q=${encodeURIComponent(x)}`;
+  return [
+    ...['/search', '/search?q=', '/search?q=%20%20', q('hallo'), q('Hallo wereld'), q('muziek'), q('MUZ'), q('geheim'), q('fans'), q('vrienden'),
+      q('direct'), q('oma'), q('concept'), q('weg'), q('open'), q('band'), q('vier'), q('plaat'), q('50%'), q('_'), q('\\'), q('los'),
+      q('arch'), q('archive'), q('ARCHIEF'), q('!!'), q('"OR" NEAR('), q('a*b'), q('wereld!'), q('ç'), q('<script>'),
+      '/search?q[]=hallo&q[]=wereld', '/search?q[x]=1', '/search?q=hallo&q=wereld', q('x'.repeat(3000)), q('😀'.repeat(1025)),
+      '/SEARCH/?q=hallo', '/search/?q=hallo', '/search/x', '/search/results/x',
+      q('https://nergens.example/n/1'), q('@iemand@nergens.example'), q('iemand@nergens'), q('http://localhost/x'),
+      '/search/results', r('a'), r(' a '), r('ha'), r('muziek'), r('open'), r('niets hier'), r('https://nergens.example/n/1'), r('😀'),
+      '/search/results/?q=ha', '/SEARCH/RESULTS?q=ha', '/search/results?q[]=muziek',
+    ].map((p) => ({ path: p })),
+    { method: 'HEAD', path: q('muziek') },
+    { method: 'HEAD', path: r('muziek') },
+    { method: 'POST', path: q('muziek'), headers: { origin: 'http://klonkt.test' } },
+    { path: q('muziek') + '&partial=1', headers: { 'hx-request': 'true' } },
+    { path: q('archief'), headers: { 'accept-language': 'en-US' } },
+    { path: r('muziek'), headers: { 'accept-language': 'de' } },
+    login('u2', 'zoeklid'),
+    { path: q('muziek'), koek: 'zoeklid:node' }, { path: r('muziek'), koek: 'zoeklid:rust' },
+    { path: q('https://nergens.example/n/1'), koek: 'zoeklid:node' },
+    login('kijk', 'zoekkijker'),
+    { path: q('muziek'), koek: 'zoekkijker:rust' },
+    login('u1', 'zoekbaas'),
+    { path: q('muziek'), koek: 'zoekbaas:node' }, { path: r('geheim'), koek: 'zoekbaas:rust' },
+    { path: q('https://nergens.example/n/1#x'), koek: 'zoekbaas:node' },
+    { path: r('@iemand@nergens.example'), koek: 'zoekbaas:rust' },
+    // De taal van de pagina's in de lijst komt uit de sessie, niet uit het account.
+    { path: '/lang/en', koek: 'zoekbaas:node' }, { path: r('archive'), koek: 'zoekbaas:node' },
+  ];
+}
+
+/** De kleine openbare pagina's: tag, soort, auteur, changelog en taal. */
+function lijstCases() {
+  const ref = (r) => ({ referer: r });
+  return [
+    ...['/tag/Live%20Music', '/tag/livemusic', '/TAG/LiveMusic/', '/tag/%23%23plaat', '/tag/x%20y_z', '/tag/5', '/tag/a', '/tag/onbekend',
+      '/tag/%20', '/tag/%23', '/tag/a/b', '/tag', '/tag/', '/tags/a',
+      '/type/post', '/type/FOTO', '/type/audio/', '/type/onzin', '/type/%20foto', '/type',
+      '/users/u1', '/users/kijk', '/users/onbekend', '/users/%20', '/Users/U1',
+      '/changelog', '/CHANGELOG/', '/changelog?x=1', '/cirkel',
+    ].map((p) => ({ path: p })),
+    { path: '/tag/%E0', statusOnly: true },
+    { method: 'HEAD', path: '/tag/livemusic' },
+    { method: 'POST', path: '/tag/livemusic', headers: { origin: 'http://klonkt.test' } },
+    { path: '/tag/livemusic?partial=1', headers: { 'hx-request': 'true' } },
+    { path: '/tag/livemusic', koek: 'baas:node' },
+    { path: '/type/foto', koek: 'lid:rust' },
+    { path: '/users/u1', koek: 'kijker:node' },
+    { path: '/changelog', headers: { 'accept-language': 'de-DE,de;q=0.9' } },
+    { path: '/changelog', headers: { 'accept-language': 'en-GB' } },
+    { path: '/changelog', koek: 'baas:node' },
+    // De taal: in de sessie, en terug naar waar je vandaan kwam (alleen een pad).
+    { path: '/lang/de' },
+    { path: '/lang/en?r=/archive' },
+    { path: '/lang/xx?r=//kwaad.example/x' },
+    { path: '/lang/de?r=https://kwaad.example/' },
+    { path: '/lang/de?r[]=/a' },
+    { path: '/lang/de', headers: ref('http://klonkt.test/gewoon?x=1#y') },
+    { path: '/lang/de', headers: ref('https://kwaad.example/pad?q=%20a') },
+    { path: '/lang/de', headers: ref('javascript:alert(1)') },
+    { path: '/lang/de', headers: ref('geen url') },
+    { path: '/LANG/en/' },
+    { path: '/lang/%E0', statusOnly: true },
+    { method: 'HEAD', path: '/lang/de' },
+    { path: '/lang/de', bewaar: 'taal' },
+    { path: '/changelog', koek: 'taal:eigen' },
+    { path: '/tag/livemusic', koek: 'taal:eigen' },
+  ];
+}
+
 /** `/` in PAP: geen site, dus naar het inloggen, het beheer (de beheerder)
  * of het eigen account (een kijker). Een gelukte login telt niet mee voor de
  * limiet van authCases. */
@@ -626,6 +787,9 @@ function papRootCases() {
     { path: '/?x=1', headers: { 'hx-request': 'true' } },
     login('u1', 'papbaas'), { path: '/', koek: 'papbaas:node' }, { path: '/', koek: 'papbaas:rust' },
     login('kijk', 'papkijker'), { path: '/', koek: 'papkijker:node' }, { path: '/', koek: 'papkijker:rust' },
+    // De taalkeuze hangt ook in PAP; tag, soort, auteur, changelog en Cirkel niet.
+    { path: '/lang/en?r=/admin' }, { path: '/lang/de', koek: 'papbaas:node' },
+    ...['/tag/x', '/type/post', '/users/u1', '/changelog', '/cirkel'].map((p) => ({ path: p })),
   ];
 }
 
@@ -855,7 +1019,10 @@ const profielen = [
     env: {},
     host: 'klonkt.test',
     base: 'http://klonkt.test',
-    extra: (db) => db.prepare("INSERT INTO app_settings (key, value) VALUES ('ap_enabled', '0')").run(),
+    extra: (db) => {
+      db.prepare("INSERT INTO app_settings (key, value) VALUES ('ap_enabled', '0')").run();
+      cirkelSeed(db, { veel: false });
+    },
     // Zonder federatie zijn de routes weg: de 404-pagina.
     cases: [
       ...['/.well-known/nodeinfo', '/nodeinfo/2.1', '/.well-known/webfinger?resource=acct:kid@klonkt.test', '/ap/users/kid', '/ap/users/kid/followers',
@@ -869,6 +1036,8 @@ const profielen = [
       { method: 'DELETE', path: '/ap/users/kid', headers: { origin: 'https://kwaad.example' } },
       { method: 'POST', path: '/nodeinfo/2.1', headers: { origin: 'https://kwaad.example' } },
       { method: 'POST', path: '/nodeinfo/2.1' },
+      // De Cirkel is er dan ook niet, ook met uitgelichte accounts.
+      { path: '/cirkel' },
     ],
   },
   {
@@ -885,8 +1054,89 @@ const profielen = [
       post.run('d-oudjaar', 'oudjaar', 'Oudjaar', '2024-12-31 23:30:00');
       post.run('d-leeg', 'datum-leeg', 'Lege datum', '');
       post.run('d-iso', 'datum-iso', 'ISO met zone', '2025-01-01T00:30:00+02:00');
+      // Voor /tag en /type: een tag op een post voor fans, vrienden en alleen
+      // de mensen erin (die horen er niet bij), en een paar soorten.
+      db.prepare("UPDATE posts SET type = 'foto', tags = '[\"Live Music\"]' WHERE id = 'n-fans'").run();
+      db.prepare("UPDATE posts SET type = 'audio' WHERE id = 'n-audio'").run();
+      db.prepare("UPDATE posts SET tags = 'livemusic' WHERE id = 'n-friends'").run();
+      db.prepare("UPDATE posts SET type = 'foto', tags = '#LiveMusic' WHERE id = 'n-direct'").run();
+      db.prepare("UPDATE posts SET type = 'foto', tags = '[\"live-music\", \"Plaat\"]' WHERE id = 'n-album'").run();
+      db.prepare("UPDATE users SET bio = 'Over <mij> & zo' WHERE id = 'u1'").run();
     },
-    cases: paginaCases(),
+    cases: [...paginaCases(), ...lijstCases()],
+  },
+  {
+    naam: 'zoeken',
+    env: {},
+    host: 'klonkt.test',
+    base: 'http://klonkt.test',
+    extra: (db) => zoekSeed(db),
+    cases: zoekCases(),
+  },
+  {
+    naam: 'zoeken met premium en agenda',
+    env: {},
+    host: 'klonkt.test',
+    base: 'http://klonkt.test',
+    extra: (db) => {
+      zoekSeed(db);
+      const zet = db.prepare('INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)');
+      zet.run('patreon_entitled', '1');
+      zet.run('patreon_token_exp', '4102444800');
+      zet.run('agenda_enabled', '1');
+      db.prepare("UPDATE sites SET show_archive_link = 0 WHERE id = 's1'").run();
+      const show = db.prepare('INSERT INTO shows (id, site_id, date, time, city, venue, country, notes) VALUES (?,?,?,?,?,?,?,?)');
+      show.run('sh1', 's1', '2026-05-01', '20:00', 'Utrecht', 'Tivoli <Ronda>', 'NL', 'met band');
+      show.run('sh2', 's1', '2026-04-01', null, 'Gent', '', null, null);
+      show.run('sh3', 's1', '2026-06-01', '', 'Keulen', 'Club', 'DE', '50% korting');
+      show.run('sh4', 's2', '2026-05-02', '21:00', 'Utrecht', 'Elders', 'NL', null);
+    },
+    cases: [
+      ...['/search?q=utrecht', '/search?q=band', '/search?q=50%25', '/search?q=2026-04', '/search?q=agenda', '/search?q=a',
+        '/search?q=pers', '/search?q=links', '/search?q=downloads', '/search?q=archief', '/search/results?q=utrecht', '/search/results?q=gent'].map((p) => ({ path: p })),
+      { path: '/search?q=agenda', headers: { 'accept-language': 'en' } },
+      { path: '/search/results?q=agenda', headers: { 'accept-language': 'de' } },
+    ],
+  },
+  {
+    naam: 'de Cirkel',
+    env: {},
+    host: 'klonkt.test',
+    base: 'http://klonkt.test',
+    extra: (db) => cirkelSeed(db, { veel: true }),
+    cases: cirkelCases(),
+  },
+  {
+    naam: 'de Cirkel, klein en kapot',
+    env: {},
+    host: 'klonkt.test',
+    base: 'http://klonkt.test',
+    extra: (db) => {
+      cirkelSeed(db, { veel: false });
+      // De nieuwste rij heeft een null in zijn media: Node valt om op
+      // `m.url`. Alleen 'geen datum' staat ervoor (als tekst sorteert hij
+      // boven elke datum), dus met ?offset=2 valt hij erbuiten.
+      db.prepare(`INSERT INTO ap_timeline (id, slug, author_uri, author_name, content, published, media_json, visibility)
+        VALUES ('https://m.example/n/null', 'kid', 'https://m.example/users/anna', 'Anna', '<p>Leeg</p>', '2026-12-31T00:00:00Z', '[null]', 'public')`).run();
+    },
+    cases: [
+      { path: '/cirkel', bewust: 'Node: een null in media_json van een remote post gaf een 500 op de hele Cirkel (shaer-bxby)' },
+      { path: '/cirkel?append=1', bewust: 'Node: een null in media_json van een remote post gaf een 500 op de hele Cirkel (shaer-bxby)' },
+      { path: '/cirkel?offset=2' },
+      { path: '/cirkel?offset=2&append=1' },
+    ],
+  },
+  {
+    naam: 'de Cirkel, alleen boosts',
+    env: {},
+    host: 'klonkt.test',
+    base: 'http://klonkt.test',
+    extra: (db) => {
+      db.prepare(`INSERT INTO ap_timeline (id, slug, author_uri, author_name, content, published, visibility)
+        VALUES ('https://o.example/n/b1', 'kid', 'https://o.example/users/olga', 'Olga', '<p>Geboost</p>', '2026-03-01T00:00:00Z', 'unlisted')`).run();
+      db.prepare("INSERT INTO ap_my_reactions (site_slug, target_uri, kind, created_at) VALUES ('kid', 'https://o.example/n/b1', 'boost', '2026-03-02 00:00:00')").run();
+    },
+    cases: [{ path: '/cirkel' }, { path: '/cirkel?append=1' }, { path: '/Cirkel/' }],
   },
   {
     naam: 'wardmodus',
@@ -1043,12 +1293,17 @@ function jsonVerschil(x, y) {
 }
 
 /** Gemounte routers van Node die Rust al rendert. Zie authRelatief. */
-const GEMOUNT = ['/auth'];
+const GEMOUNT = ['/auth', '/search', '/tag', '/type', '/users'];
+
+/** De paden die shell.ejs niet laat indexeren, als het het hele pad zag. */
+const NOINDEX = /^\/(?:search|tag|type|archive|users|account|admin|boosts)(?:$|\/)/;
 
 /** Het pad zoals een gemounte router van Node het ziet (zonder het
  * mountpunt en de query), of null buiten die routers. */
 function authRelatief(pad) {
-  const mount = GEMOUNT.find((m) => pad === m || pad.startsWith(`${m}/`) || pad.startsWith(`${m}?`));
+  // Express mount zonder op hoofdletters te letten.
+  const klein = pad.toLowerCase();
+  const mount = GEMOUNT.find((m) => klein === m || klein.startsWith(`${m}/`) || klein.startsWith(`${m}?`));
   if (!mount) return null;
   const rest = pad.slice(mount.length).split('?')[0];
   return rest || '/';
@@ -1278,7 +1533,21 @@ try {
             .replace(/"(https?:\/\/[^/"]+)([^"?]*)"/g, (m, o, pad) => pad === relatief ? `"${o}${volledig}"` : m)
             .split(`?r=${encodeURIComponent(relatief)}"`).join(`?r=${encodeURIComponent(volledig)}"`)
             .split(`?r=${relatief}"`).join(`?r=${volledig}"`) };
-          if (a.body !== vast) {
+          if (NOINDEX.test(volledig) && !NOINDEX.test(relatief)) {
+            a.body = a.body.replace('<meta name="robots" content="index,follow">', '<meta name="robots" content="noindex,nofollow">');
+          }
+          // Het actieve tabje onderaan hangt ook aan het pad (zoeken op /tag/,
+          // home op / ...): in een gemounte router valt het dus elders. Dat
+          // tabje telt hier aan beide kanten niet mee.
+          const zonderTab = (t) => t.replace(/class="bottom-tab-item((?: bottom-tab-\w+)?) is-active"/g, 'class="bottom-tab-item$1"')
+            .replace('aria-label="Home" aria-current=&#34;page&#34;>', 'aria-label="Home" >')
+            .replace(/( aria-label="[^"]*") aria-current="page">/g, '$1>');
+          const eerder = b.body;
+          a.body = zonderTab(a.body);
+          b = { ...b, body: zonderTab(b.body) };
+          // Een HEAD heeft geen body om gelijk te zetten: alleen de lengte
+          // verschilt, net als bij de GET.
+          if (a.body !== vast || b.body !== eerder || verzoek.node.method === 'HEAD') {
             label += ' (≈ req.path)';
             for (const r of [a, b]) for (const n of ['content-length', 'etag']) delete r.headers[n];
           }

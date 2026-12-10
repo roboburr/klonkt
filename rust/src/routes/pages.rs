@@ -34,6 +34,38 @@ fn site_page(conn: &Connection, state: &AppState, req: &PageRequest) -> rusqlite
     if read && state.cfg.pap && req.path == "/" {
         return pap_home(conn, req);
     }
+    // De kleine routers van server.js; de taalkeuze hangt ook in PAP.
+    if read && let Some(route) = super::listings::route(&req.path) {
+        use super::listings::Route;
+        let decoded = |raw: &str| js::decode_uri_component(raw).ok_or_else(|| super::bad_param(&state.cfg, raw));
+        let reply = match route {
+            Route::Lang(raw) => Some(decoded(raw).map(|code| super::listings::lang(conn, req, &code))),
+            _ if state.cfg.pap => None,
+            Route::Tag(raw) => Some(decoded(raw).map(|t| super::listings::tag(conn, state, req, &t))),
+            Route::Type(raw) => Some(decoded(raw).map(|t| super::listings::post_type(conn, state, req, &t))),
+            Route::User(raw) => Some(decoded(raw).map(|u| super::listings::user(conn, state, req, &u))),
+            Route::Changelog => Some(Ok(super::listings::changelog(conn, state, req))),
+        };
+        match reply {
+            Some(Ok(r)) => return r,
+            Some(Err(bad)) => return Ok(bad),
+            None => {}
+        }
+    }
+    if read && !state.cfg.pap {
+        match super::search::route(&req.path) {
+            Some(super::search::Route::Page) => return super::search::page(conn, state, req),
+            Some(super::search::Route::Results) => return super::search::results(conn, state, req),
+            None => {}
+        }
+    }
+    if read
+        && !state.cfg.pap
+        && super::circle::is_route(&req.path)
+        && let Some(r) = super::circle::page(conn, state, req)?
+    {
+        return Ok(r);
+    }
     if read && !state.cfg.pap {
         // Express matcht een pad zonder op hoofdletters te letten, en met of
         // zonder slash aan het eind.
@@ -102,6 +134,12 @@ pub async fn page_reply(state: &AppState, page: PageRequest) -> Response {
         }
     }
     if let Some(r) = super::guard::rest_of_app(state, &page).await {
+        return r;
+    }
+    // De routers die server.js voor postsRoutes hing, in PAP niet.
+    if !state.cfg.pap
+        && let Some(r) = super::premium::handle(state, &page).await
+    {
         return r;
     }
     let st = state.clone();

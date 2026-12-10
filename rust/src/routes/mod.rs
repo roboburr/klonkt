@@ -7,7 +7,9 @@
 
 pub mod actor;
 pub mod auth;
+pub mod circle;
 pub mod guard;
+pub mod listings;
 pub mod music;
 pub mod nodeinfo;
 pub mod notes;
@@ -15,7 +17,9 @@ pub mod outbox;
 pub mod owa;
 pub mod pages;
 pub mod posts;
+pub mod premium;
 pub mod reset;
+pub mod search;
 pub mod signup;
 pub mod ward_profile;
 pub mod webfinger;

@@ -118,6 +118,8 @@ src/poll_view.rs              ownPollView en pollTally: een peiling op een eigen
 src/music_meta.rs             MusicMeta.build: schema.org MusicRecording of MusicAlbum als JSON-LD
 src/paid.rs                   betaalde posts: signBlob en verifyBlob (CryptoBox.js, scrypt-sleutel uit
                               PAID_SECRET of .paid-secret), de minimumprijs, de Patreon-link
+src/markdown.rs               MarkdownService.render: marked 11 (gfm, breaks) op pulldown-cmark, en
+                              de schoonmaak erna; voor de changelog
 src/ap/mod.rs                 ActivityPub-primitieven: context, ids, sendAP, pagedCollection, paginaNr
 src/ap/context.json           AP_CONTEXT, gegenereerd uit de Node-code
 src/ap/actor.rs               buildActor, channelUrls, sleutels, guardianship-velden, buildActorRef
@@ -148,11 +150,15 @@ src/routes/reset.rs           /auth/reset-request, /auth/reset/:token
 src/routes/owa.rs             ?owt= inwisselen (OpenWebAuth), /owa/logout
 src/routes/ward_profile.rs    de wardmodus: een site met guardians laat een bezoeker alleen het profiel zien
 src/routes/posts.rs           de voorpagina, het archief en de pagina van één bericht (routes/posts.js)
+src/routes/search.rs          /search en /search/results: posts (FTS5), nummers, optredens, pagina's
+src/routes/listings.rs        /tag/:tag, /type/:type, /users/:username, /changelog, /lang/:code
+src/routes/circle.rs          /cirkel: de posts van uitgelichte accounts en eigen boosts
+src/routes/premium.rs         de premium- en audiopagina's van een site (zie stap 4, ronde 3)
 tests/common/mod.rs           een Klonkt in de toetsen: echte file, Node-schema, app zonder netwerk
 tests/*.rs                    per onderwerp, met de gevallen uit de Node-toetsen
 tests/fixtures/schema.sql     het schema dat Node aanmaakt (gegenereerd)
-tests/fixtures/embed-cases.json, post-services-cases.json
-                              wat Node teruggaf voor de embeds en de postdiensten (gegenereerd)
+tests/fixtures/embed-cases.json, post-services-cases.json, markdown-cases.json
+                              wat Node teruggaf voor de embeds, de postdiensten en marked (gegenereerd)
 templates/                    de views van Node als minijinja (gegenereerd, zie ejs2jinja.py)
 locales/i18n.json             het woordenboek uit services/i18n.js (gegenereerd)
 data/platforms.json           de platformen uit PlatformIcons.js (gegenereerd)
@@ -162,6 +168,7 @@ tools/dump-i18n.mjs           genereert locales/i18n.json
 tools/dump-platforms.mjs      genereert data/platforms.json
 tools/dump-embed-cases.mjs    genereert tests/fixtures/embed-cases.json
 tools/dump-post-services.mjs  genereert tests/fixtures/post-services-cases.json
+tools/dump-markdown-cases.mjs genereert tests/fixtures/markdown-cases.json (de changelogs en losse gevallen)
 tools/ejs2jinja.py            genereert templates/ uit src/views, streng: wat niet vanzelf gaat,
 tools/ejs2jinja/<view>.py     staat per view in een tabel; --check ziet of ze nog kloppen
 tools/parity.mjs              Node en Rust naast elkaar op dezelfde database
@@ -449,12 +456,53 @@ Wat nog niet meekomt:
 - `maybeCrawlThread`: Node haalt bij het bekijken van een post op de
   achtergrond de draad eronder uit het fediverse op. Dat is federatie
   schrijven (stap 5).
-- De andere openbare pagina's (ronde 3) en feeds, sitemap en de rest (ronde 4).
+- Feeds, sitemap en de rest (ronde 4).
 - `ap::text::detect_provider` is een kleinere kopie van
   `embed::detect_provider`; die kan erop gaan steunen.
 - `js::json_number` schrijft een geheel getal vanaf 2^53 als float, JavaScript
   tot 1e21 als geheel getal. `interactions::js_numbers` vangt dat daar op,
   `js.rs` zelf nog niet.
+
+### Stap 4, ronde 3: de andere openbare pagina's (klaar)
+
+| Route of laag | Uit | Rust | Toetsen |
+|---|---|---|---|
+| `GET /search?q=`: posts uit `posts_fts` (op voorvoegsel, met `snippet()` en `bm25`), alleen wat de bezoeker mag lezen; een betaalde post met zijn teaser; nummers met een bestand en de post waar ze in staan; optredens als de agenda openbaar is; de vaste pagina's op naam | `routes/search.js`, `PostAccessService.js` | `routes/search.rs` | `tests/public_pages.rs`, parity |
+| `GET /search/results`: het live vak, dezelfde render als los fragment, `private, no-store`; korter dan twee tekens een 204 | `routes/search.js` | `routes/search.rs`, `render::render_partial` | idem |
+| `GET /tag/:tag`: de openbare posts met die tag (op `tagKey`), ten hoogste 100 | `routes/tags.js`, `ap-core.js` | `routes/listings.rs` | idem |
+| `GET /type/:type`, `GET /users/:username` | `routes/types.js`, `routes/users.js` | `routes/listings.rs` | idem |
+| `GET /changelog`: `CHANGELOG.<taal>.md`, anders de Engelse, als HTML | `routes/changelog.js`, `MarkdownService.js` | `routes/listings.rs`, `markdown.rs` | `tests/markdown.rs` (de drie changelogs en 30 losse gevallen tegen marked), parity |
+| `GET /lang/:code`: de taal in de sessie en op het account, terug naar een pad op deze site; ook in PAP | `routes/lang.js` | `routes/listings.rs` | `tests/public_pages.rs`, parity |
+| `GET /cirkel`: uitgelichte accounts en eigen boosts, alleen wat openbaar is, als tijdlijn en grid, met "meer laden"; zonder zulke accounts door naar de posts | `routes/circle.js`, `ap-cirkel.js` | `routes/circle.rs` | idem |
+
+De routes hangen in `routes/pages.rs` aan de terugvalroute, in de volgorde van
+`server.js` en alleen buiten PAP (behalve de taalkeuze). Een route schrijft nu
+in de sessie via `PageRequest::session`.
+
+Markdown: `markdown.rs` volgt marked 11 met gfm en breaks, op pulldown-cmark:
+`<br>` voor elke regelovergang, `&#39;` voor een apostrof, strakke lijsten
+zonder `<p>`, `encodeURI` op een link, de GFM-autolinks (url, www, e-mail)
+met marked's terugtrekregel, en een lege regel na een HTML-blok. Daarna de
+schoonmaak van MarkdownService.sanitize (script, on-attributen, `javascript:`).
+Een entiteit in de bron (`&mdash;`) schrijft pulldown als teken en marked
+letterlijk; de changelogs hebben er geen.
+
+`parity.mjs` kreeg vijf profielen (zoeken, zoeken met premium en agenda, en
+drie voor de Cirkel) en gevallen voor tag, soort, auteur, changelog en taal
+in de pagina's van de site, in PAP en zonder federatie. De posts staan voor
+het zoeken met de hand in `posts_fts`, zoals `toPlainText` ze schreef.
+
+Wat nog niet meekomt:
+
+- Een geplakt adres of een handle in de zoekbalk: Node haalt hem voor een
+  beheerder op, als post of profiel (`resolveRemoteNote`,
+  `resolveRemoteActor`, ook een adres op deze site via `localNoteObject`).
+  Dat is een verzoek naar een andere server (stap 5). Tot dan vindt Rust
+  niets en zegt de pagina wat Node zegt als het ophalen mislukt.
+- De herkeuring van oude Cirkel-rijen zonder zichtbaarheid
+  (`recheckCirkelOnce`, shaer-7jkp) haalt ze ondertekend op: ook stap 5.
+  Zonder herkeuring blijven die rijen van de Cirkel af, zoals in Node zolang
+  de herkeuring niet klaar is.
 
 ### Bewuste verschillen
 
@@ -561,7 +609,12 @@ als `shaer-o4xw`. Is Node gerepareerd, dan gaat de markering weg.
   geen `noindex`, terwijl shell.ejs die juist uitsluit. Rust geeft het hele
   pad. `/auth/admin` kreeg in Node toevallig wel `noindex` (want `/admin`);
   dat houdt Rust, de inlog van de beheerder hoort niet in een zoekmachine.
-  `parity.mjs` zet de uitvoer van Node op die plekken gelijk en toont het
+  Sinds ronde 3 geldt hetzelfde voor `/search`, `/tag`, `/type` en `/users`:
+  in Node kregen de tag-, soort- en auteurpagina's zo `index,follow`, en het
+  tabje onderaan stond verkeerd (bottom-tab.ejs zet "zoeken" aan op `/search`,
+  `/tag/` en `/type/`, maar zag `/` of `/livemusic`; op `/search` stond "home"
+  aan, met `aria-current`). `parity.mjs` zet de uitvoer van Node op die
+  plekken gelijk, ook de robots-regel en het actieve tabje, en toont het
   geval met `≈ req.path`. Node-kant: shaer-coq7.
 - **`?owt[]=` stuurde naar zichzelf door, eindeloos.** qs las `owt[]=x` als
   token (een array is waar), en de middleware haalde daarna alleen de sleutel
@@ -573,6 +626,12 @@ als `shaer-o4xw`. Is Node gerepareerd, dan gaat de markering weg.
   geldige JSON die geen lijst is liet `forEach` vallen. De beheerroute schrijft
   zulke rijen niet, een import of handwerk wel. Rust neemt alleen een lijst en
   slaat een element zonder platform over. Node-kant: shaer-5jer.
+- **Een null in `media_json` van een remote post gaf een 500 op de hele
+  Cirkel.** `coverMedia` in circle.js dwong af dat de media een lijst zijn,
+  niet wat erin staat, en las dan `m.url` van elk element. Eén post van een
+  andere server met `[null]` legde `/cirkel` en "meer laden" plat, net als
+  het `"[]"`-geval dat de comment daar beschrijft. Rust slaat een element
+  zonder url over. Node-kant: shaer-bxby.
 
 ### Gevonden in Node, overgenomen en nog te beslissen
 
@@ -601,7 +660,7 @@ Een voorstel, nog niet vastgesteld:
    (htmx-fragment of hele pagina, i18n, thema, nonce in elke `<script>`), de
    404 en de inlogpagina's (ronde 1, klaar); de pagina's met een kop, home,
    een post, het archief, de bel en de wardpoort (ronde 2, klaar); de andere
-   openbare pagina's (ronde 3); feeds, sitemap, manifest, favicon, sw.js,
+   openbare pagina's (ronde 3, klaar); feeds, sitemap, manifest, favicon, sw.js,
    robots.txt en og-afbeeldingen (ronde 4).
 5. **Federatie schrijven**: HTTP-signatures, de inbox, bezorging met backoff,
    de tijdlijn (`ap-inbox.js`, `ap-timeline.js`, `ActivityPubService.js`).

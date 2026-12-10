@@ -22,6 +22,8 @@ jiff = "0.2"
 lettre = { version = "0.11.26", default-features = false, features = ["smtp-transport", "builder", "hostname", "tokio1", "tokio1-rustls-tls"] }
 minijinja = { version = "3.1.0", features = ["preserve_order", "serde", "loop_controls"] }
 percent-encoding = "2.3.2"
+# De changelog (MarkdownService.js gebruikte marked).
+pulldown-cmark = { version = "0.13", default-features = false }
 r2d2 = "0.8.10"
 r2d2_sqlite = "0.38.0"
 rand_core = { version = "0.6", features = ["getrandom"] }
