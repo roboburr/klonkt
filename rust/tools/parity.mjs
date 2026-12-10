@@ -794,6 +794,8 @@ function papRootCases() {
     { path: '/lang/en?r=/admin' }, { path: '/lang/de', koek: 'papbaas:node' },
     ...['/tag/x', '/type/post', '/users/u1', '/changelog', '/cirkel',
       '/feed.xml', '/sitemap.xml', '/manifest.webmanifest', '/favicon.svg', '/sw.js'].map((p) => ({ path: p })),
+    // De statische bestanden hangen ook in PAP; /media daar zonder cache.
+    ...statischCases({ kort: true }),
   ];
 }
 
@@ -1323,6 +1325,60 @@ function feedCases({ kapot = false } = {}) {
   ];
 }
 
+/**
+ * De statische bestanden (ronde 4): /assets, /media en /themes zoals
+ * express.static en sendFile ze stuurden, met de voorwaarden (304), een
+ * bereik (206), de map-redirect en wat doorvalt naar de rest van de app.
+ * De verkleinde plaatjes (/media/thumb, /img/a) alleen waar Node ook niet
+ * verkleinde: een breedte of handtekening die niet klopt.
+ */
+function statischSeed() {
+  const media = path.join(work, 'media');
+  fs.mkdirSync(path.join(media, 'avatars'), { recursive: true });
+  fs.mkdirSync(path.join(media, 'map'), { recursive: true });
+  fs.writeFileSync(path.join(media, 'avatars', 'a.png'), Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex'));
+  fs.writeFileSync(path.join(media, 'doc.pdf'), '%PDF-1.4 klonkt');
+  fs.writeFileSync(path.join(media, '.verborgen'), 'geheim');
+  fs.writeFileSync(path.join(media, 'met spatie.txt'), 'hallo');
+}
+
+function statischCases({ kort = false } = {}) {
+  statischSeed();
+  const css = path.join(root, 'src/assets/css/audio.css');
+  const st = fs.statSync(css);
+  const etag = `W/"${st.size.toString(16)}-${st.mtime.getTime().toString(16)}"`;
+  const paden = ['/assets/css/audio.css', '/media/avatars/a.png', '/themes/sidebar/1.0.0/layout.css', '/assets/css', '/media/map'];
+  if (kort) return paden.map((p) => ({ path: p }));
+  return [
+    ...paden,
+    ...['/ASSETS/css/audio.css', '/assets/js/htmx.min.js', '/assets/fonts/OFL.txt', '/assets/fonts/fraunces-latin-full-italic.woff2',
+      '/assets/spinner.svg', '/assets', '/assets/', '/assets/css?x=1', '/assets/css/', '/assets/bestaat-niet.css', '/assets/css/../css/audio.css',
+      '/assets/%2e%2e/package.json', '/assets/css/%2e%2e/%2e%2e/package.json', '/assets/%E0', '/assets/css/audio.css?v=3',
+      '/themes/sidebar/1.0.0/theme.json', '/themes/sidebar/2.0.0/layout.css', '/themes/sidebar/1.0.0/geheim.txt', '/themes/onbekend/1/x.css',
+      '/Themes/sidebar/1.0.0/layout.css/', '/themes/sidebar/1.0.0',
+      '/media/doc.pdf', '/media/.verborgen', '/media/map/', '/media/bestaat-niet.png', '/media/met%20spatie.txt', '/MEDIA/doc.pdf',
+      '/img/a/96?u=https%3A%2F%2Fx.example%2Fa.png&s=fout', '/img/a/97?u=x&s=y', '/img/a/96', '/media/thumb/97/a.png'],
+  ].map((p) => ({ path: p })).concat([
+    { method: 'HEAD', path: '/assets/css/audio.css' },
+    { method: 'HEAD', path: '/media/doc.pdf' },
+    { method: 'POST', path: '/assets/css/audio.css', headers: { origin: 'http://klonkt.test' } },
+    { path: '/assets/css/audio.css', headers: { 'if-none-match': etag } },
+    { path: '/assets/css/audio.css', headers: { 'if-none-match': `"x", ${etag}` } },
+    { path: '/assets/css/audio.css', headers: { 'if-none-match': '"anders"' } },
+    { path: '/assets/css/audio.css', headers: { 'if-modified-since': st.mtime.toUTCString() } },
+    { path: '/assets/css/audio.css', headers: { 'if-modified-since': 'Thu, 01 Jan 1970 00:00:00 GMT' } },
+    { path: '/assets/css/audio.css', headers: { 'if-none-match': etag, 'cache-control': 'no-cache' } },
+    { path: '/assets/css/audio.css', headers: { range: 'bytes=0-9' } },
+    { path: '/assets/css/audio.css', headers: { range: 'bytes=-5' } },
+    { path: '/assets/css/audio.css', headers: { range: 'bytes=0-1,5-6' } },
+    { path: '/assets/css/audio.css', headers: { range: 'bytes=0-5,3-9' } },
+    { path: '/assets/css/audio.css', headers: { range: 'bytes=0-9', 'if-range': '"anders"' } },
+    { path: '/assets/css/audio.css', headers: { range: 'bytes=0-9', 'if-range': etag } },
+    { path: '/assets/css/audio.css', headers: { range: 'items=0-9' } },
+    { path: '/media/doc.pdf', headers: { range: 'bytes=2-4' } },
+  ]);
+}
+
 const profielen = [
   {
     naam: 'ontwikkeling, basis uit het verzoek',
@@ -1339,7 +1395,9 @@ const profielen = [
     headers: { 'x-forwarded-proto': 'https', 'x-forwarded-for': '203.0.113.7' },
     cases: [...wfCases('test.example'), ...apCases({ dev: false }), ...noteCases({ dev: false }), ...outboxCases(), ...muziekCases({ dev: false }), ...mensenCases(), ...authCases({ base: 'https://test.example' }),
       // Achter de proxy: de feed neemt het protocol uit X-Forwarded-Proto.
-      { path: '/feed.xml' }, { path: '/sitemap.xml' }, { path: '/manifest.webmanifest' }],
+      { path: '/feed.xml' }, { path: '/sitemap.xml' }, { path: '/manifest.webmanifest' },
+      // In productie een jaar in de cache, /media ook immutable.
+      ...statischCases({ kort: true })],
   },
   {
     naam: 'PAP',
@@ -1414,6 +1472,13 @@ const profielen = [
     base: 'http://klonkt.test',
     extra: (db) => feedSeed(db, { kapot: true }),
     cases: feedCases({ kapot: true }),
+  },
+  {
+    naam: 'statische bestanden',
+    env: {},
+    host: 'klonkt.test',
+    base: 'http://klonkt.test',
+    cases: statischCases(),
   },
   {
     naam: 'zoeken',
@@ -1923,6 +1988,7 @@ const basisEnv = {
   RUST_LOG: 'warn',
   // De servers draaien in de tijdelijke map; de lay-outpakketten staan in de repo.
   THEMES_DIR: path.join(root, 'src/themes'),
+  ASSETS_DIR: path.join(root, 'src/assets'),
 };
 
 let fouten = 0;

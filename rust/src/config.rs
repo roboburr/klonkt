@@ -55,6 +55,12 @@ pub struct Config {
     /// `storage/audio` naast zijn broncode; hier vanaf de werkmap, de wortel
     /// van de repo (zoals `THEMES_DIR`).
     pub audio_path: PathBuf,
+    /// `MEDIA_PATH`: de uploads achter `/media` (standaard `storage/media`).
+    pub media_path: PathBuf,
+    /// De eigen css, js en fonts achter `/assets`. Node vond ze naast zijn
+    /// broncode (src/assets); hier `ASSETS_DIR`, anders `src/assets` vanaf de
+    /// werkmap, zoals `THEMES_DIR`.
+    pub assets_dir: PathBuf,
     /// `buildRevision` uit BuildVersion.js: de commit waar deze code van is,
     /// voor de cache-buster op de assets en de versie in de footer. Gezet bij
     /// het starten ([`build_revision`]); in de toetsen leeg.
@@ -107,6 +113,8 @@ impl Config {
             audio: get("KLONKT_AUDIO").unwrap_or_else(|| "on".into()).to_lowercase() != "off",
             premium_enabled: non_empty("KLONKT_PREMIUM_ENABLED").unwrap_or_else(|| "on".into()).to_lowercase() != "off",
             audio_path: non_empty("AUDIO_PATH").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("storage/audio")),
+            media_path: non_empty("MEDIA_PATH").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("./storage/media")),
+            assets_dir: non_empty("ASSETS_DIR").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("src/assets")),
             revision: None,
             smtp: SmtpEnv {
                 host: get("SMTP_HOST").unwrap_or_default(),

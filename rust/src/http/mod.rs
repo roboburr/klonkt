@@ -1,6 +1,7 @@
 //! De HTTP-laag die in Node uit Express en zijn middleware kwam.
 
 pub mod body;
+pub mod mime_types;
 pub mod negotiate;
 pub mod rate_limit;
 pub mod reply;

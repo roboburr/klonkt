@@ -28,6 +28,16 @@ use crate::{ap, js};
 /// 400 van bodyParser.
 pub async fn fallback(State(state): State<AppState>, req: axum::extract::Request) -> Response {
     let (parts, body) = req.into_parts();
+    // De statische bestanden hingen in server.js voor bijna alles. Zij zien
+    // het pad mét slash aan het eind (`/assets/` is niet `/assets`); alleen
+    // de voorloopslashes zijn samengevoegd, zoals server.js dat deed.
+    let original = parts.extensions.get::<axum::extract::OriginalUri>().map_or_else(|| parts.uri.clone(), |o| o.0.clone());
+    let raw_path = original.path();
+    let static_path =
+        if raw_path.starts_with("//") { format!("/{}", raw_path.trim_start_matches('/')) } else { raw_path.to_owned() };
+    if let Some(r) = super::static_files::handle(&state, &parts.method, &parts.headers, &static_path, original.query()).await {
+        return r;
+    }
     let mut page = PageRequest::from_parts(&parts.method, &parts.headers, &parts.uri, &parts.extensions);
     if !state.cfg.pap && super::premium::reads_body(&page) {
         match super::read_body(&state, &page.method, &page.headers, body).await {

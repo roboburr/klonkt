@@ -22,6 +22,7 @@ pub mod premium;
 pub mod reset;
 pub mod search;
 pub mod site_files;
+pub mod static_files;
 pub mod signup;
 pub mod ward_profile;
 pub mod webfinger;

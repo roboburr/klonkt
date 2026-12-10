@@ -158,6 +158,8 @@ src/routes/premium/*.rs       /links, /embed, /shows, en de inschrijvingen (Subs
 src/routes/feeds.rs           /feed.xml, /tracks.xml, /atom.xml, /sitemap.xml (routes/feed.js)
 src/routes/site_files.rs      /manifest.webmanifest, /favicon.svg en .ico, /sw.js (uit server.js)
 src/routes/sw.js              de service worker, letterlijk uit server.js (een toets bewaakt dat)
+src/routes/static_files.rs    /assets, /media, /themes/:id/:version/:file (express.static, send 0.19)
+src/http/mime_types.rs        de extensies van mime 1.6 (gegenereerd door tools/dump-mime-types.mjs)
 tests/common/mod.rs           een Klonkt in de toetsen: echte file, Node-schema, app zonder netwerk
 tests/*.rs                    per onderwerp, met de gevallen uit de Node-toetsen
 tests/fixtures/schema.sql     het schema dat Node aanmaakt (gegenereerd)
@@ -540,7 +542,7 @@ Wat nog niet meekomt:
   met STARTTLS of TLS, links in een mail uit `PUBLIC_BASE_URL`, en vreemde
   IDN-domeinen in een adres.
 
-### Stap 4, ronde 4: feeds, sitemap en de vaste bestanden (bezig)
+### Stap 4, ronde 4: feeds, sitemap, de vaste en de statische bestanden (bijna klaar)
 
 | Route | Uit | Rust | Toetsen |
 |---|---|---|---|
@@ -548,6 +550,8 @@ Wat nog niet meekomt:
 | `GET /tracks.xml`: alleen de open nummers, als muziekkanaal | idem | idem | idem |
 | `GET /atom.xml`, `GET /sitemap.xml` (404 met `X-Robots-Tag: noindex` als de site niet geïndexeerd wil worden) | idem | idem | idem |
 | `GET /manifest.webmanifest`, `/favicon.svg`, `/favicon.ico`, `/sw.js` | `server.js` | `routes/site_files.rs` | idem |
+| `/assets`, `/media` (met de PAP-poort voor geschorste accounts), `/themes/:id/:version/:file` | `server.js` (express.static, `res.sendFile`) | `routes/static_files.rs` | `tests/static_files.rs`, parity |
+| `/media/thumb/:w/*`, `/img/a/:w`: verkleinen naar WebP | `server.js`, `ThumbnailService.js` | `routes/static_files.rs` (alleen de redirect) | idem |
 
 Ze hangen waar Node ze hing: de feeds voor de Cirkel, de vaste bestanden
 achter de posts (hun namen zijn gereserveerde slugs), en geen van alle in
@@ -566,6 +570,29 @@ PAP. `/robots.txt` heeft in Node geen route: de 404-pagina, in Rust ook.
 - `parity.mjs` kreeg de profielen `feeds` en `feeds, kapot`, en
   feedgevallen in PAP, achter de proxy en over de kapotte datums van de
   pagina's.
+- De statische bestanden volgen send 0.19: een zwakke ETag uit grootte en
+  mtime (afgerond op een milliseconde, zoals Node), Last-Modified, de 304
+  (`fresh`), één bereik als 206 (`range-parser` met `combine`), de 301 voor
+  een map zonder slash, en `None` (door naar de rest van de app) waar send een
+  fout gaf: niet gevonden, buiten de map, een verborgen bestand, niet te
+  decoderen, een 412 of een 416. Ze hangen voor de rest van de terugvalroute
+  en zien het pad mét slash aan het eind (`http::normalize_path` haalt die
+  voor de andere routes weg). `ASSETS_DIR` (standaard `src/assets`) en
+  `MEDIA_PATH` staan in `config.rs`. Profiel `statische bestanden`, en een
+  paar gevallen in productie (een jaar cache, `/media` immutable) en PAP.
+
+Wat nog niet meekomt in ronde 4:
+
+- `/og/:slug.png`, de og-kaart per site (resvg met het Fraunces-font): nog
+  geen route, dus de 404-pagina. Node bewaart de kaarten in `og/` naast de
+  database; Rust kan die later eerst lezen en alleen tekenen wat ontbreekt.
+- Verkleinen (`/media/thumb`, `/img/a`): Rust stuurt altijd naar het
+  origineel, wat Node ook deed als sharp faalde. Klopt de breedte of de
+  handtekening niet, dan de 400, zoals in Node. Hoort bij stap 6 (media).
+- Bij een 412 of 416 hingen in Node de headers die send al gezet had (ETag,
+  Last-Modified, Cache-Control) nog aan de 404 erna; in Rust niet.
+- Een bestand gaat in zijn geheel (of het gevraagde bereik) door het
+  geheugen, niet gestreamd.
 
 ### Bewuste verschillen
 
@@ -736,7 +763,8 @@ Een voorstel, nog niet vastgesteld:
    404 en de inlogpagina's (ronde 1, klaar); de pagina's met een kop, home,
    een post, het archief, de bel en de wardpoort (ronde 2, klaar); de andere
    openbare pagina's (ronde 3, klaar); feeds, sitemap, manifest, favicon, sw.js,
-   robots.txt en og-afbeeldingen (ronde 4).
+   robots.txt, /assets, /media en /themes (ronde 4, klaar); de og-afbeelding
+   (ronde 4, nog open).
 5. **Federatie schrijven**: HTTP-signatures, de inbox, bezorging met backoff,
    de tijdlijn (`ap-inbox.js`, `ap-timeline.js`, `ActivityPubService.js`).
 6. **Beheer en dashboard**: de Krant, berichten, de Hub, uploads en media
