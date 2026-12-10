@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use axum::Router;
 use axum::extract::Request;
-use axum::middleware::{from_fn, from_fn_with_state};
+use axum::middleware::from_fn_with_state;
 use axum::routing::get;
 use tower::Layer;
 use tower::util::{MapRequest, MapRequestLayer};
@@ -26,11 +26,15 @@ pub struct AppState {
     pub login_limiter: Arc<RateLimiter>,
     pub register_limiter: Arc<RateLimiter>,
     pub themes: Arc<Themes>,
+    /// De templates (view.rs); in ontwikkeling ziet een render een gewijzigd
+    /// bestand meteen.
+    pub views: Arc<minijinja::Environment<'static>>,
 }
 
 impl AppState {
     pub fn new(cfg: Config, db: Db) -> Self {
         let themes = Arc::new(Themes::new(cfg.themes_dir.clone()));
+        let views = Arc::new(crate::view::environment(&cfg.templates_dir, cfg.is_dev));
         AppState {
             cfg: Arc::new(cfg),
             db,
@@ -38,6 +42,7 @@ impl AppState {
             login_limiter: Arc::new(RateLimiter::login()),
             register_limiter: Arc::new(RateLimiter::register()),
             themes,
+            views,
         }
     }
 }
@@ -99,9 +104,9 @@ pub fn router(state: AppState) -> Router {
         .layer(from_fn_with_state(state.clone(), routes::ap_gate))
         .layer(from_fn_with_state(state.clone(), session::layer))
         .layer(from_fn_with_state(state.clone(), security_headers))
-        .with_state(state);
+        .with_state(state.clone());
     // Om de hele router heen, niet per route: zie routes::express_methods.
-    Router::new().fallback_service(routes).layer(from_fn(routes::express_methods))
+    Router::new().fallback_service(routes).layer(from_fn_with_state(state, routes::express_methods))
 }
 
 pub type App = MapRequest<Router, fn(Request) -> Request>;

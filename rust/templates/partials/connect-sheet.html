@@ -1,0 +1,46 @@
+{% if user is truthy and canManageFedi is truthy and apEnabled is truthy %}{% set csheet_base = siteUrlBase|js_or('') %}{% set csheet_fediHref = csheet_base ~ '/news/preview' %}{% set csheet_hubHref = csheet_base ~ '/hub' %}
+
+<div class="profile-sheet connect-sheet" id="connect-sheet" aria-hidden="true" role="dialog" aria-label="{{ t('tl.tab_connect') }}">
+  <div class="profile-sheet-backdrop" id="connect-sheet-backdrop"></div>
+  <div class="profile-sheet-panel">
+
+    <div class="profile-sheet-drag-zone" id="connect-sheet-drag-zone">
+      <button type="button" class="profile-sheet-handle" id="connect-sheet-close" aria-label="{{ t('cfeed.close') }}"></button>
+    </div>
+
+    <div class="profile-sheet-header connect-sheet-header">
+      <div class="profile-sheet-meta">
+        <div class="profile-sheet-name">{{ t('tl.tab_connect') }}</div>
+      </div>
+    </div>
+
+    <ul class="profile-sheet-menu" role="menu">
+      <li role="none">
+        <a href="{{ csheet_fediHref }}#krant" class="profile-sheet-item" role="menuitem" data-close-sheet data-connect-fedi
+           hx-get="{{ csheet_fediHref }}?partial=1" hx-target="#pcms-main" hx-swap="innerHTML"
+           hx-push-url="{{ csheet_fediHref }}#krant" hx-indicator="#pcms-loading">
+          <img class="psi-icon psi-icon-brand" src="/assets/img/fediverse.svg" width="22" height="22" alt="" aria-hidden="true">
+          <span class="psi-label">
+            <span class="psi-title">{{ t('nav.fediverse') }}</span>
+            <span class="psi-sub">{{ t('tl.tab_feed') }} · {{ t('tl.tab_connect') }} · {{ t('msg.title') }}</span>
+          </span>
+          <svg class="psi-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+        </a>
+      </li>
+      <li role="none">
+        <a href="{{ csheet_hubHref }}" class="profile-sheet-item" role="menuitem" data-close-sheet data-connect-hub
+           hx-get="{{ csheet_hubHref }}?partial=1" hx-target="#pcms-main" hx-swap="innerHTML"
+           hx-push-url="{{ csheet_hubHref }}" hx-indicator="#pcms-loading">
+          <img class="psi-icon psi-icon-brand" src="/assets/img/klonkt-hub.svg?v=2" width="22" height="22" alt="" aria-hidden="true">
+          <span class="psi-label">
+            <span class="psi-title">{{ t('tl.hub_title') }}</span>
+            <span class="psi-sub">{{ t('tl.hub_news') }} · {{ t('tl.hub_player') }}</span>
+          </span>
+          <svg class="psi-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+        </a>
+      </li>
+    </ul>
+
+  </div>
+</div>
+{% endif %}

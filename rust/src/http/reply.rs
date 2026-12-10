@@ -51,6 +51,22 @@ impl Reply {
         Reply { headers, ..Self::default() }
     }
 
+    /// De headers die eerder in de keten al op het antwoord stonden, onder
+    /// wat dit antwoord zelf zet (dat gaat voor, zoals `res.setHeader`).
+    pub fn with_kept(mut self, kept: HeaderMap) -> Self {
+        let mut name = None;
+        for (n, v) in kept {
+            if let Some(n) = n {
+                name = Some(n);
+            }
+            let Some(n) = name.clone() else { continue };
+            if !self.headers.contains_key(&n) || kept_more(&n) {
+                self.headers.append(n, v);
+            }
+        }
+        self
+    }
+
     /// `res.status(n)`.
     pub fn status(mut self, status: StatusCode) -> Self {
         self.status = status;
@@ -183,6 +199,12 @@ fn with_utf8_charset(ct: &str) -> String {
 
 /// De zwakke ETag van het npm-pakket `etag`: lengte in hex en de eerste 27
 /// tekens van de base64-SHA-1 van de body.
+/// Een header die meerdere keren mag staan (Set-Cookie): bij `with_kept`
+/// komt hij erbij in plaats van vervangen te worden.
+fn kept_more(name: &HeaderName) -> bool {
+    name == axum::http::header::SET_COOKIE
+}
+
 pub fn weak_etag(body: &[u8]) -> String {
     let hash = STANDARD.encode(Sha1::digest(body));
     format!("W/\"{:x}-{}\"", body.len(), &hash[..27])

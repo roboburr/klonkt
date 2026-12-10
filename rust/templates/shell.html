@@ -1,0 +1,952 @@
+
+{% set shell_MOD_V = 118 %}<!DOCTYPE html>
+<html lang="{{ shell_lang|attr }}" data-palette="{{ shell_palette|attr }}" data-layout="{{ shell_layout|attr }}">
+<head>
+<script defer src="/assets/js/live-views.js?v={{ assetVersion|js_or('6') }}"></script>
+{% include "partials/live-styles.html" %}
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
+
+<title>{{ shell_title }}</title>
+<meta name="description" content="{{ shell_socialDescr|attr }}">
+<meta name="theme-color" content="{{ shell_accent|attr }}">
+<meta name="robots" content="{{ shell_robots }}">
+{% if (shell_site.author is truthy) %}<meta name="author" content="{{ shell_site.author|attr }}">{% endif %}
+{% if (shell_canonical is truthy) %}<link rel="canonical" href="{{ shell_canonical|attr }}">{% endif %}
+
+<!-- Search-engine verification -->
+{% if (shell_site.google_verification is truthy) %}<meta name="google-site-verification" content="{{ shell_site.google_verification|attr }}">{% endif %}
+{% if (shell_site.bing_verification is truthy) %}<meta name="msvalidate.01" content="{{ shell_site.bing_verification|attr }}">{% endif %}
+{% if (shell_site.pinterest_verification is truthy) %}<meta name="p:domain_verify" content="{{ shell_site.pinterest_verification|attr }}">{% endif %}
+{% if (shell_site.yandex_verification is truthy) %}<meta name="yandex-verification" content="{{ shell_site.yandex_verification|attr }}">{% endif %}
+
+<!-- Feed autodiscovery -->
+{% if (site is truthy) %}
+<link rel="alternate" type="application/rss+xml"  title="{{ shell_siteTitle|attr }} — RSS"  href="{{ (shell_urlBase ~ '/feed.xml')|attr }}">
+<link rel="alternate" type="application/atom+xml" title="{{ shell_siteTitle|attr }} — Atom" href="{{ (shell_urlBase ~ '/atom.xml')|attr }}">
+{% endif %}
+
+<!-- PWA -->
+{% if not (shell_inPap is truthy) %}
+<link rel="manifest" href="{{ (shell_urlBase ~ '/manifest.webmanifest')|attr }}">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="{{ shell_siteTitle|slice16(16)|attr }}">
+<link rel="apple-touch-icon" href="{{ shell_site.profile_photo|js_or('/favicon.ico')|attr }}">
+{% endif %}
+<link rel="icon" type="image/svg+xml" href="/favicon.svg?v=sf">
+<link rel="alternate icon" href="/favicon.ico?v=sf">
+
+<!-- OpenGraph -->
+<meta property="og:type"        content="{{ shell_ogType }}">
+<meta property="og:title"       content="{{ shell_socialTitle|attr }}">
+<meta property="og:description" content="{{ shell_socialDescr|attr }}">
+<meta property="og:site_name"   content="{{ shell_siteTitle|attr }}">
+<meta property="og:locale"      content="{{ shell_ogLocale|attr }}">
+{% if (shell_socialImage is truthy) %}
+<meta property="og:image"     content="{{ shell_socialImage|attr }}">
+<meta property="og:image:alt" content="{{ shell_socialTitle|attr }}">
+{% if (shell_ogGenerated is truthy) %}
+<meta property="og:image:width"  content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:type"   content="image/png">
+{% endif %}
+{% endif %}
+{% if (shell_canonical is truthy) %}<meta property="og:url" content="{{ shell_canonical|attr }}">{% endif %}
+
+{% if (shell_postAudio is truthy) %}
+<meta property="og:video"            content="{{ shell_embedUrl|attr }}">
+<meta property="og:video:secure_url" content="{{ shell_embedUrl|attr }}">
+<meta property="og:video:type"       content="text/html">
+<meta property="og:video:width"      content="480">
+<meta property="og:video:height"     content="480">
+{% endif %}
+{% if post is defined and (post is truthy) and (post.published_at is truthy) %}
+<meta property="article:published_time" content="{{ post.published_at|attr }}">
+{% if (post.author_username is truthy) %}<meta property="article:author" content="{{ post.author_username|attr }}">{% endif %}
+{% endif %}
+{% if (shell_site.facebook_app_id is truthy) %}<meta property="fb:app_id" content="{{ shell_site.facebook_app_id|attr }}">{% endif %}
+
+<!-- Twitter Cards -->
+<meta name="twitter:card"        content="{{ 'player' if shell_postAudio else ('summary_large_image' if shell_socialImage else 'summary') }}">
+{% if (shell_postAudio is truthy) %}
+<meta name="twitter:player"        content="{{ shell_embedUrl|attr }}">
+<meta name="twitter:player:width"  content="480">
+<meta name="twitter:player:height" content="480">
+{% endif %}
+<meta name="twitter:title"       content="{{ shell_socialTitle|attr }}">
+<meta name="twitter:description" content="{{ shell_socialDescr|attr }}">
+{% if (shell_socialImage is truthy) %}<meta name="twitter:image"   content="{{ shell_socialImage|attr }}">{% endif %}
+{% if (shell_site.twitter is truthy) %}<meta name="twitter:creator" content="{{ shell_site.twitter|attr }}"><meta name="twitter:site" content="{{ shell_site.twitter|attr }}">{% endif %}
+
+{% if (shell_jsonLd is truthy) %}
+<script type="application/ld+json">{{ shell_jsonLd|raw }}</script>
+{% endif %}
+{% if musicLd is defined and (musicLd is truthy) %}
+{# Music posts also carry standard schema.org MusicRecording/MusicAlbum data (Phase 1 of
+    music federation): real web standard, read by search engines + generic consumers. #}
+<script type="application/ld+json">{{ musicLd|json }}</script>
+{% endif %}
+
+<!-- Self-hosted fonts (privacy-first) -->
+<link rel="preload" href="/assets/fonts/literata-latin-opsz-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/assets/fonts/fraunces-latin-full-normal.woff2" as="font" type="font/woff2" crossorigin>
+
+<!-- v9 stylesheet (full palette system) -->
+<link rel="stylesheet" href="/assets/css/style.css?v=123">
+{% if (shell_fediAssets is truthy) %}
+<link rel="stylesheet" href="/assets/css/fediverse-dashboard.css?v={{ fediverseCssVersion }}">
+<link rel="modulepreload" href="/assets/js/mod/fediverse-dashboard.js?v={{ shell_MOD_V }}{{ shell_assetSuffix }}">
+{% endif %}
+{# De lay-outthema's (experimental/theme): de stylesheet van het thema dat de
+    site koos, plus die van een voorproefje voor wie de site beheert. Hun regels
+    gelden alleen onder <html data-layout="...">, dat de server hierboven al zet
+    -- dus geen script, geen flits, en geen bezoeker die iets anders kiest. #}
+{% if layoutSheets is truthy %}{% for href in layoutSheets %}
+<link rel="stylesheet" href="{{ href }}">
+{% endfor %}{% endif %}
+<script>
+/* iOS safe-area, built by hand. env(safe-area-inset-top) resolves to 0 on this iOS in
+   BOTH Safari and the installed PWA (standalone), even with viewport-fit=cover, so the
+   masthead can't clear the camera. We measure env directly and, when it comes back empty
+   on a notched iPhone, fall back to a fixed inset (a bit larger in standalone for the
+   Dynamic Island). We set --ios-safe-top AND force the masthead padding inline — the
+   latter survives a stale cached stylesheet that lacks the var. Re-applied after htmx
+   chrome swaps (the top-nav is out-of-band swapped on navigation). */
+(function(){
+  var ua = navigator.userAgent || '';
+  var isIOS = /iP(hone|od|ad)/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  if (!isIOS) return;
+  var standalone = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+  function apply(){
+    if (!document.body) return;
+    var p = document.createElement('div');
+    p.style.cssText = 'position:fixed;top:0;left:0;width:0;height:0;padding-top:env(safe-area-inset-top,0px);visibility:hidden;pointer-events:none';
+    document.body.appendChild(p);
+    var rawEnv = parseFloat(getComputedStyle(p).paddingTop) || 0;
+    p.remove();
+    var i = rawEnv;
+    if (i < 20 && Math.max(screen.width, screen.height) >= 812) {
+      // Portrait: the island sits at the TOP → full inset (UNCHANGED: standalone?59:47).
+      // Landscape: the island moves to the SIDE, so the top inset is ~0 → no top padding
+      // (only the masthead's own base padding remains). env() can't tell us (returns 0),
+      // so we key off orientation directly.
+      i = (window.innerWidth > window.innerHeight) ? 0 : (standalone ? 59 : 47);
+    }
+    document.documentElement.style.setProperty('--ios-safe-top', i + 'px');
+    var mh = document.querySelector('.masthead');
+    var mhHidden = !mh || getComputedStyle(mh).display === 'none' || mh.offsetHeight === 0;
+    if (mhHidden) {
+      /* Mobile: the masthead is hidden (bottom-tab replaces it ≤767px) so it can't carry
+         the inset. Pad the body instead → the profile-header clears the island/notch. */
+      document.body.style.paddingTop = i + 'px';
+      if (mh) mh.style.paddingTop = '';
+    } else {
+      /* Desktop/landscape: the sticky masthead carries the inset in its own padding. */
+      document.body.style.paddingTop = '';
+      mh.style.paddingTop = 'calc(.55rem + ' + i + 'px)';
+    }
+  }
+  if (document.body) apply(); else document.addEventListener('DOMContentLoaded', apply);
+  document.addEventListener('htmx:afterSettle', apply);
+  window.addEventListener('orientationchange', function(){ setTimeout(apply, 250); });
+})();
+</script>
+
+<!-- Audio player styles: loaded on every page so the mini-player works
+     anywhere (admin previews, post embeds, etc). The player itself is
+     a singleton — see the script tag near </body>. -->
+<link rel="stylesheet" href="/assets/css/audio.css?v=30">
+<!-- Eigen custom media-embeds (YouTube/SoundCloud/Spotify) in huisstijl. -->
+<link rel="stylesheet" href="/assets/css/embed.css?v=9">
+
+{% include "partials/shared-styles.html" %}
+{% include "partials/form-styles.html" %}
+{% if (shell_inPap is truthy) %}
+  <link rel="stylesheet" href="/assets/css/pap.css?v=8">
+  {% if (isAdmin is truthy) %}<script defer src="/assets/js/pap-dashboard.js?v=1"></script>{% endif %}
+{% endif %}
+
+<!-- v1 P55 — Inline the saved site accent. The base stylesheet only sets a
+     fallback (#c2410c orange) and palette blocks don't define --accent at
+     all, so without this override the saved accent never reaches the page.
+     :root + [data-palette] hits both unscoped and palette-scoped variants;
+     source-order wins on equal specificity, and this comes after style.css. -->
+<style id="pcms-site-accent">
+  :root,
+  [data-palette] {
+    --accent: {{ shell_accent|attr }};
+    --accent-soft: color-mix(in srgb, {{ shell_accent|attr }} 80%, white);
+    --accent-tint: color-mix(in srgb, {{ shell_accent|attr }} 12%, transparent);
+  }
+</style>
+
+<!-- Per-site custom CSS injection -->
+{% if (shell_site.custom_css is truthy) %}
+<style id="pcms-custom-css">{{ shell_site.custom_css|raw }}</style>
+{% endif %}
+
+<!-- Pas de site-instelling toe vóór de eerste paint. Een browserkeuze kan
+     alleen de site-instelling overschrijven waaronder hij is gemaakt. -->
+<script>
+  (function() {
+    var root = document.documentElement;
+
+    window.pcmsApplyTheme = function(siteDefault) {
+      var mode = siteDefault === 'dark' || siteDefault === 'light' ? siteDefault : '';
+      var storedTheme;
+      try {
+        var raw = localStorage.getItem('pcms-theme');
+        if (raw === 'dark' || raw === 'light') {
+          // Oude keuzes hebben geen site-instelling. Behoud ze alleen in Auto.
+          if (!mode) storedTheme = raw;
+        } else if (raw) {
+          var preference = JSON.parse(raw);
+          if (preference && preference.siteDefault === mode) storedTheme = preference.theme;
+        }
+      } catch(_) {}
+      var deviceDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+      root.dataset.siteTheme = mode;
+      root.dataset.theme = storedTheme === 'dark' || storedTheme === 'light'
+        ? storedTheme : mode || (deviceDark ? 'dark' : 'light');
+    };
+
+    // De site bepaalt het palet. Oude browserversies bewaarden ook een eigen palet.
+    try { localStorage.removeItem('pcms-palette'); } catch(_) {}
+    window.pcmsApplyTheme('{{ shell_site.theme_override|js_or('') }}');
+    root.dataset.palette = '{{ shell_palette }}';
+  })();
+</script>
+
+<!-- HTMX — bundled locally from node_modules at boot, zero third-party requests -->
+{% if not (shell_inPap is truthy) %}<script src="/assets/js/htmx.min.js"></script>{% endif %}
+
+{# De cache-buster reikt ook tot wat de modules ONDERLING importeren (shaer-724).
+    De bootstrap hangt ?v= aan elke module die hij zelf laadt, maar een import
+    BINNEN een module is relatief, en een relatieve specifier erft de query
+    niet: `./lib.js` naast `post.js?v=63` wordt gewoon `/assets/js/mod/lib.js`.
+    Dat bestand wordt met max-age van een jaar geserveerd, dus het bleef bij
+    terugkerende bezoekers staan terwijl de modules eromheen ververst werden --
+    en juist lib.js is gedeeld, dus een fout daarin overleeft elke MOD_V-bump.
+
+    Een importmap lost dat op zonder die elf imports aan te raken: hij vertaalt
+    de OPGELOSTE URL naar zijn geversioneerde vorm. Hij moet in de head staan,
+    voor de eerste module-import. De toets bij dit bestand bewaakt dat elke
+    relatieve import onder assets/js hier een ingang heeft. #}
+<script type="importmap">
+{"imports":{
+  "/assets/js/mod/lib.js": "/assets/js/mod/lib.js?v={{ shell_MOD_V }}{{ shell_assetSuffix }}",
+  "/assets/js/mod/reply-editor.js": "/assets/js/mod/reply-editor.js?v={{ shell_MOD_V }}{{ shell_assetSuffix }}",
+  "/assets/js/shared/post-music-type.js": "/assets/js/shared/post-music-type.js?v={{ shell_MOD_V }}{{ shell_assetSuffix }}"
+}}
+</script>
+
+{# Alleen in het volledige document. HTMX kan een style in een noscript uit
+    een fragment alsnog activeren, waardoor gesprekken open blijven staan. #}
+<noscript><style>
+  .msg-thread.is-collapsed .msg-thread-msgs,
+  .msg-thread.is-collapsed .msg-thread-actions { display: flex !important; }
+  .msg-thread.is-collapsed .msg-thread-msgs > .msg-sub { display: grid !important; }
+  .msg-thread.is-collapsed .msg-thread-chevron { display: none; }
+</style></noscript>
+
+<!-- Per-site custom <head> HTML (analytics, verification, etc.) -->
+{% if (shell_site.custom_head_html is truthy) %}
+{{ shell_site.custom_head_html|raw }}
+{% endif %}
+</head>
+
+<body class="{{ bodyClass|js_or('on-home') }}{{ ' on-pap' if shell_inPap else ' has-bottom-tab' }}" data-js="chrome{% if pageJs is truthy %} {{ pageJs }}{% endif %}" data-feed-view="{{ shell_feedView|attr }}" data-feed-alt="{{ shell_feedAlt|attr }}" data-reader-pages="{{ shell_readerPages|raw }}" data-grid-cols="3" data-site-base="{{ shell_urlBase|attr }}"{% if (shell_fediAssets is truthy) %} hx-headers='{"X-Klonkt-Fediverse-CSS":"{{ fediverseCssVersion }}"}'{% endif %}>
+
+{% if isViewer is defined and (isViewer is truthy) %}
+  <div class="viewer-banner" role="status">
+    <span class="viewer-banner-ico" aria-hidden="true">👁️</span>
+    <span class="viewer-banner-text"><strong>Kijker-modus</strong> — je kunt alles bekijken, maar niets wijzigen.</span>
+  </div>
+  <style>
+    .viewer-banner {
+      position: sticky; top: 0; z-index: 60;
+      display: flex; align-items: center; justify-content: center; gap: 0.5rem;
+      padding: 0.5rem 1rem;
+      background: linear-gradient(90deg,
+        color-mix(in srgb, var(--accent) 88%, #000) 0%,
+        var(--accent) 100%);
+      color: #fff;
+      font-size: 0.85rem; line-height: 1.3;
+      box-shadow: 0 1px 6px color-mix(in srgb, var(--accent) 45%, transparent);
+    }
+    .viewer-banner-ico { font-size: 1rem; }
+    .viewer-banner-text strong { font-weight: 700; }
+  </style>
+{% endif %}
+
+{# Site-chrome (topnav + profielkop + view-switcher) in één vaste slot #pcms-chrome.
+    Bij htmx-navigatie wordt dit slot out-of-band ververst (zie chrome.ejs +
+    render.js), zodat de kop ALTIJD bij de nieuwe pagina/artiest hoort terwijl de
+    audioplayer (los in document.body) blijft leven → geen verspringen. Op de
+    hub-landing is het slot leeg: de hero is daar de header. #}
+{% include "partials/chrome.html" %}
+
+{# Geen hx-history-elt: htmx' eigen history staat uit (zie de link-boost).
+    Back/forward wordt door onze popstate-listener gedaan, die de partial
+    her-fetcht (incl. correcte OOB-chrome). Met hx-history-elt + htmx-history
+    aan dumpte htmx de partial ongefilterd hier → dubbele kop. #}
+<main id="pcms-main" class="pcms-main{{ ' pap-main' if shell_inPap else '' }}">
+  <div id="pcms-loading" class="pcms-loading" aria-hidden="true"></div>
+  {{ pageContent|raw }}
+</main>
+
+{% include "partials/footer.html" %}
+
+{% if not (shell_inPap is truthy) %}
+<!-- Mobile bottom-tab navigation (auto-hidden ≥768px). Toont overal — óók op de
+     hub-landing (zodat mobiel altijd Home/Zoek/Inloggen heeft) — behalve op de
+     auth-focusschermen. -->
+{% if not (bodyClass is string and 'on-auth' in bodyClass) %}
+{% include "partials/bottom-tab.html" %}
+{% endif %}
+
+<!-- Mobile profile & connect sheets (auto-hidden ≥768px; only rendered when logged in) -->
+{% if (user is truthy) %}
+{% include "partials/profile-sheet.html" %}
+{% if (canManageFedi is truthy) and (apEnabled is truthy) %}
+{% include "partials/connect-sheet.html" %}
+{% endif %}
+{% endif %}
+
+<!-- Audio player: load on every page (admin + public) so window.pcmsAudioPlayer
+     is always available. The PCMS_SITE_TRACKS bootstrap is still gated on
+     enable_audio_player since it's a public-page concept (auto-discovered
+     tracks from rendered post embeds).
+
+     ?v=N — cache-buster: bump bij elke audio-player.js wijziging zodat
+     Cloudflare (max-age=1y) niet de oude versie blijft serveren. -->
+<script src="/assets/js/audio-player.js?v=68"></script>
+<!-- Eigen custom media-embeds (YouTube/SoundCloud/Spotify) via de echte
+     player-API's + gedeelde mutual-exclusion registry met de site-speler. -->
+<script src="/assets/js/embed-player.js?v=21" defer></script>
+{% if (site is truthy) and (site.enable_audio_player is truthy) and (audioTracks is truthy) and audioTracks|length > 0 %}
+  <script>window.PCMS_SITE_TRACKS = {{ audioTracks|json }};</script>
+{% endif %}
+
+<!-- Install-app button: detects platform + shows install instructions modal -->
+<script src="/assets/js/install-app.js?v=2" defer></script>
+
+<!-- Service Worker registration -->
+<script>
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('/sw.js').catch(() => {});
+  }
+</script>
+{% endif %}
+
+<!-- HTMX navigation: keep body class in sync with the swapped page.
+     The server emits HX-Trigger-After-Settle: { pcmsNav: { bodyClass } } via
+     renderPage() in middleware/render.js. Without this listener the body
+     class stays whatever the initial page-load set, so the profile-header
+     never collapses/expands when navigating home → post → home via HTMX. -->
+<script>
+(function() {
+  // De page-context body-classes. Bij pcmsNav strippen we ze allemaal en zetten
+  // we opnieuw wat de server stuurde. 'on-auth' staat erbij zodat het login-
+  // focusscherm óók via htmx z'n styling krijgt (geen chrome, geen tab, audio op 0).
+  // ALLES wat de server als page-class kan sturen moet hier staan: wat er niet in
+  // staat wordt bij een htmx-navigatie stilletjes weggefilterd.
+  var PAGE_CLASSES = ['on-home','on-post','on-special','on-fedi-desktop','on-archive','on-search','on-admin','on-auth',
+    'on-shows','on-downloads','on-download','on-epk','on-linkbio','on-newsletter',
+    'on-tag','on-type','on-user','on-cirkel','on-hub','on-klonkt-hub','on-chat'];
+
+  document.body.addEventListener('pcmsNav', function(ev) {
+    var d = ev.detail || {};
+    // Per-site accent + palette bijwerken (head wordt niet mee-geswapt bij htmx-nav,
+    // dus zonder dit erft een artiest de kleuren van de vorige pagina).
+    if (d.accent && /^#[0-9a-fA-F]{6}$/.test(d.accent)) {
+      var sa = document.getElementById('pcms-site-accent');
+      if (sa) {
+        sa.textContent =
+          ':root,[data-palette]{--accent:' + d.accent +
+          ';--accent-soft:color-mix(in srgb,' + d.accent + ' 80%,white)' +
+          ';--accent-tint:color-mix(in srgb,' + d.accent + ' 12%,transparent);}';
+      }
+    }
+    if (d.palette && /^[a-z0-9-]+$/i.test(d.palette)) {
+      document.documentElement.setAttribute('data-palette', d.palette);
+    }
+    if (typeof d.theme === 'string' && d.theme !== document.documentElement.dataset.siteTheme) {
+      window.pcmsApplyTheme(d.theme);
+    }
+    // De lay-out van de NIEUWE pagina (experimental/theme). De <html> wordt bij
+    // htmx-navigatie niet opnieuw gerenderd, dus zonder dit hield het beheer de
+    // zijbalk van de pagina ervoor -- terwijl beheer altijd de gewone kop hoort
+    // te hebben. Zelfde vorm als een thema-id, dus niets anders kan erin.
+    if (typeof d.layout === 'string' && /^[a-z0-9][a-z0-9.-]{0,63}$/.test(d.layout)) {
+      document.documentElement.setAttribute('data-layout', d.layout);
+    }
+
+    // Welke modules deze pagina wil (shaer-bqr). De bootstrap hieronder leest
+    // dit zodra deze handler klaar is.
+    if (typeof d.js === 'string' && /^[a-z0-9 -]*$/.test(d.js)) {
+      document.body.setAttribute('data-js', d.js);
+    }
+
+    var next = d.bodyClass;
+    if (!next) return;
+    // De server kan meerdere page-classes sturen ("on-special on-auth"). Strip
+    // alle bekende en zet ALLE meegestuurde page-classes terug (niet alleen de
+    // eerste) — anders mist 'on-auth' bij htmx-nav en blijft het login-scherm
+    // de chrome/tab van de vorige pagina houden.
+    var matched = String(next).split(/\s+/).filter(function(c) {
+      return PAGE_CLASSES.indexOf(c) >= 0;
+    });
+    if (!matched.length) return;
+    PAGE_CLASSES.forEach(function(c) { document.body.classList.remove(c); });
+    matched.forEach(function(c) { document.body.classList.add(c); });
+  });
+
+  // (Back/forward wordt afgehandeld door de popstate-listener in de link-boost
+  //  hieronder — die her-fetcht de partial via htmx.ajax, wat de OOB-chrome +
+  //  de pcmsNav-trigger (accent/palette/bodyClass) correct toepast. De vroegere
+  //  htmx:historyRestore-handler is vervallen nu htmx-history uitstaat.)
+})();
+</script>
+
+<!-- Modules laden (shaer-bqr). Inline script in gewisselde inhoud wordt door de
+     CSP geweigerd: de nonce rouleert per verzoek, dus een script dat via htmx
+     binnenkomt draagt er een die dit document niet kent (shaer-0i6). Alles wat
+     bij een pagina hoort komt daarom uit een module, en die wordt HIER geladen —
+     vanuit de shell, die alleen bij een volledige laadbeurt binnenkomt en dus
+     wél de goede nonce heeft.
+
+     Een dynamische import vanuit een vertrouwd (genonced) script is precies waar
+     'strict-dynamic' voor bedoeld is, dus de module zelf heeft geen nonce nodig. -->
+<script>
+(function () {
+  if (window.__modBoot) return;
+  window.__modBoot = true;
+
+  // ?v=N — cache-buster voor ALLE modules in assets/js/mod, net als bij
+  // audio-player.js hierboven. BUMP BIJ ELKE WIJZIGING IN DIE MAP. Zonder
+  // query staat /assets op max-age=1y, en dan blijft een browser die de
+  // pagina eerder bezocht een jaar lang de oude module draaien: een
+  // reparatie bereikt precies de bezoekers die hem al hebben.
+  // Eén nummer voor de hele map. Te vaak bumpen kost één download; te weinig
+  // bumpen kost een bugfix die nooit aankomt.
+  var MOD_V = {{ shell_MOD_V }};   // zie de importmap in de head
+  var moduleVersion = MOD_V + {{ shell_assetSuffix|json }};
+
+  // name -> 1 (aan het laden) of de module-namespace (geladen). Een module
+  // die `init` exporteert draait die bij ELKE paginawissel waarop hij actief
+  // is -- dat is het gedrag van de oude inline scripts, die per render
+  // draaiden. Een module zonder init draait alleen zijn top-level, een keer.
+  var loaded = {};
+  function start(name, m) {
+    if (!m || typeof m.init !== 'function') return;
+    try { m.init(); } catch (e) { console.warn('[mod] ' + name + ' init:', e && e.message); }
+  }
+  function loadModule(name) {
+    // Alleen kleine letters, cijfers en streepjes in het pad.
+    if (!name || !/^[a-z0-9-]+$/.test(name)) return;
+    if (loaded[name]) { start(name, loaded[name]); return; }
+    loaded[name] = 1;
+    import('/assets/js/mod/' + name + '.js?v=' + moduleVersion).then(function (m) {
+      loaded[name] = m;
+      start(name, m);
+    }).catch(function (e) {
+      console.warn('[mod] ' + name + ' laadde niet:', e && e.message);
+    });
+  }
+  function load() {
+    (document.body.getAttribute('data-js') || '').trim().split(/\s+/).forEach(loadModule);
+  }
+  {% if (shell_fediAssets is truthy) %}loadModule('fediverse-dashboard');{% endif %}
+  load();
+  // Bij een htmx-navigatie wisselt de INHOUD, niet de body. De nav-trigger
+  // hieronder zet data-js opnieuw; daarna halen we op wat er nieuw bij staat.
+  // Een module die er al is wordt niet opnieuw geimporteerd -- vandaar dat elke
+  // module gedelegeerd moet werken en tegen een tweede aanroep moet kunnen.
+  document.body.addEventListener('pcmsNav', load);
+})();
+</script>
+
+<!-- View switcher + grid-cols persistence (event delegation: works for switcher
+     elements rendered later by HTMX, e.g. when navigating back to home). -->
+<script>
+(function() {
+  var body = document.body;
+
+  // DE CIRKEL HEEFT MAAR EEN WEERGAVE: Grid.
+  //
+  // Lezen is daar geen optie -- dat zijn berichten van ANDEREN, van hun servers,
+  // en "het hele stuk" hebben wij daar niet in handen. De knop staat er wel,
+  // maar dood (zie view-switcher.ejs). Er valt dus niets te kiezen en dus ook
+  // niets te onthouden: de eigen cirkel-voorkeur die hier stond
+  // ('pcms-cirkel-view') is vervallen, want hij kon nog maar een waarde hebben.
+  //
+  // Wat WEL blijft: de cirkel raakt je solo-keuze niet aan. Die staat in
+  // 'pcms-feed-view' en wordt hier nergens geschreven, zodat je thuiskomt in de
+  // weergave die je achterliet.
+  var CIRKEL_SLEUTEL = 'pcms-cirkel-view';
+  function opCirkel() { return body.classList.contains('on-cirkel'); }
+
+  /** Zet de weergave die bij DEZE pagina hoort. Draait bij init en bij elke nav. */
+  function pasWeergaveToe() {
+    try {
+      if (opCirkel()) {
+        // Lezen kan hier niet -- dat zijn berichten van ANDEREN, van hun servers,
+        // en "het hele stuk" hebben wij niet in handen. De knop staat er wel maar
+        // dood. Een TIJDLIJN kan hier juist bij uitstek: dat is de natuurlijke
+        // vorm van een cirkel.
+        //
+        // Beschikbaar, niet verplicht. Dit dwong eerst 'timeline' af zodra de
+        // site geen Lezen-site was, en dan kon je in de cirkel geen Grid meer
+        // kiezen. Nu is Grid de landing en is Tijdlijn een keuze ernaast.
+        var altC = body.dataset.feedAlt || 'reader';
+        var tijdlijnHier = altC === 'timeline'
+          || (altC === 'auto' && window.matchMedia('(min-width: 768px)').matches);
+        var magC = tijdlijnHier ? ['grid', 'timeline'] : ['grid'];
+        // Een EIGEN geheugen, en niet dat van solo. Twee redenen: hier kun je
+        // alleen uit Grid en Tijdlijn kiezen, dus een solo-keuze 'reader' zegt
+        // hier niets; en andersom mag een tuimeling hier je thuisweergave niet
+        // veranderen -- dan kom je thuis in iets anders dan je achterliet.
+        // (Dit geheugen stond er eerder al, verdween toen de cirkel nog maar een
+        // mogelijkheid had, en is nu weer nodig omdat Tijdlijn een echte keuze is.)
+        var vC = null;
+        try { vC = localStorage.getItem(CIRKEL_SLEUTEL); } catch (e) { /* geen opslag */ }
+        body.dataset.feedView = magC.indexOf(vC) >= 0 ? vC : 'grid';
+        return;
+      }
+      var v = localStorage.getItem('pcms-feed-view');
+      // 'timeline' is sinds 20-8 weer een geldige keuze, maar alleen op een site
+      // die hem AANBIEDT. Wie de tijdlijn koos op de ene site en daarna een
+      // Lezen-site bezoekt, moet daar niet op een weergave landen die er geen
+      // knop heeft: dan staat de pil grijs en is de feed niet wat hij koos.
+      // Vandaar de toets tegen wat deze site biedt, in plaats van een vaste
+      // vertaling naar 'reader'.
+      var alt = body.dataset.feedAlt || 'reader';
+      var mag = alt === 'auto' ? ['grid', 'reader', 'timeline'] : ['grid', alt];
+      if (mag.indexOf(v) >= 0) body.dataset.feedView = v;
+    } catch (e) { /* geen opslag: de server-standaard blijft staan */ }
+  }
+  pasWeergaveToe();
+
+  try {
+    var c = parseInt(localStorage.getItem('pcms-grid-cols'), 10);
+    if (c === 2 || c === 3 || c === 4) body.dataset.gridCols = String(c);
+  } catch (e) {}
+
+  function syncAria() {
+    // Alleen op een feed-pagina hoort Tijdlijn/Grid 'actief' (wit) te zijn; op
+    // agenda/downloads/post/etc. beide grijs. Inline feed-check (FEED_PAGE_CLASSES
+    // staat verderop, maar deze functie draait al bij init).
+    var _feedC = ['on-home','on-tag','on-type','on-user','on-cirkel'];
+    var _onFeed = _feedC.some(function(c){ return body.classList.contains(c); });
+    // Een weergave die op DEZE pagina niet KAN, kan ook niet actief zijn. In de
+    // cirkel staat Lezen er wel maar uitgeschakeld; pasWeergaveToe() heeft
+    // feedView daar al op 'grid' gezet, dus de terugval hieronder vuurt er niet.
+    // Hij blijft staan voor het geval een pagina een knop mist: zonder terugval
+    // staat de hele pil grijs terwijl er wel degelijk iets te zien is, en dan
+    // ziet de lezer nergens meer waar hij is. De solo-VOORKEUR blijft intact.
+    var _view = String(body.dataset.feedView || 'reader');
+    if (!/^[a-z]+$/.test(_view)) _view = 'reader';
+    if (!document.querySelector('.view-switch-btn[data-view="' + _view + '"]')) _view = 'reader';
+    document.querySelectorAll('.view-switch-btn').forEach(function(b) {
+      b.setAttribute('aria-selected', (_onFeed && !b.disabled && b.dataset.view === _view) ? 'true' : 'false');
+    });
+    document.querySelectorAll('.grid-cols-btn').forEach(function(b) {
+      b.classList.toggle('is-active', b.dataset.cols === body.dataset.gridCols);
+    });
+  }
+  syncAria();
+  // Re-sync after HTMX brings in new content (e.g. navigating back to home).
+  // pcmsNav vuurt ná de body-class-update (zie de pcmsNav-listener hierboven), dus
+  // dáár weet syncAria de juiste pagina-class — los van de afterSettle-timing.
+  // Een vertraagde herhaling wint eventuele resterende races (OOB-chrome-swap).
+  // Eerst de weergave die bij de NIEUWE pagina hoort, dan pas de pil bijwerken:
+  // van de cirkel naar huis en terug wisselt niet alleen de knop maar ook welke
+  // onthouden keuze telt.
+  document.body.addEventListener('htmx:afterSettle', function(){ pasWeergaveToe(); syncAria(); setTimeout(syncAria, 60); });
+  document.body.addEventListener('pcmsNav', function(){ pasWeergaveToe(); syncAria(); setTimeout(syncAria, 60); });
+
+  // Pages where the body actually has a feed to toggle. On these the
+  // click stays put — it just flips body[data-feed-view] and CSS does
+  // the rest. Anywhere else (post detail, account, search, auth) we
+  // navigate to home in the chosen view, so the switcher is never
+  // a dead control.
+  // NB: 'on-archive' staat hier bewust NIET tussen — op het archief is er geen
+  // in-place timeline/grid-toggle; een klik op de switcher springt terug naar de
+  // feed in de gekozen weergave (zie de !isFeedPage()-tak hieronder).
+  var FEED_PAGE_CLASSES = ['on-home', 'on-tag', 'on-type', 'on-user', 'on-cirkel'];
+  function isFeedPage() {
+    for (var i = 0; i < FEED_PAGE_CLASSES.length; i++) {
+      if (body.classList.contains(FEED_PAGE_CLASSES[i])) return true;
+    }
+    return false;
+  }
+
+  // Event delegation — single listener handles current and future buttons.
+  document.addEventListener('click', function(e) {
+    var sw = e.target.closest('.view-switch-btn');
+    if (sw) {
+      // Een dode knop doet niets. Een <button disabled> vuurt in de meeste
+      // browsers geen click, maar deze listener hangt op document en vangt ook
+      // wat er langs de randen komt -- dus expliciet, niet op goed vertrouwen.
+      if (sw.disabled) return;
+      var view = sw.dataset.view;
+      body.dataset.feedView = view;
+      // Op de cirkel schrijven we NIETS. Daar is Grid de enige mogelijkheid, dus
+      // er valt niets te onthouden -- en je solo-keuze mag er zeker niet door
+      // veranderen: die moet je terugvinden zoals je hem achterliet.
+      try {
+        // De cirkel heeft zijn eigen geheugen, zodat een keuze daar je
+        // thuisweergave niet aanraakt en andersom.
+        if (opCirkel()) localStorage.setItem(CIRKEL_SLEUTEL, view);
+        else localStorage.setItem('pcms-feed-view', view);
+      } catch(_) {}
+      syncAria();
+      // On non-feed pages the switcher acts as a navigation: take the
+      // user back to home in the chosen view. Use HTMX if available so
+      // the page transition matches the rest of the site's nav.
+      if (!isFeedPage()) {
+        // Naar de SITE-home in de gekozen view (siteUrlBase), niet de globale '/'
+        // — in hub is '/' de hub-overview, niet de tijdlijn van deze artiest.
+        var base = body.dataset.siteBase || '';
+        if (window.htmx) {
+          window.htmx.ajax('GET', base + '/?partial=1', { target: '#pcms-main', swap: 'innerHTML' });
+          history.pushState({}, '', base + '/');
+        } else {
+          location.href = base + '/';
+        }
+      }
+      return;
+    }
+    var gc = e.target.closest('.grid-cols-btn');
+    if (gc) {
+      body.dataset.gridCols = gc.dataset.cols;
+      try { localStorage.setItem('pcms-grid-cols', gc.dataset.cols); } catch(_) {}
+      syncAria();
+    }
+  });
+})();
+</script>
+
+<!-- Globale link-boost: alle interne navigatie-links lopen via htmx in #pcms-main,
+     zodat de audioplayer (los in document.body) blijft spelen i.p.v. te verspringen
+     bij een full page-load. Werkt overal — Beheer, Account, posts, sites — zonder
+     elke link los htmx te maken. Links die écht een volledige load nodig hebben
+     (uitloggen/auth, downloads, feeds, media, assets, bestanden) worden overgeslagen,
+     net als links die al hun eigen hx-* hebben. -->
+<script>
+(function () {
+  if (!window.htmx) return;
+  // htmx' EIGEN history-afhandeling volledig uitzetten. We doen back/forward zelf
+  // via de popstate-listener hieronder (htmx.ajax → verwerkt de OOB-chrome netjes).
+  // Lieten we htmx z'n gang gaan, dan herstelde 'ie #pcms-main door de partial
+  // (inclusief de <div id=pcms-chrome hx-swap-oob>) ONGEFILTERD in #pcms-main te
+  // dumpen → een tweede, geneste kop = de pagina dubbel. Eén mechanisme nu.
+  try { window.htmx.config.historyEnabled = false; } catch (_) {}
+
+  function fullLoad(a, url) {
+    if (a.hasAttribute('download') || a.hasAttribute('data-full-load')) return true;
+    if (a.hasAttribute('hx-get') || a.hasAttribute('hx-post') || a.hasAttribute('hx-boost')) return true;
+    if (a.target && a.target !== '_self') return true;
+    if (a.getAttribute('rel') === 'external') return true;
+    var p = url.pathname;
+    // Sessie/redirect-acties → volledige navigatie (cookies, Google-redirect).
+    // Maar de auth-FORMULIERpagina's (/auth/admin, /auth/login, /auth/register,
+    // /auth/reset…) mogen wél via htmx, zodat de audiospeler blijft doorspelen
+    // i.p.v. te herstarten/verspringen bij een volledige page-load.
+    if (/^\/(logout|oauth)(?:\/|$)/.test(p)) return true;
+    if (/^\/auth\/(logout|google)(?:\/|$)/.test(p)) return true;
+    // Feeds, PWA, service-worker, statics, media-streams, downloads.
+    if (/^\/(feed|atom|sitemap|manifest|robots|sw\.js|assets|media|audio|uploads)(?:\/|\.|$)/.test(p)) return true;
+    if (/\.[a-z0-9]{2,5}$/i.test(p)) return true; // bestandsextensie → laat de browser 't halen
+    return false;
+  }
+
+  var lastPath = location.pathname + location.search;
+  var navTimer = null;
+
+  // Eén plek voor alle programmatische navigatie-swaps. Annuleert eerst een nog
+  // lopende request op #pcms-main (anti-race: bij snel klikken/terug-gaan kan een
+  // trage oude response anders een nieuwe pagina overschrijven → "kale content").
+  function doNav(dest) {
+    try { window.htmx.trigger('#pcms-main', 'htmx:abort'); } catch (_) {}
+    window.htmx.ajax('GET', dest, { target: '#pcms-main', swap: 'innerHTML' });
+  }
+
+  document.addEventListener('click', function (e) {
+    if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    var a = e.target.closest('a[href]');
+    if (!a) return;
+    var href = a.getAttribute('href');
+    if (!href || href.charAt(0) === '#') return;
+    var url; try { url = new URL(a.href, location.href); } catch (_) { return; }
+    if (url.origin !== location.origin) return;
+    if (fullLoad(a, url)) return;
+    e.preventDefault();
+    var dest = url.pathname + url.search;
+    if (dest !== lastPath) history.pushState({ b: 1 }, '', dest);
+    lastPath = dest;
+    if (navTimer) { clearTimeout(navTimer); navTimer = null; }
+    doNav(dest);
+    try { window.scrollTo(0, 0); } catch (_) {}
+  });
+
+  window.addEventListener('popstate', function () {
+    var here = location.pathname + location.search;
+    if (here === lastPath) return;
+    lastPath = here;
+    // Debounce: bij heel snel/herhaald terug-vooruit niet elke tussenpagina ophalen,
+    // alleen de LAATSTE bestemming. Voorkomt overlappende swaps ("kale content").
+    if (navTimer) clearTimeout(navTimer);
+    navTimer = setTimeout(function () {
+      navTimer = null;
+      doNav(location.pathname + location.search);
+    }, 90);
+  });
+
+  // Links MÉT eigen hx-get + hx-push-url (post-card/post-tile/topnav/…) lopen NIET
+  // via de boost hierboven, en hx-push-url is een no-op nu htmx-history uitstaat.
+  // Doe daarom de adresbalk-update hier zelf zodra htmx swapt. Programmatische
+  // htmx.ajax-calls (boost/popstate) hebben geen elt met hx-push-url → geen dubbel.
+  document.body.addEventListener('htmx:beforeRequest', function (evt) {
+    try {
+      var elt = evt.detail && evt.detail.elt;       // het TRIGGERENDE element (de link)
+      if (!elt || !elt.closest) return;
+      var node = elt.closest('[hx-push-url]');
+      if (!node) return;
+      var u = node.getAttribute('hx-push-url');
+      if (!u || u === 'false') return;
+      var dest = new URL(u, location.href);
+      if (node.matches('[data-connect-fedi]') && dest.pathname === location.pathname &&
+          document.querySelector('#pcms-main .fd-layout:not([data-fd-hub-page])')) {
+        // De sectienavigatie laat de Krant zien via dezelfde hash als de tab bovenin.
+        evt.preventDefault();
+        if (location.hash !== dest.hash) location.hash = dest.hash;
+        return;
+      }
+      if (dest.href !== location.href) history.pushState({ b: 1 }, '', u);
+      lastPath = dest.pathname + dest.search;
+    } catch (_) {}
+  });
+
+  document.body.addEventListener('htmx:afterRequest', function (evt) {
+    var detail = evt.detail;
+    var link = detail.requestConfig?.elt;
+    if (detail.failed && link?.matches('[data-connect-fedi], [data-connect-hub]') && link.href === location.href) location.reload();
+  });
+
+  // Spring naar boven na ELKE navigatie-swap van #pcms-main. De boost hierboven
+  // scrollt al, maar links met hun eigen hx-get (post-nav Newer/Older, post-kaarten)
+  // lopen NIET via de boost → zonder dit blijf je op de oude scrollpositie hangen
+  // bij het openen van een gerelateerde/volgende post. Alleen #pcms-main, zodat
+  // in-page swaps (comments e.d.) en de OOB-chrome-swap niet meescrollen.
+  document.body.addEventListener('htmx:afterSwap', function (evt) {
+    var t = evt.detail && evt.detail.target;
+    if (t && t.id === 'pcms-main') { try { window.scrollTo(0, 0); } catch (_) {} }
+  });
+})();
+</script>
+
+<!-- Mobiel toetsenbord vs. site-layout: zet body.kb-open zodra het toetsenbord
+     open is (visual viewport fors korter dan het venster) ÉN er een invoerveld
+     focus heeft. CSS verbergt dan de vaste onderbalken (bottom-tab + mini-speler)
+     zodat ze niet over het invoerveld zweven. -->
+<script>
+(function () {
+  var vv = window.visualViewport;
+  if (!vv) return;
+  function isField(el) {
+    if (!el) return false;
+    var t = el.tagName;
+    return t === 'INPUT' || t === 'TEXTAREA' || el.isContentEditable;
+  }
+  function update() {
+    var open = (window.innerHeight - vv.height) > 150 && isField(document.activeElement);
+    document.body.classList.toggle('kb-open', open);
+  }
+  vv.addEventListener('resize', update);
+  vv.addEventListener('scroll', update);
+  document.addEventListener('focusin', function () { setTimeout(update, 60); });
+  document.addEventListener('focusout', function () { setTimeout(update, 60); });
+})();
+</script>
+
+<!-- Afbeeldingen lastiger op te slaan: rechtsklik-menu + slepen blokkeren op <img>.
+     Frictie, geen echte beveiliging (DevTools/screenshot blijven kunnen). -->
+<script>
+(function () {
+  document.addEventListener('contextmenu', function (e) {
+    if (e.target && e.target.tagName === 'IMG') e.preventDefault();
+  });
+  document.addEventListener('dragstart', function (e) {
+    if (e.target && e.target.tagName === 'IMG') e.preventDefault();
+  });
+})();
+</script>
+
+<!-- Auto-resize: elk <textarea> groeit mee met de inhoud i.p.v. intern te scrollen
+     (scroll-binnen-scroll is verwarrend). Site-breed; ook na htmx-swaps. -->
+<script>
+(function () {
+  function autoSize(ta) {
+    if (!ta || ta.tagName !== 'TEXTAREA') return;
+    // Skip hidden textareas (e.g. inside a closed <details> or an unopened reply
+    // box): measuring scrollHeight there yields a bad height that sticks as inline
+    // style and makes the field open huge. They get sized on focus once visible.
+    if (ta.offsetParent === null && ta.offsetHeight === 0) return;
+    ta.style.height = 'auto';
+    var maxH = parseFloat(getComputedStyle(ta).maxHeight);
+    var sh = ta.scrollHeight;
+    var h = (maxH && !isNaN(maxH)) ? Math.min(sh, maxH) : sh;   // respect a CSS max-height
+    ta.style.height = h + 'px';
+    ta.style.overflowY = sh > h ? 'auto' : 'hidden';
+  }
+  function sizeAll(root) {
+    (root || document).querySelectorAll('textarea').forEach(autoSize);
+  }
+  document.addEventListener('input', function (e) { autoSize(e.target); });
+  document.addEventListener('focusin', function (e) { autoSize(e.target); });
+  // Init + opnieuw na htmx-navigatie/partials.
+  sizeAll();
+  document.body.addEventListener('htmx:afterSettle', function () { sizeAll(); });
+  window.addEventListener('load', function () { sizeAll(); });
+})();
+</script>
+
+<!-- NSFW / sensitive content: click a veil/reveal to un-blur. Capture-phase so the
+     click reveals instead of following the card link or firing htmx navigation. -->
+<script>
+// Cover fade-in: a cover image that's still loading is hidden so the accent-gradient
+// placeholder behind it shows; it fades in once loaded. Cached/complete images stay
+// visible (no flash). Runs on load + htmx swaps.
+(function () {
+  if (window.__coverFadeWired) return; window.__coverFadeWired = true;
+  function scan(root) {
+    (root || document).querySelectorAll('img.grid-tile-img, .post-list-cover img, .tl-media-img img').forEach(function (img) {
+      if (img.dataset.fade) return; img.dataset.fade = '1';
+      if (img.complete && img.naturalWidth > 0) return;   // already loaded → leave visible
+      img.classList.add('is-loading');
+      var done = function () { img.classList.remove('is-loading'); };
+      img.addEventListener('load', done, { once: true });
+      img.addEventListener('error', done, { once: true });
+    });
+  }
+  scan(document);
+  document.body.addEventListener('htmx:afterSettle', function (e) { scan(e.target); });
+})();
+
+// Light anti-grab friction: suppress the right-click menu on visual media (covers, images,
+// videos) so the art isn't one right-click away from "Save as". Friction, NOT protection —
+// the files are public and reachable via devtools/network. Middle/Ctrl-click (open in new
+// tab) still works; only the context menu is blocked. Delegated → covers htmx-swapped content.
+(function () {
+  if (window.__noMediaCtxWired) return; window.__noMediaCtxWired = true;
+  document.addEventListener('contextmenu', function (e) {
+    if (e.target.closest('img, video, .grid-tile, .post-list-cover, .post-cover, .tl-media-img')) {
+      e.preventDefault();
+    }
+  });
+})();
+
+// iOS animated-cover → video: an animated WebP is janky on iOS Safari, so on iOS we swap any
+// <img data-ios-mp4="…"> for a muted, looping, inline <video> (the WebP's matching MP4). Every
+// other browser keeps the crisp WebP. Runs on load + htmx swaps.
+(function () {
+  if (window.__iosVideoWired) return; window.__iosVideoWired = true;
+  var ua = navigator.userAgent || '';
+  var IS_IOS = /iP(hone|od|ad)/.test(navigator.platform || '') || /iPad|iPhone|iPod/.test(ua) ||
+               (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1); // iPadOS reports as Mac
+  if (!IS_IOS) return;
+  function swap(root) {
+    (root || document).querySelectorAll('img[data-ios-mp4]').forEach(function (img) {
+      var mp4 = img.getAttribute('data-ios-mp4');
+      if (!mp4 || img.dataset.iosSwapped) return;
+      img.dataset.iosSwapped = '1';
+      var v = document.createElement('video');
+      v.src = mp4; v.muted = true; v.loop = true; v.autoplay = true;
+      v.setAttribute('muted', ''); v.setAttribute('playsinline', ''); v.setAttribute('webkit-playsinline', '');
+      v.poster = img.getAttribute('src') || '';
+      v.className = img.className;
+      if (img.getAttribute('style')) v.setAttribute('style', img.getAttribute('style'));
+      if (img.parentNode) img.parentNode.replaceChild(v, img);
+      var p = v.play && v.play(); if (p && p.catch) p.catch(function () {});
+    });
+  }
+  swap(document);
+  document.body.addEventListener('htmx:afterSettle', function (e) { swap(e.target); });
+})();
+</script>
+
+<script>
+(function () {
+  if (window.__nsfwWired) return; window.__nsfwWired = true;
+  document.addEventListener('click', function (e) {
+    var hit = e.target.closest && e.target.closest('.nsfw-veil, .nsfw-reveal');
+    if (!hit) return;
+    e.preventDefault(); e.stopPropagation();
+    var box = hit.closest('.nsfw-media, .nsfw-gate');
+    if (box) box.classList.add('is-shown');
+  }, true);
+})();
+</script>
+
+<script>
+// Delegated replacements for inline on* handlers, so the CSP needs no
+// script-src-attr 'unsafe-inline'. Document-level → also covers htmx-swapped content.
+(function () {
+  if (window.__pcmsHandlersWired) return; window.__pcmsHandlersWired = true;
+  // Confirm before submitting a form that carries data-confirm.
+  document.addEventListener('submit', function (e) {
+    var f = e.target;
+    if (f && f.dataset && f.dataset.confirm && !window.confirm(f.dataset.confirm)) e.preventDefault();
+  });
+  // Auto-submit a form / switch language when a <select> changes.
+  document.addEventListener('change', function (e) {
+    var el = e.target;
+    if (!el || !el.dataset) return;
+    if (el.dataset.autosubmit !== undefined && el.form) {
+      if (el.form.hasAttribute('data-connect-post')) el.form.requestSubmit();
+      else el.form.submit();
+    }
+    else if (el.dataset.langSwitch !== undefined) {
+      location.href = '/lang/' + encodeURIComponent(el.value) + '?r=' + encodeURIComponent(location.pathname + location.search);
+    }
+  });
+  // Misc click helpers (select-all in a field, history-back button).
+  document.addEventListener('click', function (e) {
+    var el = e.target.closest && e.target.closest('[data-selectall],[data-back],[data-share]');
+    if (!el) return;
+    if (el.dataset.selectall !== undefined && el.select) el.select();
+    if (el.dataset.back !== undefined) { e.preventDefault(); history.back(); }
+    if (el.dataset.share !== undefined) {
+      e.preventDefault();
+      var url = location.href, title = el.dataset.shareTitle || document.title;
+      if (navigator.share) { navigator.share({ title: title, url: url }).catch(function () {}); }
+      else if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(url).then(function () {
+          var fb = document.getElementById('post-share-feedback');
+          if (fb) { fb.hidden = false; setTimeout(function () { fb.hidden = true; }, 2000); }
+        }).catch(function () { window.prompt('Copy link:', url); });
+      } else { window.prompt('Copy link:', url); }
+    }
+  });
+  // Image fallback (the error event doesn't bubble → capture phase).
+  document.addEventListener('error', function (e) {
+    var el = e.target;
+    if (el && el.tagName === 'IMG' && el.dataset && el.dataset.fallback !== undefined && el.parentElement) {
+      el.parentElement.innerHTML = '<span class="pl-cover-empty">⚠️</span>';
+    }
+  }, true);
+})();
+</script>
+
+<!-- Per-site custom footer HTML -->
+{% if (shell_site.custom_foot_html is truthy) %}
+{{ shell_site.custom_foot_html|raw }}
+{% endif %}
+
+</body>
+</html>

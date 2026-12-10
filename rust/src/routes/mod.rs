@@ -103,9 +103,8 @@ pub fn bad_param(cfg: &crate::config::Config, raw: &str) -> Reply {
 
 const NOT_FOUND_HTML: &str = "<!doctype html><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><div style=\"font-family:system-ui;max-width:500px;margin:4rem auto;text-align:center;padding:2rem\"><h1 style=\"font-size:4rem;margin:0\">404</h1><p>Pagina niet gevonden</p><a href=\"/\">← Home</a></div>";
 
-/// De 404 van server.js. Node rendert hier pages/404 in de shell; zolang de
-/// shell niet in Rust staat, is dit de kale terugvalpagina die server.js zelf
-/// ook gebruikt als het renderen mislukt.
+/// De kale 404 van server.js, voor als het renderen van pages/404 een fout
+/// gooit (zie `pages::not_found`).
 fn not_found_reply() -> Reply {
     Reply::new().status(StatusCode::NOT_FOUND).send(NOT_FOUND_HTML)
 }
@@ -119,8 +118,9 @@ fn not_found_reply() -> Reply {
 /// Hij hoort om de hele router heen: axum zet Allow pas buiten de lagen die per
 /// route draaien. De headers die die lagen al zetten (helmet, rate limit) gaan
 /// mee, want in Node stonden die er ook al.
-pub async fn express_methods(req: Request, next: Next) -> Response {
+pub async fn express_methods(State(state): State<AppState>, req: Request, next: Next) -> Response {
     let (method, headers) = (req.method().clone(), req.headers().clone());
+    let original = req.extensions().get::<axum::extract::OriginalUri>().map_or_else(|| req.uri().clone(), |o| o.0.clone());
     let mut res = next.run(req).await;
     if res.status() != StatusCode::METHOD_NOT_ALLOWED {
         // axum zet Allow op alles wat de terugval van een bestaande route
@@ -130,15 +130,24 @@ pub async fn express_methods(req: Request, next: Next) -> Response {
         res.headers_mut().remove(ALLOW);
         return res;
     }
-    let mut kept = res.into_parts().0.headers;
+    let parts = res.into_parts().0;
+    let mut kept = parts.headers;
     kept.remove(CONTENT_LENGTH);
     kept.remove(CONTENT_TYPE);
+    kept.remove(axum::http::header::ETAG);
     let allow = kept.remove(ALLOW);
     if method == Method::OPTIONS {
         let allow = allow.as_ref().and_then(|v| v.to_str().ok()).unwrap_or("").to_owned();
         return Reply::with_headers(kept).set(ALLOW, &allow).send(allow).finish(&method, &headers);
     }
-    Reply::with_headers(kept).status(StatusCode::NOT_FOUND).send(NOT_FOUND_HTML).finish(&method, &headers)
+    // De 404 van server.js, in de shell, met de sessie en de nonce van dit
+    // verzoek (die de lagen hierbinnen op het antwoord zetten).
+    let session = parts.extensions.get::<crate::session::Session>().cloned();
+    let nonce = parts.extensions.get::<crate::http::security::CspNonce>().map(|n| n.0.clone()).unwrap_or_default();
+    let page = crate::render::PageRequest::new(&method, &headers, &original, session.as_ref(), &nonce);
+    let st = state.clone();
+    let result = state.db.run(move |conn| pages::not_found(conn, &st, &page)).await.map(|r| r.with_kept(kept));
+    respond(&state, result, &method, &headers)
 }
 
 /// De paden onder `apReadLimiter`. Express matcht een `use`-pad per segment en
@@ -168,8 +177,8 @@ pub async fn ap_gate(State(state): State<AppState>, req: Request, next: Next) ->
             if let Some(owt) = owa::owt_of(&req) {
                 return owa::redeem_owt(&state, owt).await;
             }
-            let session = req.extensions().get::<crate::session::Session>().cloned();
-            return pages::page_reply(&state, method, headers, req.uri().clone(), session).await;
+            let page = crate::render::PageRequest::from_parts(&method, &headers, req.uri(), req.extensions());
+            return pages::page_reply(&state, page).await;
         }
         Err(e) => return respond(&state, Err(e), &method, &headers),
     }

@@ -25,6 +25,11 @@ pub struct Layout {
 }
 
 impl Layout {
+    /// `layoutStylesheetUrl(m)`.
+    pub fn stylesheet_url(&self) -> String {
+        format!("/themes/{}/{}/{}", self.id, self.version, self.stylesheet)
+    }
+
     /// `layoutManifestUrl(m)`.
     pub fn manifest_url(&self) -> String {
         format!("/themes/{}/{}/theme.json", self.id, self.version)

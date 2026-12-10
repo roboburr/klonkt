@@ -7,32 +7,30 @@
 //!   log en op de pagina, en in productie nergens (dan is er
 //!   `npm run reset-admin`). Het antwoord is altijd hetzelfde, of het adres
 //!   nu bestaat of niet. Achter de `registerLimiter`;
-//! - `GET /auth/reset/:token`: het formulier (stap 4);
+//! - `GET /auth/reset/:token`: het formulier, of de melding dat de link op is;
 //! - `POST /auth/reset/:token`: het nieuwe wachtwoord, twee keer. Daarna is
 //!   de link op, en gaat het naar het inlogformulier.
-//!
-//! WAT NOG NIET MEEKOMT: de pagina's (stap 4). Tot dan de status van Node met
-//! alleen de melding (en in ontwikkeling de link) als body.
 
 use std::net::SocketAddr;
 
-use axum::extract::{ConnectInfo, Extension, Request, State};
-use axum::http::{HeaderMap, Method, StatusCode, Uri};
+use axum::extract::{ConnectInfo, Request, State};
+use axum::http::{HeaderMap, StatusCode, Uri};
 use axum::response::Response;
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
-use super::auth::behind;
-use super::{bad_param, guard, pages, read_body, respond};
+use super::auth::{REGISTER_LIMIT, behind, reset_request_data};
+use super::{bad_param, guard, read_body, respond};
 use crate::ap::is_truthy;
 use crate::app::AppState;
 use crate::db::DbError;
 use crate::http::reply::Reply;
 use crate::http::request::{client_key, host_header, protocol};
 use crate::mail::{self, Mail, MailConfig};
+use crate::page_data;
 use crate::password::hash_sync;
-use crate::session::Session;
+use crate::render::{PageRequest, page_response, render_page};
 use crate::{js, random};
 
 /// Hoe lang een resetlink geldt.
@@ -89,21 +87,28 @@ fn issue(conn: &Connection, email: &str, smtp: &crate::config::SmtpEnv) -> rusql
 }
 
 /// `POST /auth/reset-request`.
-pub async fn request(State(state): State<AppState>, Extension(session): Extension<Session>, req: Request) -> Response {
+pub async fn request(State(state): State<AppState>, req: Request) -> Response {
     let (method, headers) = (req.method().clone(), req.headers().clone());
+    let page = PageRequest::from_parts(&method, &headers, req.uri(), req.extensions());
     let peer = req.extensions().get::<ConnectInfo<SocketAddr>>().map(|c| c.0);
     let body = match read_body(&state, &method, &headers, req.into_body()).await {
         Ok(b) => b,
         Err(res) => return res,
     };
-    if let Some(r) = guard::rest_of_app(&state.cfg, &method, &headers, Some(&session)) {
-        return r.finish(&method, &headers);
+    if let Some(r) = guard::rest_of_app(&state, &page).await {
+        return r;
     }
     let key = client_key(&state.cfg, &headers, peer);
     let limiter = state.register_limiter.clone();
-    behind(&limiter, &key, &method, &headers, "Too many signup attempts.", async {
-        let reply = send_link(&state, &headers, &body).await;
-        respond(&state, reply, &method, &headers)
+    behind(&state, &limiter, &key, page.clone(), REGISTER_LIMIT, &body, async {
+        match send_link(&state, &headers, &body).await {
+            // Voor elk adres dezelfde pagina, tegen het raden van adressen.
+            Ok((dev_url, mailer)) => {
+                let data = reset_request_data(true, dev_url, mailer);
+                page_response(&state, page, StatusCode::OK, "pages/auth-reset-request", data).await
+            }
+            Err(e) => respond(&state, Err(e), &method, &headers),
+        }
     })
     .await
 }
@@ -111,7 +116,9 @@ pub async fn request(State(state): State<AppState>, Extension(session): Extensio
 /// De route zelf. BEWUST ANDERS DAN NODE: deze route was async, en een fout
 /// erin (een `email` die geen tekst is, de database) liet het verzoek in
 /// Express 4 hangen. Hier is het de foutpagina.
-async fn send_link(state: &AppState, headers: &HeaderMap, body: &Map<String, Value>) -> Result<Reply, DbError> {
+/// Geeft de link voor op de pagina (alleen in ontwikkeling zonder SMTP) en of
+/// er een mailer is.
+async fn send_link(state: &AppState, headers: &HeaderMap, body: &Map<String, Value>) -> Result<(Option<String>, bool), DbError> {
     let email = match body.get("email").filter(|v| is_truthy(v)) {
         None => String::new(),
         Some(Value::String(s)) => js::trim(s).to_lowercase(),
@@ -144,13 +151,9 @@ async fn send_link(state: &AppState, headers: &HeaderMap, body: &Map<String, Val
             println!("[password-reset] requested for {address} (no SMTP — use 'npm run reset-admin')");
         }
     }
-    // STAP 4: Node rendert pages/auth-reset-request, voor elk adres hetzelfde.
-    let mut page = String::from("<p>Bestaat dit adres, dan is er een resetlink onderweg.</p>");
-    if let Some(url) = dev_url {
-        let url = js::escape_html(&url);
-        page.push_str(&format!("<p><a href=\"{url}\">{url}</a></p>"));
-    }
-    Ok(Reply::new().send(page))
+    let smtp = state.cfg.smtp.clone();
+    let mailer = state.db.run(move |conn| mail::config(conn, &smtp).map(|c| c.configured())).await?;
+    Ok((dev_url, mailer))
 }
 
 // ── /auth/reset/:token ───────────────────────────────────────────────
@@ -162,67 +165,94 @@ fn token_param(state: &AppState, uri: &Uri) -> Result<String, Reply> {
     js::decode_uri_component(raw).ok_or_else(|| bad_param(&state.cfg, raw))
 }
 
-/// `GET /auth/reset/:token`.
-pub async fn page(
-    State(state): State<AppState>,
-    Extension(session): Extension<Session>,
-    method: Method,
-    headers: HeaderMap,
-    uri: Uri,
-) -> Response {
-    if let Err(r) = token_param(&state, &uri) {
-        return r.finish(&method, &headers);
+/// Het account bij een geldige token: id en gebruikersnaam.
+fn token_owner(conn: &Connection, token: &str) -> rusqlite::Result<Option<(rusqlite::types::Value, Value)>> {
+    conn.query_row(
+        "SELECT id, username FROM users WHERE reset_token = ? AND datetime(reset_token_expires) > datetime('now')",
+        [hash_token(token)],
+        |r| Ok((r.get::<_, rusqlite::types::Value>(0)?, crate::ap::music::sql_json(&r.get::<_, rusqlite::types::Value>(1)?))),
+    )
+    .optional()
+}
+
+/// De gegevens van `pages/auth-reset`.
+fn reset_data(error: Option<&str>, token: &str, owner: Option<&Value>) -> Map<String, Value> {
+    page_data! {
+        "pageTitle": "Wachtwoord resetten",
+        "bodyClass": "on-special",
+        "error": error,
+        "token": owner.map(|_| token.to_owned()),
+        "username": owner.cloned().unwrap_or(Value::Null),
     }
-    // STAP 4: hier rendert Node het formulier (of de melding dat de link op is).
-    pages::page_reply(&state, method, headers, uri, Some(session)).await
+}
+
+/// `GET /auth/reset/:token`.
+pub async fn page(State(state): State<AppState>, page: PageRequest, uri: Uri) -> Response {
+    let token = match token_param(&state, &uri) {
+        Ok(t) => t,
+        Err(r) => return r.finish(&page.method, &page.headers),
+    };
+    super::auth::page_or_redirect(state, page, move |conn| {
+        let owner = token_owner(conn, &token)?.map(|(_, name)| name);
+        let error = owner.is_none().then_some(INVALID);
+        Ok(super::auth::Then::Page("pages/auth-reset", reset_data(error, &token, owner.as_ref())))
+    })
+    .await
 }
 
 /// `POST /auth/reset/:token`. Zonder limiter, zoals in Node: de token zelf is
 /// het geheim, 256 bits.
-pub async fn apply(State(state): State<AppState>, Extension(session): Extension<Session>, req: Request) -> Response {
+pub async fn apply(State(state): State<AppState>, req: Request) -> Response {
     let (method, headers, uri) = (req.method().clone(), req.headers().clone(), req.uri().clone());
+    let page = PageRequest::from_parts(&method, &headers, &uri, req.extensions());
     let body = match read_body(&state, &method, &headers, req.into_body()).await {
         Ok(b) => b,
         Err(res) => return res,
     };
-    if let Some(r) = guard::rest_of_app(&state.cfg, &method, &headers, Some(&session)) {
-        return r.finish(&method, &headers);
+    if let Some(r) = guard::rest_of_app(&state, &page).await {
+        return r;
     }
     let token = match token_param(&state, &uri) {
         Ok(t) => t,
         Err(r) => return r.finish(&method, &headers),
     };
-    let result = state.db.run(move |conn| new_password(conn, &token, &body)).await;
+    let st = state.clone();
+    let result = state
+        .db
+        .run(move |conn| match new_password(conn, &token, &body)? {
+            Ok(Ok(())) => {
+                let to = format!("/auth/admin?success={}", js::encode_uri_component("Wachtwoord gereset — log nu in."));
+                Ok(Ok(Reply::redirect(StatusCode::FOUND, &to, &page.headers)))
+            }
+            // `renderError(msg)`: het formulier met de melding.
+            Ok(Err((msg, owner))) => {
+                let data = reset_data(Some(msg), &token, owner.as_ref());
+                Ok(Ok(render_page(conn, &st, &page, StatusCode::OK, "pages/auth-reset", data)?))
+            }
+            Err(js) => Ok(Err(js)),
+        })
+        .await;
     let reply = match result {
-        Ok(Ok(Ok(()))) => {
-            let to = format!("/auth/admin?success={}", js::encode_uri_component("Wachtwoord gereset — log nu in."));
-            Ok(Reply::redirect(StatusCode::FOUND, &to, &headers))
-        }
-        // STAP 4: Node rendert hier het formulier met de melding.
-        Ok(Ok(Err(msg))) => Ok(Reply::new().send(msg)),
+        Ok(Ok(reply)) => Ok(reply),
         Ok(Err(js)) => Err(DbError::Js(js)),
         Err(e) => Err(e),
     };
     respond(&state, reply, &method, &headers)
 }
 
+/// Een melding voor het formulier, met de gebruikersnaam als de token nog geldt.
+type Refused = (&'static str, Option<Value>);
+
 /// Het nieuwe wachtwoord zetten: `Ok(Ok(()))`, de melding voor het
 /// formulier, of de fout die Node gooide.
-fn new_password(conn: &Connection, token: &str, body: &Map<String, Value>) -> rusqlite::Result<Result<Result<(), &'static str>, String>> {
-    let id = conn
-        .query_row(
-            "SELECT id, username FROM users WHERE reset_token = ? AND datetime(reset_token_expires) > datetime('now')",
-            [hash_token(token)],
-            |r| r.get::<_, rusqlite::types::Value>(0),
-        )
-        .optional()?;
-    let Some(id) = id else { return Ok(Ok(Err(INVALID))) };
+fn new_password(conn: &Connection, token: &str, body: &Map<String, Value>) -> rusqlite::Result<Result<Result<(), Refused>, String>> {
+    let Some((id, name)) = token_owner(conn, token)? else { return Ok(Ok(Err((INVALID, None)))) };
     let (password, confirm) = (body.get("new_password"), body.get("confirm"));
     if !password.is_some_and(is_truthy) || password.is_some_and(|p| js::length_below(p, 8.0)) {
-        return Ok(Ok(Err("Wachtwoord moet minstens 8 tekens zijn")));
+        return Ok(Ok(Err(("Wachtwoord moet minstens 8 tekens zijn", Some(name)))));
     }
     if !js::strict_equals(password, confirm) {
-        return Ok(Ok(Err("Wachtwoorden komen niet overeen")));
+        return Ok(Ok(Err(("Wachtwoorden komen niet overeen", Some(name)))));
     }
     let hash = match hash_sync(password.expect("gecontroleerd")) {
         Ok(h) => h,

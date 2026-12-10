@@ -85,6 +85,20 @@ impl TestResponse {
     pub fn header(&self, name: &str) -> Option<&str> {
         self.headers.get(name).and_then(|v| v.to_str().ok())
     }
+
+    /// De foutmelding die een formulierpagina toont (`alert-error`, of
+    /// `pap-error` bij het aanmelden), zonder de HTML-escapes.
+    pub fn alert(&self) -> Option<String> {
+        let at = ["class=\"alert alert-error\"", "class=\"pap-error\""].iter().find_map(|m| self.body.find(m))?;
+        let start = at + self.body[at..].find('>')? + 1;
+        let text = &self.body[start..start + self.body[start..].find('<')?];
+        Some(text.replace("&#39;", "'").replace("&#34;", "\"").replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&"))
+    }
+
+    /// Of dit de pagina met het formulier naar `action` is.
+    pub fn form(&self, action: &str) -> bool {
+        self.body.contains("<!DOCTYPE html>") && self.body.contains(&format!("<form method=\"post\" action=\"{action}\""))
+    }
 }
 
 impl TestApp {

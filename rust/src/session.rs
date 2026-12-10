@@ -99,7 +99,7 @@ fn write_private(file: &std::path::Path, s: &str) -> std::io::Result<()> {
 // ── De cookie ────────────────────────────────────────────────────────
 
 /// HMAC-SHA256 (RFC 2104), zoals `crypto.createHmac('sha256', key)`.
-fn hmac_sha256(key: &[u8], msg: &[u8]) -> [u8; 32] {
+pub(crate) fn hmac_sha256(key: &[u8], msg: &[u8]) -> [u8; 32] {
     const BLOCK: usize = 64;
     let mut k = [0u8; BLOCK];
     if key.len() > BLOCK {
@@ -618,6 +618,9 @@ pub async fn layer(State(state): State<AppState>, mut req: Request, next: Next) 
     }
     req.extensions_mut().insert(session.clone());
     let mut res = next.run(req).await;
+    // Voor de 404 van een verkeerde methode (routes::express_methods). Die
+    // pagina leest de sessie alleen.
+    res.extensions_mut().insert(session.clone());
 
     let https = crate::http::request::protocol(&state.cfg, &headers) == "https";
     let commit = session.commit(name, &secret, https, jiff::Timestamp::now());

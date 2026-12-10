@@ -1,0 +1,12 @@
+{% set chrome_isAdmin = bodyClass is string and 'on-admin' in bodyClass %}{% set chrome_isAuth = bodyClass is string and 'on-auth' in bodyClass and not (papChrome is truthy) %}{% set chrome_isChat = bodyClass is string and 'on-chat' in bodyClass %}{% set chrome_hubLanding = bodyClass is string and 'on-hub' in bodyClass %}{% set chrome_featurePage = bodyClass is string and 'on-downloads' not in bodyClass and ('on-epk' in bodyClass or 'on-download' in bodyClass or 'on-linkbio' in bodyClass or 'on-newsletter' in bodyClass or 'on-special' in bodyClass) %}{% set chrome_headerless = chrome_hubLanding or chrome_isChat or chrome_featurePage %}
+<div id="pcms-chrome"{% if oob is defined and (oob is truthy) %} hx-swap-oob="true"{% endif %}>
+{% if not (chrome_isAuth is truthy) %}
+  {% include "partials/topnav.html" %}
+  {% if not (chrome_headerless is truthy) %}
+    {% include "partials/profile-header.html" %}
+    {# Niet in de wardmodus: een bezoeker ziet daar alleen het profiel, en er
+        is geen stroom om tussen Lezen en Grid te wisselen. #}
+    {% if not (chrome_isAdmin is truthy) and (site is defined and (site is truthy)) and not (wardProfile is defined and (wardProfile is truthy)) %}{% include "partials/view-switcher.html" %}{% endif %}
+  {% endif %}
+{% endif %}
+</div>

@@ -23,7 +23,8 @@ async fn het_eerste_account_wordt_de_beheerder_met_een_eigen_site() {
         ("username=beheer&email=a%40b&password=kort", "Wachtwoord moet minstens 8 tekens zijn"),
     ] {
         let r = register(&t, body, &[]).await;
-        assert_eq!((r.status.as_u16(), r.body.as_str()), (200, melding), "{body}");
+        assert_eq!((r.status.as_u16(), r.alert().as_deref()), (200, Some(melding)), "{body}");
+        assert!(r.form("/auth/register"), "het formulier opnieuw");
     }
     let r = register(
         &t,
@@ -147,7 +148,8 @@ async fn aanmelden_in_pap_maakt_een_wachtend_account_met_een_site() {
     let r = t.get(&format!("/auth/enroll?next={}", common::enc(oauth))).await;
     assert_eq!(r.status, 302);
     assert_eq!(r.header("location").unwrap(), format!("/auth/login?switch=1&next={}", common::enc(oauth)));
-    assert_eq!(t.get("/auth/enroll").await.status, 404, "het formulier komt in stap 4");
+    let r = t.get("/auth/enroll").await;
+    assert_eq!((r.status.as_u16(), r.form("/auth/enroll")), (200, true), "het formulier");
 
     for (body, status) in [
         ("username=ab&email=x%40y.z&password=geheim123", 400),

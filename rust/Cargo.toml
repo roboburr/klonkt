@@ -20,6 +20,7 @@ jiff = "0.2"
 # Mail (de resetlink), zoals nodemailer: SMTP over tokio, TLS met rustls en de
 # CA-lijst van Mozilla (die Node ook meebrengt).
 lettre = { version = "0.11.26", default-features = false, features = ["smtp-transport", "builder", "hostname", "tokio1", "tokio1-rustls-tls"] }
+minijinja = { version = "3.1.0", features = ["preserve_order", "serde", "loop_controls"] }
 percent-encoding = "2.3.2"
 r2d2 = "0.8.10"
 r2d2_sqlite = "0.38.0"
@@ -28,6 +29,7 @@ regex = "1.13.2"
 rsa = { version = "0.9", features = ["pem", "sha2"] }
 rusqlite = { version = "0.43.0", features = ["bundled", "functions"] }
 ryu-js = "1.0.4"
+serde = "1.0.230"
 serde_json = { version = "1.0.157", features = ["preserve_order"] }
 sha1 = "0.11.0"
 sha2 = "0.11.3"

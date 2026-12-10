@@ -97,7 +97,7 @@ async fn een_sessie_van_node_geldt_ook_in_rust() {
     // Met een andere handtekening is het geen sessie.
     let fake = format!("pcms.sid={}", enc(&format!("s:{}", klonkt::session::sign("van-node", "ander geheim"))));
     let r = t.get_with("/auth/admin", &[("cookie", &fake)]).await;
-    assert_eq!(r.status, 404, "het formulier (stap 4)");
+    assert_eq!((r.status.as_u16(), r.form("/auth/login")), (200, true), "het formulier");
 }
 
 #[tokio::test]
@@ -107,7 +107,7 @@ async fn een_verlopen_sessie_is_weg() {
     t.exec("INSERT INTO sessions (sid, data, expiresAt) VALUES ('oud', ?, '2020-01-01T00:00:00.000Z')", [data]);
     let c = format!("pcms.sid={}", enc(&format!("s:{}", klonkt::session::sign("oud", SECRET))));
     let r = t.get_with("/auth/admin", &[("cookie", &c)]).await;
-    assert_eq!(r.status, 404);
+    assert_eq!((r.status.as_u16(), r.form("/auth/login")), (200, true), "het formulier");
     assert!(row(&t, "oud").is_none(), "de verlopen rij is opgeruimd");
 }
 
@@ -158,7 +158,7 @@ async fn uitloggen_haalt_de_sessie_weg() {
     let r = t.send("POST", "/auth/logout", &[("cookie", &c)], "").await;
     assert_eq!((r.status.as_u16(), r.header("location"), r.header("set-cookie")), (302, Some("/"), None));
     assert!(row(&t, &sid(&c)).is_none());
-    assert_eq!(t.get_with("/auth/admin", &[("cookie", &c)]).await.status, 404, "weer uitgelogd: het formulier");
+    assert!(t.get_with("/auth/admin", &[("cookie", &c)]).await.form("/auth/login"), "weer uitgelogd: het formulier");
 }
 
 #[tokio::test]
@@ -174,7 +174,7 @@ async fn een_vreemde_origin_mag_niets_wijzigen() {
     let thuis = [FORM, ("host", "klonkt.test"), ("origin", "http://klonkt.test")];
     assert_eq!(t.send("POST", "/nergens", &thuis, "").await.status, 404);
     assert_eq!(t.send("POST", "/nergens", &[], "").await.status, 404, "zonder Origin geen browser");
-    assert_eq!(t.get_with("/auth/admin", &[("origin", "https://kwaad.test")]).await.status, 404, "een GET wijzigt niets");
+    assert_eq!(t.get_with("/auth/admin", &[("origin", "https://kwaad.test")]).await.status, 200, "een GET wijzigt niets");
 }
 
 #[tokio::test]
@@ -195,7 +195,7 @@ async fn een_verse_installatie_begint_bij_het_eerste_account() {
     let t = TestApp::new(&[]);
     let r = t.get("/auth/login?next=%2Fadmin").await;
     assert_eq!((r.status.as_u16(), r.header("location")), (302, Some("/auth/register?next=%2Fadmin")));
-    assert_eq!(t.get("/auth/register").await.status, 404, "het formulier (stap 4)");
+    assert!(t.get("/auth/register").await.form("/auth/register"), "het formulier");
     let t = klonkt(&[]);
     assert_eq!(t.get("/auth/register?next=%2Fx").await.header("location"), Some("/auth/login?next=%2Fx"));
 }
@@ -219,7 +219,7 @@ async fn pap_begint_een_nieuwe_sessie_en_laat_een_geschorste_vallen() {
     let r = t.get_with("/auth/login", &[("cookie", &c)]).await;
     assert_eq!(r.status, 302);
     let r = t.get_with("/auth/login?switch=1", &[("cookie", &c)]).await;
-    assert_eq!(r.status, 404, "een ander account kiezen: het formulier (stap 4)");
+    assert_eq!((r.status.as_u16(), r.form("/auth/login")), (200, true), "een ander account kiezen: het formulier");
 
     // Een sessie die er al was, maakt bij inloggen plaats voor een nieuwe.
     let again = t.send("POST", "/auth/login", &[FORM, ("cookie", &c)], "username=god&password=geheim").await;
@@ -229,7 +229,7 @@ async fn pap_begint_een_nieuwe_sessie_en_laat_een_geschorste_vallen() {
 
     t.exec("UPDATE users SET pap_suspended_at = '2026-12-01' WHERE id = 'u1'", []);
     let r = t.get_with("/auth/login", &[("cookie", &c2)]).await;
-    assert_eq!(r.status, 404, "geschorst: niet meer ingelogd");
+    assert_eq!((r.status.as_u16(), r.form("/auth/login")), (200, true), "geschorst: niet meer ingelogd, dus het formulier");
     assert!(row(&t, &sid(&c2)).is_none());
     assert_eq!(login(&t, "username=god&password=geheim").await.status, 403);
 }

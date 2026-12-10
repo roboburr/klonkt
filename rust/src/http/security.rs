@@ -97,6 +97,9 @@ pub async fn security_headers(State(state): State<AppState>, mut req: Request, n
     req.extensions_mut().insert(nonce.clone());
     let mut res = next.run(req).await;
     apply(res.headers_mut(), headers_for(&nonce.0, state.cfg.hsts_strict));
+    // Voor de 404 van een verkeerde methode (routes::express_methods), die
+    // buiten deze laag de pagina rendert.
+    res.extensions_mut().insert(nonce);
     res
 }
 

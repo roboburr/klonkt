@@ -1,0 +1,554 @@
+{% set topnav_siteUrlBase = siteUrlBase|js_or('') %}{% set topnav_pap = papChrome is truthy or papManagement is truthy %}{% set topnav_isAdmin = bodyClass is defined and 'on-admin' in bodyClass %}{% set topnav_isSpecial = bodyClass is defined and 'on-special' in bodyClass %}{% set topnav_dashboard = dashboard is truthy %}{% set topnav_fedi = user is truthy and canManageFedi is truthy and apEnabled is truthy %}{% set topnav_fediUrl = topnav_siteUrlBase ~ '/news/preview' %}{% set topnav_hubUrl = topnav_siteUrlBase ~ '/hub' %}{% set topnav_isHubPage = bodyClass is defined and 'on-klonkt-hub' in bodyClass %}{% set topnav_isFediPage = bodyClass is defined and 'on-fedi-desktop' in bodyClass and not topnav_isHubPage %}{% set topnav_isDashboard = topnav_dashboard or topnav_isHubPage or topnav_isFediPage %}{% set topnav_hasSearch = not topnav_pap and not topnav_isDashboard and (not (site is truthy) or site.show_search is undefined or site.show_search is truthy) and not (wardProfile is defined and wardProfile is truthy) %}{% set topnav_canPost = not topnav_pap and user is truthy and (canMutate is undefined or canMutate is truthy) and permissions_canCreatePost is truthy %}{% set topnav_showHeaderFollow = not topnav_pap and not topnav_isAdmin and not topnav_isSpecial and site is truthy and site.slug is truthy and (apEnabled is undefined or apEnabled is truthy) %}
+
+<header class="masthead">
+  <div class="container masthead-inner">
+
+    <!-- Brand block (always visible) -->
+    <div class="masthead-brand">
+      {% if (topnav_pap is truthy) %}
+        <a class="site-title" href="{{ ('/admin' if (papManagement is truthy) else '/') }}">Klonkt-PAP</a>
+      {% elif (topnav_isAdmin is truthy) or (topnav_isSpecial is truthy) %}
+        <a href="{{ topnav_siteUrlBase }}/" class="nav-link nav-link-admin">{{ t('nav.back_to_site') }}</a>
+      {% else %}
+        <a class="site-title" href="/">Klonkt</a>
+      {% endif %}
+    </div>
+
+    <!-- Desktop-only: full action row -->
+    <nav class="top-nav top-nav-desktop" aria-label="Hoofdnavigatie">
+
+      {# Niet in de wardmodus: daar is het archief dicht voor een bezoeker. #}
+      {% if not (topnav_pap is truthy) and not (topnav_isAdmin is truthy) and not (topnav_isSpecial is truthy) and not (wardProfile is defined and (wardProfile is truthy)) %}
+        <a class="nav-link" href="{{ topnav_siteUrlBase }}/archive"
+           hx-get="{{ topnav_siteUrlBase }}/archive?partial=1" hx-target="#pcms-main"
+           hx-swap="innerHTML" hx-push-url="{{ topnav_siteUrlBase }}/archive"
+           hx-indicator="#pcms-loading">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8v13H3V8"/><rect x="1" y="3" width="22" height="5" rx="1"/><line x1="10" y1="12" x2="14" y2="12"/></svg>
+          <span class="nav-label">{{ t('nav.archive') }}</span>
+        </a>
+      {% endif %}
+
+      {% if (topnav_showHeaderFollow is truthy) %}
+        <button type="button" class="nav-link nav-fedi-follow profile-fedi-link"
+                data-fedi-actor-slug="{{ site.slug }}"
+                aria-label="{{ t('fedi.profile_follow') }}" title="{{ t('fedi.profile_follow') }}">
+          <img src="/assets/img/fediverse.svg" width="18" height="18" alt="" aria-hidden="true">
+          <span class="nav-label">{{ t('fedi.profile_follow') }}</span>
+        </button>
+      {% endif %}
+
+      {% if (topnav_hasSearch is truthy) %}
+        <button type="button" class="nav-btn" id="search-toggle" aria-label="{{ t('nav.search') }}" title="{{ t('nav.search') }}">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        </button>
+      {% endif %}
+
+      {% if (topnav_pap is truthy) %}
+        <button type="button" class="nav-btn" id="theme-toggle" aria-label="Thema wisselen" title="Thema wisselen">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
+        </button>
+      {% endif %}
+
+      {% if langs is defined and langs is truthy and langs|length > 1 %}{% set topnav_curLang = (langs|selectattr('active')|first or {'code': 'nl'}).code %}{% set topnav_langR = currentPath|js_or('/') %}
+        <details class="lang-menu">
+          <summary class="nav-btn lang-toggle" aria-label="{{ t('nav.language') }}" title="{{ t('nav.language') }}">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+            <span class="lang-code">{{ topnav_curLang|toUpperCase }}</span>
+            <svg class="lang-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+          </summary>
+          <div class="lang-dropdown" role="menu">
+            {% for l in langs %}
+              <a class="lang-item{{ (' is-active' if (l.active is truthy) else '') }}" role="menuitem" href="/lang/{{ l.code }}?r={{ topnav_langR|encodeURIComponent }}"><span class="lang-item-code">{{ l.code|toUpperCase }}</span>{{ l.name }}</a>
+            {% endfor %}
+          </div>
+        </details>
+      {% endif %}
+
+      {% if (topnav_fedi is truthy) %}
+        {% with messageBellOob = false %}{% include "partials/direct-message-bell.html" %}{% endwith %}
+        <a class="nav-btn{{ (' is-active' if (topnav_isFediPage is truthy) else '') }}" href="{{ ('#krant' if (topnav_isFediPage is truthy) else topnav_fediUrl) }}"
+           aria-label="{{ t('nav.fediverse') }}" title="{{ t('nav.fediverse') }}"
+           {% if (topnav_isFediPage is truthy) %}aria-current="page"{% else %}hx-get="{{ topnav_fediUrl }}?partial=1" hx-target="#pcms-main" hx-swap="innerHTML" hx-push-url="{{ topnav_fediUrl }}" hx-indicator="#pcms-loading"{% endif %}>
+          <img src="/assets/img/fediverse.svg" width="22" height="22" alt="">
+        </a>
+        <a class="nav-btn{{ (' is-active' if (topnav_isHubPage is truthy) else '') }}" href="{{ ('#hub-feed' if (topnav_isHubPage is truthy) else topnav_hubUrl) }}"
+           aria-label="{{ t('tl.hub_title') }}" title="{{ t('tl.hub_title') }}"
+           {% if (topnav_isHubPage is truthy) %}aria-current="page"{% else %}hx-get="{{ topnav_hubUrl }}?partial=1" hx-target="#pcms-main" hx-swap="innerHTML" hx-push-url="{{ topnav_hubUrl }}" hx-indicator="#pcms-loading"{% endif %}>
+          <img src="/assets/img/klonkt-hub.svg?v=2" width="22" height="22" alt="">
+        </a>
+      {% endif %}
+
+      {% if (user is truthy) %}
+        <details class="user-menu">
+          <summary class="nav-btn user-toggle" aria-label="Gebruikersmenu">
+            {% if (user.avatar_url is truthy) %}
+              <img class="user-avatar user-avatar-img" src="{{ avatar(user.avatar_url, 128) }}" alt="">
+            {% else %}
+              <span class="user-avatar">{{ user.username|charAt(0)|toUpperCase }}</span>
+            {% endif %}
+          </summary>
+          <div class="user-dropdown" role="menu">
+            <div class="user-dropdown-header">
+              {% if (user.avatar_url is truthy) %}
+                <img class="udh-avatar" src="{{ avatar(user.avatar_url, 128) }}" alt="">
+              {% else %}
+                <span class="udh-avatar udh-avatar-fallback">{{ user.username|charAt(0)|toUpperCase }}</span>
+              {% endif %}
+              <div class="udh-meta">
+                <span class="udh-name">{{ user.username }}</span>
+                {% if (topnav_pap is truthy) %}
+                  <span class="udh-role">{{ user.papManagementRole }}</span>
+                {% elif user.role == 'god' %}
+                  <span class="udh-role">God</span>
+                {% elif user.role == 'admin' or user.role == 'moderator' %}
+                  <span class="udh-role">{{ user.role|capitalize }}</span>
+                {% endif %}
+              </div>
+            </div>
+            <div class="user-dropdown-list">
+              <a href="/account" role="menuitem" class="udi"
+                 hx-get="/account?partial=1" hx-target="#pcms-main" hx-swap="innerHTML"
+                 hx-push-url="/account" hx-indicator="#pcms-loading">
+                <svg class="udi-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+                <span>{{ t('nav.account') }}</span>
+              </a>
+              {% if not (topnav_pap is truthy) and (canManageFedi is truthy) %}
+                <a href="{{ topnav_siteUrlBase }}/boosts" role="menuitem" class="udi"
+                   hx-get="{{ topnav_siteUrlBase }}/boosts?partial=1" hx-target="#pcms-main" hx-swap="innerHTML"
+                   hx-push-url="{{ topnav_siteUrlBase }}/boosts" hx-indicator="#pcms-loading">
+                  <svg class="udi-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+                  <span>{{ t('nav.boosts') }}</span>
+                </a>
+              {% endif %}
+              {# Terug naar het beheer vanaf elke PAP-pagina (shaer-b8xs); de kale
+                  pap-shell had deze twee in zijn kop. Engels, zoals de rest van
+                  het PAP-beheer. #}
+              {% if (topnav_pap is truthy) and user.papManagementRole == 'administrator' %}
+                <a href="/admin" role="menuitem" class="udi">
+                  <svg class="udi-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3h7v7H3z"/><path d="M14 3h7v7h-7z"/><path d="M14 14h7v7h-7z"/><path d="M3 14h7v7H3z"/></svg>
+                  <span>Instance management</span>
+                </a>
+              {% elif (topnav_pap is truthy) and user.papManagementRole == 'moderator' %}
+                <a href="/admin/reports" role="menuitem" class="udi">
+                  <svg class="udi-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg>
+                  <span>Moderation</span>
+                </a>
+              {% endif %}
+              {% if not (topnav_pap is truthy) and canSeeBeheer is defined and (canSeeBeheer is truthy) %}
+                <a href="/admin" role="menuitem" class="udi"
+                   hx-get="/admin?partial=1" hx-target="#pcms-main" hx-swap="innerHTML"
+                   hx-push-url="/admin" hx-indicator="#pcms-loading">
+                  <svg class="udi-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3h7v7H3z"/><path d="M14 3h7v7h-7z"/><path d="M14 14h7v7h-7z"/><path d="M3 14h7v7H3z"/></svg>
+                  <span>{{ t('nav.admin') }}</span>
+                </a>
+              {% endif %}
+              {% if (topnav_canPost is truthy) %}
+                <a href="{{ topnav_siteUrlBase }}/posts/new" role="menuitem" class="udi"
+                   hx-get="{{ topnav_siteUrlBase }}/posts/new?partial=1" hx-target="#pcms-main" hx-swap="innerHTML"
+                   hx-push-url="{{ topnav_siteUrlBase }}/posts/new" hx-indicator="#pcms-loading">
+                  <svg class="udi-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z"/></svg>
+                  <span>{{ t('nav.new_post') }}</span>
+                </a>
+              {% endif %}
+            </div>
+            <div class="user-dropdown-divider" aria-hidden="true"></div>
+            <div class="user-dropdown-list">
+              <a href="/auth/logout" role="menuitem" class="udi udi-danger">
+                <svg class="udi-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+                <span>{{ t('nav.logout') }}</span>
+              </a>
+            </div>
+          </div>
+        </details>
+      {% else %}
+        <a class="nav-link" href="/auth/login"
+           hx-get="/auth/login?partial=1" hx-target="#pcms-main" hx-swap="innerHTML"
+           hx-push-url="/auth/login" hx-indicator="#pcms-loading">
+          <span class="nav-label">{{ t('nav.login') }}</span>
+        </a>
+      {% endif %}
+
+    </nav>
+  </div>
+</header>
+
+<!-- Het zoeken (gedeeld door de tabbalk op mobiel en de topnav op desktop) -->
+{# Balk + vak, dezelfde partial als de pagina /search: zie search-surface.ejs. #}
+{% if not (topnav_pap is truthy) %}
+{% with mode = 'overlay', siteUrlBase = topnav_siteUrlBase %}{% include "partials/search-surface.html" %}{% endwith %}
+{% include "partials/search-styles.html" %}
+{% endif %}
+
+{# Het script van de topnav staat in assets/js/mod/chrome.js (shaer-bqr). #}
+
+<style>
+/* ============================================================
+   TOP-NAV — responsive
+   Mobile: brand centered, small theme btn right, NOTHING else.
+   Desktop (≥768px): full v9 layout — brand left, action row right.
+   ============================================================ */
+
+.masthead {
+  position: relative;
+  z-index: 1050;
+  background: transparent;
+  border-bottom: 1px solid color-mix(in srgb, var(--rule) 85%, transparent);
+}
+.masthead::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--paper) 88%, transparent);
+  backdrop-filter: blur(14px) saturate(140%);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+}
+.masthead-inner {
+  /* Override v9's flex-end → space-between so brand is on the left */
+  justify-content: space-between !important;
+  align-items: center;
+  gap: .75rem;
+  min-height: 44px;
+}
+body.on-fedi-desktop .masthead .container {
+  max-width: none;
+  width: calc(100% - clamp(10px, 1.2vw, 20px));
+  padding-inline: 0;
+}
+body.on-fedi-desktop #search-toggle {
+  display: none;
+}
+.top-nav-desktop {
+  display: inline-flex;
+  align-items: center;
+  gap: .35rem;
+}
+.top-nav-desktop .nav-btn,
+.top-nav-desktop .nav-link,
+.top-nav-desktop .lang-toggle,
+.top-nav-desktop .nav-bell-toggle,
+.top-nav-desktop .user-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 36px;
+  min-height: 36px;
+  box-sizing: border-box;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--rule) 85%, transparent);
+  background: color-mix(in srgb, var(--paper-2) 65%, transparent);
+  color: var(--ink);
+  text-decoration: none;
+  font-family: var(--font-ui);
+  font-size: .84rem;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  transition: background .15s ease, border-color .15s ease, color .15s ease, transform .12s ease, box-shadow .15s ease;
+}
+.top-nav-desktop .nav-btn:not(.lang-toggle),
+.top-nav-desktop .nav-bell-toggle,
+.top-nav-desktop .user-toggle {
+  width: 36px;
+  min-width: 36px;
+  padding: 0;
+}
+.top-nav-desktop .nav-link,
+.top-nav-desktop .lang-toggle {
+  padding: 0 .78rem;
+  gap: .4rem;
+  white-space: nowrap;
+}
+.top-nav-desktop .nav-fedi-follow {
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--rule));
+  background: color-mix(in srgb, var(--accent) 10%, var(--paper-2));
+  color: var(--accent);
+}
+.top-nav-desktop .nav-fedi-follow > img {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  display: block;
+}
+.top-nav-desktop .nav-btn .icon,
+.top-nav-desktop .nav-link .icon,
+.top-nav-desktop .nav-btn > img,
+.top-nav-desktop .nav-bell-toggle .icon {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  display: block;
+}
+.top-nav-desktop .lang-toggle .icon {
+  width: 17px;
+  height: 17px;
+}
+.top-nav-desktop .lang-toggle .lang-caret {
+  width: 13px;
+  height: 13px;
+  opacity: .7;
+}
+.top-nav-desktop .nav-btn:hover,
+.top-nav-desktop .nav-link:hover,
+.top-nav-desktop .lang-toggle:hover,
+.top-nav-desktop .nav-bell-toggle:hover,
+.top-nav-desktop .user-toggle:hover {
+  background: color-mix(in srgb, var(--accent) 10%, var(--paper-2));
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--rule));
+  color: var(--accent);
+  transform: translateY(-1px);
+  box-shadow: 0 3px 10px color-mix(in srgb, var(--ink) 8%, transparent);
+}
+.top-nav-desktop .nav-btn:active,
+.top-nav-desktop .nav-link:active,
+.top-nav-desktop .lang-toggle:active,
+.top-nav-desktop .nav-bell-toggle:active,
+.top-nav-desktop .user-toggle:active {
+  transform: translateY(0) scale(.97);
+}
+.top-nav-desktop .nav-btn.is-active,
+.top-nav-desktop .nav-link.is-active {
+  background: color-mix(in srgb, var(--accent) 16%, var(--paper-2));
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  color: var(--accent);
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--accent) 18%, transparent);
+}
+.masthead-brand .site-title {
+  display: inline-block;
+  vertical-align: middle;
+}
+
+/* Site title is suppressed everywhere — the profile-header carries the brand
+   on content pages, and admin pages have their own "← Terug naar site" link
+   (a different selector, .nav-link-admin, which stays visible). The masthead
+   becomes a thin utility strip for navigation and search. */
+.masthead-brand .site-title {
+  display: none;
+}
+
+/* Hub-home brand IS visible — the home button on artist/hub pages. */
+.masthead-brand .nav-hub-home {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 40px; height: 40px;
+  color: var(--ink); text-decoration: none;
+  border-radius: 8px;
+  transition: color 120ms, background 120ms;
+}
+.masthead-brand .nav-hub-home:hover { color: var(--accent); background: var(--paper-2); }
+.masthead-brand .nav-hub-home svg { width: 22px; height: 22px; }
+
+/* On mobile, hide the entire masthead except for admin pages. The brand
+   appears in the profile-header on content pages, and the bottom-tab
+   provides all navigation. Admin keeps it because the "← Terug naar site"
+   link is the only way back to the public site from /admin/*. */
+@media (max-width: 767px) {
+  body:not(.on-admin):not(.on-pap-management):not(.on-pap) .masthead { display: none; }
+  /* The masthead is gone on mobile, so it can't carry the iOS safe-area top inset
+     (env() resolves to 0 in the home-screen PWA; --ios-safe-top is set by JS in shell).
+     Pad the body instead so the profile-header clears the Dynamic Island / notch. */
+  body:not(.on-admin):not(.on-pap-management):not(.on-pap) { padding-top: var(--ios-safe-top, 0px); }
+}
+
+/* On mobile, center the brand in the masthead */
+@media (max-width: 767px) {
+  .masthead-inner {
+    justify-content: center !important;
+    position: relative;
+  }
+  .masthead-brand {
+    text-align: center;
+  }
+  .top-nav-desktop {
+    display: none !important;
+  }
+}
+
+/* ── Admin "back" link styling (inherited from v9 patterns) ── */
+.masthead-brand .nav-link-admin,
+.nav-link-admin {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 36px;
+  line-height: 1;
+  box-sizing: border-box;
+  vertical-align: middle;
+  background: var(--accent);
+  color: #fff !important;
+  padding: 0 .92rem;
+  border-radius: 11px;
+  text-decoration: none;
+  font-family: var(--font-ui);
+  font-size: .85rem;
+  font-weight: 600;
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--accent) 26%, transparent);
+  transition: opacity .15s ease, transform .12s ease;
+}
+.nav-link-admin:hover { opacity: .92; color: #fff !important; transform: translateY(-1px); }
+
+/* ── Tap-target enforcement for all nav buttons on touch ── */
+@media (hover: none) {
+  .nav-btn, .nav-link {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  .nav-btn:active {
+    transform: scale(0.95);
+    background: var(--paper-2);
+  }
+}
+
+/* ── User dropdown (desktop only — mobile uses bottom-tab → /account) ── */
+.user-menu { position: relative; list-style: none; }
+.user-menu > summary { list-style: none; }
+.user-menu > summary::-webkit-details-marker { display: none; }
+.user-menu > summary::marker { content: ''; }
+.user-avatar {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 26px; height: 26px; border-radius: 50%;
+  background: color-mix(in srgb, var(--accent) 14%, var(--paper));
+  color: var(--accent);
+  font-family: var(--font-ui); font-weight: 700; font-size: .78rem;
+  pointer-events: none;
+  overflow: hidden;
+}
+.user-avatar-img {
+  /* When the pill renders as <img> instead of <span>, fill it edge-to-edge. */
+  object-fit: cover;
+}
+.user-dropdown,
+.lang-dropdown {
+  background: color-mix(in srgb, var(--paper) 60%, transparent);
+  backdrop-filter: blur(34px) saturate(190%);
+  -webkit-backdrop-filter: blur(34px) saturate(190%);
+  z-index: 1060;
+}
+.user-dropdown {
+  position: absolute; top: calc(100% + .55rem); right: 0;
+  min-width: 220px;
+  padding: .35rem;
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  box-shadow:
+    0 1px 2px color-mix(in srgb, var(--ink) 8%, transparent),
+    0 8px 24px color-mix(in srgb, var(--ink) 14%, transparent),
+    0 16px 48px color-mix(in srgb, var(--ink) 10%, transparent);
+  z-index: 1060;
+  font-family: var(--font-ui);
+  transform-origin: top right;
+}
+/* Open animation — only fires when <details open> matches, so closing the
+   dropdown doesn't replay the entry animation. */
+.user-menu[open] > .user-dropdown {
+  animation: ud-fade-in .14s cubic-bezier(.2, .8, .25, 1);
+}
+@keyframes ud-fade-in {
+  from { opacity: 0; transform: translateY(-6px) scale(.98); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+/* Identity header — small avatar + username/role badge */
+.user-dropdown-header {
+  display: flex; align-items: center; gap: .65rem;
+  padding: .55rem .65rem .65rem;
+  border-bottom: 1px solid color-mix(in srgb, var(--rule) 65%, transparent);
+  margin-bottom: .35rem;
+}
+.udh-avatar {
+  width: 36px; height: 36px; border-radius: 50%;
+  object-fit: cover;
+  background: var(--paper-2);
+  display: inline-flex; align-items: center; justify-content: center;
+  flex-shrink: 0;
+}
+.udh-avatar-fallback {
+  color: var(--accent); font-weight: 700; font-size: .95rem;
+}
+.udh-meta { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
+.udh-name {
+  font-weight: 600; font-size: .92rem; color: var(--ink);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 140px;
+}
+.udh-role {
+  font-size: .68rem; font-weight: 600; letter-spacing: .04em; text-transform: uppercase;
+  color: var(--accent); opacity: .85; margin-top: .12rem;
+}
+
+/* Item list group */
+.user-dropdown-list { display: flex; flex-direction: column; gap: 1px; }
+.user-dropdown-divider {
+  height: 1px;
+  margin: .35rem .25rem;
+  background: color-mix(in srgb, var(--rule) 60%, transparent);
+}
+
+/* Items — icon + label, rounded inner highlight on hover (macOS feel) */
+.user-dropdown .udi {
+  display: flex; align-items: center; gap: .65rem;
+  padding: .5rem .65rem;
+  color: var(--ink); text-decoration: none;
+  font-size: .88rem; font-weight: 500;
+  border-radius: 7px;
+  transition: background var(--transition), color var(--transition), transform var(--transition);
+}
+.user-dropdown .udi:hover,
+.user-dropdown .udi:focus-visible {
+  background: color-mix(in srgb, var(--accent) 10%, var(--paper-2));
+  color: var(--accent);
+  outline: none;
+}
+.user-dropdown .udi:active { transform: scale(.98); }
+.user-dropdown .udi-icon {
+  width: 16px; height: 16px;
+  opacity: .7;
+  flex-shrink: 0;
+  transition: opacity var(--transition);
+}
+.user-dropdown .udi:hover .udi-icon,
+.user-dropdown .udi:focus-visible .udi-icon { opacity: 1; }
+
+/* Logout: subtle danger tint on hover, never on rest. Uses a fixed red so
+   it always reads as a destructive action even if the user's accent is red. */
+.user-dropdown .udi-danger:hover,
+.user-dropdown .udi-danger:focus-visible {
+  background: color-mix(in srgb, #dc2626 14%, var(--paper-2));
+  color: #dc2626;
+}
+
+/* Het zoeken heeft zijn opmaak in partials/search-styles.ejs. */
+.nav-bell-dropdown { width: min(320px, 90vw); max-height: min(70vh, 26rem); overflow-y: auto; }
+.nav-bell-head {
+  display: flex; align-items: center; justify-content: space-between; gap: .5rem;
+  padding: .4rem .65rem .45rem; font-size: .78rem; font-weight: 700;
+  color: var(--ink-soft); text-transform: uppercase; letter-spacing: .04em;
+  border-bottom: 1px solid color-mix(in srgb, var(--rule) 65%, transparent); margin-bottom: .25rem;
+}
+.nav-bell-count {
+  background: var(--accent); color: #fff; font-size: .7rem; font-weight: 700;
+  padding: .1rem .4rem; border-radius: 999px; line-height: 1.2;
+}
+.nav-bell-empty { margin: 0; padding: .7rem .65rem; font-size: .84rem; color: var(--ink-soft); }
+.nav-bell-item { flex-direction: column; align-items: stretch !important; gap: .15rem !important; }
+.nav-bell-item.is-unread-item { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.nav-bell-row { display: flex; align-items: center; justify-content: space-between; gap: .4rem; font-size: .85rem; }
+.nav-bell-badge {
+  font-size: .68rem; font-weight: 700; text-transform: uppercase; letter-spacing: .03em;
+  color: var(--accent); flex: none;
+}
+.nav-bell-sub, .nav-bell-preview {
+  font-size: .78rem; color: var(--ink-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.nav-bell-all { justify-content: center; font-weight: 600; color: var(--accent) !important; }
+.nav-dm-indicator { display: inline-flex; position: relative; align-items: center; color: var(--ink-soft); }
+.nav-dm-indicator .icon { width: 22px; height: 22px; }
+.nav-dm-indicator.is-unread { color: var(--ink); }
+.nav-dm-indicator.is-unread::after {
+  content: ''; position: absolute; inset: 0 -2px auto auto; width: 7px; height: 7px;
+  background: var(--accent); border: 1px solid var(--ink); border-radius: 50%;
+}
+.nav-dm-label {
+  position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden;
+  clip-path: inset(50%); white-space: nowrap;
+}
+</style>

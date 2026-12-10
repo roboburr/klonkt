@@ -91,7 +91,14 @@ src/session.rs                express-session met de SqliteSessionStore: de onde
 src/password.rs               bcrypt zoals bcryptjs (`$2a$`, kost 10), DUMMY_HASH
 src/random.rs                 crypto.randomBytes en randomUUID
 src/settings.rs               app_settings lezen en schrijven (getSetting, setSetting)
-src/i18n.rs                   resolveLang: welke taal een bezoeker krijgt
+src/i18n.rs                   resolveLang (welke taal een bezoeker krijgt) en t(): de teksten uit
+                              locales/i18n.json, met {naam} ingevuld zoals i18n.js
+src/view.rs                   de templates: minijinja met de regels van EJS (escapen, String(),
+                              waarheid), en de filters en functies die de views gebruiken
+src/render.rs                 renderPage uit middleware/render.js: htmx-fragment met de chrome
+                              out-of-band, of de hele pagina in de shell; de nonce in elk <script>
+src/shell.rs                  wat shell.ejs bovenaan uitrekende: titel, robots, canonical,
+                              og- en twitterkaart, JSON-LD, feeds, palet, lay-out
 src/mail.rs                   config/mailer.js: SMTP uit Beheer of de omgeving, zoals nodemailer
 src/themes.rs                 de lay-outpakketten (src/themes), voor shaer:theme op de actor
 src/ap/mod.rs                 ActivityPub-primitieven: context, ids, sendAP, pagedCollection, paginaNr
@@ -113,9 +120,10 @@ src/routes/notes.rs           /ap/notes/:id, /ap/notes/:id/replies, /ap/users/:s
 src/routes/outbox.rs          /ap/users/:slug/outbox
 src/routes/music.rs           /ap/users/:slug/tracks[/:id], /library[/followers], /playlists[/:id],
                               /posts/:id/tracks
-src/routes/pages.rs           de terugvalroute: content negotiation op de menselijke URL's, verder 404
-src/routes/guard.rs           checkOrigin (CSRF) en de kijkerpoort, voor alles na de federatie;
-                              requireAuth, requireGod
+src/routes/pages.rs           de terugvalroute: content negotiation op de menselijke URL's, verder
+                              de 404-pagina
+src/routes/guard.rs           checkOrigin (CSRF) en de kijkerpoort met de kijkerpagina, voor alles
+                              na de federatie; requireAuth, requireGod
 src/routes/auth.rs            /auth/login, /auth/logout, de doorverwijzingen van de inlogpagina's,
                               en de limiters van rate-limit.js voor een route (`behind`)
 src/routes/signup.rs          /auth/register (het eerste account), /auth/enroll (PAP)
@@ -124,8 +132,13 @@ src/routes/owa.rs             ?owt= inwisselen (OpenWebAuth), /owa/logout
 tests/common/mod.rs           een Klonkt in de toetsen: echte file, Node-schema, app zonder netwerk
 tests/*.rs                    per onderwerp, met de gevallen uit de Node-toetsen
 tests/fixtures/schema.sql     het schema dat Node aanmaakt (gegenereerd)
+templates/                    de views van Node als minijinja (gegenereerd, zie ejs2jinja.py)
+locales/i18n.json             het woordenboek uit services/i18n.js (gegenereerd)
 tools/dump-schema.mjs         genereert schema.sql
 tools/dump-ap-context.mjs     genereert src/ap/context.json
+tools/dump-i18n.mjs           genereert locales/i18n.json
+tools/ejs2jinja.py            genereert templates/ uit src/views, streng: wat niet vanzelf gaat,
+tools/ejs2jinja/<view>.py     staat per view in een tabel; --check ziet of ze nog kloppen
 tools/parity.mjs              Node en Rust naast elkaar op dezelfde database
 ```
 
@@ -155,6 +168,21 @@ met lay-outpakketten. Node vond die naast zijn broncode; de binary zoekt
 standaard `src/themes` vanaf de werkmap, dus start hem vanuit de wortel van de
 repo of zet `THEMES_DIR`. Naast een draaiende Node-server
 op dezelfde database is veilig: WAL en de busy_timeout zijn daarvoor.
+
+De pagina's: `KLONKT_TEMPLATES` is de map met templates (standaard `rust/templates`
+van de checkout waarin gecompileerd is; zet hem bij een binary die ergens anders
+draait), `KLONKT_AUDIO` en `KLONKT_PREMIUM_ENABLED` (`off` zet ze uit) zoals in
+Node. De versie in de voet komt uit `git rev-parse` bij het starten, anders uit
+`.klonkt-version`. In ontwikkeling leest hij een gewijzigde template meteen.
+
+Na een wijziging in een view of in `i18n.js`, vanuit `rust/`:
+
+```bash
+python3 tools/ejs2jinja.py && node tools/dump-i18n.mjs
+```
+
+`python3 tools/ejs2jinja.py --check` faalt als een template niet meer klopt
+met zijn view, of als een view een tag kreeg die de tabel nog niet kent.
 
 Toolchain: Rust 1.85 of nieuwer (edition 2024). De lockfile is opgelost voor die
 `rust-version`. `scheduled-thread-pool` (van r2d2) staat vast op 0.2.7, omdat
@@ -328,11 +356,42 @@ Wat nog niet meekomt: de pagina's (stap 4), `requireSiteManager` (wacht op
 `resolveSite`, stap 4), en van OpenWebAuth `?zid=`, `POST /owa/login`,
 `/owa/token` en `/owa/magic`, die een andere server ophalen (stap 5).
 
+### Stap 4, ronde 1: de shell, de 404 en de inlogpagina's (klaar)
+
+| Route of laag | Uit | Rust | Toetsen |
+|---|---|---|---|
+| `renderPage`: de pagina in `shell.ejs`, of voor htmx (`HX-Request`, `?partial=1`) alleen de pagina met de chrome out-of-band en `HX-Trigger-After-Settle`; `Vary`, `Cache-Control`, de nonce in elk `<script>` | `middleware/render.js`, `views/shell.ejs` | `render.rs`, `shell.rs`, `templates/shell.html` | `tests/pages.rs`, unit-toetsen |
+| de chrome: topnav, voet, onderbalk, profiel- en verbindvel, zoekvlak, de bel van Berichten | `views/partials/*.ejs` | `templates/partials/` | parity |
+| de 404-pagina, ook voor een andere methode op een bestaand pad | `server.js`, `views/pages/404.ejs` | `routes/pages.rs`, `routes/mod.rs` | `tests/pages.rs` |
+| de kijkerpagina: 403, of voor htmx 200 met `HX-Retarget` | `server.js`, `views/pages/viewer-blocked.ejs` | `routes/guard.rs` | `tests/pages.rs`, `tests/auth.rs` |
+| de formulieren en hun foutmeldingen: inloggen (ook `/auth/admin`), het eerste account, aanmelden in PAP, een resetlink aanvragen en gebruiken; te veel pogingen geeft htmx het formulier met de melding | `routes/auth.js`, `views/pages/auth-*.ejs`, `pap-enroll.ejs` | `routes/auth.rs`, `signup.rs`, `reset.rs` | `tests/accounts.rs`, `tests/reset.rs`, `tests/auth.rs` |
+| `t()` en de taal van een pagina (sessie, gebruiker, site, `Accept-Language`) | `services/i18n.js` | `i18n.rs`, `locales/i18n.json` | unit-toetsen |
+
+De templates zijn niet met de hand geschreven: `tools/ejs2jinja.py` zet elke
+view om, en wat geen eenvoudige tag is (een naam, `t('…')`, een if of
+forEach) staat met zijn Jinja in een tabel per view. Een tag die nergens
+past, laat het script falen. Wat te veel JavaScript is voor een template
+(het begin van `shell.ejs`, de JSON-LD) rekent `shell.rs` vooraf uit.
+
+`parity.mjs` vergelijkt nu ook de hele pagina, op de nonce na (die is per
+verzoek anders, en daarmee de ETag). Wat eerder alleen op status ging (de 404
+in elk profiel, de kijker, de foutmeldingen) gaat nu helemaal. Een
+gevangen resettoken staat in beide bodies als `{u1}`.
+
+Stand na ronde 1: 975 van de 975 verzoeken gelijk, en 25 bewust anders (die
+van stap 2 en 3). Bij 62 pagina's onder `/auth` zet het script de canonical,
+`og:url` en de terugweg van de taalwissel van Node eerst gelijk, zie hieronder
+(`≈ req.path`). 204 Rust-toetsen, npm test 1673/1673.
+
+Wat nog niet meekomt: de bel van een sitebeheerder (`getNotifications`, de
+inbox van Berichten) is leeg; een beheerder ziet in Node daar zijn meldingen.
+Dat volgt in ronde 2, met de profielkop en de view-switcher (de pagina's met
+een kop), home, een post en het archief, en de wardpoort. Ronde 3: de andere
+openbare pagina's. Ronde 4: feeds, sitemap, manifest, favicon, `sw.js`,
+`robots.txt` en de og-afbeeldingen.
+
 ### Bewuste verschillen
 
-- **De 404-pagina** is de kale terugvalpagina uit server.js, niet `pages/404` in
-  de shell. Die komt met de shell (stap 4). De parity-toets vergelijkt daar
-  alleen de status.
 - **Hoofdletters in paden.** Express matcht zonder op hoofdletters te letten
   (`/.WELL-KNOWN/webfinger` werkt in Node); axum niet. Nog te beslissen of
   `normalize_path` de vaste segmenten in kleine letters zet.
@@ -375,7 +434,7 @@ Wat nog niet meekomt: de pagina's (stap 4), `requireSiteManager` (wacht op
   bodyParser draaide voor alles. Rust leest een body alleen op de routes die
   hem gebruiken (nu `POST /auth/login`); op de rest volgt dat met die routes.
 - **De wardpoort** (`wardProfileGate`: een site met guardians laat een
-  bezoeker alleen het profiel zien) komt met de pagina's in stap 4. Een
+  bezoeker alleen het profiel zien) komt met de pagina's in stap 4, ronde 2. Een
   wijzigend verzoek op een ward-site gaf in Node daar al een lege 404; Rust
   geeft de 404-pagina.
 - **Het sessieblok.** express-session rekende `originalMaxAge` na elk
@@ -422,6 +481,16 @@ als `shaer-o4xw`. Is Node gerepareerd, dan gaat de markering weg.
   outbox gaf de kale rij uit `publicSite` mee. De pagina `/user/<slug>`
   bestaat sinds één eigenaar per instance niet meer; de actor zei al `/`.
   Rust zet `primary_slug` erop, zoals de actor-route.
+- **Het pad van een pagina onder een router.** `renderPage` gaf `req.path`
+  als `currentPath` door, en in een gemounte router (`/auth`, `/admin`,
+  `/search`, `/account` ...) is dat het pad zonder het mountpunt. Zo wees de
+  canonical en `og:url` van `/auth/login` naar `/login` (een 404), stuurde de
+  taalwissel daarheen terug, en kregen `/search`, `/account` en het beheer
+  geen `noindex`, terwijl shell.ejs die juist uitsluit. Rust geeft het hele
+  pad. `/auth/admin` kreeg in Node toevallig wel `noindex` (want `/admin`);
+  dat houdt Rust, de inlog van de beheerder hoort niet in een zoekmachine.
+  `parity.mjs` zet de uitvoer van Node op die plekken gelijk en toont het
+  geval met `≈ req.path`. Node-kant: shaer-coq7.
 - **`?owt[]=` stuurde naar zichzelf door, eindeloos.** qs las `owt[]=x` als
   token (een array is waar), en de middleware haalde daarna alleen de sleutel
   `owt` zelf uit de URL. Rust haalt alles weg wat qs als `owt` of `zid` las.
@@ -452,7 +521,10 @@ Een voorstel, nog niet vastgesteld:
    wachtwoord herstellen, aanmelden in PAP en `?owt=` (ronde 2, klaar).
 4. **De shell in minijinja**: de render-pijplijn van `middleware/render.js`
    (htmx-fragment of hele pagina, i18n, thema, nonce in elke `<script>`), de
-   404, daarna de openbare pagina's, feeds, sitemap, manifest, favicon, sw.js.
+   404 en de inlogpagina's (ronde 1, klaar); de pagina's met een kop, home,
+   een post, het archief, de bel en de wardpoort (ronde 2); de andere
+   openbare pagina's (ronde 3); feeds, sitemap, manifest, favicon, sw.js,
+   robots.txt en og-afbeeldingen (ronde 4).
 5. **Federatie schrijven**: HTTP-signatures, de inbox, bezorging met backoff,
    de tijdlijn (`ap-inbox.js`, `ap-timeline.js`, `ActivityPubService.js`).
 6. **Beheer en dashboard**: de Krant, berichten, de Hub, uploads en media

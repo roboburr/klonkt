@@ -1,0 +1,41 @@
+{% set bell_label = t('nav.dm_new' if directMessageUnread is truthy else 'nav.dm_clear') %}{% set bell_base = siteUrlBase|js_or('') %}{% set bell_items = bellNotifications if bellNotifications is sequence else [] %}{% set bell_messagesHref = bell_base ~ '/news/preview?panel=messages' %}
+<details id="nav-bell" class="user-menu nav-bell-menu"{% if (messageBellOob is truthy) %} hx-swap-oob="outerHTML"{% endif %}>
+  <summary class="nav-btn nav-bell-toggle" aria-label="{{ bell_label }}" title="{{ bell_label }}">
+    <span id="nav-direct-messages"{% if not (messageBellOob is truthy) %} role="status"{% endif %}>
+      <span class="nav-dm-indicator{{ (' is-unread' if (directMessageUnread is truthy) else '') }}" title="{{ bell_label }}">
+        <svg class="icon" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+        <span class="nav-dm-label">{{ bell_label }}</span>
+      </span>
+    </span>
+  </summary>
+  <div class="user-dropdown nav-bell-dropdown" role="menu">
+    <div class="nav-bell-head">
+      <span>{{ t('nav.notifications') }}</span>
+      {% if notifUnread is defined and notifUnread > 0 %}
+        <span class="nav-bell-count">{{ ('99+' if notifUnread > 99 else notifUnread) }}</span>
+      {% endif %}
+    </div>
+    {% if not bell_items|length %}
+      <p class="nav-bell-empty">{{ t('nav.bell_empty') }}</p>
+    {% else %}
+      <div class="user-dropdown-list nav-bell-list">
+        {% for item in bell_items %}{% set bell_who = item.actor|js_or(t('notif.someone')) %}{% set bell_verb = t('nav.bell_dm') if item.isDirect is truthy else (t('notif.followed') if item.type == 'follow' else (t('notif.liked') if item.type == 'like' else (t('notif.boosted') if item.type == 'boost' else (t('notif.replied') if item.type == 'reply' else (t('notif.mentioned') if item.type == 'mention' else (t('notif.reported') if item.type == 'report' else (t('nav.bell_poll') if item.type == 'poll_done' else ''))))))) %}{% set bell_href = (bell_base ~ '/news/preview?panel=messages&openThread=' ~ (item.threadKey|encodeURIComponent)) if item.threadKey is truthy else bell_messagesHref %}
+          <a class="udi nav-bell-item{{ (' is-unread-item' if (item.isUnread is truthy) else '') }}" role="menuitem" href="{{ bell_href }}">
+            <span class="nav-bell-row">
+              <strong>{{ bell_who }}</strong>
+              {% if (item.isUnread is truthy) %}<span class="nav-bell-badge">{{ t('nav.bell_new') }}</span>{% endif %}
+            </span>
+            {% if (bell_verb is truthy) or (item.postTitle is truthy) %}
+              <span class="nav-bell-sub">{{ bell_verb }}{% if (item.postTitle is truthy) %} · {{ item.postTitle }}{% endif %}</span>
+            {% endif %}
+            {% if (item.preview is truthy) %}
+              <span class="nav-bell-preview">{{ item.preview }}</span>
+            {% endif %}
+          </a>
+        {% endfor %}
+      </div>
+    {% endif %}
+    <div class="user-dropdown-divider"></div>
+    <a class="udi nav-bell-all" role="menuitem" href="{{ bell_messagesHref }}">{{ t('nav.bell_all') }}</a>
+  </div>
+</details>

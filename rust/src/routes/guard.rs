@@ -21,9 +21,6 @@
 //! daarna terug. Nog geen route gebruikt ze; ze komen met de pagina's.
 //! `requireSiteManager` wacht op `resolveSite` (stap 4).
 //!
-//! WAT NOG NIET MEEKOMT: de pagina van de kijkerpoort. Node rendert daar
-//! pages/viewer-blocked in de shell; die komt met stap 4. Tot dan dezelfde
-//! status en headers, met een korte tekst als body.
 
 use axum::extract::{Request, State};
 use axum::http::{HeaderMap, HeaderName, Method, StatusCode, Uri};
@@ -38,6 +35,8 @@ use crate::config::Config;
 use crate::http::reply::Reply;
 use crate::http::request::url_host;
 use crate::js;
+use crate::page_data;
+use crate::render::{PageRequest, render_page};
 use crate::session::Session;
 
 /// GET, HEAD en OPTIONS wijzigen niets; de rest wel.
@@ -79,28 +78,36 @@ pub fn is_viewer(user: Option<&Value>) -> bool {
     user.get("role").and_then(Value::as_str) == Some("kijker") || user.get("readonly").is_some_and(is_truthy)
 }
 
-/// De kijkerpoort van server.js.
-pub fn viewer_gate(method: &Method, headers: &HeaderMap, session: Option<&Session>) -> Option<Reply> {
-    if !mutating(method) || !is_viewer(session.and_then(Session::user).as_ref()) {
+/// De kijkerpoort van server.js: `pages/viewer-blocked` in de shell, met een
+/// 403. htmx wisselt niets om bij een 4xx; dus voor htmx een 200, en de
+/// melding in #pcms-main.
+pub async fn viewer_gate(state: &AppState, page: &PageRequest) -> Option<Response> {
+    if !mutating(&page.method) || !is_viewer(page.user.as_ref()) {
         return None;
     }
-    // STAP 4: hier rendert Node pages/viewer-blocked in de shell.
-    let body = "<p>Kijker-modus: dit account kan alles zien, maar niets wijzigen.</p>";
-    if raw_header(headers, "hx-request").as_deref() == Some("true") {
-        // htmx wisselt niets om bij een 4xx; dus 200, en de melding in #pcms-main.
-        return Some(
-            Reply::new()
+    let htmx = page.header("hx-request").as_deref() == Some("true");
+    let status = if htmx { StatusCode::OK } else { StatusCode::FORBIDDEN };
+    let data = page_data! { "pageTitle": "Kijker-modus", "bodyClass": "on-special" };
+    let (st, p) = (state.clone(), page.clone());
+    let result = state
+        .db
+        .run(move |conn| render_page(conn, &st, &p, status, "pages/viewer-blocked", data))
+        .await
+        .map(|reply| match htmx {
+            true => reply
                 .set(HeaderName::from_static("hx-retarget"), "#pcms-main")
-                .set(HeaderName::from_static("hx-reswap"), "innerHTML")
-                .send(body),
-        );
-    }
-    Some(Reply::new().status(StatusCode::FORBIDDEN).send(body))
+                .set(HeaderName::from_static("hx-reswap"), "innerHTML"),
+            false => reply,
+        });
+    Some(super::respond(state, result, &page.method, &page.headers))
 }
 
 /// Beide poorten, in de volgorde van server.js.
-pub fn rest_of_app(cfg: &Config, method: &Method, headers: &HeaderMap, session: Option<&Session>) -> Option<Reply> {
-    check_origin(cfg, method, headers).or_else(|| viewer_gate(method, headers, session))
+pub async fn rest_of_app(state: &AppState, page: &PageRequest) -> Option<Response> {
+    if let Some(r) = check_origin(&state.cfg, &page.method, &page.headers) {
+        return Some(r.finish(&page.method, &page.headers));
+    }
+    viewer_gate(state, page).await
 }
 
 /// `loginRedirect(req, res)` uit middleware/auth.js: naar het inlogformulier,
@@ -141,16 +148,12 @@ pub fn require_god(session: Option<&Session>, original: &Uri, headers: &HeaderMa
 /// Binnen de ActivityPub-poort, zodat de rate-limitheaders die Node al gezet
 /// had, ook hier op het antwoord staan.
 pub async fn fall_through(State(state): State<AppState>, req: Request, next: Next) -> Response {
-    let (method, headers) = (req.method().clone(), req.headers().clone());
-    let session = req.extensions().get::<Session>().cloned();
+    let page = PageRequest::from_parts(req.method(), req.headers(), req.uri(), req.extensions());
     let res = next.run(req).await;
-    if res.status() != StatusCode::METHOD_NOT_ALLOWED || method == Method::OPTIONS {
+    if res.status() != StatusCode::METHOD_NOT_ALLOWED || page.method == Method::OPTIONS {
         return res;
     }
-    match rest_of_app(&state.cfg, &method, &headers, session.as_ref()) {
-        Some(reply) => reply.finish(&method, &headers),
-        None => res,
-    }
+    rest_of_app(&state, &page).await.unwrap_or(res)
 }
 
 #[cfg(test)]

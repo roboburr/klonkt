@@ -332,11 +332,11 @@ function wfCases(host) {
     { path: '/nodeinfo/2.1', method: 'HEAD' },
     // Een andere methode op een bestaand pad: Express kent geen 405. OPTIONS
     // krijgt een automatisch antwoord met Allow, de rest valt door naar de 404
-    // (de shell-pagina, dus alleen de status).
+    // (de pagina in de shell).
     { path: '/.well-known/nodeinfo', method: 'OPTIONS' },
     { path: wf(`acct:kid@${host}`), method: 'OPTIONS' },
-    { path: '/nodeinfo/2.1', method: 'POST', statusOnly: true },
-    { path: '/.well-known/webfinger', method: 'PUT', statusOnly: true },
+    { path: '/nodeinfo/2.1', method: 'POST' },
+    { path: '/.well-known/webfinger', method: 'PUT' },
   ];
 }
 
@@ -371,7 +371,7 @@ function apCases({ dev = true } = {}) {
     { ...ap('/ap/users/kid'), method: 'HEAD' },
     { path: '/ap/users/kid', method: 'OPTIONS' },
     { path: '/ap/users/kid/followers', method: 'OPTIONS' },
-    { path: '/ap/users/kid', method: 'DELETE', statusOnly: true },
+    { path: '/ap/users/kid', method: 'DELETE' },
     // Followers en following: openbaar alleen een aantal.
     '/ap/users/kid/followers',
     '/ap/users/kid/following',
@@ -542,70 +542,75 @@ function muziekCases({ dev = true } = {}) {
  * Zo leest Rust een sessie van Node en Node een van Rust: bij de overstap
  * blijft iedereen ingelogd.
  *
- * `pagina`: waar Node een pagina rendert (het formulier, de foutmelding, de
- * kijkerpagina), die pas met stap 4 in Rust komt. Geeft Node daar 200, dan
- * moet Rust 404 geven: dan zitten ze in dezelfde tak. `koppen`: alleen de
- * status en deze headers vergelijken, want de body is zo'n pagina.
+ * `koppen`: van de headers alleen deze vergelijken (en verder de status en
+ * de body); `lijf: false`: de body niet.
  */
 function authCases({ pap = false, base }) {
   const form = (body, extra = {}) => ({ method: 'POST', path: '/auth/login', body, headers: { 'content-type': 'application/x-www-form-urlencoded', ...extra } });
-  const telt = ['ratelimit-limit', 'ratelimit-remaining', 'ratelimit-policy', 'set-cookie', 'location'];
   const host = new URL(base).host;
   const kwaad = { origin: 'https://kwaad.example' };
   return [
-    { path: '/auth/login', pagina: true },
-    { path: '/auth/login?next=%2Fdaar', pagina: true },
+    { path: '/auth/login' },
+    { path: '/auth/login?next=%2Fdaar' },
     { ...form('username=u1&password=geheim&next=%2Fdaar'), bewaar: 'god' },
     { path: '/auth/login?next=%2Fx', koek: 'god:node' },
     { path: '/auth/login', koek: 'god:rust' },
     { path: '/auth/login?next=%2F%2Fkwaad.example', koek: 'god:rust' },
     { path: '/auth/login?next=a&next=b', koek: 'god:node' },
-    { path: '/auth/login?switch=1', koek: 'god:rust', pagina: pap },
+    { path: '/auth/login?switch=1', koek: 'god:rust' },
     { path: '/auth/admin?next=%2Fy', koek: 'god:node' },
     { path: '/auth/register?next=%2Fz', koek: 'god:rust' },
-    { path: '/auth/register?next=%2Fz', pagina: true },
+    { path: '/auth/register?next=%2Fz' },
     { path: '/auth/reset-request', koek: 'god:node' },
-    { path: '/auth/reset-request', pagina: true },
+    { path: '/auth/reset-request' },
     // Aanmelden kan alleen in PAP; daarbuiten is het de kale 404 van sendStatus.
-    { path: '/auth/enroll', pagina: pap },
+    { path: '/auth/enroll' },
+    // Een htmx-verzoek en ?partial=1 krijgen de pagina zonder shell, met de
+    // chrome out-of-band en de titel in HX-Trigger-After-Settle.
+    { path: '/nergens', headers: { 'hx-request': 'true' } },
+    // Zonder sessie: de bel van een beheerder komt pas in ronde 2.
+    { path: '/nergens?partial=1' },
+    { path: '/auth/login', headers: { 'hx-request': 'true', 'hx-target': 'main' } },
     { path: '/owa/logout?next=%2Fterug', koek: 'god:rust' },
-    { path: '/auth/login', koek: 'god:onzin', pagina: true },
+    { path: '/auth/login', koek: 'god:onzin' },
     { path: '/ap/users/kid', koek: 'god:rust', headers: AP_JSON },
     // Een vreemde Origin wijzigt niets; zonder Origin geen browser.
-    { ...form('username=u1&password=geheim', kwaad) },
+    form('username=u1&password=geheim', kwaad),
     { method: 'POST', path: '/nergens', headers: kwaad },
     { method: 'POST', path: '/nergens', headers: { origin: 'null' } },
     { method: 'DELETE', path: '/ap/users/kid', headers: kwaad },
     { method: 'PUT', path: '/.well-known/webfinger', headers: kwaad },
-    { method: 'POST', path: '/nergens', headers: { origin: `http://${host}` }, koppen: [] },
+    { method: 'POST', path: '/nergens', headers: { origin: `http://${host}` } },
     { method: 'OPTIONS', path: '/auth/login' },
     { method: 'OPTIONS', path: '/auth/logout' },
     // Een kijker: alles zien, niets wijzigen, ook niet met een POST uitloggen.
     { ...form('username=kijk&password=geheim'), bewaar: 'kijk' },
-    { method: 'POST', path: '/nergens', koek: 'kijk:node', koppen: ['content-type'] },
-    { method: 'POST', path: '/nergens', koek: 'kijk:rust', headers: { 'hx-request': 'true' }, koppen: ['hx-retarget', 'hx-reswap'] },
-    { method: 'POST', path: '/auth/logout', koek: 'kijk:rust', koppen: [] },
-    { method: 'DELETE', path: '/ap/users/kid', koek: 'kijk:node', koppen: ['ratelimit-limit', 'ratelimit-remaining'] },
+    { method: 'POST', path: '/nergens', koek: 'kijk:node' },
+    { method: 'POST', path: '/nergens', koek: 'kijk:rust', headers: { 'hx-request': 'true' } },
+    { method: 'POST', path: '/auth/logout', koek: 'kijk:rust' },
+    { method: 'DELETE', path: '/ap/users/kid', koek: 'kijk:node' },
+    // Een GET mag wel: de 404, met het menu van een kijker.
+    { path: '/nergens', koek: 'kijk:rust' },
     { path: '/auth/logout', koek: 'kijk:rust' },
-    { method: 'POST', path: '/nergens', koek: 'kijk:rust', koppen: [] },
+    { method: 'POST', path: '/nergens', koek: 'kijk:rust' },
     { ...form('username=demo&password=geheim'), bewaar: 'demo' },
-    { method: 'POST', path: '/nergens', koek: 'demo:node', koppen: [] },
+    { method: 'POST', path: '/nergens', koek: 'demo:node' },
     // Uitloggen met een POST, en de sessie is weg op beide servers.
     { method: 'POST', path: '/auth/logout', koek: 'god:node', headers: { origin: `http://${host}` } },
-    { path: '/auth/admin', koek: 'god:node', pagina: true },
+    { path: '/auth/admin', koek: 'god:node' },
     { path: '/auth/admin', koek: 'god:rust' },
     { path: '/auth/logout', koek: 'god:rust' },
-    { path: '/auth/admin', koek: 'god:rust', pagina: true },
+    { path: '/auth/admin', koek: 'god:rust' },
     // Mislukte pogingen tellen, een gelukte niet; de zesde is te veel.
-    { ...form('username=u1&password=fout'), koppen: telt },
-    { ...form('username=u1'), koppen: telt },
-    { ...form('username=google&password=geheim'), koppen: telt },
-    { ...form('username=u2&password=geheim'), koppen: telt, bewaar: pap ? undefined : 'lid' },
-    { ...form('', { 'content-type': 'application/json' }), koppen: telt },
+    form('username=u1&password=fout'),
+    form('username=u1'),
+    form('username=google&password=geheim'),
+    { ...form('username=u2&password=geheim'), bewaar: pap ? undefined : 'lid' },
+    form('', { 'content-type': 'application/json' }),
     { ...form('{"username":"u1@t","password":"geheim"}', { 'content-type': 'application/json' }), bewaar: 'json' },
-    { ...form('username=u1&password=fout'), koppen: telt },
-    { ...form('username=u1&password=geheim') },
-    { ...form('username=u1&password=geheim', { 'hx-request': 'true' }), koppen: telt },
+    form('username=u1&password=fout'),
+    form('username=u1&password=geheim'),
+    form('username=u1&password=geheim', { 'hx-request': 'true' }),
   ];
 }
 
@@ -616,11 +621,11 @@ function mensenCases() {
     ap('/gewoon', 'application/ld+json; profile="https://www.w3.org/ns/activitystreams"'),
     ap('/gewoon', 'application/activity+json, text/html'),
     ap('/gewoon', 'text/plain, application/activity+json'),
-    // Wat niet naar een Note gaat, valt door naar de pagina's, en die staan
-    // nog niet in Rust. Een fans-only post en HEAD krijgen in Node een pagina.
-    // Een concept (/twee) geeft in Node 403 van de postpagina.
-    { ...ap('/onbekend'), statusOnly: true },
-    { ...ap('/a/b'), statusOnly: true },
+    // Wat niet naar een Note gaat, valt door naar de pagina's: hier de 404.
+    // Een fans-only post, HEAD en een concept (/twee, 403) krijgen in Node de
+    // postpagina, die nog niet in Rust staat.
+    ap('/onbekend'),
+    ap('/a/b'),
   ];
 }
 
@@ -633,20 +638,17 @@ function mensenCases() {
 
 const FORMULIER = { 'content-type': 'application/x-www-form-urlencoded' };
 const stuur = (p, body, extra = {}) => ({ method: 'POST', path: p, body, headers: { ...FORMULIER, ...extra } });
-// De pagina's (stap 4) staan nog niet in Rust: van een foutmelding tellen de
-// status, het type en de limiet.
-const melding = ['content-type', 'ratelimit-remaining'];
 
 function eersteCases() {
   const reg = (body, extra) => stuur('/auth/register', body, extra);
   return [
     { path: '/auth/login' },
     { path: '/auth/admin?next=%2Fx' },
-    { path: '/auth/register', pagina: true },
+    { path: '/auth/register' },
     { path: '/auth/enroll' },
-    { ...reg(''), koppen: melding },
-    { ...reg('username=ab&email=a%40b&password=geheim123'), koppen: melding },
-    { ...reg('username=beheer&email=a%40b&password=kort'), koppen: melding },
+    reg(''),
+    reg('username=ab&email=a%40b&password=geheim123'),
+    reg('username=beheer&email=a%40b&password=kort'),
     { ...reg('username=Beheer&email=b%40t&password=geheim123&siteName=%20Mijn%20Klonkt%20&next=%2Fwelkom', { 'accept-language': 'de-DE,de;q=0.9' }), bewaar: 'eerste' },
     { path: '/auth/register', koek: 'eerste:eigen' },
     { path: '/auth/login?next=%2Fa', koek: 'eerste:eigen' },
@@ -654,32 +656,32 @@ function eersteCases() {
     reg('username=twee&email=c%40t&password=geheim123'),
     // De zesde poging dit uur; htmx krijgt het formulier met een 200.
     reg(''),
-    { ...reg('', { 'hx-request': 'true' }), koppen: ['ratelimit-remaining'] },
+    reg('', { 'hx-request': 'true' }),
   ];
 }
 
 function herstelCases() {
   const json = { 'content-type': 'application/json' };
   return [
-    { ...stuur('/auth/reset-request', 'email=%20U1%40T%20'), haal: 'u1', koppen: melding },
-    { ...stuur('/auth/reset-request', 'email=niemand%40t'), koppen: melding },
-    { ...stuur('/auth/reset-request', ''), koppen: melding },
-    { path: '/auth/reset/{u1}', pagina: true },
-    { path: '/auth/reset/nep', pagina: true },
+    { ...stuur('/auth/reset-request', 'email=%20U1%40T%20'), haal: 'u1' },
+    stuur('/auth/reset-request', 'email=niemand%40t'),
+    stuur('/auth/reset-request', ''),
+    { path: '/auth/reset/{u1}' },
+    { path: '/auth/reset/nep' },
     { path: '/auth/reset/%E0', statusOnly: true },
-    { ...stuur('/auth/reset/nep', 'new_password=nieuwgeheim&confirm=nieuwgeheim'), koppen: ['content-type'] },
-    { ...stuur('/auth/reset/{u1}', 'new_password=kort&confirm=kort'), koppen: ['content-type'] },
-    { ...stuur('/auth/reset/{u1}', 'new_password=nieuwgeheim&confirm=anders123'), koppen: ['content-type'] },
-    { ...stuur('/auth/reset/verlopen', 'new_password=nieuwgeheim&confirm=nieuwgeheim'), koppen: ['content-type'] },
+    stuur('/auth/reset/nep', 'new_password=nieuwgeheim&confirm=nieuwgeheim'),
+    stuur('/auth/reset/{u1}', 'new_password=kort&confirm=kort'),
+    stuur('/auth/reset/{u1}', 'new_password=nieuwgeheim&confirm=anders123'),
+    stuur('/auth/reset/verlopen', 'new_password=nieuwgeheim&confirm=nieuwgeheim'),
     stuur('/auth/reset/{u1}', 'new_password=nieuwgeheim&confirm=nieuwgeheim'),
-    { ...stuur('/auth/reset/{u1}', 'new_password=nogeens123&confirm=nogeens123'), koppen: ['content-type'] },
+    stuur('/auth/reset/{u1}', 'new_password=nogeens123&confirm=nogeens123'),
     { ...stuur('/auth/login', 'username=u1&password=nieuwgeheim'), bewaar: 'nieuw' },
-    { ...stuur('/auth/login', 'username=u1&password=geheim'), koppen: ['content-type'] },
+    stuur('/auth/login', 'username=u1&password=geheim'),
     // Twee gelijke getallen komen langs elke controle; bcrypt gooit.
     { ...stuur('/auth/reset/geldig', '{"new_password":12345678,"confirm":12345678}', json), statusOnly: true },
     { path: '/auth/reset-request', koek: 'nieuw:eigen' },
-    { ...stuur('/auth/reset-request', 'email=kijk%40t'), koppen: melding },
-    { ...stuur('/auth/reset-request', 'email=demo%40t'), koppen: melding },
+    { ...stuur('/auth/reset-request', 'email=kijk%40t'), haal: 'kijk' },
+    { ...stuur('/auth/reset-request', 'email=demo%40t'), haal: 'demo' },
     stuur('/auth/reset-request', 'email=u1%40t'),
   ];
 }
@@ -687,12 +689,12 @@ function herstelCases() {
 function aanmeldCases() {
   const enroll = (body) => stuur('/auth/enroll', body);
   return [
-    { path: '/auth/enroll', pagina: true },
+    { path: '/auth/enroll' },
     { path: '/auth/enroll?next=%2Foauth%2Fauthorize%3Fclient_id%3Dx%26expected_actor%3Dy' },
-    { path: '/auth/enroll?next=%2Foauth%2Fauthorize%3Fclient_id%3Dx', pagina: true },
-    { ...enroll('username=ab&email=x%40y.z&password=geheim123'), koppen: melding },
-    { ...enroll('username=U1&email=x%40y.z&password=geheim123'), koppen: melding },
-    { ...enroll('username=kid&email=kid%40y.z&password=geheim123'), koppen: melding },
+    { path: '/auth/enroll?next=%2Foauth%2Fauthorize%3Fclient_id%3Dx' },
+    enroll('username=ab&email=x%40y.z&password=geheim123'),
+    enroll('username=U1&email=x%40y.z&password=geheim123'),
+    enroll('username=kid&email=kid%40y.z&password=geheim123'),
     { ...enroll('username=%20Nieuw%20&email=%20Nieuw%40T.nl%20&password=geheim123&next=%2Fdaar'), bewaar: 'nieuw' },
     { path: '/auth/login', koek: 'nieuw:eigen' },
     enroll('username=ander&email=a%40b.nl&password=geheim123&next=%2Foauth%2Fauthorize%3Fexpected_actor%3Dz'),
@@ -708,12 +710,11 @@ function owaCases() {
     { path: '/nergens/?owt=x&y=%20+%7e' },
     // Elke server maakt de sleutels van kid in zijn eigen database: de actor
     // telt hier alleen als antwoord. Dat vers3 blijft staan, zegt de database.
-    { path: '/ap/users/kid?owt=vers3', headers: AP_JSON, koppen: ['content-type'] },
+    { path: '/ap/users/kid?owt=vers3', headers: AP_JSON, koppen: ['content-type'], lijf: false },
     { path: '/ap/users/kid/onbekend?owt=x' },
-    // Geen token, of geen GET: gewoon door, naar de 404 (in Node de
-    // shellpagina van stap 4, dus alleen de status).
-    { path: '/ap/users/kid/onbekend?owt=', statusOnly: true },
-    { method: 'HEAD', path: '/ap/users/kid/onbekend?owt=vers3', statusOnly: true },
+    // Geen token, of geen GET: gewoon door, naar de 404.
+    { path: '/ap/users/kid/onbekend?owt=' },
+    { method: 'HEAD', path: '/ap/users/kid/onbekend?owt=vers3' },
     { path: '/a?owt[]=x&b=1', bewust: 'Node haalt owt[] niet weg en stuurt naar zichzelf door' },
     { ...stuur('/auth/login', 'username=u1&password=geheim'), bewaar: 'god' },
     { path: '/?owt=vers2', koek: 'god:eigen' },
@@ -752,20 +753,19 @@ const profielen = [
     host: 'klonkt.test',
     base: 'http://klonkt.test',
     extra: (db) => db.prepare("INSERT INTO app_settings (key, value) VALUES ('ap_enabled', '0')").run(),
-    // De 404 van Node is de shell-pagina, die nog niet in Rust staat: hier telt
-    // alleen dat de route weg is.
+    // Zonder federatie zijn de routes weg: de 404-pagina.
     cases: [
       ...['/.well-known/nodeinfo', '/nodeinfo/2.1', '/.well-known/webfinger?resource=acct:kid@klonkt.test', '/ap/users/kid', '/ap/users/kid/followers',
         '/ap/notes/n-gewoon', '/ap/users/kid/featured', '/ap/users/kid/outbox', '/ap/users/kid/tracks', '/ap/users/kid/library',
         '/ap/users/kid/playlists/pl-mix', '/ap/users/kid/posts/n-losse/tracks']
-        .map((p) => ({ path: p, statusOnly: true })),
+        .map((p) => ({ path: p })),
       // De content negotiation hangt niet aan de federatie: het profiel wijst
       // nog naar een actor die er niet meer is.
       ...mensenCases(),
       // Zonder federatie komt een AP-pad bij de rest van de app, en dus langs de poorten.
       { method: 'DELETE', path: '/ap/users/kid', headers: { origin: 'https://kwaad.example' } },
       { method: 'POST', path: '/nodeinfo/2.1', headers: { origin: 'https://kwaad.example' } },
-      { method: 'POST', path: '/nodeinfo/2.1', koppen: [] },
+      { method: 'POST', path: '/nodeinfo/2.1' },
     ],
   },
   {
@@ -835,7 +835,7 @@ function vraag(port, { method = 'GET', path: p, headers = {}, body }) {
     const req = http.request({ host: '127.0.0.1', port, method, path: p, headers: h, agent: false }, (res) => {
       const chunks = [];
       res.on('data', (c) => chunks.push(c));
-      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks).toString('utf8') }));
+      res.on('end', () => resolve({ method, status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks).toString('utf8') }));
     });
     req.on('error', reject);
     req.end(body);
@@ -900,16 +900,57 @@ function jsonVerschil(x, y) {
   return uit;
 }
 
-function verschillen(a, b, statusOnly, koppen) {
+/** Gemounte routers van Node die Rust al rendert. Zie authRelatief. */
+const GEMOUNT = ['/auth'];
+
+/** Het pad zoals een gemounte router van Node het ziet (zonder het
+ * mountpunt en de query), of null buiten die routers. */
+function authRelatief(pad) {
+  const mount = GEMOUNT.find((m) => pad === m || pad.startsWith(`${m}/`) || pad.startsWith(`${m}?`));
+  if (!mount) return null;
+  const rest = pad.slice(mount.length).split('?')[0];
+  return rest || '/';
+}
+
+/** De nonce uit de CSP van een antwoord, of null. */
+const nonceVan = (r) => (String(r.headers['content-security-policy'] || '').match(/'nonce-([^']+)'/) || [])[1] || null;
+
+/** Een HTML-body zonder zijn nonce: die staat in elke <script> en is per
+ * verzoek nieuw. */
+function zonderNonce(r) {
+  const n = nonceVan(r);
+  return n && r.body.includes(n) ? r.body.split(n).join('…') : r.body;
+}
+
+/** Waar twee teksten verschillen, als regels: het eerste en het laatste
+ * verschil, met twee regels eromheen. */
+function regelVerschil(x, y) {
+  const a = x.split('\n'), b = y.split('\n');
+  let i = 0;
+  while (i < a.length && i < b.length && a[i] === b[i]) i++;
+  let ea = a.length - 1, eb = b.length - 1;
+  while (ea > i && eb > i && a[ea] === b[eb]) { ea--; eb--; }
+  const stuk = (rs, van, tot) => rs.slice(Math.max(0, van - 2), Math.min(rs.length, tot + 3))
+    .slice(0, 14).map((r, k) => `        ${String(Math.max(0, van - 2) + k + 1).padStart(4)} ${r.length > 220 ? `${r.slice(0, 220)}…` : r}`).join('\n');
+  return `vanaf regel ${i + 1} (node tot ${ea + 1}, rust tot ${eb + 1}):\n      node\n${stuk(a, i, ea)}\n      rust\n${stuk(b, i, eb)}`;
+}
+
+function verschillen(a, b, statusOnly, koppen, zonderLijf = false) {
   const uit = [];
   if (a.status !== b.status) uit.push(`status: node ${a.status}, rust ${b.status}`);
+  // Met een nonce in de body is ook de ETag per verzoek anders: dan telt
+  // alleen dat hij er bij beide is. Een HEAD heeft geen body, maar de ETag
+  // is die van de pagina, nonce en al.
+  const metNonce = zonderNonce(a) !== a.body || zonderNonce(b) !== b.body
+    || (a.method === 'HEAD' && /html/.test(a.headers['content-type'] || ''));
   if (statusOnly) return uit;
+  const lijf = () => (zonderLijf ? [] : bodyVerschil(a, b));
   if (koppen) {
     for (const n of koppen) {
       const [x, y] = [a.headers[n], b.headers[n]];
       if ((x === undefined) !== (y === undefined) || (x !== undefined && normaal(n, x) !== normaal(n, y))) uit.push(`${n}: node ${x ?? '(geen)'}, rust ${y ?? '(geen)'}`);
     }
-    return uit;
+    return uit.concat(lijf());
   }
   const namen = new Set([...Object.keys(a.headers), ...Object.keys(b.headers)]);
   for (const n of [...namen].sort()) {
@@ -919,15 +960,21 @@ function verschillen(a, b, statusOnly, koppen) {
       if ((x === undefined) !== (y === undefined) || Math.abs(Number(x) - Number(y)) > 1) uit.push(`${n}: node ${x}, rust ${y}`);
       continue;
     }
+    if (n === 'etag' && metNonce && x !== undefined && y !== undefined) continue;
     if (x === undefined || y === undefined || normaal(n, x) !== normaal(n, y)) uit.push(`${n}: node ${x ?? '(geen)'}, rust ${y ?? '(geen)'}`);
     else if (n === 'set-cookie' && !verlooptGelijk(x, y)) uit.push(`${n}: vervaldatum node ${x}, rust ${y}`);
   }
-  if (a.body !== b.body) {
-    const paden = jsonVerschil(a.body, b.body);
-    if (paden) uit.push(`body (JSON):\n${paden.map((r) => `      ${r}`).join('\n')}`);
-    else uit.push(`body:\n      node ${JSON.stringify(a.body.slice(0, 600))}\n      rust ${JSON.stringify(b.body.slice(0, 600))}`);
-  }
-  return uit;
+  return uit.concat(lijf());
+}
+
+/** Waar de bodies verschillen, zonder de nonce. */
+function bodyVerschil(a, b) {
+  const [bx, by] = [zonderNonce(a), zonderNonce(b)];
+  if (bx === by) return [];
+  const paden = jsonVerschil(bx, by);
+  if (paden) return [`body (JSON):\n${paden.map((r) => `      ${r}`).join('\n')}`];
+  if (/html/.test(a.headers['content-type'] || '') && /html/.test(b.headers['content-type'] || '')) return [`body (HTML), ${regelVerschil(bx, by)}`];
+  return [`body:\n      node ${JSON.stringify(bx.slice(0, 600))}\n      rust ${JSON.stringify(by.slice(0, 600))}`];
 }
 
 // ── De database na de gevallen ───────────────────────────────────────
@@ -1068,6 +1115,27 @@ try {
         if (geval.body !== undefined) label += ` ${geval.body || '(leeg)'}`;
         const verzoek = { node: verzoekVoor('node'), rust: verzoekVoor('rust') };
         let [a, b] = await Promise.all([vraag(node.port, verzoek.node), vraag(rust.port, verzoek.rust)]);
+        // BEWUST ANDERS: in een gemounte router (/auth, /admin, /search ...)
+        // is req.path van Node relatief (/login), en zo komt het als
+        // currentPath in de pagina: een canonical naar /login (een 404), de
+        // taalwissel stuurt daarheen terug, en /search of /admin krijgt geen
+        // noindex. Rust gebruikt het hele pad. Hier wordt Node's uitvoer op
+        // die plekken gelijkgezet, zodat de rest van de pagina gewoon
+        // vergeleken wordt.
+        const relatief = authRelatief(verzoek.node.path);
+        const volledig = verzoek.node.path.split('?')[0];
+        if (relatief && /html/.test(a.headers['content-type'] || '')) {
+          const vast = a.body;
+          a = { ...a, body: a.body
+            // canonical en og:url: de oorsprong plus het pad.
+            .replace(/"(https?:\/\/[^/"]+)([^"?]*)"/g, (m, o, pad) => pad === relatief ? `"${o}${volledig}"` : m)
+            .split(`?r=${encodeURIComponent(relatief)}"`).join(`?r=${encodeURIComponent(volledig)}"`)
+            .split(`?r=${relatief}"`).join(`?r=${volledig}"`) };
+          if (a.body !== vast) {
+            label += ' (≈ req.path)';
+            for (const r of [a, b]) for (const n of ['content-length', 'etag']) delete r.headers[n];
+          }
+        }
         if (geval.bewaar) {
           const eerste = (r) => [].concat(r.headers['set-cookie'] || [])[0]?.split(';')[0];
           koeken[geval.bewaar] = { node: eerste(a), rust: eerste(b) };
@@ -1076,11 +1144,13 @@ try {
           const vang = (r) => (r.body.match(/\/auth\/reset\/([0-9a-f]{64})/) || [])[1];
           vangsten[geval.haal] = { node: vang(a), rust: vang(b) };
         }
-        if (geval.pagina && a.status === 200 && b.status === 404) {
-          // Node rendert een pagina die pas met stap 4 in Rust komt.
-          getoetst++;
-          console.log(`  ✓ ${label} → node 200, rust 404: de pagina komt in stap 4`);
-          continue;
+        // Een gevangen token is per server anders (elk zijn eigen database):
+        // in de body staat het als {naam}, zoals in het pad van een geval.
+        for (const [n, v] of Object.entries(vangsten)) {
+          const [x, y] = [a.body, b.body];
+          if (v.node) a = { ...a, body: a.body.split(v.node).join(`{${n}}`) };
+          if (v.rust) b = { ...b, body: b.body.split(v.rust).join(`{${n}}`) };
+          if (a.body !== x || b.body !== y) for (const r of [a, b]) for (const k of ['content-length', 'etag']) delete r.headers[k];
         }
         if (geval.bewust) {
           // Een fout in Node die Rust wel repareert: niet vergelijken, wel tonen.
@@ -1090,7 +1160,7 @@ try {
           for (const r of (a.status === b.status && jsonVerschil(a.body, b.body)) || []) console.log(`      ${r}`);
           continue;
         }
-        let uit = verschillen(a, b, geval.statusOnly, geval.koppen);
+        let uit = verschillen(a, b, geval.statusOnly, geval.koppen, geval.lijf === false);
         if (geval.conditional && !uit.length) {
           // Nog eens, met de ETag die elke server zelf gaf.
           [a, b] = await Promise.all([

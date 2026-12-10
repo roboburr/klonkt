@@ -1,0 +1,36 @@
+# shell.ejs: de preamble (de eerste twee tags) staat in rust/src/shell.rs.
+SKIP_TAGS = 2
+RENAME = {
+    'safeSite': 'shell_site', 'inPapManagement': 'shell_inPap', 'safeUrlBase': 'shell_urlBase',
+    'safeAccent': 'shell_accent', 'lang': 'shell_lang', 'ogLocale': 'shell_ogLocale',
+    '_siteTitle': 'shell_siteTitle', '_finalTitle': 'shell_title', '_socialTitle': 'shell_socialTitle',
+    '_socialDescr': 'shell_socialDescr', '_socialImage': 'shell_socialImage', '_ogGenerated': 'shell_ogGenerated',
+    '_canonical': 'shell_canonical', '_postAudio': 'shell_postAudio', '_embedUrl': 'shell_embedUrl',
+    '_ogType': 'shell_ogType', '_jsonLd': 'shell_jsonLd', 'fediAssets': 'shell_fediAssets',
+    'assetSuffix': 'shell_assetSuffix', 'MOD_V': 'shell_MOD_V',
+}
+MAP = {
+    "- _e((typeof palette !== 'undefined' && palette) ? palette : (safeSite.palette || 'klonkt')) ": '{{ shell_palette|attr }}',
+    "- _e((typeof layoutTheme !== 'undefined' && layoutTheme) ? layoutTheme.id : 'top') ": '{{ shell_layout|attr }}',
+    "= _shouldIndex ? 'index,follow' : 'noindex,nofollow' ": '{{ shell_robots }}',
+    "- _e(safeUrlBase + '/feed.xml') ": "{{ (shell_urlBase ~ '/feed.xml')|attr }}",
+    "- _e(safeUrlBase + '/atom.xml') ": "{{ (shell_urlBase ~ '/atom.xml')|attr }}",
+    "- _e(safeUrlBase + '/manifest.webmanifest') ": "{{ (shell_urlBase ~ '/manifest.webmanifest')|attr }}",
+    '- _e(_siteTitle.slice(0, 16)) ': '{{ shell_siteTitle|slice16(16)|attr }}',
+    "- _e(safeSite.profile_photo || '/favicon.ico') ": "{{ shell_site.profile_photo|js_or('/favicon.ico')|attr }}",
+    "\n// Fediverse/social PLAYER card for posts with audio: instead of shipping the raw\n// mp3, point at our embeddable player (/embed?post=slug) so Mastodon shows an\n// inline player that streams via the gated /audio/stream (no downloadable file).\nconst _postAudio = !!(typeof post !== 'undefined' && post\n  && typeof postHasPlayableAudio !== 'undefined' && postHasPlayableAudio\n  && typeof premiumUnlocked !== 'undefined' && premiumUnlocked);\nconst _embedUrl = _postAudio\n  ? ((typeof ogOrigin !== 'undefined' && ogOrigin ? ogOrigin : '') + safeUrlBase + '/embed?post=' + encodeURIComponent(post.slug))\n  : '';\n": '',
+    "= _postAudio ? 'player' : (_socialImage ? 'summary_large_image' : 'summary') ": "{{ 'player' if shell_postAudio else ('summary_large_image' if shell_socialImage else 'summary') }}",
+    "- JSON.stringify(_jsonLd) ": '{{ shell_jsonLd|raw }}',
+    " if (typeof layoutSheets !== 'undefined' && layoutSheets) { layoutSheets.forEach(function (href) { ": '{% if layoutSheets is truthy %}{% for href in layoutSheets %}',
+    ' }); } ': '{% endfor %}{% endif %}',
+    '= safeSite.theme_override || "" ': "{{ shell_site.theme_override|js_or('') }}",
+    "= (typeof palette !== 'undefined' && palette) ? palette : (safeSite.palette || 'klonkt') ": '{{ shell_palette }}',
+    "= inPapManagement ? ' on-pap' : ' has-bottom-tab' ": "{{ ' on-pap' if shell_inPap else ' has-bottom-tab' }}",
+    "= (typeof pageJs !== 'undefined' && pageJs) ? ' ' + pageJs : '' ": '{% if pageJs is truthy %} {{ pageJs }}{% endif %}',
+    '- _e(safeSite.feed_view_default === \'grid\' ? \'grid\' : (["timeline","auto"].indexOf(safeSite.feed_alt_view) >= 0 ? safeSite.feed_alt_view : "reader")) ': '{{ shell_feedView|attr }}',
+    '- _e(["timeline","auto"].indexOf(safeSite.feed_alt_view) >= 0 ? safeSite.feed_alt_view : "reader") ': '{{ shell_feedAlt|attr }}',
+    '- safeSite.reader_full_page ? 1 : 0 ': '{{ shell_readerPages|raw }}',
+    "- _e((typeof siteUrlBase !== 'undefined' && siteUrlBase) ? siteUrlBase : '') ": '{{ shell_urlBase|attr }}',
+    "= inPapManagement ? ' pap-main' : '' ": "{{ ' pap-main' if shell_inPap else '' }}",
+    " if (!(typeof bodyClass === 'string' && bodyClass.indexOf('on-auth') >= 0)) { ": "{% if not (bodyClass is string and 'on-auth' in bodyClass) %}",
+}

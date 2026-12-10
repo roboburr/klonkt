@@ -10,33 +10,30 @@
 //!   een OAuth-app die een bepaald account verwacht, gaat naar het
 //!   inlogformulier.
 //!
-//! Beide achter de `registerLimiter`: vijf pogingen per uur per IP.
-//!
-//! WAT NOG NIET MEEKOMT: de formulieren, met de foutmelding erop (stap 4). Tot
-//! dan geeft een GET die een pagina zou tonen de 404, en een fout de status
-//! van Node met alleen de melding als body.
+//! Beide achter de `registerLimiter`: vijf pogingen per uur per IP. Een fout
+//! is het formulier met de melding erop.
 
 use std::net::SocketAddr;
 
 use axum::extract::{ConnectInfo, Extension, RawQuery, Request, State};
-use axum::http::{HeaderMap, Method, StatusCode, Uri};
+use axum::http::StatusCode;
 use axum::response::Response;
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior};
 use serde_json::{Map, Value, json};
 
-use super::auth::{behind, or_root, query_string, safe_next, setup_mode};
-use super::{guard, pages, read_body, respond};
+use super::auth::{REGISTER_LIMIT, behind, or_root, query_string, register_data, safe_next, setup_mode};
+use super::{guard, read_body, respond};
 use crate::ap::is_truthy;
 use crate::app::AppState;
 use crate::db::{DbError, bind_js};
 use crate::http::reply::Reply;
 use crate::http::request::client_key;
+use crate::page_data;
 use crate::password::hash_sync;
+use crate::render::{PageRequest, page_response};
 use crate::session::Session;
 use crate::sites::enrollment_enabled;
 use crate::{i18n, js, random, settings};
-
-const TOO_MANY: &str = "Too many signup attempts.";
 
 /// Hoe een poging afloopt.
 enum Signup {
@@ -44,33 +41,47 @@ enum Signup {
     Redirect(StatusCode, String),
     /// Ingelogd: de gebruiker voor de sessie, en waarheen.
     In(Value, String),
-    /// De pagina met een foutmelding (stap 4), met de status die Node gaf.
+    /// Het formulier met een foutmelding, met de status die Node gaf.
     Error(StatusCode, &'static str),
 }
 
-/// Body, poorten en limiter: wat elke POST hier eerst doet.
-async fn post(
+/// Wat een POST hier van het verzoek meekrijgt.
+struct Post {
     state: AppState,
     session: Session,
-    req: Request,
-    route: impl FnOnce(AppState, Session, Method, HeaderMap, Map<String, Value>) -> futures_route::Route,
-) -> Response {
+    page: PageRequest,
+    body: Map<String, Value>,
+}
+
+/// Body, poorten en limiter: wat elke POST hier eerst doet.
+async fn post(state: AppState, session: Session, req: Request, route: impl FnOnce(Post) -> futures_route::Route) -> Response {
     let (method, headers) = (req.method().clone(), req.headers().clone());
+    let page = PageRequest::from_parts(&method, &headers, req.uri(), req.extensions());
     let peer = req.extensions().get::<ConnectInfo<SocketAddr>>().map(|c| c.0);
     let body = match read_body(&state, &method, &headers, req.into_body()).await {
         Ok(b) => b,
         Err(res) => return res,
     };
-    if let Some(r) = guard::rest_of_app(&state.cfg, &method, &headers, Some(&session)) {
-        return r.finish(&method, &headers);
+    if let Some(r) = guard::rest_of_app(&state, &page).await {
+        return r;
     }
     let key = client_key(&state.cfg, &headers, peer);
     let limiter = state.register_limiter.clone();
-    behind(&limiter, &key, &method, &headers, TOO_MANY, route(state, session, method.clone(), headers.clone(), body)).await
+    let seen = body.clone();
+    let route = route(Post { state: state.clone(), session, page: page.clone(), body });
+    behind(&state, &limiter, &key, page, REGISTER_LIMIT, &seen, route).await
 }
 
-/// Een uitkomst naar het antwoord.
-fn finish(state: &AppState, session: &Session, method: &Method, headers: &HeaderMap, result: Result<Result<Signup, String>, DbError>, regenerate: bool) -> Response {
+/// Een uitkomst naar het antwoord. `error_page` geeft bij een melding het
+/// formulier en zijn gegevens.
+async fn finish(
+    post: Post,
+    result: Result<Result<Signup, String>, DbError>,
+    regenerate: bool,
+    error_page: impl FnOnce(&Post, &'static str) -> (&'static str, Map<String, Value>),
+) -> Response {
+    let (state, session) = (&post.state, &post.session);
+    let (method, headers) = (&post.page.method, &post.page.headers);
     let reply = match result {
         Ok(Ok(Signup::Redirect(status, to))) => Ok(Reply::redirect(status, &to, headers)),
         Ok(Ok(Signup::In(user, to))) => {
@@ -81,8 +92,10 @@ fn finish(state: &AppState, session: &Session, method: &Method, headers: &Header
             let status = if regenerate { StatusCode::SEE_OTHER } else { StatusCode::FOUND };
             Ok(Reply::redirect(status, &to, headers))
         }
-        // STAP 4: Node rendert hier het formulier met de melding.
-        Ok(Ok(Signup::Error(status, msg))) => Ok(Reply::new().status(status).send(msg)),
+        Ok(Ok(Signup::Error(status, msg))) => {
+            let (view, data) = error_page(&post, msg);
+            return page_response(state, post.page.clone(), status, view, data).await;
+        }
         Ok(Err(js)) => Err(DbError::Js(js)),
         Err(e) => Err(e),
     };
@@ -98,15 +111,25 @@ mod futures_route {
 
 /// `POST /auth/register`.
 pub async fn register(State(state): State<AppState>, Extension(session): Extension<Session>, req: Request) -> Response {
-    post(state, session, req, |state, session, method, headers, body| {
+    post(state, session, req, |post| {
         Box::pin(async move {
-            let pap = state.cfg.pap;
-            let lang = i18n::resolve_lang(Some(&session), &state.cfg.default_lang, &headers);
-            let result = state.db.run(move |conn| first_account(conn, pap, &body, lang)).await;
-            finish(&state, &session, &method, &headers, result, false)
+            let pap = post.state.cfg.pap;
+            let lang = i18n::resolve_lang(Some(&post.session), &post.state.cfg.default_lang, &post.page.headers);
+            let body = post.body.clone();
+            let result = post.state.db.run(move |conn| first_account(conn, pap, &body, lang)).await;
+            finish(post, result, false, |post, error| {
+                let next = safe_next(post.body.get("next").and_then(Value::as_str), pap).unwrap_or_default();
+                ("pages/auth-register", register_data(lang, Value::from(error), Some(&post.body), &next))
+            })
+            .await
         })
     })
     .await
+}
+
+/// De gegevens van `pages/pap-enroll`.
+fn enroll_data(next: &str, error: Option<&str>) -> Map<String, Value> {
+    page_data! { "pageTitle": "Create account", "bodyClass": "on-special on-auth", "next": next, "error": error }
 }
 
 /// `/^[a-z0-9_-]{3,32}$/i` zonder de vlag `u`: alleen ASCII, ook met `i`.
@@ -196,14 +219,8 @@ fn switch_account(next: &str) -> String {
 }
 
 /// `GET /auth/enroll`.
-pub async fn enroll_page(
-    State(state): State<AppState>,
-    Extension(session): Extension<Session>,
-    method: Method,
-    headers: HeaderMap,
-    uri: Uri,
-    RawQuery(query): RawQuery,
-) -> Response {
+pub async fn enroll_page(State(state): State<AppState>, page: PageRequest, RawQuery(query): RawQuery) -> Response {
+    let (method, headers) = (page.method.clone(), page.headers.clone());
     let cfg = state.cfg.clone();
     let enabled = state.db.run(move |conn| enrollment_enabled(conn, cfg.pap, cfg.pap_enrollment)).await;
     match enabled {
@@ -215,16 +232,18 @@ pub async fn enroll_page(
     if has_expected_oauth_actor(&next, state.cfg.pap) {
         return Reply::redirect(StatusCode::FOUND, &switch_account(&next), &headers).finish(&method, &headers);
     }
-    // STAP 4: hier rendert Node het aanmeldformulier.
-    pages::page_reply(&state, method, headers, uri, Some(session)).await
+    page_response(&state, page, StatusCode::OK, "pages/pap-enroll", enroll_data(&next, None)).await
 }
 
 /// `POST /auth/enroll`.
 pub async fn enroll(State(state): State<AppState>, Extension(session): Extension<Session>, req: Request) -> Response {
-    post(state, session, req, |state, session, method, headers, body| {
+    post(state, session, req, |post| {
         Box::pin(async move {
-            let cfg = state.cfg.clone();
-            let result = state
+            let cfg = post.state.cfg.clone();
+            let pap = cfg.pap;
+            let body = post.body.clone();
+            let result = post
+                .state
                 .db
                 .run(move |conn| {
                     if !enrollment_enabled(conn, cfg.pap, cfg.pap_enrollment)? {
@@ -241,8 +260,15 @@ pub async fn enroll(State(state): State<AppState>, Extension(session): Extension
                 })
                 .await;
             match result {
-                Ok(Ok(None)) => Reply::new().send_status(StatusCode::NOT_FOUND).finish(&method, &headers),
-                other => finish(&state, &session, &method, &headers, other.map(|r| r.map(|s| s.expect("een uitkomst"))), true),
+                Ok(Ok(None)) => Reply::new().send_status(StatusCode::NOT_FOUND).finish(&post.page.method, &post.page.headers),
+                other => {
+                    let result = other.map(|r| r.map(|s| s.expect("een uitkomst")));
+                    finish(post, result, true, |post, error| {
+                        let next = safe_next(post.body.get("next").and_then(Value::as_str), pap).unwrap_or_else(|| "/account".into());
+                        ("pages/pap-enroll", enroll_data(&next, Some(error)))
+                    })
+                    .await
+                }
             }
         })
     })

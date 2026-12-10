@@ -161,6 +161,45 @@ pub fn to_js_string(v: &Value) -> String {
     }
 }
 
+/// `s.replace(needle, replacement)` (de eerste plek) of met `all` elke plek
+/// (`replaceAll`, of een regex met `g`). In de vervanging betekenen `$$`,
+/// `$&`, `` $` `` en `$'` wat ze in JavaScript betekenen.
+pub fn replace_str(s: &str, needle: &str, replacement: &str, all: bool) -> String {
+    if needle.is_empty() {
+        return s.to_owned();
+    }
+    let mut out = String::with_capacity(s.len());
+    let mut rest = 0;
+    for (at, _) in s.match_indices(needle) {
+        out.push_str(&s[rest..at]);
+        let end = at + needle.len();
+        let mut chars = replacement.char_indices().peekable();
+        while let Some((_, c)) = chars.next() {
+            if c != '$' {
+                out.push(c);
+                continue;
+            }
+            match chars.peek().map(|&(_, n)| n) {
+                Some('$') => out.push('$'),
+                Some('&') => out.push_str(needle),
+                Some('`') => out.push_str(&s[..at]),
+                Some('\'') => out.push_str(&s[end..]),
+                _ => {
+                    out.push('$');
+                    continue;
+                }
+            }
+            chars.next();
+        }
+        rest = end;
+        if !all {
+            break;
+        }
+    }
+    out.push_str(&s[rest..]);
+    out
+}
+
 /// `decodeURIComponent(s)`, of `None` waar JavaScript een URIError gooit: een
 /// `%` zonder twee hexcijfers erachter, of bytes die geen UTF-8 vormen.
 pub fn decode_uri_component(s: &str) -> Option<String> {

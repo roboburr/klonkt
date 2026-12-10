@@ -44,6 +44,17 @@ pub struct Config {
     /// De SMTP-instellingen uit de omgeving; wat in Beheer staat
     /// (`app_settings`), gaat voor. Zie `mail.rs`.
     pub smtp: SmtpEnv,
+    /// De map met de templates (`templates/` naast Cargo.toml, of
+    /// `KLONKT_TEMPLATES`). Zie `view.rs`.
+    pub templates_dir: PathBuf,
+    /// `audioEnabled()`: `KLONKT_AUDIO` is niet `off`.
+    pub audio: bool,
+    /// `premiumEnabled()`: `KLONKT_PREMIUM_ENABLED` is niet `off`.
+    pub premium_enabled: bool,
+    /// `buildRevision` uit BuildVersion.js: de commit waar deze code van is,
+    /// voor de cache-buster op de assets en de versie in de footer. Gezet bij
+    /// het starten ([`build_revision`]); in de toetsen leeg.
+    pub revision: Option<String>,
 }
 
 /// `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` en `SMTP_FROM`, leeg als
@@ -59,7 +70,9 @@ pub struct SmtpEnv {
 
 impl Config {
     pub fn from_env() -> Self {
-        Self::from_lookup(|k| std::env::var(k).ok())
+        let mut cfg = Self::from_lookup(|k| std::env::var(k).ok());
+        cfg.revision = build_revision();
+        cfg
     }
 
     /// Bouw de instellingen uit een opzoekfunctie, zodat toetsen geen echte
@@ -84,6 +97,12 @@ impl Config {
             themes_dir: non_empty("THEMES_DIR").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("src/themes")),
             session_secret: non_empty("SESSION_SECRET"),
             default_lang: get("KLONKT_DEFAULT_LANG").unwrap_or_default().to_lowercase(),
+            templates_dir: non_empty("KLONKT_TEMPLATES")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/templates"))),
+            audio: get("KLONKT_AUDIO").unwrap_or_else(|| "on".into()).to_lowercase() != "off",
+            premium_enabled: non_empty("KLONKT_PREMIUM_ENABLED").unwrap_or_else(|| "on".into()).to_lowercase() != "off",
+            revision: None,
             smtp: SmtpEnv {
                 host: get("SMTP_HOST").unwrap_or_default(),
                 port: get("SMTP_PORT").unwrap_or_default(),
@@ -93,6 +112,27 @@ impl Config {
             },
         }
     }
+}
+
+/// `readBuildRevision()`: in een checkout de commit van `git rev-parse HEAD`,
+/// anders de hash in `.klonkt-version`; alleen als het een hash is. De wortel
+/// is die van de repo (naast `rust/`), waar Node hem ook zocht.
+pub fn build_revision() -> Option<String> {
+    let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/.."));
+    let hash = |v: &str| {
+        let v = v.trim();
+        (v.len() >= 7 && v.len() <= 64 && v.bytes().all(|b| b.is_ascii_hexdigit())).then(|| v.to_owned())
+    };
+    if root.join(".git").exists() {
+        let out = std::process::Command::new("git")
+            .args(["rev-parse", "--verify", "HEAD"])
+            .current_dir(root)
+            .stderr(std::process::Stdio::null())
+            .output()
+            .ok()?;
+        return out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned()).as_deref().and_then(hash);
+    }
+    std::fs::read_to_string(root.join(".klonkt-version")).ok().as_deref().and_then(hash)
 }
 
 /// De versie uit package.json, zoals Node hem aan nodeinfo geeft.

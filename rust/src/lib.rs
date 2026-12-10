@@ -18,12 +18,15 @@ pub mod mail;
 pub mod oauth;
 pub mod password;
 pub mod random;
+pub mod render;
 pub mod routes;
 pub mod row;
 pub mod session;
 pub mod settings;
+pub mod shell;
 pub mod sites;
 pub mod themes;
+pub mod view;
 
 pub use app::{App, AppState, app, router};
 pub use config::Config;

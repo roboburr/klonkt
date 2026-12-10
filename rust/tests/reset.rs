@@ -44,6 +44,8 @@ async fn een_resetlink_aanvragen_en_gebruiken() {
     let expires: String = t.one("SELECT reset_token_expires FROM users", []);
     let minutes = (expires.parse::<jiff::Timestamp>().unwrap().as_millisecond() - jiff::Timestamp::now().as_millisecond()) / 60_000;
     assert!((29..=30).contains(&minutes), "dertig minuten geldig: {expires}");
+    let r = t.get(&format!("/auth/reset/{token}")).await;
+    assert_eq!((r.status.as_u16(), r.form(&format!("/auth/reset/{token}")), r.alert()), (200, true, None), "het formulier");
 
     // Een onbekend adres krijgt hetzelfde antwoord, zonder link.
     let r = request(&t, "email=niemand%40klonkt.test").await;
@@ -58,7 +60,7 @@ async fn een_resetlink_aanvragen_en_gebruiken() {
         (token.as_str(), "new_password=nieuwgeheim&new_password=nieuwgeheim&confirm=nieuwgeheim", "Wachtwoord moet minstens 8 tekens zijn"),
     ] {
         let r = apply(&t, path, body).await;
-        assert_eq!((r.status.as_u16(), r.body.as_str()), (200, melding), "{body}");
+        assert_eq!((r.status.as_u16(), r.alert().as_deref()), (200, Some(melding)), "{body}");
     }
     let r = apply(&t, &token, "new_password=nieuwgeheim&confirm=nieuwgeheim").await;
     assert_eq!(r.status, 302);
@@ -68,7 +70,7 @@ async fn een_resetlink_aanvragen_en_gebruiken() {
     assert_eq!(t.send("POST", "/auth/login", &[FORM], "username=god&password=geheim").await.status, 401);
     // De link is op.
     let r = apply(&t, &token, "new_password=nogeens123&confirm=nogeens123").await;
-    assert_eq!(r.body, "Deze reset-link is ongeldig of verlopen.");
+    assert_eq!(r.alert().as_deref(), Some("Deze reset-link is ongeldig of verlopen."));
 
     // De vijf aanvragen per uur waren er al; dit is de zesde.
     for _ in 0..2 {
@@ -77,7 +79,8 @@ async fn een_resetlink_aanvragen_en_gebruiken() {
     assert_eq!(request(&t, "email=x%40y").await.status, 429);
 
     assert_eq!(t.get("/auth/reset/%E0").await.status, 400, "de router kon de token niet decoderen");
-    assert_eq!(t.get(&format!("/auth/reset/{token}")).await.status, 404, "het formulier komt in stap 4");
+    let r = t.get(&format!("/auth/reset/{token}")).await;
+    assert_eq!((r.status.as_u16(), r.alert()), (200, Some("Deze reset-link is ongeldig of verlopen.".into())), "de link is op");
 }
 
 #[tokio::test]
@@ -88,7 +91,7 @@ async fn een_verlopen_link_geldt_niet_en_wat_node_liet_gooien_gooit() {
         params![hash_token("verlopen")],
     );
     let r = apply(&t, "verlopen", "new_password=nieuwgeheim&confirm=nieuwgeheim").await;
-    assert_eq!(r.body, "Deze reset-link is ongeldig of verlopen.");
+    assert_eq!(r.alert().as_deref(), Some("Deze reset-link is ongeldig of verlopen."));
 
     t.exec("UPDATE users SET reset_token = ?, reset_token_expires = '2999-01-01T00:00:00.000Z'", params![hash_token("geldig")]);
     // Twee gelijke getallen komen langs elke controle, en bcrypt gooit.

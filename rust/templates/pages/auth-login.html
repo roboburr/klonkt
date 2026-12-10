@@ -1,0 +1,51 @@
+{% set login_isPap = community is defined and community is truthy %}{% set login_hasCommunity = login_isPap and (community.graphicUrl is truthy or community.description is truthy or community.rules is truthy) %}{% set login_showPassword = adminLogin is defined and adminLogin is truthy %}
+<div{% if (login_hasCommunity is truthy) %} class="pap-login-layout"{% endif %}>
+  <div class="container auth-page">
+    <h1>{{ t('auth.admin_login_title') if (login_showPassword and not login_isPap) else t('nav.login') }}</h1>
+    {% if success is defined and (success is truthy) %}<div class="alert alert-success" role="status">{{ success }}</div>{% endif %}
+    {% if (error is truthy) %}<div class="alert alert-error" role="alert">{{ error }}</div>{% endif %}
+
+    {% if (login_showPassword is truthy) %}
+      <form method="post" action="/auth/login" class="auth-form">
+        {% if next is defined and (next is truthy) %}
+          <input type="hidden" name="next" value="{{ next }}">
+        {% endif %}
+        <fieldset class="auth-fields">
+          <legend>{{ t('nav.login') }}</legend>
+          <label for="login-username">
+            <span>{{ t('auth.username_or_email') }}</span>
+            <input id="login-username" type="text" name="username" value="{{ username }}" required autofocus autocomplete="username">
+          </label>
+          <label for="login-password">
+            <span>{{ t('auth.password') }}</span>
+            <input id="login-password" type="password" name="password" required autocomplete="current-password">
+          </label>
+        </fieldset>
+        <button type="submit" class="btn btn-primary">{{ t('nav.login') }}</button>
+        <p class="auth-link auth-link-muted"><a href="/auth/reset-request">{{ t('auth.forgot') }}</a></p>
+        {% if signup is defined and (signup is truthy) %}
+          <p class="auth-link"><a href="/auth/enroll?next={{ next|js_or('/account')|encodeURIComponent }}">Create an account</a></p>
+        {% endif %}
+      </form>
+    {% endif %}
+  </div>
+  {% if (login_hasCommunity is truthy) %}
+    <section class="pap-community-intro" aria-labelledby="community-heading">
+      {% if (community.graphicUrl is truthy) %}
+        <img class="pap-community-graphic" src="{{ community.graphicUrl }}" alt="{{ community.graphicAlt }}">
+      {% endif %}
+      <h2 id="community-heading">{{ t('pap.community_about') }}</h2>
+      {% if (community.description is truthy) %}<p class="pap-community-description">{{ community.description }}</p>{% endif %}
+      {% if (community.rules is truthy) %}
+        <details class="pap-community-rules">
+          <summary>{{ t('pap.community_rules') }}</summary>
+          <ol>
+            {% for rule in community.rules|nonEmptyLines %}
+              <li>{{ rule }}</li>
+            {% endfor %}
+          </ol>
+        </details>
+      {% endif %}
+    </section>
+  {% endif %}
+</div>
