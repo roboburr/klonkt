@@ -8,6 +8,7 @@
 pub mod actor;
 pub mod music;
 pub mod note;
+pub mod outbox;
 pub mod text;
 pub mod thread;
 

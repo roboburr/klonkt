@@ -319,10 +319,20 @@ pub fn image(url: &str) -> Value {
     json!({ "type": "Image", "mediaType": guess_media_type(url), "url": url })
 }
 
-/// Of `AudioEmbedService.detectProvider(url)` iets herkent: Spotify, Bandcamp,
-/// SoundCloud, Apple Music, YouTube of Vimeo. Alleen het ja of nee; buildNote
-/// wil niet meer weten.
-pub fn has_embed_provider(url: &str) -> bool {
+/// Wat `AudioEmbedService.detectProvider(url)` herkent. Alleen wat Klonkt
+/// verder gebruikt: welke dienst, en voor YouTube en Vimeo het video-id.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Provider {
+    /// Spotify, Bandcamp, SoundCloud of Apple Music.
+    Other,
+    /// Een video, een lijst of allebei; `None` als er alleen een lijst is.
+    YouTube(Option<String>),
+    /// Het id is het EERSTE getal in de URL, niet het getal achter vimeo.com:
+    /// Node doet `url.match(/\d+/)`.
+    Vimeo(String),
+}
+
+pub fn detect_provider(url: &str) -> Option<Provider> {
     static HTTP: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^https?://").unwrap());
     static SIMPLE: LazyLock<Vec<Regex>> = LazyLock::new(|| {
         [
@@ -340,17 +350,46 @@ pub fn has_embed_provider(url: &str) -> bool {
     });
     static YT_LIST: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)[?&](?:amp;)?list=([A-Za-z0-9_-]{10,60})").unwrap());
     static VIMEO: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)vimeo\.com/(?:video/)?([0-9]+)").unwrap());
+    static DIGITS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[0-9]+").unwrap());
     let url = js::trim(url);
     if !HTTP.is_match(url) {
-        return false;
+        return None;
     }
     if SIMPLE.iter().any(|r| r.is_match(url)) {
-        return true;
+        return Some(Provider::Other);
     }
-    if YOUTUBE.is_match(url) && (youtube_video_id(url).is_some_and(|id| id != "videoseries") || YT_LIST.is_match(url)) {
-        return true;
+    if YOUTUBE.is_match(url) {
+        let id = youtube_video_id(url).filter(|id| *id != "videoseries").map(str::to_owned);
+        if id.is_some() || YT_LIST.is_match(url) {
+            return Some(Provider::YouTube(id));
+        }
     }
-    VIMEO.is_match(url)
+    if VIMEO.is_match(url) {
+        return DIGITS.find(url).map(|m| Provider::Vimeo(m.as_str().to_owned()));
+    }
+    None
+}
+
+/// Of `detectProvider(url)` iets herkent; buildNote wil niet meer weten.
+pub fn has_embed_provider(url: &str) -> bool {
+    detect_provider(url).is_some()
+}
+
+/// `playerUrlFor(url)`: de speler die we in een frame zetten, of `None`. De
+/// privacyvriendelijke varianten: nocookie voor YouTube, de eigen speler van
+/// een PeerTube-instantie.
+pub fn player_url_for(url: &str) -> Option<String> {
+    // Zonder Unicode: `\w` en `/i` zoals in JavaScript, alleen ASCII.
+    static PEERTUBE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?i-u)^https?://([\w.-]+(?::[0-9]+)?)/(?:w|videos/watch)/([\w-]{6,})").unwrap());
+    match detect_provider(url) {
+        Some(Provider::YouTube(Some(id))) => {
+            return Some(format!("https://www.youtube-nocookie.com/embed/{id}?rel=0&modestbranding=1&playsinline=1"));
+        }
+        Some(Provider::Vimeo(id)) => return Some(format!("https://player.vimeo.com/video/{id}")),
+        _ => {}
+    }
+    PEERTUBE.captures(url).map(|c| format!("https://{}/videos/embed/{}", &c[1], &c[2]))
 }
 
 /// Het video-id uit een YouTube-URL: elf tekens, met erachter geen twaalfde
@@ -446,6 +485,14 @@ mod tests {
         assert!(has_embed_provider("https://vimeo.com/123"));
         assert!(!has_embed_provider("ftp://soundcloud.com/x"));
         assert!(!has_embed_provider("https://example.com/"));
+        assert_eq!(detect_provider("https://player2.vimeo.com/video/55"), Some(Provider::Vimeo("2".into())), "het eerste getal");
+        assert_eq!(
+            player_url_for(" https://youtu.be/dQw4w9WgXcQ").as_deref(),
+            Some("https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?rel=0&modestbranding=1&playsinline=1")
+        );
+        assert_eq!(player_url_for("https://www.youtube.com/playlist?list=PL1234567890"), None, "een lijst alleen speelt niet");
+        assert_eq!(player_url_for("https://tube.example:8080/w/abcdef").as_deref(), Some("https://tube.example:8080/videos/embed/abcdef"));
+        assert_eq!(player_url_for(" https://tube.example/w/abcdef"), None, "PeerTube op de ongetrimde URL");
     }
 
     #[test]

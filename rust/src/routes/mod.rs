@@ -8,6 +8,7 @@
 pub mod actor;
 pub mod nodeinfo;
 pub mod notes;
+pub mod outbox;
 pub mod webfinger;
 
 use axum::extract::{ConnectInfo, Request, State};
@@ -89,8 +90,13 @@ fn not_found_reply() -> Reply {
 /// mee, want in Node stonden die er ook al.
 pub async fn express_methods(req: Request, next: Next) -> Response {
     let (method, headers) = (req.method().clone(), req.headers().clone());
-    let res = next.run(req).await;
+    let mut res = next.run(req).await;
     if res.status() != StatusCode::METHOD_NOT_ALLOWED {
+        // axum zet Allow op alles wat de terugval van een bestaande route
+        // geeft, ook als een poort ervoor al weigerde (een POST op de outbox
+        // zonder schrijfrecht: 403). Express noemt de methoden alleen bij
+        // OPTIONS, en geen route van ons zet de header zelf.
+        res.headers_mut().remove(ALLOW);
         return res;
     }
     let mut kept = res.into_parts().0.headers;

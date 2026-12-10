@@ -108,27 +108,29 @@ fn channel_category(conn: &Connection, site: &JsRow) -> Option<&'static str> {
 
 /// `channelUrls(base, site)`: de webpagina en, voor de hoofdsite, de RSS-feed.
 /// `site` draagt `primary_slug`, zoals de route hem erop zette.
-pub fn channel_urls(env: &ActorEnv<'_>, site: &JsRow) -> Vec<Value> {
+/// Zonder `primary_slug` op de rij is geen enkele site de hoofdsite: zo leest
+/// de outbox het, met de kale rij uit `publicSite`.
+pub fn channel_urls(base: &str, pap: bool, site: &JsRow) -> Vec<Value> {
     let slug = site.str("slug").unwrap_or_default();
-    if env.pap {
-        return vec![json!({ "type": "Link", "href": actor_id(env.base, &slug), "mediaType": "application/activity+json" })];
+    if pap {
+        return vec![json!({ "type": "Link", "href": actor_id(base, &slug), "mediaType": "application/activity+json" })];
     }
     let primary = site.str("primary_slug").is_some_and(|p| p == slug);
     let page = if primary {
-        format!("{}/", env.base)
+        format!("{base}/")
     } else {
-        format!("{}/user/{}", env.base, js::encode_uri_component(&slug))
+        format!("{base}/user/{}", js::encode_uri_component(&slug))
     };
     let mut out = vec![json!({ "type": "Link", "href": page, "mediaType": "text/html" })];
     if primary {
-        out.push(json!({ "type": "Link", "href": format!("{}/feed.xml", env.base), "mediaType": "application/rss+xml" }));
+        out.push(json!({ "type": "Link", "href": format!("{base}/feed.xml"), "mediaType": "application/rss+xml" }));
     }
     out
 }
 
 /// Een pad op deze server absoluut maken, zoals buildActor dat met de
 /// profielfoto doet (`/^https?:/` zonder i: `HTTP:` telt als pad).
-fn absolute(base: &str, u: &str) -> String {
+pub fn absolute(base: &str, u: &str) -> String {
     if u.starts_with("http:") || u.starts_with("https:") {
         u.to_owned()
     } else {
@@ -166,7 +168,7 @@ pub fn build_actor(conn: &Connection, env: &ActorEnv<'_>, site: &JsRow) -> rusql
     a.insert("preferredUsername".into(), slug.clone().into());
     a.insert("name".into(), site.or("title").unwrap_or_else(|| slug.clone()).into());
     a.insert("summary".into(), site.or("tagline").or_else(|| site.or("description")).unwrap_or_default().into());
-    a.insert("url".into(), Value::Array(channel_urls(env, site)));
+    a.insert("url".into(), Value::Array(channel_urls(env.base, env.pap, site)));
     if let Some(category) = channel_category(conn, site) {
         a.insert("category".into(), category.into());
     }

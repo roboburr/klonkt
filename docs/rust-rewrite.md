@@ -94,12 +94,14 @@ src/ap/music.rs               de muziek in een Note: open tracks, het bandje, he
 src/ap/text.rs                linkHashtags, linkUrls, Hashtag- en Mention-tags, tagParts, mediaType,
                               welke URL een speler is (detectProvider)
 src/ap/thread.rs              de replies onder een note, en wie een verzonden note mag lezen
+src/ap/outbox.rs              outboxSlice, buildOutbox, de byline, citaat- en linkkaart voor de eigen app
 src/routes/mod.rs             de ActivityPub-poort (federatie aan/uit, rate limit), 404, fouten,
                               en Express' methoden (geen 405; OPTIONS met Allow)
 src/routes/webfinger.rs       /.well-known/webfinger, host-meta, host-meta.json
 src/routes/nodeinfo.rs        /.well-known/nodeinfo, /nodeinfo/2.1
 src/routes/actor.rs           de poort op /ap/users/:slug, de actor, followers, following
 src/routes/notes.rs           /ap/notes/:id, /ap/notes/:id/replies, /ap/users/:slug/featured
+src/routes/outbox.rs          /ap/users/:slug/outbox
 tests/common/mod.rs           een Klonkt in de toetsen: echte file, Node-schema, app zonder netwerk
 tests/*.rs                    per onderwerp, met de gevallen uit de Node-toetsen
 tests/fixtures/schema.sql     het schema dat Node aanmaakt (gegenereerd)
@@ -195,14 +197,24 @@ en wie er vermeld wordt.
 twintig posts, elf verzonden antwoorden en zeven binnengekomen reacties in,
 elk pad door `buildNote` ergens gevuld en ergens kapot.
 
-### Stap 2, deel 2, ronde 2: de outbox (volgende)
+### Stap 2, deel 2, ronde 2: de outbox (klaar)
 
-`/ap/users/:slug/outbox` (met `outboxSlice`, de tracks als Create(Audio), de
-eigenaar-weergave met een bearertoken), de collecties van de muziek
-(`/tracks`, `/playlists`, `/library`, de tracks van een post), en de content
-negotiation op de menselijke URL's van posts. De geautoriseerde varianten (een
-ondertekend verzoek van een volger, een geblokkeerde actor) hangen aan
-HTTP-signatures en komen met stap 5.
+| Route | Uit | Rust | Toetsen |
+|---|---|---|---|
+| `GET /ap/users/:slug/outbox`: posts en open tracks (Create(Audio)) door elkaar op datum, gepagineerd in SQL; de eigen app (bearer) krijgt ook de fans-only posts, met byline, citaat- en linkkaart | `routes/activitypub.js`, `outboxSlice`, `buildOutbox`, `quoteObject`, `previewObject` | `routes/outbox.rs`, `ap/outbox.rs` | `tests/outbox.rs` |
+
+De linkkaart volgt de poort van de guardians: voor een ward alleen als
+`external_embeds` open staat, en de speler alleen met `external_playback`.
+
+`parity.mjs` na ronde 2: 536 van de 536 verzoeken gelijk, met citaat- en linkkaarten in
+elke vorm die Node aankan, een post van voor 2000 en een track zonder datum.
+
+### Stap 2, deel 2, ronde 3: muziek en mensen-URL's (volgende)
+
+De collecties van de muziek (`/tracks`, `/tracks/:id`, `/playlists`,
+`/playlists/:id`, `/library`, de tracks van een post) en de content
+negotiation op de menselijke URL's van posts. Daarmee is ActivityPub-lezen
+af, op de ondertekende varianten na (stap 5).
 
 ### Bewuste verschillen
 
@@ -222,15 +234,18 @@ HTTP-signatures en komen met stap 5.
   vraagt, zette in Node een verversing van oude namen en avatars in gang
   (`refreshStaleDisplaysSoon`). Dat haalt actors op bij andere servers en komt
   met stap 5; het antwoord is gelijk.
-- **Ondertekende verzoeken** op `/ap/notes/:id` en de replies behandelt Rust
-  als onondertekend. Node controleerde de handtekening (de sleutel ophalen bij
-  de server van de vrager): een volger kreeg dan een friends-only note en de
-  friends-only antwoorden in de lijst, een geblokkeerde actor een 404. Dat komt
-  met stap 5. Zonder handtekening, of met een die niet te controleren is, is
-  het antwoord gelijk.
-- **Een post met een onleesbare datum** liet `buildNote` een RangeError
-  gooien. Op `/ap/notes/:id` (een async route in Express 4) bleef het verzoek
-  dan hangen; Rust geeft een 500. Featured gaf in beide een 500.
+- **Ondertekende verzoeken** op `/ap/notes/:id`, de replies en de outbox
+  behandelt Rust als onondertekend. Node controleerde de handtekening (de
+  sleutel ophalen bij de server van de vrager): een volger kreeg dan een
+  friends-only note, de friends-only antwoorden en de vriendenposts in de
+  outbox, een geblokkeerde actor een 404 of een lege outbox, de lezer de DM's
+  die aan hem gericht waren, en de instantie waar het account naartoe
+  verhuisde de rauwe inhoud (FEP-1580). Dat komt met stap 5. Zonder
+  handtekening, of met een die niet te controleren is, is het antwoord gelijk.
+- **Een onleesbare datum** liet `buildNote` of de track-Create een RangeError
+  gooien, en een citaat- of linkkaart met `media` dat geen array is een
+  TypeError. Op `/ap/notes/:id` en de outbox (async routes in Express 4) bleef
+  het verzoek dan hangen; Rust geeft een 500. Featured gaf in beide een 500.
 - **Een optie in een peiling die `__proto__` of `toString` heet** las in Node
   een veld van Object.prototype als stand. Rust telt gewoon.
 - **Datums** leest `js::date_to_iso` zoals V8 de vormen die in de database
@@ -248,6 +263,11 @@ HTTP-signatures en komen met stap 5.
   `new Date(published_at)` (lokale tijd, zoals de actor), een antwoord uit
   `ap_outbox` gebruikt `toISO`, dat er een `Z` achter zet (UTC). Dezelfde
   SQLite-tijd geeft zo op een server in CET twee verschillende momenten.
+- **De byline in de outbox wijst voor de hoofdsite naar `/user/<slug>`.**
+  `selfAuthor` leest de pagina uit `channelUrls`, en die herkent de hoofdsite
+  aan `primary_slug` op de rij. De outbox geeft de kale rij uit `publicSite`
+  mee, zonder dat veld, dus is geen enkele site daar de hoofdsite. De actor
+  zelf zegt wel `/`. Rust doet hetzelfde.
 - **Node herschrijft data bij het opstarten.** `server.js` draait eenmalige
   bewerkingen, zoals `hashtag-backfill.js`, dat de hashtags uit de tekst in
   `posts.tags` zet. In de parity-toets ziet Rust dus rijen die Node al
@@ -262,9 +282,9 @@ HTTP-signatures en komen met stap 5.
 Een voorstel, nog niet vastgesteld:
 
 2. **De rest van ActivityPub-lezen**: actor, followers en following (deel 1,
-   klaar); notes, replies en featured (deel 2, ronde 1, klaar); de outbox, de
-   muziekcollecties en de content negotiation op de menselijke URL's (deel 2,
-   ronde 2).
+   klaar); notes, replies en featured (deel 2, ronde 1, klaar); de outbox
+   (ronde 2, klaar); de muziekcollecties en de content negotiation op de
+   menselijke URL's (ronde 3).
 3. **Sessies en login**: de ondertekende `pcms.sid`-cookie en de
    `sessions`-tabel lezen en schrijven, auth-middleware, de Origin-controle
    tegen CSRF, de kijkerpoort.

@@ -14,7 +14,7 @@ use crate::db::Db;
 use crate::http::normalize_path;
 use crate::http::rate_limit::RateLimiter;
 use crate::http::security::security_headers;
-use crate::routes::{self, actor, nodeinfo, notes, webfinger};
+use crate::routes::{self, actor, nodeinfo, notes, outbox, webfinger};
 use crate::themes::Themes;
 
 #[derive(Clone)]
@@ -49,6 +49,7 @@ pub fn router(state: AppState) -> Router {
         .route("/ap/users/{slug}", get(actor::actor))
         .route("/ap/users/{slug}/followers", get(actor::followers))
         .route("/ap/users/{slug}/following", get(actor::following))
+        .route("/ap/users/{slug}/outbox", get(outbox::outbox))
         .route("/ap/users/{slug}/featured", get(notes::featured))
         // ActivityPub: de berichten.
         .route("/ap/notes/{id}", get(notes::note))

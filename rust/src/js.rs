@@ -10,7 +10,7 @@ use std::sync::LazyLock;
 
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use regex::Regex;
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 /// De tekens die `encodeURIComponent` ongemoeid laat: A-Z a-z 0-9 - _ . ! ~ * ' ( )
 const URI_COMPONENT: &AsciiSet = &NON_ALPHANUMERIC
@@ -94,10 +94,7 @@ fn write_json(v: &Value, sorted: bool, out: &mut String) {
                 // RFC 8785: op UTF-16-code-eenheden, wat Array.prototype.sort doet.
                 keys.sort_by(|a, b| a.encode_utf16().cmp(b.encode_utf16()));
             } else {
-                // Een JavaScript-object zet sleutels die een array-index zijn
-                // ("0", "17") vooraan, oplopend, en de rest in volgorde van
-                // aanmaken. Een stabiele sortering op alleen die index doet dat.
-                keys.sort_by_key(|k| array_index(k).unwrap_or(u32::MAX));
+                keys = js_keys(m);
             }
             out.push('{');
             for (i, k) in keys.into_iter().enumerate() {
@@ -111,6 +108,15 @@ fn write_json(v: &Value, sorted: bool, out: &mut String) {
             out.push('}');
         }
     }
+}
+
+/// De sleutels in de volgorde van een JavaScript-object (`Object.keys`): die
+/// een array-index zijn ("0", "17") vooraan, oplopend, de rest in volgorde van
+/// aanmaken. Een stabiele sortering op alleen die index doet dat.
+pub fn js_keys(m: &Map<String, Value>) -> Vec<&String> {
+    let mut keys: Vec<&String> = m.keys().collect();
+    keys.sort_by_key(|k| array_index(k).unwrap_or(u32::MAX));
+    keys
 }
 
 /// Een sleutel die in JavaScript een array-index is: "0" of een getal zonder

@@ -296,7 +296,10 @@ fn site_str(v: &rusqlite::types::Value) -> Option<String> {
 /// De post die een track uitbrengt (`trackHostPosts`): rechtstreeks ingesloten
 /// gaat voor een album-playlist, die voor een gewone playlist en een
 /// albumnaam, en een mixtape is de laatste terugval.
-fn track_host_posts(conn: &Connection, site_id: &rusqlite::types::Value) -> rusqlite::Result<HashMap<String, (Value, String)>> {
+/// Per track-id: het id en de slug van die post.
+pub type HostPosts = HashMap<String, (Value, String)>;
+
+pub fn track_host_posts(conn: &Connection, site_id: &rusqlite::types::Value) -> rusqlite::Result<HostPosts> {
     let sql = "
     SELECT tid, post_id, post_slug, rang, wanneer FROM (
       SELECT t.id AS tid, p.id AS post_id, p.slug AS post_slug, 1 AS rang,
@@ -418,16 +421,27 @@ fn licence_uri(v: Option<String>) -> Option<String> {
     )
 }
 
-/// `buildTrackAudio(base, site, r, { coverFallback })`: één track als Audio met
-/// een eigen id, zoals het bandje hem insluit.
-fn build_track_audio(conn: &Connection, base: &str, site: &JsRow, r: &JsRow, cover_fallback: Option<String>) -> rusqlite::Result<Value> {
+/// `buildTrackAudio(base, site, r, { coverFallback, hostPosts })`: één track
+/// als Audio met een eigen id. `hosts` is de kaart die een collectie in één
+/// keer ophaalde; zonder kaart zoekt hij het per track op, zoals Node.
+fn build_track_audio(
+    conn: &Connection,
+    base: &str,
+    site: &JsRow,
+    r: &JsRow,
+    cover_fallback: Option<String>,
+    hosts: Option<&HostPosts>,
+) -> rusqlite::Result<Value> {
     let slug = site.str("slug").unwrap_or_default();
     let fname = r.or("filename").unwrap_or_else(|| {
         r.or("storage_path").unwrap_or_default().rsplit('/').next().unwrap_or_default().to_owned()
     });
     let tid = r.str("id").unwrap_or_default();
-    // Zonder meegegeven kaart zoekt Node per track opnieuw op.
-    let post = if site.truthy("id") { track_host_posts(conn, site.value("id"))?.remove(&tid) } else { None };
+    let post = match hosts {
+        Some(map) => map.get(&tid).cloned(),
+        None if site.truthy("id") => track_host_posts(conn, site.value("id"))?.remove(&tid),
+        None => None,
+    };
     let mut file = Obj::new();
     file.set("type", "Link")
         .set("href", format!("{base}/audio/stream/{}", js::encode_uri_component(&fname)))
@@ -501,6 +515,23 @@ fn build_track_audio(conn: &Connection, base: &str, site: &JsRow, r: &JsRow, cov
     Ok(a.build())
 }
 
+/// `buildTrackCreate(base, site, r, { hostPosts })`: een track als publicatie,
+/// met een vast id, zodat dezelfde track altijd dezelfde activiteit is.
+pub fn build_track_create(conn: &Connection, base: &str, site: &JsRow, r: &JsRow, hosts: Option<&HostPosts>) -> rusqlite::Result<Value> {
+    let audio = build_track_audio(conn, base, site, r, None, hosts)?;
+    let me = actor_id(base, &site.str("slug").unwrap_or_default());
+    let mut c = Obj::new();
+    c.set("@context", crate::ap::CONTEXT.clone())
+        .set("id", format!("{}#create", js::to_js_string(&audio["id"])))
+        .set("type", "Create")
+        .set("actor", me.clone())
+        .opt("published", audio.get("published").cloned())
+        .set("to", json!([PUBLIC]))
+        .set("cc", json!([format!("{me}/followers")]))
+        .set("object", audio);
+    Ok(c.build())
+}
+
 /// Wanneer een uitgave openbaar werd: de post die hem uitbrengt gaat voor
 /// (`uit_wanneer`), anders de rij zelf.
 fn release_when(pl: &JsRow, release: Option<&JsRow>) -> rusqlite::Result<(Option<String>, Option<String>)> {
@@ -564,7 +595,7 @@ fn build_mixtape_object(conn: &Connection, base: &str, site: &JsRow, pl: &JsRow,
     let title = release_title(pl, Some(release));
     let items = tracks
         .iter()
-        .map(|r| build_track_audio(conn, base, site, r, pl.or("cover_url")))
+        .map(|r| build_track_audio(conn, base, site, r, pl.or("cover_url"), None))
         .collect::<rusqlite::Result<Vec<_>>>()?;
     let mut tape = Obj::new();
     tape.set("type", "Mixtape")

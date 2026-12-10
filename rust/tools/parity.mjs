@@ -235,6 +235,27 @@ function vulBerichten(db, base) {
   reactie.run('reply', 'n-gewoon', 'https://m.example/notes/5', `${base}/ap/users/geschorst`, note('n-gewoon'), 'public', '2026-03-01 15:00:00');
   reactie.run('reply', 'n-gewoon', '', 'https://m.example/users/dirk', note('n-gewoon'), 'public', '2026-03-01 16:00:00');
   reactie.run('like', 'n-gewoon', 'https://m.example/notes/6', 'https://m.example/users/eva', note('n-gewoon'), 'public', '2026-03-01 17:00:00');
+
+  // De outbox: citaat- en linkkaarten voor de eigenaar, een post van voor
+  // 2000 en een track zonder datum (die sorteert Node als 1 januari 2000).
+  const kaart = db.prepare('UPDATE posts SET quote_json = ?, embed_json = ? WHERE id = ?');
+  kaart.run(JSON.stringify({
+    url: 'https://q.example/n/1', content: '<p>Geciteerd</p>', published: '2026-01-01T00:00:00Z',
+    author: { name: 'Q', handle: '@q@q.example', icon: 'https://q.example/q.png', url: 'https://q.example/users/q' },
+    media: [{ url: 'https://q.example/m.png', type: 'image/png' }, { url: '' }, null, { type: 'x' }, { url: 'https://q.example/v.mp4', type: '' }],
+    emojis: { blob: 'https://q.example/blob.png', 2: 'https://q.example/2.png', leeg: '' },
+  }), JSON.stringify({ url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', title: 'Video', media: [{}, { url: 'https://i.ytimg.com/x.jpg' }], author: { handle: '@yt' } }), 'n-gewoon');
+  kaart.run(JSON.stringify({ url: note('p3'), author: { url: `${base}/ap/users/geschorst`, name: 'G' } }),
+    JSON.stringify({ url: 'https://tube.example/w/abcdef', 'shaer:playable': false, title: '' }), 'n-audio');
+  kaart.run('[1,2]', '{"url":5}', 'n-links');
+  kaart.run('kapot', '{"title":"zonder url"}', 'n-poll');
+  kaart.run('{"author":"tekst","url":"https://x.example/n"}', '{"url":"https://vimeo.com/76979871","author":{"name":"V"},"shaer:playerUrl":"https://oud.example/speler"}', 'n-quiet');
+  kaart.run('{"url":null,"emojis":"ab","author":{"handle":5}}', null, 'n-tags');
+  kaart.run(JSON.stringify({ url: note('p3'), author: { name: 'Lokaal' } }), JSON.stringify({ url: 'https://youtu.be/dQw4w9WgXcQ' }), 'n-oma');
+  kaart.run(JSON.stringify({ url: 'https://q.example/n/2' }), JSON.stringify({ url: 'https://open.spotify.com/track/abc' }), 'n-fans');
+  db.prepare("UPDATE sites SET external_embeds = 1 WHERE slug = 'oma'").run();
+  post('n-oud', { content: 'Van vroeger', published_at: '1999-06-01 00:00:00' });
+  db.prepare("INSERT INTO audio_tracks (id, site_id, title, media_id, fedi_open, created_at) VALUES ('t6','s1','Zonder datum','m1',1,NULL)").run();
 }
 
 // ── De verzoeken ─────────────────────────────────────────────────────
@@ -396,13 +417,40 @@ function noteCases({ dev = true } = {}) {
   ];
 }
 
+/** De outbox: openbaar, voor de eigenaar, en doorbladeren. */
+function outboxCases() {
+  const kid = '/ap/users/kid/outbox';
+  return [
+    kid,
+    ...['1', '2', '3', '0x2', 'abc', '1e17', '1e300'].map((n) => `${kid}?page=${n}`),
+    { path: kid, headers: bearer('eigenaar') },
+    { path: `${kid}?page=2`, headers: bearer('eigenaar') },
+    { path: kid, headers: bearer('lezen') },
+    { path: kid, headers: bearer('deur') },
+    { path: kid, headers: bearer('oma') },
+    { path: '/ap/users/oma/outbox', headers: bearer('oma') },
+    '/ap/users/oma/outbox',
+    '/ap/users/besloten/outbox',
+    { path: '/ap/users/besloten/outbox', headers: bearer('eigenaar') },
+    '/ap/users/nobody/outbox',
+    // Niet /ap/users/kapot/outbox: de track-Create leest daar de onleesbare
+    // aanmaakdatum van de site, en Node blijft dan hangen (Rust: 500).
+    '/ap/users/geschorst/outbox',
+    { path: '/ap/users/geschorst/outbox', headers: bearer('geschorst') },
+    '/ap/users/met%20spatie/outbox',
+    `${kid}/`,
+    { path: kid, conditional: true },
+    { path: kid, method: 'HEAD' },
+  ];
+}
+
 const profielen = [
   {
     naam: 'ontwikkeling, basis uit het verzoek',
     env: {},
     host: 'klonkt.test',
     base: 'http://klonkt.test',
-    cases: [...wfCases('klonkt.test'), ...apCases(), ...noteCases()],
+    cases: [...wfCases('klonkt.test'), ...apCases(), ...noteCases(), ...outboxCases()],
   },
   {
     naam: 'productie achter een proxy',
@@ -410,14 +458,14 @@ const profielen = [
     host: 'test.example',
     base: 'https://test.example',
     headers: { 'x-forwarded-proto': 'https', 'x-forwarded-for': '203.0.113.7' },
-    cases: [...wfCases('test.example'), ...apCases({ dev: false }), ...noteCases({ dev: false })],
+    cases: [...wfCases('test.example'), ...apCases({ dev: false }), ...noteCases({ dev: false }), ...outboxCases()],
   },
   {
     naam: 'PAP',
     env: { KLONKT_MODE: 'pap', PUBLIC_BASE_URL: 'https://pap.example' },
     host: 'pap.example',
     base: 'https://pap.example',
-    cases: [...wfCases('pap.example'), ...apCases(), ...noteCases()],
+    cases: [...wfCases('pap.example'), ...apCases(), ...noteCases(), ...outboxCases()],
   },
   {
     naam: 'federatie uit',
@@ -427,7 +475,7 @@ const profielen = [
     extra: (db) => db.prepare("INSERT INTO app_settings (key, value) VALUES ('ap_enabled', '0')").run(),
     // De 404 van Node is de shell-pagina, die nog niet in Rust staat: hier telt
     // alleen dat de route weg is.
-    cases: ['/.well-known/nodeinfo', '/nodeinfo/2.1', '/.well-known/webfinger?resource=acct:kid@klonkt.test', '/ap/users/kid', '/ap/users/kid/followers', '/ap/notes/n-gewoon', '/ap/users/kid/featured']
+    cases: ['/.well-known/nodeinfo', '/nodeinfo/2.1', '/.well-known/webfinger?resource=acct:kid@klonkt.test', '/ap/users/kid', '/ap/users/kid/followers', '/ap/notes/n-gewoon', '/ap/users/kid/featured', '/ap/users/kid/outbox']
       .map((p) => ({ path: p, statusOnly: true })),
   },
 ];
