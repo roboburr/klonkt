@@ -9,7 +9,7 @@
 
 De Node-server (Express, EJS, better-sqlite3) wordt herschreven in Rust. Dit
 document legt vast hoe, waarom zo, en hoe ver het is. Het werk staat op de
-branch `feature/rust-rewrite`, in de map `rust/`.
+branch `wip/rust-rewrite`, in de map `rust/`.
 
 ## Het besluit (Robin, 9-12-2026)
 

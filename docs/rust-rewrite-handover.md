@@ -1,7 +1,7 @@
 # Overdracht: de Rust-herschrijving van Klonkt
 
 Voor de AI of de mens die het werk overneemt. Bijgewerkt op 10-12-2026, bij
-commit f48b794 op `feature/rust-rewrite`. Het hoofddocument is
+commit f48b794 op `wip/rust-rewrite`. Het hoofddocument is
 [rust-rewrite.md](rust-rewrite.md): het besluit, de spelregels, de indeling
 van `rust/` en de stand per stap. Dit stuk zegt waar je begint, aan welke
 regels je je houdt, en wat er nu ligt.
@@ -18,7 +18,7 @@ regels je je houdt, en wat er nu ligt.
 
 | Wat | Waar |
 |---|---|
-| Branch | `feature/rust-rewrite` |
+| Branch | `wip/rust-rewrite` |
 | Worktree op Robins machine | `/home/robo/work/klonkt-rust` (de Rust-code in `rust/`) |
 | Gedeelde checkout, **niet aanraken** | `~/work/klonkt` staat op `feature/messages-chat`, met niet-gecommitte wijzigingen van Robin (o.a. `src/assets/css/fediverse-dashboard.css`). Niet committen, niet weggooien, geen branch wisselen, geen stash of reset. |
 | Issues | `~/work/shaer-frontend/.beads`: `bd` altijd vanuit `~/work/shaer-frontend`, nooit in deze repo. `.beads/interactions.jsonl` daar niet committen. |
