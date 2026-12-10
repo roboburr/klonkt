@@ -4,7 +4,8 @@
 > big bang. Klaar zijn de stappen 1 tot en met 3 en stap 4 op de og-kaart na;
 > federatie schrijven (stap 5), beheer en dashboard (6), achtergrondwerk (7)
 > en het schema (8) nog niet. Zie "Stand" en "Volgorde van de volgende
-> stappen". Uitrollen alleen met uitdrukkelijke toestemming van Robin.
+> stappen". Uitrollen alleen met uitdrukkelijke toestemming van Robin. Wie
+> het werk overneemt: [rust-rewrite-handover.md](rust-rewrite-handover.md).
 
 De Node-server (Express, EJS, better-sqlite3) wordt herschreven in Rust. Dit
 document legt vast hoe, waarom zo, en hoe ver het is. Het werk staat op de
