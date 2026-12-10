@@ -157,13 +157,13 @@
   .msg-sub .msg-content :is(audio, video, iframe, img) { max-inline-size: 100%; }
   .msg-sub .msg-what :is(.msg-post, .msg-priv) { margin-inline-start: 0; }
 
-  /* Antwoorden en zwaaien naast elkaar, ingeklapt, en sinds 25-8 BOVEN de
-     berichten -- daar staat het nieuwste, en daar antwoord je dus op. Heette
-     msg-thread-foot toen het onderaan stond; de marge verhuisde mee van top
-     naar bottom, anders plakt de rij tegen de eerste bubbel.
+  /* Antwoorden en zwaaien naast elkaar, ingeklapt, ONDER de berichten: daar
+     staat sinds 9-12-2026 het nieuwste, en daar antwoord je dus op (van 25-8
+     tot toen stond de rij erboven). De marge verhuisde mee, van bottom naar
+     top, anders plakt de rij tegen de laatste bubbel.
      Een open editor onder elk gesprek maakt de lijst weer onleesbaar -- precies
      wat deze weergave moest oplossen. */
-  .msg-thread-actions { display: flex; align-items: flex-start; gap: .5rem; margin-bottom: .5rem; flex-wrap: wrap; }
+  .msg-thread-actions { display: flex; align-items: flex-start; gap: .5rem; margin-top: .5rem; flex-wrap: wrap; }
   .msg-reply { flex: 1 1 12rem; min-width: 0; }
   .msg-reply > summary { cursor: pointer; font-size: .82rem; color: var(--ink-soft, #888); }
   .msg-reply[open] > summary { margin-bottom: .4rem; }
@@ -252,6 +252,109 @@
     border: 1px solid color-mix(in srgb, var(--ink, #000) 16%, transparent); background: transparent; color: var(--ink, inherit); }
   .msg-delete { display: flex; margin: 0; }
   .msg-del:is(:hover, :focus-visible) { color: var(--danger, #c0392b); }
+
+  /* ── De chat in het dashboard (Robin, 9-12-2026) ──────────────────────
+     Een gesprek openen vervangt de lijst: alleen dat gesprek blijft over,
+     oud boven en nieuw onder, met de kop bovenaan en het invoerveld onderaan
+     vastgezet tijdens het scrollen. De dialoog blijft buiten schot: die is
+     modaal en hoort over alles heen te kunnen. messages.js zet de standen
+     (.is-chatting op de kolom, .is-chat op het gesprek). */
+  .msg-chat-back, .msg-chat-foot { display: none; }
+  #fd-message-pane.is-chatting > :not(.msg-wrap, dialog),
+  #fd-message-pane.is-chatting .msg-wrap > :not(.msg-list),
+  #fd-message-pane.is-chatting .msg-list > :not(.is-chat) { display: none; }
+  /* !important tegen de inline display:none van de filterchips: het open
+     gesprek blijft staan, wat er ook gefilterd is. */
+  /* stretch tegen de align-items:start van .msg-item: anders krijgt de
+     chatvoet de breedte van een kaal tekstvak en steekt hij uit de kolom. */
+  #fd-message-pane .msg-thread.is-chat { display: flex !important; flex-direction: column; flex: 1 1 auto;
+    align-items: stretch; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+  .msg-thread.is-chat .msg-thread-head { position: sticky; top: var(--msg-chat-top, 0px); z-index: 3;
+    display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .35rem;
+    margin: 0 0 .5rem; padding: .3rem 0; background: var(--paper);
+    border-block-end: 1px solid var(--rule); }
+  .msg-thread.is-chat .msg-thread-head > .msg-thread-post { flex-basis: 100%; margin-inline-start: 2.6rem; }
+  .msg-thread.is-chat .msg-thread-who { flex: 1; min-width: 0; cursor: default; border-color: transparent; background: none; padding-inline: .2rem; }
+  .msg-thread.is-chat .msg-thread-who:hover { border-color: transparent; }
+  .msg-thread.is-chat .msg-thread-chevron,
+  .msg-thread.is-chat .msg-thread-unread { display: none; }
+  .msg-thread.is-chat .msg-chat-back { display: grid; place-items: center; flex: none;
+    inline-size: 2.25rem; block-size: 2.25rem; padding: 0; border: 0; border-radius: 50%;
+    background: none; color: var(--ink); cursor: pointer; }
+  .msg-chat-back:hover { background: var(--paper-2); }
+  .msg-chat-back:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .msg-chat-back svg { width: 1.25rem; height: 1.25rem; }
+  /* Weinig berichten? Dan staan ze onderaan, tegen het invoerveld, zoals in
+     elke chat; de lege ruimte zit erboven. */
+  .msg-thread.is-chat .msg-thread-msgs { margin-block-start: auto; padding-block-end: .5rem; }
+
+  /* Ruimte rondom: de knoppen plakken anders tegen de rand van de kolom en
+     tegen de onderkant van het scherm (Robin, 9-12-2026). */
+  .msg-thread.is-chat .msg-chat-foot { display: flex; align-items: flex-end; gap: .5rem;
+    position: sticky; bottom: var(--msg-chat-dock, 0px); z-index: 3;
+    padding: .6rem .75rem .75rem; background: var(--paper); border-block-start: 1px solid var(--rule); }
+  .msg-chat-foot .msg-wave { flex: none; margin: 0; }
+  .msg-chat-foot .msg-wave > .btn { display: grid; place-items: center; inline-size: 2.4rem; block-size: 2.4rem;
+    min-inline-size: 0; padding: 0; border-radius: 50%; font-size: 1.05rem; line-height: 1; }
+  .msg-chat-compose { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: flex-end; gap: .5rem; margin: 0; }
+  .msg-chat-compose[hidden] { display: none; }
+  .msg-chat-compose textarea { flex: 1; min-width: 0; box-sizing: border-box; resize: none;
+    max-block-size: 9rem; overflow-y: hidden; padding: .5rem .7rem; border-radius: 1.2rem;
+    border: 1px solid var(--rule); background: var(--paper-2); color: var(--ink);
+    font: inherit; line-height: 1.35; }
+  .msg-chat-compose textarea:focus { outline: none; border-color: var(--accent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent, #06c) 18%, transparent); }
+  .msg-chat-send { flex: none; display: grid; place-items: center; inline-size: 2.4rem; block-size: 2.4rem;
+    padding: 0; border: 0; border-radius: 50%; background: var(--accent, #06c); color: #fff; cursor: pointer; }
+  .msg-chat-send svg { width: 1.1rem; height: 1.1rem; }
+  .msg-chat-send:disabled { opacity: .6; cursor: progress; }
+  .msg-chat-send:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .msg-chat-error { flex-basis: 100%; margin: 0; color: var(--danger, #c0392b); font-size: .8rem; }
+  .msg-chat-error[hidden] { display: none; }
+  @media (pointer: coarse) {
+    .msg-thread.is-chat .msg-chat-back, .msg-chat-send, .msg-chat-foot .msg-wave > .btn { inline-size: 2.75rem; block-size: 2.75rem; }
+  }
+  /* Breed scherm: de kolom scrolt zelf. Laat de chat dan de hele kolomhoogte
+     vullen, zodat het invoerveld ook bij een kort gesprek onderaan staat. */
+  @media (min-width: 1000px) {
+    .fd-message-content:has(> #fd-message-pane.is-chatting) { display: flex; flex-direction: column; min-block-size: 100%; }
+    #fd-message-pane.is-chatting,
+    #fd-message-pane.is-chatting .msg-wrap,
+    #fd-message-pane.is-chatting .msg-list { display: flex; flex-direction: column; flex: 1 1 auto; }
+  }
+  /* Wat er onderin vast over de pagina ligt, met de maten van de
+     paginamarge in style.css en audio.css: de speler, en op een telefoon de
+     tabbalk (bottom-tab.ejs, 56px) met de speler erbovenop. Met het
+     schermtoetsenbord open zijn beide weg (body.kb-open, style.css).
+     :where() houdt de specificiteit gelijk, zodat de volgorde beslist en
+     kb-open als laatste wint. */
+  body:where(.has-audio-player) { --msg-dock: 4.5rem; }
+  @media (max-width: 720px) { body:where(.has-audio-player) { --msg-dock: 4.2rem; } }
+  @media (max-width: 340px) { body:where(.has-audio-player) { --msg-dock: 3.6rem; } }
+  @media (max-width: 767px) {
+    body:where(.has-bottom-tab) { --msg-dock: calc(56px + env(safe-area-inset-bottom, 0px)); }
+    body:where(.has-bottom-tab.has-audio-player) { --msg-dock: calc(56px + 4.2rem + env(safe-area-inset-bottom, 0px)); }
+  }
+  @media (max-width: 340px) {
+    body:where(.has-bottom-tab.has-audio-player) { --msg-dock: calc(56px + 3.6rem + env(safe-area-inset-bottom, 0px)); }
+  }
+  body:where(.kb-open) { --msg-dock: 0px; }
+  /* Openklappen scrolt naar het nieuwste onderaan (messages.js): niet tot
+     achter de speler of de tabbalk. */
+  .msg-thread > .msg-thread-actions, .msg-thread-msgs > .msg-sub { scroll-margin-block-end: calc(var(--msg-dock, 0px) + .75rem); }
+
+  /* Smal scherm: het venster scrolt en de balken liggen over de pagina; het
+     invoerveld van de chat plakt erboven. Een veld onder 16px laat iOS
+     inzoomen. */
+  @media (max-width: 999px) {
+    #fd-message-pane { --msg-chat-dock: var(--msg-dock, 0px); }
+    .msg-chat-compose textarea { font-size: max(16px, 1rem); }
+    /* Ook een kort gesprek vult het scherm tussen de balken, zodat het
+       invoerveld onderaan staat en niet halverwege boven de voettekst. */
+    #fd-message-pane .msg-thread.is-chat {
+      min-block-size: calc(100dvh - var(--msg-chat-top, 0px) - var(--msg-chat-dock, 0px));
+    }
+  }
 
   .msg-bm { margin: 1.4rem 0 0; border-top: 1px solid color-mix(in srgb, var(--ink, #000) 10%, transparent); padding-top: .8rem; }
   .msg-bm summary { cursor: pointer; color: var(--ink-soft, #888); font-weight: 600; font-size: .88rem; }

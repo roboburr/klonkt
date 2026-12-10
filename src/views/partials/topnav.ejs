@@ -12,7 +12,6 @@ const _dashboard   = !!locals.dashboard;
 const _fedi        = user && locals.canManageFedi && apEnabled;
 const _fediUrl     = _siteUrlBase + '/news/preview';
 const _hubUrl      = _siteUrlBase + '/hub';
-const _connectUrl  = _fediUrl + '?panel=connect';
 const _isHubPage   = typeof bodyClass !== 'undefined' && bodyClass.indexOf('on-klonkt-hub') >= 0;
 const _isFediPage  = typeof bodyClass !== 'undefined' && bodyClass.indexOf('on-fedi-desktop') >= 0 && !_isHubPage;
 const _isDashboard = _dashboard || _isHubPage || _isFediPage;
@@ -177,14 +176,6 @@ const _showHeaderFollow = !_papManagement && !_isAdmin && !_isSpecial && site &&
                    hx-push-url="<%= _siteUrlBase %>/posts/new" hx-indicator="#pcms-loading">
                   <svg class="udi-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z"/></svg>
                   <span><%= t('nav.new_post') %></span>
-                </a>
-              <% } %>
-              <% if (_fedi) { %>
-                <a href="<%= _connectUrl %>" role="menuitem" class="udi"
-                   hx-get="<%= _connectUrl %>&partial=1" hx-target="#pcms-main" hx-swap="innerHTML"
-                   hx-push-url="<%= _connectUrl %>" hx-indicator="#pcms-loading">
-                  <svg class="udi-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2m20 0v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/><circle cx="9" cy="7" r="4"/></svg>
-                  <span><%= t('tl.tab_connect') %></span>
                 </a>
               <% } %>
             </div>

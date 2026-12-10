@@ -63,12 +63,27 @@ applied="$target $dependency_id"
 restart_stamp="$git_dir/klonkt-last-restart"
 dependency_stamp="$D/node_modules/.klonkt-dependencies"
 
-check_sqlite() {
+# Streng: alles moet in DEZE map staan. De tijdelijke map ligt binnen de
+# checkout, en een gewone require zoekt omhoog; dan vindt hij de oude, werkende
+# installatie en keurt hij een kapotte nieuwe goed. Zo ging het op 9 december
+# 2026: npm ci gaf exit 0 en liet better-sqlite3 als lege map achter. Bij
+# dezelfde better-sqlite3-versie klopte ook de versievergelijking.
+check_deps() {
   as_app bash -c 'cd "$1" && exec node -e "$2"' -- "$1" '
-    const expected = require("./package-lock.json").packages["node_modules/better-sqlite3"].version;
-    const actual = require("better-sqlite3/package.json").version;
+    const fs = require("fs"), path = require("path");
+    const root = fs.realpathSync(process.cwd());
+    const nm = path.join(root, "node_modules");
+    const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
+    const missing = Object.keys(pkg.dependencies || {})
+      .filter((name) => !fs.existsSync(path.join(nm, name, "package.json")));
+    if (missing.length) throw new Error("missing from " + nm + ": " + missing.join(", "));
+    const lock = JSON.parse(fs.readFileSync(path.join(root, "package-lock.json"), "utf8"));
+    const expected = lock.packages["node_modules/better-sqlite3"].version;
+    const where = require.resolve("better-sqlite3");
+    if (!where.startsWith(nm + path.sep)) throw new Error("better-sqlite3 resolved outside " + nm + ": " + where);
+    const actual = JSON.parse(fs.readFileSync(path.join(nm, "better-sqlite3", "package.json"), "utf8")).version;
     if (actual !== expected) throw new Error("better-sqlite3: expected " + expected + ", installed " + actual);
-    const db = new (require("better-sqlite3"))(":memory:");
+    const db = new (require(where))(":memory:");
     db.prepare("SELECT 1").get();
     db.close();
   '
@@ -87,11 +102,11 @@ cleanup() {
 trap cleanup EXIT
 
 if [ "$(as_app cat "$dependency_stamp" 2>/dev/null || true)" != "$dependency_id" ] ||
-   ! check_sqlite "$D" >/dev/null 2>&1; then
+   ! check_deps "$D" >/dev/null 2>&1; then
   echo "Installing Klonkt dependencies before switching versions..."
   stage=$(as_app mktemp -d "$D/.klonkt-deps.XXXXXX")
   git_app archive "$target" | as_app tar -x -C "$stage"
-  if ! as_app env HOME="$D" npm --prefix "$stage" ci --omit=dev || ! check_sqlite "$stage"; then
+  if ! as_app env HOME="$D" npm --prefix "$stage" ci --omit=dev || ! check_deps "$stage"; then
     echo "Dependency installation failed. Retry klonkt-update after fixing the error above." >&2
     exit 1
   fi

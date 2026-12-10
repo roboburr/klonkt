@@ -196,7 +196,11 @@ body.on-auth .audio-player {
   max-width: 1600px;
   margin: 0 auto;
   box-sizing: border-box;
-  overflow: hidden;
+  /* Alleen horizontaal afknippen (lange titels). Het volumeschuifje springt
+     BOVEN de balk open; met overflow: hidden knipte de balk dat weg en was er
+     geen volumeregeling meer (9-12-2026). */
+  overflow-x: clip;
+  overflow-y: visible;
 }
 
 .audio-player-expand-trigger {

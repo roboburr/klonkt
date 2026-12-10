@@ -617,6 +617,17 @@ test('privébericht vanuit het dashboard komt met de juiste ontvanger in de outb
   assert.match(sent.content,/Tot vrijdag/);
 });
 
+test('na een antwoord op de losse pagina komt het gesprek open terug, zonder dashboardanker', async () => {
+  const r = await fetch(base + '/messages/reply', { method: 'POST', redirect: 'manual',
+    headers: { 'Test-Account': 'owner' }, body: new URLSearchParams({ to: actor, text: 'Tot zaterdag' }) });
+  assert.equal(r.status, 302);
+  const back = new URL(r.headers.get('location'), base);
+  assert.equal(back.pathname, '/messages');
+  assert.equal(back.searchParams.get('success'), 'reply_sent');
+  assert.equal(back.searchParams.get('openThread'), 'actor:peer@dashboard.example');
+  assert.equal(back.hash, '');
+});
+
 const composeMessage = (recipient, text, to = '') => fetch(base + '/messages/reply?dashboard=1', {
   method: 'POST',
   headers: { 'Test-Account': 'owner', 'X-Requested-With': 'fetch' },
@@ -863,7 +874,9 @@ test('Fediverse en Connect staan in de navigatie en alleen nieuwe privéberichte
   assert.match(nav, /<details id="nav-bell" class="user-menu nav-bell-menu">[\s\S]*?id="nav-direct-messages"[\s\S]*?<div class="user-dropdown nav-bell-dropdown" role="menu">[\s\S]*?noemde je in een post[\s\S]*?<\/details>\s*<a class="nav-btn" href="\/news\/preview"/);
   assert.match(nav, /<a class="nav-btn" href="\/news\/preview"\s+aria-label="Fediverse"[^>]*>\s*<img src="\/assets\/img\/fediverse\.svg"[^>]*>\s*<\/a>/);
   assert.match(nav, /<a class="nav-btn" href="\/hub"\s+aria-label="Klonkt Hub"[^>]*>\s*<img src="\/assets\/img\/klonkt-hub\.svg(?:\?v=\d+)?"[^>]*>\s*<\/a>/);
-  assert.match(nav, /class="user-dropdown"[\s\S]*?<a href="\/news\/preview\?panel=connect" role="menuitem" class="udi"/);
+  // Connect hoort niet meer in het profielmenu op desktop: het dashboard zelf brengt je er al.
+  assert.match(nav, /class="user-dropdown"/);
+  assert.doesNotMatch(nav, /href="\/news\/preview\?panel=connect"/);
   assert.match(nav, /id="search-toggle"/);
   assert.doesNotMatch(nav, /id="(?:theme-toggle|pwa-install-btn)"/);
   const bottom = connect.match(/<nav class="bottom-tab"[\s\S]*?<\/nav>/)?.[0];

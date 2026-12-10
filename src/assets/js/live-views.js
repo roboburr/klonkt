@@ -19,9 +19,17 @@
     return false;
   }
 
+  // Een leeg chatveld met de cursor erin is niet 'bezig': er gaat niets
+  // verloren, en een open gesprek moet binnenkomende berichten gewoon tonen.
+  // De Berichten-module zet de cursor na de verversing terug in het veld.
+  function typing(pane) {
+    const field = pane.querySelector('input:focus, textarea:focus, select:focus, [contenteditable=true]:focus');
+    return field && !(field.matches('[data-msg-chat-compose] textarea') && !field.value);
+  }
+
   function paneOccupied(pane) {
     const selection = getSelection();
-    return document.hidden || dirty(pane) || pane.querySelector('input:focus, textarea:focus, select:focus, [contenteditable=true]:focus') ||
+    return document.hidden || dirty(pane) || typing(pane) ||
       selection?.toString() && (pane.contains(selection.anchorNode) || pane.contains(selection.focusNode)) ||
       pane.querySelector('dialog[open], .is-open, form[data-sending]') ||
       pane.querySelector('summary:focus') ||

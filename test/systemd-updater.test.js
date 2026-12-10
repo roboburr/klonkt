@@ -27,6 +27,7 @@ function fixture(t, { split = false } = {}) {
     KLONKT_DATA_ROOT: data,
     KLONKT_TEST_LOG: log,
     KLONKT_TEST_FAIL_NPM: '0',
+    KLONKT_TEST_EMPTY_NPM: '0',
   };
   fs.mkdirSync(bin);
   if (split) {
@@ -48,6 +49,8 @@ version=$(cd "$prefix" && node -p 'require("./package-lock.json").packages["node
 echo "npm $version" >> "$KLONKT_TEST_LOG"
 module="$prefix/node_modules/better-sqlite3"
 mkdir -p "$module"
+# Zo liet npm het op 9 december 2026 achter: exit 0, en een lege modulemap.
+[ "$KLONKT_TEST_EMPTY_NPM" = 0 ] || exit 0
 printf '{"version":"%s"}\n' "$version" > "$module/package.json"
 [ "$KLONKT_TEST_FAIL_NPM" = 0 ] || exit 17
 echo 'module.exports = class { prepare() { return { get() {} }; } close() {} };' > "$module/index.js"
@@ -55,9 +58,9 @@ echo 'module.exports = class { prepare() { return { get() {} }; } close() {} };'
   function git(cwd, ...args) {
     return execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
   }
-  function release(version) {
+  function release(version, appVersion = '1.8.0') {
     if (version) {
-      const packageJson = { name: 'klonkt', version: '1.8.0', dependencies: { 'better-sqlite3': version } };
+      const packageJson = { name: 'klonkt', version: appVersion, dependencies: { 'better-sqlite3': version } };
       fs.writeFileSync(path.join(source, 'package.json'), JSON.stringify(packageJson));
       fs.writeFileSync(path.join(source, 'package-lock.json'), JSON.stringify({
         lockfileVersion: 3, packages: { '': packageJson, 'node_modules/better-sqlite3': { version } },
@@ -118,6 +121,29 @@ test('mislukte npm ci laat de oude checkout en modules bruikbaar voor de volgend
   succeeded(f.run());
   assert.equal(f.head(), target);
   assert.equal(f.version(), '12.11.1');
+});
+
+// De tijdelijke map ligt binnen de checkout. Een gewone require zoekt daar
+// omhoog en vindt dan de OUDE, werkende module. Bij dezelfde better-sqlite3-
+// versie (alleen het versienummer van de app veranderde, zoals bij 2.0.0) klopte
+// ook de versievergelijking, dus een lege nieuwe module werd goedgekeurd en na
+// de wissel startte de site niet meer.
+test('npm ci met exit 0 maar een lege module wordt niet goedgekeurd', t => {
+  const f = fixture(t);
+  succeeded(f.run());
+  const old = f.head();
+  const target = f.release('11.10.0', '2.0.0');
+  const failed = f.run({ KLONKT_TEST_EMPTY_NPM: '1' });
+  assert.equal(failed.status, 1, failed.stderr);
+  assert.match(failed.stderr, /Dependency installation failed/);
+  assert.equal(f.head(), old);
+  assert.equal(f.version(), '11.10.0');
+  assert.ok(fs.existsSync(path.join(f.modules, 'better-sqlite3/index.js')), 'de oude module staat er nog');
+  assert.deepEqual(f.stages(), []);
+  assert.deepEqual(f.calls(), ['npm 11.10.0', 'restart klonkt', 'npm 11.10.0']);
+  succeeded(f.run());
+  assert.equal(f.head(), target);
+  assert.equal(f.version(), '11.10.0');
 });
 
 test('een code-update herinstalleert niets en probeert een mislukte restart opnieuw', t => {
