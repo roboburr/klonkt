@@ -33,6 +33,25 @@ pub enum DbError {
     Js(String),
 }
 
+/// Een waarde uit een body als parameter voor better-sqlite3: tekst gaat
+/// erin, een getal als REAL (zo bond better-sqlite3 elk JavaScript-getal, dus
+/// in een TEXT-kolom wordt 12345 de tekst `12345.0`), een array van één wordt
+/// die ene waarde (better-sqlite3 spreidde een array uit over de vraagtekens).
+/// De rest gooide een fout.
+pub fn bind_js(v: &serde_json::Value) -> Result<rusqlite::types::Value, String> {
+    use rusqlite::types::Value as Sql;
+    use serde_json::Value;
+    match v {
+        Value::Null => Ok(Sql::Null),
+        Value::String(s) => Ok(Sql::Text(s.clone())),
+        Value::Number(n) => Ok(Sql::Real(n.as_f64().unwrap_or(0.0))),
+        Value::Array(a) if a.is_empty() => Err("RangeError: Too few parameter values were provided".into()),
+        Value::Array(a) if a.len() == 1 && !a[0].is_array() => bind_js(&a[0]),
+        Value::Array(_) => Err("RangeError: Too many parameter values were provided".into()),
+        _ => Err("TypeError: SQLite3 can only bind numbers, strings, bigints, buffers, and null".into()),
+    }
+}
+
 impl fmt::Display for DbError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {

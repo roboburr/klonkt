@@ -1,5 +1,6 @@
 //! De HTTP-laag die in Node uit Express en zijn middleware kwam.
 
+pub mod body;
 pub mod negotiate;
 pub mod rate_limit;
 pub mod reply;
@@ -15,6 +16,10 @@ use axum::extract::Request;
 /// - Eén slash aan het eind weglaten: Express' routes zijn niet strikt, `/x/`
 ///   matcht `/x`. axum is wel strikt.
 pub fn normalize_path(mut req: Request) -> Request {
+    // `req.originalUrl`: zoals het verzoek binnenkwam. axum zet dit zelf
+    // alleen als het er nog niet is, dus het blijft het ongenormaliseerde.
+    let original = axum::extract::OriginalUri(req.uri().clone());
+    req.extensions_mut().insert(original);
     let path = req.uri().path();
     let mut new_path = if path.starts_with("//") {
         format!("/{}", path.trim_start_matches('/'))

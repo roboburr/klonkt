@@ -38,6 +38,23 @@ pub struct Config {
     /// [`crate::session::resolve_secret`] hem bij het starten uit
     /// `.session-secret` naast de database, of maakt hem daar aan.
     pub session_secret: Option<String>,
+    /// `KLONKT_DEFAULT_LANG`, in kleine letters: de taal van deze instantie
+    /// als de bezoeker en de beheerder niets kozen.
+    pub default_lang: String,
+    /// De SMTP-instellingen uit de omgeving; wat in Beheer staat
+    /// (`app_settings`), gaat voor. Zie `mail.rs`.
+    pub smtp: SmtpEnv,
+}
+
+/// `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` en `SMTP_FROM`, leeg als
+/// ze niet gezet zijn.
+#[derive(Clone, Debug, Default)]
+pub struct SmtpEnv {
+    pub host: String,
+    pub port: String,
+    pub user: String,
+    pub pass: String,
+    pub from: String,
 }
 
 impl Config {
@@ -66,6 +83,14 @@ impl Config {
             version: package_version(),
             themes_dir: non_empty("THEMES_DIR").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("src/themes")),
             session_secret: non_empty("SESSION_SECRET"),
+            default_lang: get("KLONKT_DEFAULT_LANG").unwrap_or_default().to_lowercase(),
+            smtp: SmtpEnv {
+                host: get("SMTP_HOST").unwrap_or_default(),
+                port: get("SMTP_PORT").unwrap_or_default(),
+                user: get("SMTP_USER").unwrap_or_default(),
+                pass: get("SMTP_PASS").unwrap_or_default(),
+                from: get("SMTP_FROM").unwrap_or_default(),
+            },
         }
     }
 }

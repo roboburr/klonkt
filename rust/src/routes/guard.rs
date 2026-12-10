@@ -16,12 +16,17 @@
 //! methode op een bestaand pad ([`fall_through`]), en in de routes die in Node
 //! na de poorten kwamen (/auth).
 //!
+//! En de poortjes die een route zelf voor zich zet (`requireAuth`,
+//! `requireGod`): wie niet ingelogd is, gaat naar het inlogformulier en komt
+//! daarna terug. Nog geen route gebruikt ze; ze komen met de pagina's.
+//! `requireSiteManager` wacht op `resolveSite` (stap 4).
+//!
 //! WAT NOG NIET MEEKOMT: de pagina van de kijkerpoort. Node rendert daar
 //! pages/viewer-blocked in de shell; die komt met stap 4. Tot dan dezelfde
 //! status en headers, met een korte tekst als body.
 
 use axum::extract::{Request, State};
-use axum::http::{HeaderMap, HeaderName, Method, StatusCode};
+use axum::http::{HeaderMap, HeaderName, Method, StatusCode, Uri};
 use axum::middleware::Next;
 use axum::response::Response;
 use serde_json::Value;
@@ -32,6 +37,7 @@ use crate::app::AppState;
 use crate::config::Config;
 use crate::http::reply::Reply;
 use crate::http::request::url_host;
+use crate::js;
 use crate::session::Session;
 
 /// GET, HEAD en OPTIONS wijzigen niets; de rest wel.
@@ -97,6 +103,35 @@ pub fn rest_of_app(cfg: &Config, method: &Method, headers: &HeaderMap, session: 
     check_origin(cfg, method, headers).or_else(|| viewer_gate(method, headers, session))
 }
 
+/// `loginRedirect(req, res)` uit middleware/auth.js: naar het inlogformulier,
+/// met de gevraagde URL als `next`. htmx volgt geen 302 naar een hele pagina,
+/// dus die krijgt een 401 en `HX-Redirect`.
+fn login_redirect(original: &Uri, headers: &HeaderMap) -> Reply {
+    let target = format!("/auth/login?next={}", js::encode_uri_component(&original.to_string()));
+    if raw_header(headers, "hx-request").as_deref() == Some("true") {
+        return Reply::new()
+            .set(HeaderName::from_static("hx-redirect"), &target)
+            .status(StatusCode::UNAUTHORIZED)
+            .send("Login required");
+    }
+    Reply::redirect(StatusCode::FOUND, &target, headers)
+}
+
+/// `requireAuth`: alleen voor wie ingelogd is. `original` is
+/// `req.originalUrl`.
+pub fn require_auth(session: Option<&Session>, original: &Uri, headers: &HeaderMap) -> Option<Reply> {
+    session.and_then(Session::user).is_none().then(|| login_redirect(original, headers))
+}
+
+/// `requireGod`: de beheerder, of een kijker (die mag Beheer zien; wijzigen
+/// houdt de kijkerpoort tegen).
+pub fn require_god(session: Option<&Session>, original: &Uri, headers: &HeaderMap) -> Option<Reply> {
+    let Some(user) = session.and_then(Session::user) else { return Some(login_redirect(original, headers)) };
+    let role = user.get("role").and_then(Value::as_str);
+    (role != Some("god") && role != Some("kijker"))
+        .then(|| Reply::new().status(StatusCode::FORBIDDEN).send("God role required"))
+}
+
 /// Een bestaand pad met een andere methode: in Express vond de router daar
 /// niets en ging het verzoek door naar de rest van de app, dus langs de
 /// poorten. axum geeft een 405; staat een poort dicht, dan wordt het diens
@@ -152,6 +187,19 @@ mod tests {
         assert_eq!(check_origin(&c, &Method::GET, &headers(&[("origin", "https://kwaad.test")])).map(|_| ()), None);
         let achter_proxy = cfg(Some("https://klonkt.test/"));
         assert!(check_origin(&achter_proxy, &post, &headers(&[("host", "127.0.0.1:3000"), ("origin", "https://klonkt.test")])).is_none());
+    }
+
+    #[test]
+    fn wie_niet_ingelogd_is_gaat_naar_het_formulier_en_komt_terug() {
+        let uri: Uri = "/account/x?a=1&b=%C3%A9".parse().unwrap();
+        let r = require_auth(None, &uri, &HeaderMap::new()).expect("doorgestuurd");
+        assert_eq!(r.status_code(), StatusCode::FOUND);
+        let hx = require_auth(None, &uri, &headers(&[("hx-request", "true")])).expect("doorgestuurd");
+        assert_eq!(hx.status_code(), StatusCode::UNAUTHORIZED);
+        assert_eq!(
+            hx.header("hx-redirect").as_deref(),
+            Some("/auth/login?next=%2Faccount%2Fx%3Fa%3D1%26b%3D%25C3%25A9")
+        );
     }
 
     #[test]

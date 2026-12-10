@@ -164,3 +164,39 @@ impl TestApp {
 pub fn enc(s: &str) -> String {
     klonkt::js::encode_uri_component(s)
 }
+
+/// `geheim`, gehasht door bcryptjs zoals Node dat doet (kost 4, voor de snelheid).
+pub const HASH: &str = "$2a$04$EDVVAL4p4RbhuNEPz66kJ.YkZzJgC.VtvoX/4R4qm6yMpA5.3mP.6";
+
+/// Een formulier, zoals een browser het stuurt.
+pub const FORM: (&str, &str) = ("content-type", "application/x-www-form-urlencoded");
+
+/// `naam=waarde` uit de Set-Cookie, om terug te sturen.
+pub fn cookie(r: &TestResponse) -> String {
+    let c = r.header("set-cookie").unwrap_or_else(|| panic!("geen cookie: {} {:?} {}", r.status, r.headers, r.body));
+    c.split(';').next().unwrap().to_owned()
+}
+
+/// De sid in zo'n cookie.
+pub fn sid(cookie: &str) -> String {
+    let v = klonkt::js::decode_uri_component(cookie.split_once('=').unwrap().1).unwrap();
+    let signed = v.strip_prefix("s:").unwrap();
+    signed[..signed.rfind('.').unwrap()].to_owned()
+}
+
+impl TestApp {
+    /// De sessie bij een cookie, zoals hij in de tabel staat.
+    pub fn session(&self, cookie: &str) -> Option<serde_json::Value> {
+        self.db
+            .conn()
+            .unwrap()
+            .query_row("SELECT data FROM sessions WHERE sid = ?", [sid(cookie)], |r| r.get::<_, String>(0))
+            .ok()
+            .map(|d| serde_json::from_str(&d).unwrap())
+    }
+
+    /// Eén waarde uit de database.
+    pub fn one<T: rusqlite::types::FromSql>(&self, sql: &str, args: impl rusqlite::Params) -> T {
+        self.db.conn().unwrap().query_row(sql, args, |r| r.get(0)).unwrap_or_else(|e| panic!("{sql}: {e}"))
+    }
+}

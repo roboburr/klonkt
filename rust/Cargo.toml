@@ -17,6 +17,9 @@ dotenvy = "0.15.7"
 ed25519-dalek = "3.0.0"
 getrandom = "0.4.4"
 jiff = "0.2"
+# Mail (de resetlink), zoals nodemailer: SMTP over tokio, TLS met rustls en de
+# CA-lijst van Mozilla (die Node ook meebrengt).
+lettre = { version = "0.11.26", default-features = false, features = ["smtp-transport", "builder", "hostname", "tokio1", "tokio1-rustls-tls"] }
 percent-encoding = "2.3.2"
 r2d2 = "0.8.10"
 r2d2_sqlite = "0.38.0"
@@ -36,6 +39,8 @@ url = "2.5.9"
 
 [dev-dependencies]
 http-body-util = "0.1.5"
+# Een nep-SMTP-server in tests/reset.rs.
+tokio = { version = "1.54.1", features = ["io-util"] }
 
 # RSA-sleutels maken is in een debug-build tientallen seconden werk; de
 # toetsen maken er een. Alleen deze twee crates geoptimaliseerd.

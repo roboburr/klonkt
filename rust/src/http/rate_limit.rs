@@ -27,12 +27,14 @@ pub struct Hit {
 pub struct RateLimiter {
     limit: u64,
     window: Duration,
+    /// `skipSuccessfulRequests`.
+    skip_successful: bool,
     state: Mutex<(HashMap<String, Client>, Instant)>,
 }
 
 impl RateLimiter {
     pub fn new(limit: u64, window: Duration) -> Self {
-        RateLimiter { limit, window, state: Mutex::new((HashMap::new(), Instant::now())) }
+        RateLimiter { limit, window, skip_successful: false, state: Mutex::new((HashMap::new(), Instant::now())) }
     }
 
     /// `apReadLimiter`: 300 per minuut per IP (of per IPv6-/64), ruim genoeg voor
@@ -43,7 +45,18 @@ impl RateLimiter {
 
     /// `loginLimiter`: vijf mislukte pogingen per kwartier per IP.
     pub fn login() -> Self {
-        Self::new(5, Duration::from_secs(15 * 60))
+        RateLimiter { skip_successful: true, ..Self::new(5, Duration::from_secs(15 * 60)) }
+    }
+
+    /// `registerLimiter`: vijf pogingen per uur per IP, gelukt of niet, samen
+    /// voor het eerste account, aanmelden in PAP en de resetlink.
+    pub fn register() -> Self {
+        Self::new(5, Duration::from_secs(60 * 60))
+    }
+
+    /// Telt een gelukt verzoek achteraf niet mee (`skipSuccessfulRequests`)?
+    pub fn skips_successful(&self) -> bool {
+        self.skip_successful
     }
 
     /// `store.decrement(key)`: met `skipSuccessfulRequests` telt een verzoek

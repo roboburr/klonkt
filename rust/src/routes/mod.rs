@@ -12,7 +12,10 @@ pub mod music;
 pub mod nodeinfo;
 pub mod notes;
 pub mod outbox;
+pub mod owa;
 pub mod pages;
+pub mod reset;
+pub mod signup;
 pub mod webfinger;
 
 use axum::extract::{ConnectInfo, Request, State};
@@ -20,10 +23,12 @@ use axum::http::header::{ALLOW, CONTENT_LENGTH, CONTENT_TYPE};
 use axum::http::{HeaderMap, Method, StatusCode};
 use axum::middleware::Next;
 use axum::response::Response;
+use serde_json::{Map, Value};
 use std::net::SocketAddr;
 
 use crate::app::AppState;
 use crate::db::DbError;
+use crate::http::body;
 use crate::http::rate_limit::TOO_MANY;
 use crate::http::reply::Reply;
 use crate::http::request::client_key;
@@ -56,6 +61,32 @@ pub fn respond(state: &AppState, result: Result<Reply, DbError>, method: &Method
             Reply::new().status(StatusCode::INTERNAL_SERVER_ERROR).send(body).finish(method, headers)
         }
     }
+}
+
+/// De body van het verzoek, zoals bodyParser hem voor elke route las. Te groot
+/// of onleesbaar: de foutpagina, met de status die bodyParser aan de fout gaf
+/// (413, 400).
+pub async fn read_body(
+    state: &AppState,
+    method: &Method,
+    headers: &HeaderMap,
+    raw: axum::body::Body,
+) -> Result<Map<String, Value>, Response> {
+    let bytes = match axum::body::to_bytes(raw, body::LIMIT).await {
+        Ok(b) => b,
+        Err(_) => {
+            let e = DbError::Js("PayloadTooLargeError: request entity too large".into());
+            return Err(with_status(respond(state, Err(e), method, headers), StatusCode::PAYLOAD_TOO_LARGE));
+        }
+    };
+    body::parse(headers, &bytes)
+        .map_err(|e| with_status(respond(state, Err(DbError::Js(e)), method, headers), StatusCode::BAD_REQUEST))
+}
+
+/// De foutpagina van server.js met de status van de fout zelf (`err.status`).
+fn with_status(mut res: Response, status: StatusCode) -> Response {
+    *res.status_mut() = status;
+    res
 }
 
 /// Een routeparameter die `decodeURIComponent` niet kan lezen: Express gaf een
@@ -133,6 +164,10 @@ pub async fn ap_gate(State(state): State<AppState>, req: Request, next: Next) ->
         // app kreeg het verzoek. Op deze paden vindt die niets, op de content
         // negotiation na.
         Ok(false) => {
+            // Ook OpenWebAuth: die keek naar `?owt=` na de federatie.
+            if let Some(owt) = owa::owt_of(&req) {
+                return owa::redeem_owt(&state, owt).await;
+            }
             let session = req.extensions().get::<crate::session::Session>().cloned();
             return pages::page_reply(&state, method, headers, req.uri().clone(), session).await;
         }

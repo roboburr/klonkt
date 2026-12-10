@@ -77,6 +77,7 @@ src/http/reply.rs             res.send / res.end met charset, ETag en 304
 src/http/request.rs           baseUrl, hostOf, asciiHost, req.ip en de rate-limit-sleutel
 src/http/security.rs          helmet-headers, CSP met nonce, Permissions-Policy
 src/http/rate_limit.rs        express-rate-limit (geheugen, venster per sleutel, draft-6-headers)
+src/http/body.rs              req.body en req.query: bodyParser (JSON, formulier) en qs
 src/http/negotiate.rs         req.accepts (accepts + negotiator), voor res.redirect en res.format
 src/js.rs                     JS-gedrag dat ertoe doet: encodeURIComponent, decodeURIComponent,
                               encodeurl, trim, Number(), new Date().toISOString(),
@@ -87,6 +88,11 @@ src/sites.rs                  hoofdsite, openbare site, apEnabled, PAP-zichtbaar
 src/oauth.rs                  bearertokens: inspectBearer, verifyBearer, needFor, scopes, FEP-c180
 src/session.rs                express-session met de SqliteSessionStore: de ondertekende cookie, de
                               tabel `sessions`, bewaren, aanraken, regenereren; SESSION_SECRET
+src/password.rs               bcrypt zoals bcryptjs (`$2a$`, kost 10), DUMMY_HASH
+src/random.rs                 crypto.randomBytes en randomUUID
+src/settings.rs               app_settings lezen en schrijven (getSetting, setSetting)
+src/i18n.rs                   resolveLang: welke taal een bezoeker krijgt
+src/mail.rs                   config/mailer.js: SMTP uit Beheer of de omgeving, zoals nodemailer
 src/themes.rs                 de lay-outpakketten (src/themes), voor shaer:theme op de actor
 src/ap/mod.rs                 ActivityPub-primitieven: context, ids, sendAP, pagedCollection, paginaNr
 src/ap/context.json           AP_CONTEXT, gegenereerd uit de Node-code
@@ -108,8 +114,13 @@ src/routes/outbox.rs          /ap/users/:slug/outbox
 src/routes/music.rs           /ap/users/:slug/tracks[/:id], /library[/followers], /playlists[/:id],
                               /posts/:id/tracks
 src/routes/pages.rs           de terugvalroute: content negotiation op de menselijke URL's, verder 404
-src/routes/guard.rs           checkOrigin (CSRF) en de kijkerpoort, voor alles na de federatie
-src/routes/auth.rs            /auth/login, /auth/logout, en de doorverwijzingen van de inlogpagina's
+src/routes/guard.rs           checkOrigin (CSRF) en de kijkerpoort, voor alles na de federatie;
+                              requireAuth, requireGod
+src/routes/auth.rs            /auth/login, /auth/logout, de doorverwijzingen van de inlogpagina's,
+                              en de limiters van rate-limit.js voor een route (`behind`)
+src/routes/signup.rs          /auth/register (het eerste account), /auth/enroll (PAP)
+src/routes/reset.rs           /auth/reset-request, /auth/reset/:token
+src/routes/owa.rs             ?owt= inwisselen (OpenWebAuth), /owa/logout
 tests/common/mod.rs           een Klonkt in de toetsen: echte file, Node-schema, app zonder netwerk
 tests/*.rs                    per onderwerp, met de gevallen uit de Node-toetsen
 tests/fixtures/schema.sql     het schema dat Node aanmaakt (gegenereerd)
@@ -136,7 +147,8 @@ DATABASE_PATH=storage/database.sqlite PORT=3051 cargo run --manifest-path rust/C
 
 De server leest dezelfde variabelen als Node (`DATABASE_PATH`, `PORT`, `HOST`,
 `PUBLIC_BASE_URL`, `NODE_ENV`, `TRUST_PROXY`, `KLONKT_MODE`, `PAP_ENROLLMENT`,
-`HSTS_STRICT`, `SESSION_SECRET`) en ook een `.env` in de werkmap. Zonder
+`HSTS_STRICT`, `SESSION_SECRET`, `KLONKT_DEFAULT_LANG`, `SMTP_HOST`, `SMTP_PORT`,
+`SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`) en ook een `.env` in de werkmap. Zonder
 `SESSION_SECRET` leest hij `.session-secret` naast de database, net als Node,
 en maakt hem anders aan; zo ondertekenen beide servers met hetzelfde geheim. Eén erbij: `THEMES_DIR`, de map
 met lay-outpakketten. Node vond die naast zijn broncode; de binary zoekt
@@ -274,11 +286,47 @@ vergeleken zonder de sid en de handtekening, en met de vervaldatum binnen vijf
 seconden. Stand na ronde 1: 897 van de 897 verzoeken gelijk (waarvan 19 een
 pagina van stap 4), en 24 bewust anders, dezelfde als na stap 2.
 
-Ronde 2: het eerste account aanmaken (`/auth/register`), het wachtwoord
-herstellen (`/auth/reset-request`, `/auth/reset/:token`), aanmelden in PAP
-(`/auth/enroll`), en `?owt=` van OpenWebAuth (een token inwisselen voor een
-sessie). Wat daar een pagina toont, wacht ook op stap 4; `?zid=` en de rest van
-OpenWebAuth halen een andere server op en horen bij stap 5.
+### Stap 3, ronde 2: accounts, de resetlink en OpenWebAuth (klaar)
+
+| Route of laag | Uit | Rust | Toetsen |
+|---|---|---|---|
+| `POST /auth/register`: het eerste account, de beheerder, met een eigen site in de taal van de bezoeker; daarna dicht | `routes/auth.js`, `resolveLang`, `setSetting` | `routes/signup.rs` | `tests/accounts.rs` |
+| `GET`, `POST /auth/enroll`: in PAP een wachtend account met een site en een logregel, in een nieuwe sessie; een OAuth-verzoek met `expected_actor` gaat naar het inlogformulier | `routes/auth.js`, `PapAccounts.js`, `PapAudit.js` | `routes/signup.rs` | `tests/accounts.rs` |
+| de `registerLimiter`: vijf pogingen per uur per IP, samen voor register, enroll en de resetlink | `middleware/rate-limit.js` | `routes/auth.rs` (`behind`) | `tests/accounts.rs`, `tests/reset.rs` |
+| `POST /auth/reset-request`: een resetlink van dertig minuten, als SHA-256 in de database; per mail, in ontwikkeling zonder SMTP op de pagina | `routes/auth.js`, `config/mailer.js` | `routes/reset.rs`, `mail.rs` | `tests/reset.rs`, met een nep-SMTP-server |
+| `GET`, `POST /auth/reset/:token`: het nieuwe wachtwoord, en de link is op | `routes/auth.js` | `routes/reset.rs` | `tests/reset.rs` |
+| `?owt=` op elke GET na de federatie: de token eenmalig inwisselen voor `session.owa`, en uit de URL | `routes/openwebauth.js`, `OpenWebAuthService.js` | `routes/owa.rs` | `tests/owa.rs` |
+| `GET /owa/logout`: weer anoniem, een lokale inlog blijft | `routes/openwebauth.js` | `routes/owa.rs` | `tests/owa.rs` |
+| `requireAuth`, `requireGod`: naar het inlogformulier en terug (htmx: 401 met `HX-Redirect`) | `middleware/auth.js` | `routes/guard.rs` | unit-toetsen |
+
+De routes staan nu in twee groepen in `app.rs`, zoals in server.js: de
+federatie en `/owa/logout` eerst, dan de middleware die `?owt=` inwisselt,
+dan de rest. Een GET op de actor met `?owt=` laat de token dus staan, een GET
+op `/auth/login` of een pagina niet. Staat de federatie uit, dan wisselt ook
+`/ap/...` in.
+
+Mail gaat via lettre, met rustls en de CA-lijst van Mozilla (webpki-roots,
+dezelfde lijst die Node meebrengt). Zoals nodemailer: poort 465 meteen TLS,
+anders STARTTLS als de server het aanbiedt, één verbinding per mail, en als
+EHLO-naam de hostnaam als die een punt heeft, anders `[127.0.0.1]`.
+
+`parity.mjs` heeft vier profielen die de database veranderen: de eerste
+installatie, het wachtwoord herstellen, aanmelden in PAP en OpenWebAuth. Daar
+draait elke server op een eigen kopie (`apart`; de kopie komt van na het
+opstarten van Node, dat bij het opstarten in de database schrijft). Na de
+gevallen vergelijkt het script wat beide servers in de tabellen veranderden,
+met uuid's, hashes, sid's en tijden gelijkgetrokken. De resetlink haalt het
+uit de body van elke server (`haal`), en een cookie gaat naar de server die
+hem gaf (`koek: 'naam:eigen'`). `PARITY_ALLEEN=OpenWebAuth` draait alleen de
+profielen met die tekst in hun naam.
+
+Stand na ronde 2: 963 van de 963 verzoeken gelijk (waarvan 25 een pagina van
+stap 4, en vier keer de database na de gevallen), en 25 bewust anders: die van
+ronde 1 en `?owt[]=`. 185 Rust-toetsen, npm test 1673/1673.
+
+Wat nog niet meekomt: de pagina's (stap 4), `requireSiteManager` (wacht op
+`resolveSite`, stap 4), en van OpenWebAuth `?zid=`, `POST /owa/login`,
+`/owa/token` en `/owa/magic`, die een andere server ophalen (stap 5).
 
 ### Bewuste verschillen
 
@@ -314,10 +362,13 @@ OpenWebAuth halen een andere server op en horen bij stap 5.
   500. De synchrone routes (featured, `/library`, `/tracks/:id`,
   `/playlists`) gaven in beide een 500. Op een verrijkte `/playlists` had Node
   dan al `Vary: Prefer` gezet; de 500 van Rust heeft die header niet.
-- **`?owt=` en `?zid=`** (OpenWebAuth) op een menselijke URL wisselde Node om
-  voor een sessie en stuurde dan door. `?owt=` komt in stap 3, ronde 2;
-  `?zid=` haalt een andere server op en komt met stap 5. Rust kijkt er nog
-  niet naar.
+- **`?zid=`** (OpenWebAuth) startte in Node de stroom: de server van de
+  bezoeker opzoeken en hem daarheen sturen. Dat haalt een andere server op en
+  komt met stap 5; Rust laat het verzoek gewoon door.
+- **Een fout in `POST /auth/reset-request`** (een `email` die geen tekst is,
+  de database) liet het verzoek in Node hangen: de route was async, en
+  Express 4 vangt daar niets. Rust geeft de foutpagina. Node-kant:
+  shaer-r4ib.
 - **Een optie in een peiling die `__proto__` of `toString` heet** las in Node
   een veld van Object.prototype als stand. Rust telt gewoon.
 - **Een JSON-body die niet te lezen is** gaf in Node op elk pad een 400:
@@ -371,6 +422,10 @@ als `shaer-o4xw`. Is Node gerepareerd, dan gaat de markering weg.
   outbox gaf de kale rij uit `publicSite` mee. De pagina `/user/<slug>`
   bestaat sinds één eigenaar per instance niet meer; de actor zei al `/`.
   Rust zet `primary_slug` erop, zoals de actor-route.
+- **`?owt[]=` stuurde naar zichzelf door, eindeloos.** qs las `owt[]=x` als
+  token (een array is waar), en de middleware haalde daarna alleen de sleutel
+  `owt` zelf uit de URL. Rust haalt alles weg wat qs als `owt` of `zid` las.
+  Node-kant: shaer-r4ib.
 
 ### Gevonden in Node, overgenomen en nog te beslissen
 
@@ -394,7 +449,7 @@ Een voorstel, nog niet vastgesteld:
 3. **Sessies en login**: de ondertekende `pcms.sid`-cookie en de
    `sessions`-tabel lezen en schrijven, de Origin-controle tegen CSRF, de
    kijkerpoort, in- en uitloggen (ronde 1, klaar); het eerste account, het
-   wachtwoord herstellen, aanmelden in PAP en `?owt=` (ronde 2).
+   wachtwoord herstellen, aanmelden in PAP en `?owt=` (ronde 2, klaar).
 4. **De shell in minijinja**: de render-pijplijn van `middleware/render.js`
    (htmx-fragment of hele pagina, i18n, thema, nonce in elke `<script>`), de
    404, daarna de openbare pagina's, feeds, sitemap, manifest, favicon, sw.js.

@@ -13,7 +13,8 @@
 //   node rust/tools/parity.mjs [pad/naar/klonkt-binary]
 //
 // PARITY_TMP kiest de map voor de tijdelijke databases (standaard de tmp van het
-// systeem), PARITY_KEEP=1 laat ze staan.
+// systeem), PARITY_KEEP=1 laat ze staan. PARITY_ALLEEN=tekst draait alleen de
+// profielen met die tekst in hun naam.
 
 import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
@@ -73,9 +74,15 @@ const TOKENS = {
 const bearer = (naam) => ({ authorization: `Bearer ${TOKENS[naam].token}` });
 
 /** Een Klonkt met een hoofdsite, een tweede, een besloten, sleutels en posts. */
-function vul(file, base, extra = () => {}) {
+function vul(file, base, extra = () => {}, { leeg = false } = {}) {
   fs.copyFileSync(basis, file);
   const db = new Database(file);
+  if (leeg) {
+    // Een verse installatie: alleen het schema.
+    extra(db);
+    db.close();
+    return;
+  }
   const actor = (slug) => `${base}/ap/users/${slug}`;
   db.prepare('INSERT INTO users (id, username, email, password_hash, role, palette, theme) VALUES (?,?,?,?,?,?,?)')
     .run('u1', 'u1', 'u1@t', WACHTWOORD, 'god', 'sage', 'dark');
@@ -559,6 +566,9 @@ function authCases({ pap = false, base }) {
     { path: '/auth/register?next=%2Fz', pagina: true },
     { path: '/auth/reset-request', koek: 'god:node' },
     { path: '/auth/reset-request', pagina: true },
+    // Aanmelden kan alleen in PAP; daarbuiten is het de kale 404 van sendStatus.
+    { path: '/auth/enroll', pagina: pap },
+    { path: '/owa/logout?next=%2Fterug', koek: 'god:rust' },
     { path: '/auth/login', koek: 'god:onzin', pagina: true },
     { path: '/ap/users/kid', koek: 'god:rust', headers: AP_JSON },
     // Een vreemde Origin wijzigt niets; zonder Origin geen browser.
@@ -614,6 +624,105 @@ function mensenCases() {
   ];
 }
 
+// ── Gevallen die de database veranderen ──────────────────────────────
+//
+// Deze profielen draaien `apart`: elke server op zijn eigen kopie van de
+// database, want een account aanmaken of een token inwisselen kan maar één
+// keer. Na de gevallen vergelijkt de runner wat er in de genoemde tabellen
+// veranderde (zie `veranderd`).
+
+const FORMULIER = { 'content-type': 'application/x-www-form-urlencoded' };
+const stuur = (p, body, extra = {}) => ({ method: 'POST', path: p, body, headers: { ...FORMULIER, ...extra } });
+// De pagina's (stap 4) staan nog niet in Rust: van een foutmelding tellen de
+// status, het type en de limiet.
+const melding = ['content-type', 'ratelimit-remaining'];
+
+function eersteCases() {
+  const reg = (body, extra) => stuur('/auth/register', body, extra);
+  return [
+    { path: '/auth/login' },
+    { path: '/auth/admin?next=%2Fx' },
+    { path: '/auth/register', pagina: true },
+    { path: '/auth/enroll' },
+    { ...reg(''), koppen: melding },
+    { ...reg('username=ab&email=a%40b&password=geheim123'), koppen: melding },
+    { ...reg('username=beheer&email=a%40b&password=kort'), koppen: melding },
+    { ...reg('username=Beheer&email=b%40t&password=geheim123&siteName=%20Mijn%20Klonkt%20&next=%2Fwelkom', { 'accept-language': 'de-DE,de;q=0.9' }), bewaar: 'eerste' },
+    { path: '/auth/register', koek: 'eerste:eigen' },
+    { path: '/auth/login?next=%2Fa', koek: 'eerste:eigen' },
+    { path: '/auth/register' },
+    reg('username=twee&email=c%40t&password=geheim123'),
+    // De zesde poging dit uur; htmx krijgt het formulier met een 200.
+    reg(''),
+    { ...reg('', { 'hx-request': 'true' }), koppen: ['ratelimit-remaining'] },
+  ];
+}
+
+function herstelCases() {
+  const json = { 'content-type': 'application/json' };
+  return [
+    { ...stuur('/auth/reset-request', 'email=%20U1%40T%20'), haal: 'u1', koppen: melding },
+    { ...stuur('/auth/reset-request', 'email=niemand%40t'), koppen: melding },
+    { ...stuur('/auth/reset-request', ''), koppen: melding },
+    { path: '/auth/reset/{u1}', pagina: true },
+    { path: '/auth/reset/nep', pagina: true },
+    { path: '/auth/reset/%E0', statusOnly: true },
+    { ...stuur('/auth/reset/nep', 'new_password=nieuwgeheim&confirm=nieuwgeheim'), koppen: ['content-type'] },
+    { ...stuur('/auth/reset/{u1}', 'new_password=kort&confirm=kort'), koppen: ['content-type'] },
+    { ...stuur('/auth/reset/{u1}', 'new_password=nieuwgeheim&confirm=anders123'), koppen: ['content-type'] },
+    { ...stuur('/auth/reset/verlopen', 'new_password=nieuwgeheim&confirm=nieuwgeheim'), koppen: ['content-type'] },
+    stuur('/auth/reset/{u1}', 'new_password=nieuwgeheim&confirm=nieuwgeheim'),
+    { ...stuur('/auth/reset/{u1}', 'new_password=nogeens123&confirm=nogeens123'), koppen: ['content-type'] },
+    { ...stuur('/auth/login', 'username=u1&password=nieuwgeheim'), bewaar: 'nieuw' },
+    { ...stuur('/auth/login', 'username=u1&password=geheim'), koppen: ['content-type'] },
+    // Twee gelijke getallen komen langs elke controle; bcrypt gooit.
+    { ...stuur('/auth/reset/geldig', '{"new_password":12345678,"confirm":12345678}', json), statusOnly: true },
+    { path: '/auth/reset-request', koek: 'nieuw:eigen' },
+    { ...stuur('/auth/reset-request', 'email=kijk%40t'), koppen: melding },
+    { ...stuur('/auth/reset-request', 'email=demo%40t'), koppen: melding },
+    stuur('/auth/reset-request', 'email=u1%40t'),
+  ];
+}
+
+function aanmeldCases() {
+  const enroll = (body) => stuur('/auth/enroll', body);
+  return [
+    { path: '/auth/enroll', pagina: true },
+    { path: '/auth/enroll?next=%2Foauth%2Fauthorize%3Fclient_id%3Dx%26expected_actor%3Dy' },
+    { path: '/auth/enroll?next=%2Foauth%2Fauthorize%3Fclient_id%3Dx', pagina: true },
+    { ...enroll('username=ab&email=x%40y.z&password=geheim123'), koppen: melding },
+    { ...enroll('username=U1&email=x%40y.z&password=geheim123'), koppen: melding },
+    { ...enroll('username=kid&email=kid%40y.z&password=geheim123'), koppen: melding },
+    { ...enroll('username=%20Nieuw%20&email=%20Nieuw%40T.nl%20&password=geheim123&next=%2Fdaar'), bewaar: 'nieuw' },
+    { path: '/auth/login', koek: 'nieuw:eigen' },
+    enroll('username=ander&email=a%40b.nl&password=geheim123&next=%2Foauth%2Fauthorize%3Fexpected_actor%3Dz'),
+    enroll(''),
+  ];
+}
+
+function owaCases() {
+  return [
+    { path: '/?owt=vers&x=1&zid=a%40b.c', bewaar: 'gast' },
+    { path: '/?owt=vers' },
+    { path: '/auth/login?owt=oud&next=%2Fa' },
+    { path: '/nergens/?owt=x&y=%20+%7e' },
+    // Elke server maakt de sleutels van kid in zijn eigen database: de actor
+    // telt hier alleen als antwoord. Dat vers3 blijft staan, zegt de database.
+    { path: '/ap/users/kid?owt=vers3', headers: AP_JSON, koppen: ['content-type'] },
+    { path: '/ap/users/kid/onbekend?owt=x' },
+    // Geen token, of geen GET: gewoon door, naar de 404 (in Node de
+    // shellpagina van stap 4, dus alleen de status).
+    { path: '/ap/users/kid/onbekend?owt=', statusOnly: true },
+    { method: 'HEAD', path: '/ap/users/kid/onbekend?owt=vers3', statusOnly: true },
+    { path: '/a?owt[]=x&b=1', bewust: 'Node haalt owt[] niet weg en stuurt naar zichzelf door' },
+    { ...stuur('/auth/login', 'username=u1&password=geheim'), bewaar: 'god' },
+    { path: '/?owt=vers2', koek: 'god:eigen' },
+    { path: '/owa/logout?next=%2Fterug&owt=vers3', koek: 'god:eigen' },
+    { path: '/owa/logout?next=%2F%2Fkwaad.example' },
+    { path: '/owa/logout', koek: 'gast:eigen' },
+  ];
+}
+
 const profielen = [
   {
     naam: 'ontwikkeling, basis uit het verzoek',
@@ -658,6 +767,55 @@ const profielen = [
       { method: 'POST', path: '/nodeinfo/2.1', headers: { origin: 'https://kwaad.example' } },
       { method: 'POST', path: '/nodeinfo/2.1', koppen: [] },
     ],
+  },
+  {
+    naam: 'eerste installatie',
+    apart: true,
+    leeg: true,
+    env: {},
+    host: 'klonkt.test',
+    base: 'http://klonkt.test',
+    tabellen: ['users', 'sites', 'site_members', 'app_settings', 'sessions'],
+    cases: eersteCases(),
+  },
+  {
+    naam: 'wachtwoord herstellen',
+    apart: true,
+    env: {},
+    host: 'klonkt.test',
+    base: 'http://klonkt.test',
+    extra: (db) => {
+      const zet = db.prepare('UPDATE users SET reset_token = ?, reset_token_expires = ? WHERE id = ?');
+      zet.run(crypto.createHash('sha256').update('verlopen').digest('hex'), '2026-01-01T00:00:00.000Z', 'u4');
+      zet.run(crypto.createHash('sha256').update('geldig').digest('hex'), '2999-01-01T00:00:00.000Z', 'u3');
+    },
+    tabellen: ['users', 'sessions'],
+    cases: herstelCases(),
+  },
+  {
+    naam: 'PAP, aanmelden',
+    apart: true,
+    env: { KLONKT_MODE: 'pap', PUBLIC_BASE_URL: 'https://pap.example' },
+    host: 'pap.example',
+    base: 'https://pap.example',
+    tabellen: ['users', 'sites', 'site_members', 'pap_audit_events', 'sessions'],
+    cases: aanmeldCases(),
+  },
+  {
+    naam: 'OpenWebAuth',
+    apart: true,
+    env: {},
+    host: 'klonkt.test',
+    base: 'http://klonkt.test',
+    extra: (db) => {
+      const nu = Date.now();
+      const token = db.prepare('INSERT INTO owa_tokens (token, actor_uri, created_at) VALUES (?,?,?)');
+      for (const [t, oud] of [['vers', 0], ['vers2', 0], ['vers3', 0], ['oud', 4 * 60_000], ['heel-oud', 3_600_000]]) {
+        token.run(t, 'https://elders.example/users/gast', nu - oud);
+      }
+    },
+    tabellen: ['owa_tokens', 'sessions'],
+    cases: owaCases(),
   },
 ];
 
@@ -772,6 +930,84 @@ function verschillen(a, b, statusOnly, koppen) {
   return uit;
 }
 
+// ── De database na de gevallen ───────────────────────────────────────
+
+/** Een kopie van een database die een server open heeft: VACUUM INTO leest
+ * één vaste stand, met wat nog in de WAL staat. */
+function kopie(van, naar) {
+  const db = new Database(van);
+  db.prepare('VACUUM INTO ?').run(naar);
+  db.close();
+}
+
+/** Elke rij van de tabellen, als JSON. */
+function stand(file, tabellen) {
+  const db = new Database(file);
+  const uit = {};
+  for (const t of tabellen) uit[t] = db.prepare(`SELECT * FROM ${t} ORDER BY rowid`).all().map((r) => JSON.stringify(r));
+  db.close();
+  return uit;
+}
+
+/** Wat er tussen twee standen veranderde: rijen erbij en rijen weg (een
+ * gewijzigde rij is beide). */
+function veranderd(voor, na) {
+  const uit = {};
+  for (const t of Object.keys(voor)) {
+    const tel = new Map();
+    for (const r of voor[t]) tel.set(r, (tel.get(r) || 0) + 1);
+    const erbij = [];
+    for (const r of na[t]) {
+      if (tel.get(r)) tel.set(r, tel.get(r) - 1);
+      else erbij.push(r);
+    }
+    uit[t] = { erbij, weg: [...tel].flatMap(([r, n]) => Array(n).fill(r)) };
+  }
+  return uit;
+}
+
+/** Wat per server verschilt zonder iets te zeggen: uuid's (genummerd in
+ * volgorde van verschijnen, dus zet de tabel die ze maakt vooraan), bcrypt-
+ * en sha256-hashes, sid's, tijden (als minuten vanaf nu), en `originalMaxAge`
+ * op hele seconden: express-session rekent hem uit als `expires - now`, en
+ * verliest zo soms een milliseconde. */
+function gelijkgetrokken(diff, t0) {
+  const ids = new Map();
+  const id = (u) => {
+    if (!ids.has(u)) ids.set(u, `<id${ids.size + 1}>`);
+    return ids.get(u);
+  };
+  const tijd = (ms) => `<nu${Math.round((ms - t0) / 60000) || 0}m>`;
+  const maak = (r) => r
+    .replace(/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/g, id)
+    .replace(/(\$2[aby]\$\d\d\$)[./A-Za-z0-9]{53}/g, '$1<hash>')
+    .replace(/\b[0-9a-f]{64}\b/g, '<sha256>')
+    .replace(/"sid":"[^"]+"/g, '"sid":"<sid>"')
+    .replace(/(originalMaxAge\\?":)(\d+)/g, (_, k, n) => `${k}${Math.round(n / 1000)}s`)
+    .replace(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z/g, (t) => tijd(Date.parse(t)))
+    .replace(/\d{4}-\d\d-\d\d \d\d:\d\d:\d\d/g, (t) => tijd(Date.parse(`${t.replace(' ', 'T')}Z`)))
+    .replace(/\b1[6-9]\d{11}\b/g, (t) => tijd(Number(t)));
+  const uit = {};
+  for (const [t, { erbij, weg }] of Object.entries(diff)) uit[t] = { erbij: erbij.map(maak).sort(), weg: weg.map(maak).sort() };
+  return uit;
+}
+
+/** Wat Node en Rust in de database deden, naast elkaar. */
+function databaseVerschil(node, rust, tabellen) {
+  const uit = [];
+  const tel = [];
+  for (const t of tabellen) {
+    for (const kant of ['erbij', 'weg']) {
+      const [x, y] = [node[t][kant], rust[t][kant]];
+      if (x.length) tel.push(`${t} ${kant === 'erbij' ? '+' : '-'}${x.length}`);
+      if (JSON.stringify(x) === JSON.stringify(y)) continue;
+      const rij = (rs) => (rs.length ? rs.map((r) => `\n          ${r}`).join('') : ' (niets)');
+      uit.push(`${t}, ${kant}:\n        node${rij(x)}\n        rust${rij(y)}`);
+    }
+  }
+  return { uit, tel };
+}
+
 const basisEnv = {
   // Rust leest een databasetijd zonder zone als UTC (bewust: zo schrijft
   // SQLite hem); Node las hem als lokale tijd. In UTC is dat hetzelfde, dus
@@ -793,31 +1029,52 @@ let getoetst = 0;
 let bewust = 0;
 try {
   for (const [i, p] of profielen.entries()) {
+    if (process.env.PARITY_ALLEEN && !p.naam.includes(process.env.PARITY_ALLEEN)) continue;
     const db = path.join(work, `profiel-${i}.sqlite`);
-    vul(db, p.base, p.extra);
+    vul(db, p.base, p.extra, { leeg: p.leeg });
     const env = { ...basisEnv, DATABASE_PATH: db, ...p.env };
     const node = await start('node', process.execPath, [path.join(root, 'src/server.js')], env);
-    const rust = await start('rust', binary, [], env);
-    console.log(`\n${p.naam}`);
+    // `apart`: Rust op een eigen kopie. Node schrijft bij het opstarten in de
+    // database (backfills), dus de kopie komt van daarna.
+    const dbRust = p.apart ? path.join(work, `profiel-${i}-rust.sqlite`) : db;
+    if (p.apart) kopie(db, dbRust);
+    const rust = await start('rust', binary, [], { ...env, DATABASE_PATH: dbRust });
+    const voor = p.apart && { node: stand(db, p.tabellen), rust: stand(dbRust, p.tabellen) };
+    console.log(`\n${p.naam}${p.apart ? ' (elk een eigen database)' : ''}`);
     const koeken = {};
+    // Wat een server in een body teruggaf (een token), per server.
+    const vangsten = {};
+    const vervang = (pad, wie) => pad.replace(/\{(\w+)\}/g, (_, n) => {
+      if (!vangsten[n]?.[wie]) throw new Error(`${pad}: niets gevangen voor {${n}} bij ${wie}`);
+      return vangsten[n][wie];
+    });
     try {
       for (const c of p.cases) {
         const geval = typeof c === 'string' ? { path: c } : c;
         const headers = { host: p.host, ...(p.headers || {}), ...(geval.headers || {}) };
         let label = `${geval.method || 'GET'} ${geval.path}`;
-        if (geval.koek) {
-          const [naam, van] = geval.koek.split(':');
-          // Een cookie die geen sessie is (verkeerd ondertekend): voor beide gelijk.
-          headers.cookie = van === 'onzin' ? `${p.env.KLONKT_MODE === 'pap' ? 'pap' : 'pcms'}.sid=s%3Anep.handtekening` : koeken[naam]?.[van];
-          if (!headers.cookie) throw new Error(`${label}: geen cookie ${geval.koek}`);
-          label += ` [${geval.koek}]`;
-        }
+        const verzoekVoor = (wie) => {
+          const h = { ...headers };
+          if (geval.koek) {
+            const [naam, van] = geval.koek.split(':');
+            // Een cookie die geen sessie is (verkeerd ondertekend): voor beide
+            // gelijk. `eigen`: elke server zijn eigen (bij een eigen database).
+            h.cookie = van === 'onzin' ? `${p.env.KLONKT_MODE === 'pap' ? 'pap' : 'pcms'}.sid=s%3Anep.handtekening` : koeken[naam]?.[van === 'eigen' ? wie : van];
+            if (!h.cookie) throw new Error(`${label}: geen cookie ${geval.koek}`);
+          }
+          return { method: geval.method || 'GET', path: vervang(geval.path, wie), headers: h, body: geval.body };
+        };
+        if (geval.koek) label += ` [${geval.koek}]`;
         if (geval.body !== undefined) label += ` ${geval.body || '(leeg)'}`;
-        const verzoek = { method: geval.method || 'GET', path: geval.path, headers, body: geval.body };
-        let [a, b] = await Promise.all([vraag(node.port, verzoek), vraag(rust.port, verzoek)]);
+        const verzoek = { node: verzoekVoor('node'), rust: verzoekVoor('rust') };
+        let [a, b] = await Promise.all([vraag(node.port, verzoek.node), vraag(rust.port, verzoek.rust)]);
         if (geval.bewaar) {
           const eerste = (r) => [].concat(r.headers['set-cookie'] || [])[0]?.split(';')[0];
           koeken[geval.bewaar] = { node: eerste(a), rust: eerste(b) };
+        }
+        if (geval.haal) {
+          const vang = (r) => (r.body.match(/\/auth\/reset\/([0-9a-f]{64})/) || [])[1];
+          vangsten[geval.haal] = { node: vang(a), rust: vang(b) };
         }
         if (geval.pagina && a.status === 200 && b.status === 404) {
           // Node rendert een pagina die pas met stap 4 in Rust komt.
@@ -837,12 +1094,15 @@ try {
         if (geval.conditional && !uit.length) {
           // Nog eens, met de ETag die elke server zelf gaf.
           [a, b] = await Promise.all([
-            vraag(node.port, { ...verzoek, headers: { ...headers, 'if-none-match': a.headers.etag } }),
-            vraag(rust.port, { ...verzoek, headers: { ...headers, 'if-none-match': b.headers.etag } }),
+            vraag(node.port, { ...verzoek.node, headers: { ...verzoek.node.headers, 'if-none-match': a.headers.etag } }),
+            vraag(rust.port, { ...verzoek.rust, headers: { ...verzoek.rust.headers, 'if-none-match': b.headers.etag } }),
           ]);
           label += ' (If-None-Match)';
           uit = verschillen(a, b, false);
           if (a.status !== 304) uit.push(`verwacht 304, kreeg ${a.status}`);
+        }
+        if (geval.haal && !(vangsten[geval.haal].node && vangsten[geval.haal].rust)) {
+          uit.push(`geen resetlink in de body: node ${!!vangsten[geval.haal].node}, rust ${!!vangsten[geval.haal].rust}`);
         }
         getoetst++;
         if (uit.length) {
@@ -851,6 +1111,21 @@ try {
           for (const r of uit) console.log(`      ${r}`);
         } else {
           console.log(`  ✓ ${label} → ${a.status}`);
+        }
+      }
+      if (p.apart) {
+        // Wat beide servers in hun eigen database deden, moet hetzelfde zijn.
+        const t0 = Date.now();
+        const n = gelijkgetrokken(veranderd(voor.node, stand(db, p.tabellen)), t0);
+        const r = gelijkgetrokken(veranderd(voor.rust, stand(dbRust, p.tabellen)), t0);
+        const { uit, tel } = databaseVerschil(n, r, p.tabellen);
+        getoetst++;
+        if (uit.length) {
+          fouten++;
+          console.log('  ✗ de database na de gevallen');
+          for (const u of uit) console.log(`      ${u}`);
+        } else {
+          console.log(`  ✓ de database na de gevallen (${tel.join(', ') || 'onveranderd'})`);
         }
       }
     } finally {

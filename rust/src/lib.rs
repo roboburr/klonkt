@@ -12,11 +12,16 @@ pub mod config;
 pub mod db;
 pub mod http;
 pub mod identity_proof;
+pub mod i18n;
 pub mod js;
+pub mod mail;
 pub mod oauth;
+pub mod password;
+pub mod random;
 pub mod routes;
 pub mod row;
 pub mod session;
+pub mod settings;
 pub mod sites;
 pub mod themes;
 

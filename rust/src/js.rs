@@ -484,6 +484,58 @@ pub fn json_number(n: f64) -> Value {
     }
 }
 
+/// `typeof v` voor een geparste JSON-waarde.
+pub fn type_of(v: &Value) -> &'static str {
+    match v {
+        Value::String(_) => "string",
+        Value::Number(_) => "number",
+        Value::Bool(_) => "boolean",
+        _ => "object",
+    }
+}
+
+/// `v.length < n`: tekst telt UTF-16-eenheden, een array zijn elementen, een
+/// object alleen als het zelf een veld `length` heeft; de rest heeft geen
+/// lengte, en `undefined < n` is onwaar.
+pub fn length_below(v: &Value, n: f64) -> bool {
+    match v {
+        Value::String(s) => (utf16_len(s) as f64) < n,
+        Value::Array(a) => (a.len() as f64) < n,
+        Value::Object(m) => m.get("length").is_some_and(|l| json_to_number(l) < n),
+        _ => false,
+    }
+}
+
+/// `a === b` voor twee velden uit een body; `None` is `undefined`. Twee
+/// arrays of objecten zijn nooit hetzelfde ding.
+pub fn strict_equals(a: Option<&Value>, b: Option<&Value>) -> bool {
+    match (a, b) {
+        (None, None) => true,
+        (Some(Value::Null), Some(Value::Null)) => true,
+        (Some(Value::String(x)), Some(Value::String(y))) => x == y,
+        (Some(Value::Bool(x)), Some(Value::Bool(y))) => x == y,
+        (Some(Value::Number(x)), Some(Value::Number(y))) => x.as_f64() == y.as_f64(),
+        _ => false,
+    }
+}
+
+/// `parseInt(s, 10)`: witruimte vooraan, een teken, en dan zoveel cijfers als
+/// er staan. Geen cijfers is NaN.
+pub fn parse_int(s: &str) -> f64 {
+    let t = s.trim_start_matches(is_js_whitespace);
+    let (neg, rest) = match t.as_bytes().first() {
+        Some(b'-') => (true, &t[1..]),
+        Some(b'+') => (false, &t[1..]),
+        _ => (false, t),
+    };
+    let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+    if digits.is_empty() {
+        return f64::NAN;
+    }
+    let n: f64 = digits.parse().unwrap_or(f64::NAN);
+    if neg { -n } else { n }
+}
+
 /// `s.length`: het aantal UTF-16-code-eenheden.
 pub fn utf16_len(s: &str) -> usize {
     s.encode_utf16().count()

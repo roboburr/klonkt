@@ -125,6 +125,11 @@ impl Reply {
         self.status
     }
 
+    /// Een header die al gezet is.
+    pub fn header(&self, name: &str) -> Option<String> {
+        self.headers.get(name).and_then(|v| v.to_str().ok()).map(str::to_owned)
+    }
+
     /// Maak het HTTP-antwoord, met wat Express er bij `send` bijdoet. De methode
     /// en headers van het verzoek zijn nodig voor de 304.
     pub fn finish(self, method: &Method, request: &HeaderMap) -> Response {
