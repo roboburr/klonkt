@@ -16,15 +16,16 @@
 import db, { isoSql } from '../config/database.js';
 
 // ── Cirkel = posts from the accounts you auto-boost ("feature an artist") ──
-let _abCount, _cirkelPosts, _cirkelMembers;
+let _abCount, _cirkelPosts, _cirkelNear, _cirkelMembers;
 export function autoBoostCount(slug) {
   try { if (!_abCount) _abCount = db.prepare('SELECT COUNT(*) AS n FROM ap_following WHERE slug = ? AND auto_boost = 1'); return _abCount.get(slug).n; } catch { return 0; }
 }
-export function getCirkelPosts(slug, limit, offset) {
-  try {
-    // Cirkel = posts from featured (auto_boost) accounts + posts you boosted
-    // (t.boosted), mixed by date. One row per note in ap_timeline → no duplicates.
-    if (!_cirkelPosts) _cirkelPosts = db.prepare(`
+
+// WAT ER IN DE CIRKEL MAG, op EEN plek: /cirkel en de gerelateerde posts onder
+// een post (shaer-69g2) lezen dezelfde rijen, alleen in een andere volgorde.
+// Cirkel = posts from featured (auto_boost) accounts + posts you boosted
+// (t.boosted). One row per note in ap_timeline → no duplicates.
+const CIRKEL_RIJEN = `
       SELECT t.id, t.author_uri, t.author_name, t.author_handle, t.author_icon, t.author_url,
              t.content, t.url, t.published, t.media_json, t.nsfw, t.cw,
              (rb.target_uri IS NOT NULL) AS boosted,
@@ -36,7 +37,12 @@ export function getCirkelPosts(slug, limit, offset) {
       -- deze join kan geen rijen verdubbelen.
       LEFT JOIN ap_my_reactions rb ON rb.site_slug = t.slug AND rb.target_uri = t.id AND rb.kind = 'boost'
       WHERE t.slug = ? AND (f.auto_boost = 1 OR rb.target_uri IS NOT NULL)
-        AND (t.visibility = 'public' OR (t.visibility = 'unlisted' AND rb.target_uri IS NOT NULL))
+        AND (t.visibility = 'public' OR (t.visibility = 'unlisted' AND rb.target_uri IS NOT NULL))`;
+
+export function getCirkelPosts(slug, limit, offset) {
+  try {
+    // Mixed by date: a boost counts from the moment you boosted it.
+    if (!_cirkelPosts) _cirkelPosts = db.prepare(`${CIRKEL_RIJEN}
       ORDER BY CASE
         WHEN rb.created_at IS NOT NULL AND ${isoSql('rb.created_at')} > ${isoSql('COALESCE(t.published, t.created_at)')}
           THEN ${isoSql('rb.created_at')}
@@ -44,6 +50,20 @@ export function getCirkelPosts(slug, limit, offset) {
       END DESC, t.rowid DESC
       LIMIT ? OFFSET ?`);
     return _cirkelPosts.all(slug, limit || 60, offset || 0);
+  } catch { return []; }
+}
+
+/**
+ * Dezelfde rijen, die het dichtst bij een moment liggen (shaer-m9ba): de
+ * gerelateerde posts onder een oude post komen uit zijn eigen tijd, niet
+ * steeds uit de nieuwste.
+ */
+export function getCirkelNear(slug, moment, limit) {
+  try {
+    if (!_cirkelNear) _cirkelNear = db.prepare(`${CIRKEL_RIJEN}
+      ORDER BY ABS(julianday(${isoSql('COALESCE(t.published, t.created_at)')}) - julianday(?)) ASC, t.rowid DESC
+      LIMIT ?`);
+    return _cirkelNear.all(slug, moment, limit || 50);
   } catch { return []; }
 }
 /**

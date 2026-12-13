@@ -121,8 +121,8 @@ import { normalizeEmojiStory, parseEmojiStory } from './emoji-story.js';
 export { handleInbox };
 // Stap 10 (shaer-drc): de Cirkel woont in ap-cirkel.js. Geen wire: hij leest
 // alleen db.
-import { autoBoostCount, getCirkelPosts, getCirkelMembers, herkeurCirkel } from './ap-cirkel.js';
-export { autoBoostCount, getCirkelPosts, getCirkelMembers };
+import { autoBoostCount, getCirkelPosts, getCirkelNear, getCirkelMembers, herkeurCirkel } from './ap-cirkel.js';
+export { autoBoostCount, getCirkelPosts, getCirkelNear, getCirkelMembers };
 
 // De herkeuring van oude Cirkel-rijen (shaer-7jkp), één keer per site per
 // proces: wie de Cirkel opvraagt zet hem in gang, niemand wacht erop.
@@ -5166,7 +5166,7 @@ export default {
   acceptGatedFollow, rejectGatedFollow, isWardGuardian, outboxAudience, sendFollowDecision,
   gateOutgoingFollow, performApprovedFollow, recordGuardianEvent, listGuardianEvents, GUARDIAN_EVENT_KEEP,
   parseOwnPoll, pollTally, ownPollView, deliverPollUpdate, maybeCrawlThread, sendReport, localMentionSlugs, previewCard,
-  autoBoostCount, boostedCount, setReaction, getReaction, getReactionsFor, canonicalReactionUri, migrateReactions, upsertBoostedNote, getCirkelPosts, getCirkelMembers, recheckCirkelOnce, selfHealTimeline,
+  autoBoostCount, boostedCount, setReaction, getReaction, getReactionsFor, canonicalReactionUri, migrateReactions, upsertBoostedNote, getCirkelPosts, getCirkelNear, getCirkelMembers, recheckCirkelOnce, selfHealTimeline,
   getNotifications, getBellNotifications, listBlocks, isBlockedAny, blockTarget, unblock,
   deliverWithRetry, enqueueDelivery, processDeliveryQueue, startDeliveryWorker,
   sendMaybe304, etagFor, onGuardian, wakeGuardian, onGuardianshipEvent, proposeGate, getReplyUris, getThread, getObject, getChain, likedPage, likedLocalNote, filterThreadToCircle, gateAttachments, stripEmojiTags, actorObject, previewObject, quoteObject, markNotificationsSeen, countUnseenNotifications, hasPlayableAudio,

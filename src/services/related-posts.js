@@ -8,7 +8,7 @@
  */
 import { hashtagsIn, normalizeTags, tagKey } from './ap-core.js';
 import { isoStamp } from './ap-timeline.js';
-import { cirkelCard } from './cirkel-card.js';
+import { cirkelCard, htmlToText, tidySnippet } from './cirkel-card.js';
 
 // "#12" in een tekst is een nummer en geen onderwerp.
 const sleutels = (tags) => new Set(tags.map(tagKey).filter((k) => k && !/^\d+$/.test(k)));
@@ -40,12 +40,28 @@ export function cirkelKandidaten(rows, overslaan = () => false) {
 }
 
 /**
- * Kies er `aantal`. Wat een tag deelt gaat voor, de meeste gedeelde eerst, en
- * dan telt niet van wie het is. Is dat te weinig, dan vult het nieuwste aan --
- * om en om, want een Cirkel post vaker dan jij en zou je eigen werk er anders
- * altijd uit duwen (en andersom op een site die zelf veel plaatst).
+ * Een titel voor een eigen post zonder titel (een post uit de app), uit zijn
+ * tekst -- maar alleen als die openbaar is: van een vriendenpost staat er in
+ * een lijst nooit iets uit de tekst (shaer-8zew).
  */
-export function kiesVerwant({ tags, eigen = [], cirkel = [], aantal = 3 }) {
+export function eigenTitel(p) {
+  if (p.title) return p.title;
+  const openbaar = !p.fan_only && (p.ap_visibility || 'public') === 'public';
+  if (!openbaar) return '';
+  const tekst = tidySnippet(htmlToText(p.content));
+  return tekst.length > 64 ? tekst.slice(0, 63).replace(/\s+\S*$/, '') + '…' : tekst;
+}
+
+/**
+ * Kies er `aantal`. Wat een tag deelt gaat voor, de meeste gedeelde eerst, en
+ * dan telt niet van wie het is. Is dat te weinig, dan vult aan wat qua datum
+ * het dichtst bij `rond` ligt -- de post die je leest (shaer-m9ba). Eerst was
+ * dat het nieuwste, en omdat bijna geen post tags heeft stonden er onder elke
+ * post dezelfde drie. Om en om, want een Cirkel post vaker dan jij en zou je
+ * eigen werk er anders altijd uit duwen (en andersom op een site die zelf veel
+ * plaatst). Zonder `rond`: het nieuwste, zoals het was.
+ */
+export function kiesVerwant({ tags, eigen = [], cirkel = [], aantal = 3, rond = null }) {
   // isoStamp: een eigen stempel zonder zone is UTC, en Date.parse leest lokaal.
   const tijd = (p) => Date.parse(isoStamp(p.published_at)) || 0;
   const raak = (p) => [...p._tags].filter((k) => tags.has(k)).length;
@@ -55,7 +71,9 @@ export function kiesVerwant({ tags, eigen = [], cirkel = [], aantal = 3 }) {
   ].sort((a, b) => b.raak - a.raak || tijd(b.p) - tijd(a.p));
 
   const uit = alles.filter((x) => x.raak > 0).slice(0, aantal);
+  const anker = rond ? Date.parse(isoStamp(rond)) : NaN;
   const rest = alles.filter((x) => !x.raak);
+  if (Number.isFinite(anker)) rest.sort((a, b) => Math.abs(tijd(a.p) - anker) - Math.abs(tijd(b.p) - anker) || tijd(b.p) - tijd(a.p));
   while (uit.length < aantal && rest.length) {
     const n = (van) => uit.filter((x) => x.van === van).length;
     const minst = n('eigen') === n('cirkel') ? null : (n('eigen') < n('cirkel') ? 'eigen' : 'cirkel');

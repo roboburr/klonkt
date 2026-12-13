@@ -172,7 +172,7 @@ const _base = (typeof siteUrlBase !== 'undefined' && siteUrlBase) ? siteUrlBase 
               <% } %>
               <span class="post-related-meta">
                 <span class="post-related-date"><%= [rp.published_at && formatDate(rp.published_at), rp.source_name].filter(Boolean).join(' · ') %></span>
-                <span class="post-related-title"><%= rp.title %></span>
+                <span class="post-related-title"><%= rp.title || ((rp.fan_only || rp.ap_visibility === 'friends') ? '🔒 ' + t('fgate.title') : '') %></span>
               </span>
             </a>
           </li>

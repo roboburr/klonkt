@@ -10,8 +10,8 @@ Versies volgen [SemVer](https://semver.org/lang/nl/) (`1.0.0-beta.N` tijdens de 
 ### Toegevoegd
 - **Gerelateerde posts uit je Cirkel.** De drie gerelateerde posts onder een
   post komen nu uit je eigen site en je Cirkel samen: wat een tag deelt staat
-  voorop, van wie het ook is, en het nieuwste vult aan, om en om eigen en
-  Cirkel. Er staat alleen wat ook op de openbare Cirkel-pagina mag. Een
+  voorop, van wie het ook is, en wat qua datum dichtbij ligt vult aan, om en om
+  eigen en Cirkel, zodat elke post zijn eigen selectie krijgt. Er staat alleen wat ook op de openbare Cirkel-pagina mag. Een
   Cirkel-kaart noemt zijn bron en opent de oorspronkelijke post; achter een
   inhoudswaarschuwing staat de waarschuwing, niet de tekst.
 

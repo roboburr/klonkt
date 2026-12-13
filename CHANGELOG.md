@@ -10,8 +10,9 @@ Versions follow [SemVer](https://semver.org/).
 ### Added
 - **Related posts from your Cirkel.** The three related posts under a post now
   come from your own site and your Cirkel together: posts that share a tag come
-  first, whoever wrote them, and the newest fill the rest, taking turns between
-  yours and the Cirkel's. Only what the public Cirkel page may show appears
+  first, whoever wrote them, and posts from around the same date fill the rest,
+  taking turns between yours and the Cirkel's, so every post gets its own
+  selection. Only what the public Cirkel page may show appears
   there. A Cirkel card names its source and opens the original post; behind a
   content warning it shows the warning, not the text.
 

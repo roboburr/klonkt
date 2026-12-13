@@ -10,8 +10,9 @@ Versionen folgen [SemVer](https://semver.org/lang/de/) (`1.0.0-beta.N` während 
 ### Hinzugefügt
 - **Ähnliche Beiträge aus deinem Cirkel.** Die drei ähnlichen Beiträge unter
   einem Beitrag kommen jetzt aus deiner eigenen Seite und deinem Cirkel
-  zusammen: was ein Tag teilt, steht vorne, egal von wem, und das Neueste füllt
-  auf, abwechselnd eigene und aus dem Cirkel. Es erscheint nur, was auch auf der
+  zusammen: was ein Tag teilt, steht vorne, egal von wem, und was zeitlich nah
+  liegt, füllt auf, abwechselnd eigene und aus dem Cirkel, sodass jeder Beitrag
+  seine eigene Auswahl bekommt. Es erscheint nur, was auch auf der
   öffentlichen Cirkel-Seite stehen darf. Eine Cirkel-Karte nennt ihre Quelle und
   öffnet den ursprünglichen Beitrag; hinter einer Inhaltswarnung steht die
   Warnung, nicht der Text.

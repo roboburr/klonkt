@@ -38,16 +38,27 @@ function coverMedia(media_json) {
     || (media[0] && !/(video|audio)/i.test(media[0].type || '') ? media[0] : null);
   return { image, video };
 }
-function htmlToText(html) {
-  return String(html || '').replace(/<[^>]+>/g, ' ').replace(/&[a-z#0-9]+;/gi, ' ').replace(/\s+/g, ' ').trim();
+// Een blok is een spatie, een inline-tag niets: Mastodon schrijft
+// `#<span>horror</span>`, en een spatie daartussen maakte de titel
+// "# horror" (shaer-m9ba).
+export function htmlToText(html) {
+  return String(html || '')
+    .replace(/<\/?(?:br|p|div|li|ul|ol|blockquote|h[1-6])\b[^>]*>/gi, ' ')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&[a-z#0-9]+;/gi, ' ').replace(/\s+/g, ' ').trim();
 }
 // Tidy a plain-text snippet for use as a card title: drop a leading "RE: <url>" (the
 // quote/reply prefix Misskey/Akkoma and some reply federation prepend) and any other
 // leading bare URL, so the title shows the actual prose, not link noise.
-function tidySnippet(text) {
+// Hashtags zijn etiketten, geen zin: een titel als "Winter food. #horror
+// #birds" heet "Winter food.", en een note die alleen uit tags bestaat valt
+// terug op de naam van de maker.
+export function tidySnippet(text) {
   return String(text || '')
     .replace(/^RE:\s*https?:\/\/\S+\s*/i, '')
     .replace(/^https?:\/\/\S+\s*/i, '')
+    .replace(/(^|\s)#[\p{L}\p{M}\p{N}_]+/gu, '$1')
+    .replace(/\s+/g, ' ')
     .trim();
 }
 

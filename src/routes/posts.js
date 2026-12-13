@@ -38,7 +38,7 @@ import { postEntry, listingRow, nietDirectSql } from '../services/PostAccessServ
 import * as OWA from '../services/OpenWebAuthService.js';
 import MusicMeta from '../services/MusicMeta.js';
 import { mediaDir } from '../config/paths.js';
-import { cirkelKandidaten, eigenTags, kiesVerwant } from '../services/related-posts.js';
+import { cirkelKandidaten, eigenTags, eigenTitel, kiesVerwant } from '../services/related-posts.js';
 import { papActorSuspended } from '../services/PapAccounts.js';
 
 const POST_IMAGES_DIR = mediaDir('POST_IMAGES_PATH', 'post-images');
@@ -2930,25 +2930,40 @@ router.get('/:slug', (req, res, next) => {
   // Newer/Older across ALL posts (shared helper — also used by the fan gate).
   const { newerPost, olderPost } = postNeighbors(site, post);
 
-  // ── Related posts: gedeelde tags, en anders het nieuwste ────────
+  // ── Related posts: gedeelde tags, en anders wat in de tijd dichtbij ligt ──
   // Uit de eigen posts EN de Cirkel (shaer-69g2); het kiezen zelf staat in
-  // services/related-posts.js.
-  const eigen = db.prepare(`
-    SELECT id, slug, title, cover_image_url, cover_video_url, published_at, tags, nsfw, content_warning
+  // services/related-posts.js. Kandidaten: de nieuwste en die rond de datum van
+  // deze post (shaer-m9ba), zonder de buren die post-nav hierboven al toont.
+  const rond = post.published_at || post.created_at;
+  const buren = new Set([post.id, newerPost?.id, olderPost?.id].filter(Boolean));
+  const eigenSql = (volgorde) => `
+    SELECT id, slug, title, content, cover_image_url, cover_video_url, published_at, tags, nsfw, content_warning, fan_only, ap_visibility
     FROM posts
-    WHERE site_id = ? AND status = 'published' AND id != ? AND ${nietDirectSql()}
-    ORDER BY published_at DESC LIMIT 50
-  `).all(site.id, post.id).map(({ tags, ...p }) => ({ ...p, _urlBase: urlBaseFor(p), _tags: eigenTags(tags) }));
+    WHERE site_id = ? AND status = 'published' AND ${nietDirectSql()}
+    ORDER BY ${volgorde} LIMIT 50`;
+  const eigenRijen = new Map();
+  for (const p of [
+    ...db.prepare(eigenSql('published_at DESC')).all(site.id),
+    ...(rond ? db.prepare(eigenSql('ABS(julianday(published_at) - julianday(?)) ASC')).all(site.id, rond) : []),
+  ]) if (!buren.has(p.id)) eigenRijen.set(p.id, p);
+  const eigen = [...eigenRijen.values()].map(({ tags, content, ...p }) => ({
+    ...p, title: eigenTitel({ ...p, content }), _urlBase: urlBaseFor(p), _tags: eigenTags(tags),
+  }));
 
   // Dezelfde deur als /cirkel: staat ActivityPub uit, dan is er geen Cirkel.
   let cirkel = [];
   if (apEnabled()) {
     const ik = ActivityPubService.actorId((process.env.PUBLIC_BASE_URL || `${req.protocol}://${req.get('host')}`).replace(/\/+$/, ''), site.slug);
+    const rijen = new Map();
+    for (const r of [
+      ...ActivityPubService.getCirkelPosts(site.slug, 50, 0),
+      ...(rond ? ActivityPubService.getCirkelNear(site.slug, rond, 50) : []),
+    ]) rijen.set(r.id, r);
     // Een eigen post die je zelf boostte staat al bij `eigen`.
-    cirkel = cirkelKandidaten(ActivityPubService.getCirkelPosts(site.slug, 50, 0),
+    cirkel = cirkelKandidaten([...rijen.values()],
       (r) => r.author_uri === ik || papActorSuspended(r.author_uri));
   }
-  const relatedPosts = kiesVerwant({ tags: eigenTags(post.tags), eigen, cirkel });
+  const relatedPosts = kiesVerwant({ tags: eigenTags(post.tags), eigen, cirkel, rond });
 
   // Inbound fediverse activity (threaded) for this post.
   let fediverse = { thread: [], likeCount: 0, announceCount: 0, total: 0 };

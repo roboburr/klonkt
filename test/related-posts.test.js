@@ -14,7 +14,8 @@ process.env.PUBLIC_BASE_URL = 'https://klonkt.test';
 const dbMod = await import('../src/config/database.js');
 const db = dbMod.default;
 { const stil = console.log; console.log = () => {}; try { dbMod.initializeDatabase(); } finally { console.log = stil; } }
-const { eigenTags, noteTags, kiesVerwant } = await import('../src/services/related-posts.js');
+const { eigenTags, noteTags, kiesVerwant, eigenTitel } = await import('../src/services/related-posts.js');
+const { tidySnippet, htmlToText } = await import('../src/services/cirkel-card.js');
 
 const k = (id, dag, ...tags) => ({ id, published_at: `2026-12-${String(dag).padStart(2, '0')}T10:00:00Z`, _tags: new Set(tags) });
 const ids = (l) => l.map((p) => p.id);
@@ -44,6 +45,26 @@ test('aanvullen: om en om, zodat geen van beide de ander wegdrukt', () => {
   assert.deepEqual(ids(kiesVerwant({ tags: new Set(), cirkel: druk })), ['c10', 'c9', 'c8']);
 });
 
+test('aanvullen rond de post: niet steeds het nieuwste (shaer-m9ba)', () => {
+  // Bijna geen post heeft tags. Met 'het nieuwste' stond onder elke post
+  // hetzelfde; nu komt de aanvulling uit de tijd van de post die je leest.
+  const eigen = [k('e10', 10), k('e6', 6), k('e2', 2), k('e1', 1)];
+  const cirkel = [k('c11', 11), k('c5', 5), k('c3', 3)];
+  assert.deepEqual(ids(kiesVerwant({ tags: new Set(), eigen, cirkel, rond: '2026-12-02T10:00:00Z' })), ['e2', 'c3', 'e1']);
+  assert.deepEqual(ids(kiesVerwant({ tags: new Set(), eigen, cirkel, rond: '2026-12-10 09:00:00' })), ['e10', 'c11', 'e6']);
+  // Een gedeelde tag gaat nog altijd voor, hoe ver weg ook.
+  assert.deepEqual(ids(kiesVerwant({ tags: new Set(['x']), eigen: [...eigen, k('ver', 1, 'x')], cirkel, rond: '2026-12-10T10:00:00Z' }))[0], 'ver');
+});
+
+test('titels: geen hashtag-ruis, en een eigen post zonder titel krijgt er een', () => {
+  const tekst = tidySnippet(htmlToText('<p>Winter food. <a class="mention hashtag">#<span>grickledoodle</span></a> <a class="mention hashtag">#<span>horror</span></a></p>'));
+  assert.equal(tekst, 'Winter food.');
+  assert.equal(tidySnippet(htmlToText('<p>#notesArt #mastoArt</p>')), '', 'alleen tags: dan valt de kaart terug op de naam');
+  assert.equal(eigenTitel({ title: '', content: '<p>Een foto van de zee</p>' }), 'Een foto van de zee');
+  assert.equal(eigenTitel({ title: '', content: '<p>geheim</p>', ap_visibility: 'friends' }), '', 'uit een vriendenpost geen tekst in een lijst');
+  assert.equal(eigenTitel({ title: '', content: '<p>geheim</p>', fan_only: 1 }), '');
+});
+
 // ── De pagina zelf ────────────────────────────────────────────────
 db.prepare('INSERT INTO users (id, username, email, password_hash, role) VALUES (?,?,?,?,?)').run('u1', 'maker', 'u1@t', 'x', 'god');
 db.prepare('INSERT INTO sites (id, slug, title, owner_id, is_primary) VALUES (?,?,?,?,1)').run('s1', 'ik', 'Ik', 'u1');
@@ -51,6 +72,8 @@ const post = (id, tags, dag) => db.prepare(`INSERT INTO posts (id, site_id, auth
   VALUES (?, 's1', 'u1', ?, ?, '<p>tekst</p>', 'published', ?, ?)`).run(id, id, 'Titel ' + id, JSON.stringify(tags), `2026-12-0${dag} 10:00:00`);
 post('lees', ['folk'], 5);
 post('eigen-folk', ['Folk'], 1);
+post('buur-nieuwer', [], 6);
+post('buur-ouder', [], 4);
 
 const IK = 'https://klonkt.test/ap/users/ik';
 const RADIO = 'https://radio.test/u/radio', KENNIS = 'https://elders.test/u/kennis';
@@ -89,6 +112,7 @@ test('de pagina: een Cirkel-post staat ertussen, noemt zijn bron en opent daar',
   assert.match(html, /Radio Katwijk/);
   assert.match(html, /Folk vanavond/);
   assert.match(html, /href="\/eigen-folk"\s+hx-get="\/eigen-folk\?partial=1"/, 'en de eigen post opent zoals altijd');
+  assert.doesNotMatch(html, /buur-nieuwer|buur-ouder/, 'wat post-nav al toont, staat hier niet nog eens');
 });
 
 test('de pagina: alleen wat ook op de Cirkel mag, en nooit tekst achter een waarschuwing', async () => {
