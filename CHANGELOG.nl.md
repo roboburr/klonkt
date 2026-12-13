@@ -5,6 +5,34 @@ Versies volgen [SemVer](https://semver.org/lang/nl/) (`1.0.0-beta.N` tijdens de 
 
 ## [Unreleased]
 
+## [2.0.1] · 2026-12-13
+
+### Toegevoegd
+- **Gerelateerde posts uit je Cirkel.** De drie gerelateerde posts onder een
+  post komen nu uit je eigen site en je Cirkel samen: wat een tag deelt staat
+  voorop, van wie het ook is, en het nieuwste vult aan, om en om eigen en
+  Cirkel. Er staat alleen wat ook op de openbare Cirkel-pagina mag. Een
+  Cirkel-kaart noemt zijn bron en opent de oorspronkelijke post; achter een
+  inhoudswaarschuwing staat de waarschuwing, niet de tekst.
+
+### Gewijzigd
+- **Berichten openen als chat.** Een gesprek in het dashboard opent als chat;
+  de losse pagina leest van oud naar nieuw en blijft open na een antwoord, en
+  de knoppen in de chatbalk hebben weer ruimte.
+- **Hub:** de kop van de mediaspeler en de titel van een bericht staan in het
+  midden.
+- **Krant:** een bewerkte post krijgt de kaart van zijn nieuwe link.
+
+### Verwijderd
+- **De Ward-PWA (`/ward`).** Hij is uit main. De wardmodus en de Guardian-PWA
+  blijven.
+
+### Opgelost
+- **De volumeregeling is terug** in de speler.
+- **Thumbnails** starten geen ffmpeg meer voor een map of een SVG.
+- **`klonkt-update`** controleert de nieuw geïnstalleerde packages streng
+  voordat hij Klonkt herstart.
+
 ## [2.0.0] · 2026-12-09
 
 ### Toegevoegd

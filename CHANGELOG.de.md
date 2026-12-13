@@ -5,6 +5,35 @@ Versionen folgen [SemVer](https://semver.org/lang/de/) (`1.0.0-beta.N` während 
 
 ## [Unreleased]
 
+## [2.0.1] · 2026-12-13
+
+### Hinzugefügt
+- **Ähnliche Beiträge aus deinem Cirkel.** Die drei ähnlichen Beiträge unter
+  einem Beitrag kommen jetzt aus deiner eigenen Seite und deinem Cirkel
+  zusammen: was ein Tag teilt, steht vorne, egal von wem, und das Neueste füllt
+  auf, abwechselnd eigene und aus dem Cirkel. Es erscheint nur, was auch auf der
+  öffentlichen Cirkel-Seite stehen darf. Eine Cirkel-Karte nennt ihre Quelle und
+  öffnet den ursprünglichen Beitrag; hinter einer Inhaltswarnung steht die
+  Warnung, nicht der Text.
+
+### Geändert
+- **Nachrichten öffnen sich als Chat.** Ein Gespräch im Dashboard öffnet sich
+  als Chat; die eigene Seite liest von alt nach neu und bleibt nach einer
+  Antwort offen, und die Knöpfe in der Chatleiste haben wieder Platz.
+- **Hub:** Der Kopf des Mediaplayers und der Titel eines Beitrags stehen in der
+  Mitte.
+- **Zeitung:** Ein bearbeiteter Beitrag bekommt die Karte seines neuen Links.
+
+### Entfernt
+- **Die Ward-PWA (`/ward`).** Sie ist aus main entfernt. Der Ward-Modus und die
+  Guardian-PWA bleiben.
+
+### Behoben
+- **Die Lautstärkeregelung ist zurück** im Player.
+- **Vorschaubilder** starten kein ffmpeg mehr für einen Ordner oder ein SVG.
+- **`klonkt-update`** prüft die neu installierten Pakete streng, bevor es
+  Klonkt neu startet.
+
 ## [2.0.0] · 2026-12-09
 
 ### Hinzugefügt

@@ -5,6 +5,33 @@ Versions follow [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.0.1] · 2026-12-13
+
+### Added
+- **Related posts from your Cirkel.** The three related posts under a post now
+  come from your own site and your Cirkel together: posts that share a tag come
+  first, whoever wrote them, and the newest fill the rest, taking turns between
+  yours and the Cirkel's. Only what the public Cirkel page may show appears
+  there. A Cirkel card names its source and opens the original post; behind a
+  content warning it shows the warning, not the text.
+
+### Changed
+- **Messages open as a chat.** A conversation in the dashboard opens as a chat;
+  the standalone page reads from old to new and stays open after you reply, and
+  the buttons in the chat bar have room again.
+- **Hub:** the media player's header and a post's title are centred.
+- **News:** an edited post gets the card of its new link.
+
+### Removed
+- **The Ward PWA (`/ward`).** It is gone from main. The ward mode and the
+  Guardian PWA stay.
+
+### Fixed
+- **The volume control is back** in the player.
+- **Thumbnails** no longer start ffmpeg for a folder or an SVG.
+- **`klonkt-update`** checks the newly installed packages strictly before it
+  restarts Klonkt.
+
 ## [2.0.0] · 2026-12-09
 
 ### Added
