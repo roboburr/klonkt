@@ -5,6 +5,44 @@ Versions follow [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.0.1] · 2026-12-14
+
+### Added
+- **Related posts from your Cirkel.** The three related posts under a post now
+  come from your own site and your Cirkel together: posts that share a tag come
+  first, whoever wrote them, and posts from around the same date fill the rest,
+  taking turns between yours and the Cirkel's, so every post gets its own
+  selection. Only what the public Cirkel page may show appears
+  there. A Cirkel card names its source and opens the original post; behind a
+  content warning it shows the warning, not the text.
+
+### Changed
+- **Messages open as a chat.** A conversation in the dashboard opens as a chat;
+  the standalone page reads from old to new and stays open after you reply, and
+  the buttons in the chat bar have room again.
+- **Hub:** the media player's header and a post's title are centred.
+- **News:** an edited post gets the card of its new link.
+- **A sender's key is remembered.** Klonkt used to fetch the sender's public
+  key again for every incoming activity, often as a signed request. It now
+  keeps keys for 12 hours (up to 2,000 senders) and fetches again only when a
+  signature no longer matches, at most once a minute per sender. A sender that
+  updates, deletes or moves its own account is forgotten right away.
+
+### Removed
+- **The Ward PWA (`/ward`).** It is gone from main. The ward mode and the
+  Guardian PWA stay.
+
+### Fixed
+- **The volume control is back** in the player.
+- **Thumbnails** no longer start ffmpeg for a folder or an SVG.
+- **`klonkt-update`** checks the newly installed packages strictly before it
+  restarts Klonkt.
+- **"Are you sure?" is asked again before moving a site.** The question was an
+  inline script, which the content security policy blocks, so the form was
+  sent without asking. It now uses the same confirmation as the other forms.
+- **The reply editor's stylesheet carries a version,** so a returning visitor
+  gets the new one after an update instead of a copy cached for up to a year.
+
 ### Security
 - **A new password signs out everywhere else.** Resetting your password, or
   changing it under Account, used to leave every existing session signed in.
@@ -72,48 +110,6 @@ Versions follow [SemVer](https://semver.org/).
   your direct messages as if they were public. A request with a token now gets
   a private answer that is not stored, and every ActivityPub response says that
   it depends on the token.
-
-### Fixed
-- **"Are you sure?" is asked again before moving a site.** The question was an
-  inline script, which the content security policy blocks, so the form was
-  sent without asking. It now uses the same confirmation as the other forms.
-- **The reply editor's stylesheet carries a version,** so a returning visitor
-  gets the new one after an update instead of a copy cached for up to a year.
-
-### Changed
-- **A sender's key is remembered.** Klonkt used to fetch the sender's public
-  key again for every incoming activity, often as a signed request. It now
-  keeps keys for 12 hours (up to 2,000 senders) and fetches again only when a
-  signature no longer matches, at most once a minute per sender. A sender that
-  updates, deletes or moves its own account is forgotten right away.
-
-## [2.0.1] · 2026-12-13
-
-### Added
-- **Related posts from your Cirkel.** The three related posts under a post now
-  come from your own site and your Cirkel together: posts that share a tag come
-  first, whoever wrote them, and posts from around the same date fill the rest,
-  taking turns between yours and the Cirkel's, so every post gets its own
-  selection. Only what the public Cirkel page may show appears
-  there. A Cirkel card names its source and opens the original post; behind a
-  content warning it shows the warning, not the text.
-
-### Changed
-- **Messages open as a chat.** A conversation in the dashboard opens as a chat;
-  the standalone page reads from old to new and stays open after you reply, and
-  the buttons in the chat bar have room again.
-- **Hub:** the media player's header and a post's title are centred.
-- **News:** an edited post gets the card of its new link.
-
-### Removed
-- **The Ward PWA (`/ward`).** It is gone from main. The ward mode and the
-  Guardian PWA stay.
-
-### Fixed
-- **The volume control is back** in the player.
-- **Thumbnails** no longer start ffmpeg for a folder or an SVG.
-- **`klonkt-update`** checks the newly installed packages strictly before it
-  restarts Klonkt.
 
 ## [2.0.0] · 2026-12-09
 

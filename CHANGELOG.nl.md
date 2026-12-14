@@ -5,6 +5,47 @@ Versies volgen [SemVer](https://semver.org/lang/nl/) (`1.0.0-beta.N` tijdens de 
 
 ## [Unreleased]
 
+## [2.0.1] · 2026-12-14
+
+### Toegevoegd
+- **Gerelateerde posts uit je Cirkel.** De drie gerelateerde posts onder een
+  post komen nu uit je eigen site en je Cirkel samen: wat een tag deelt staat
+  voorop, van wie het ook is, en wat qua datum dichtbij ligt vult aan, om en om
+  eigen en Cirkel, zodat elke post zijn eigen selectie krijgt. Er staat alleen wat ook op de openbare Cirkel-pagina mag. Een
+  Cirkel-kaart noemt zijn bron en opent de oorspronkelijke post; achter een
+  inhoudswaarschuwing staat de waarschuwing, niet de tekst.
+
+### Gewijzigd
+- **Berichten openen als chat.** Een gesprek in het dashboard opent als chat;
+  de losse pagina leest van oud naar nieuw en blijft open na een antwoord, en
+  de knoppen in de chatbalk hebben weer ruimte.
+- **Hub:** de kop van de mediaspeler en de titel van een bericht staan in het
+  midden.
+- **Krant:** een bewerkte post krijgt de kaart van zijn nieuwe link.
+- **De sleutel van een afzender wordt onthouden.** Klonkt haalde bij elke
+  binnenkomende activiteit de publieke sleutel van de afzender opnieuw op, vaak
+  als ondertekend verzoek. Nu bewaart het sleutels 12 uur (tot 2.000
+  afzenders) en haalt het alleen opnieuw op als een handtekening er niet meer
+  mee klopt, hooguit eens per minuut per afzender. Een afzender die zijn eigen
+  account bijwerkt, verwijdert of verhuist, wordt meteen vergeten.
+
+### Verwijderd
+- **De Ward-PWA (`/ward`).** Hij is uit main. De wardmodus en de Guardian-PWA
+  blijven.
+
+### Opgelost
+- **De volumeregeling is terug** in de speler.
+- **Thumbnails** starten geen ffmpeg meer voor een map of een SVG.
+- **`klonkt-update`** controleert de nieuw geïnstalleerde packages streng
+  voordat hij Klonkt herstart.
+- **"Weet je het zeker?" wordt weer gevraagd voor je een site verhuist.** De
+  vraag was een inline script, en dat houdt het content security policy
+  tegen, dus het formulier ging zonder vraag de deur uit. Het gebruikt nu
+  dezelfde bevestiging als de andere formulieren.
+- **Het stijlblad van de antwoord-editor draagt een versie,** zodat een
+  terugkerende bezoeker na een update het nieuwe krijgt in plaats van een kopie
+  die tot een jaar in de cache kan staan.
+
 ### Beveiliging
 - **Een nieuw wachtwoord logt overal elders uit.** Je wachtwoord resetten, of
   het wijzigen onder Account, liet alle bestaande sessies ingelogd. Terwijl je
@@ -76,51 +117,6 @@ Versies volgen [SemVer](https://semver.org/lang/nl/) (`1.0.0-beta.N` tijdens de 
   berichten zo bewaren alsof ze openbaar waren. Een verzoek met token krijgt nu
   een privé-antwoord dat niet bewaard wordt, en elk ActivityPub-antwoord zegt
   erbij dat het van het token afhangt.
-
-### Opgelost
-- **"Weet je het zeker?" wordt weer gevraagd voor je een site verhuist.** De
-  vraag was een inline script, en dat houdt het content security policy
-  tegen, dus het formulier ging zonder vraag de deur uit. Het gebruikt nu
-  dezelfde bevestiging als de andere formulieren.
-- **Het stijlblad van de antwoord-editor draagt een versie,** zodat een
-  terugkerende bezoeker na een update het nieuwe krijgt in plaats van een kopie
-  die tot een jaar in de cache kan staan.
-
-### Gewijzigd
-- **De sleutel van een afzender wordt onthouden.** Klonkt haalde bij elke
-  binnenkomende activiteit de publieke sleutel van de afzender opnieuw op, vaak
-  als ondertekend verzoek. Nu bewaart het sleutels 12 uur (tot 2.000
-  afzenders) en haalt het alleen opnieuw op als een handtekening er niet meer
-  mee klopt, hooguit eens per minuut per afzender. Een afzender die zijn eigen
-  account bijwerkt, verwijdert of verhuist, wordt meteen vergeten.
-
-## [2.0.1] · 2026-12-13
-
-### Toegevoegd
-- **Gerelateerde posts uit je Cirkel.** De drie gerelateerde posts onder een
-  post komen nu uit je eigen site en je Cirkel samen: wat een tag deelt staat
-  voorop, van wie het ook is, en wat qua datum dichtbij ligt vult aan, om en om
-  eigen en Cirkel, zodat elke post zijn eigen selectie krijgt. Er staat alleen wat ook op de openbare Cirkel-pagina mag. Een
-  Cirkel-kaart noemt zijn bron en opent de oorspronkelijke post; achter een
-  inhoudswaarschuwing staat de waarschuwing, niet de tekst.
-
-### Gewijzigd
-- **Berichten openen als chat.** Een gesprek in het dashboard opent als chat;
-  de losse pagina leest van oud naar nieuw en blijft open na een antwoord, en
-  de knoppen in de chatbalk hebben weer ruimte.
-- **Hub:** de kop van de mediaspeler en de titel van een bericht staan in het
-  midden.
-- **Krant:** een bewerkte post krijgt de kaart van zijn nieuwe link.
-
-### Verwijderd
-- **De Ward-PWA (`/ward`).** Hij is uit main. De wardmodus en de Guardian-PWA
-  blijven.
-
-### Opgelost
-- **De volumeregeling is terug** in de speler.
-- **Thumbnails** starten geen ffmpeg meer voor een map of een SVG.
-- **`klonkt-update`** controleert de nieuw geïnstalleerde packages streng
-  voordat hij Klonkt herstart.
 
 ## [2.0.0] · 2026-12-09
 

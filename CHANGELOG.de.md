@@ -5,6 +5,49 @@ Versionen folgen [SemVer](https://semver.org/lang/de/) (`1.0.0-beta.N` während 
 
 ## [Unreleased]
 
+## [2.0.1] · 2026-12-14
+
+### Hinzugefügt
+- **Ähnliche Beiträge aus deinem Cirkel.** Die drei ähnlichen Beiträge unter
+  einem Beitrag kommen jetzt aus deiner eigenen Seite und deinem Cirkel
+  zusammen: was ein Tag teilt, steht vorne, egal von wem, und was zeitlich nah
+  liegt, füllt auf, abwechselnd eigene und aus dem Cirkel, sodass jeder Beitrag
+  seine eigene Auswahl bekommt. Es erscheint nur, was auch auf der
+  öffentlichen Cirkel-Seite stehen darf. Eine Cirkel-Karte nennt ihre Quelle und
+  öffnet den ursprünglichen Beitrag; hinter einer Inhaltswarnung steht die
+  Warnung, nicht der Text.
+
+### Geändert
+- **Nachrichten öffnen sich als Chat.** Ein Gespräch im Dashboard öffnet sich
+  als Chat; die eigene Seite liest von alt nach neu und bleibt nach einer
+  Antwort offen, und die Knöpfe in der Chatleiste haben wieder Platz.
+- **Hub:** Der Kopf des Mediaplayers und der Titel eines Beitrags stehen in der
+  Mitte.
+- **Zeitung:** Ein bearbeiteter Beitrag bekommt die Karte seines neuen Links.
+- **Der Schlüssel eines Absenders wird gemerkt.** Klonkt holte bei jeder
+  eingehenden Aktivität den öffentlichen Schlüssel des Absenders erneut, oft
+  als signierte Anfrage. Jetzt behält es Schlüssel 12 Stunden (bis zu 2.000
+  Absender) und holt sie nur neu, wenn eine Signatur nicht mehr passt,
+  höchstens einmal pro Minute und Absender. Ein Absender, der sein eigenes
+  Konto aktualisiert, löscht oder umzieht, wird sofort vergessen.
+
+### Entfernt
+- **Die Ward-PWA (`/ward`).** Sie ist aus main entfernt. Der Ward-Modus und die
+  Guardian-PWA bleiben.
+
+### Behoben
+- **Die Lautstärkeregelung ist zurück** im Player.
+- **Vorschaubilder** starten kein ffmpeg mehr für einen Ordner oder ein SVG.
+- **`klonkt-update`** prüft die neu installierten Pakete streng, bevor es
+  Klonkt neu startet.
+- **„Bist du sicher?" wird vor dem Umzug einer Seite wieder gefragt.** Die
+  Frage war ein Inline-Skript, das die Content Security Policy blockiert, also
+  ging das Formular ohne Nachfrage ab. Es nutzt jetzt dieselbe Bestätigung wie
+  die anderen Formulare.
+- **Das Stylesheet des Antwort-Editors trägt eine Version,** sodass ein
+  wiederkehrender Besucher nach einem Update das neue bekommt statt einer
+  Kopie, die bis zu einem Jahr im Cache liegen kann.
+
 ### Sicherheit
 - **Ein neues Passwort meldet überall sonst ab.** Wer sein Passwort
   zurücksetzte oder unter Konto änderte, blieb in allen bestehenden Sitzungen
@@ -79,53 +122,6 @@ Versionen folgen [SemVer](https://semver.org/lang/de/) (`1.0.0-beta.N` während 
   als wären sie öffentlich. Eine Anfrage mit Token bekommt jetzt eine private
   Antwort, die nicht gespeichert wird, und jede ActivityPub-Antwort sagt dazu,
   dass sie vom Token abhängt.
-
-### Behoben
-- **„Bist du sicher?" wird vor dem Umzug einer Seite wieder gefragt.** Die
-  Frage war ein Inline-Skript, das die Content Security Policy blockiert, also
-  ging das Formular ohne Nachfrage ab. Es nutzt jetzt dieselbe Bestätigung wie
-  die anderen Formulare.
-- **Das Stylesheet des Antwort-Editors trägt eine Version,** sodass ein
-  wiederkehrender Besucher nach einem Update das neue bekommt statt einer
-  Kopie, die bis zu einem Jahr im Cache liegen kann.
-
-### Geändert
-- **Der Schlüssel eines Absenders wird gemerkt.** Klonkt holte bei jeder
-  eingehenden Aktivität den öffentlichen Schlüssel des Absenders erneut, oft
-  als signierte Anfrage. Jetzt behält es Schlüssel 12 Stunden (bis zu 2.000
-  Absender) und holt sie nur neu, wenn eine Signatur nicht mehr passt,
-  höchstens einmal pro Minute und Absender. Ein Absender, der sein eigenes
-  Konto aktualisiert, löscht oder umzieht, wird sofort vergessen.
-
-## [2.0.1] · 2026-12-13
-
-### Hinzugefügt
-- **Ähnliche Beiträge aus deinem Cirkel.** Die drei ähnlichen Beiträge unter
-  einem Beitrag kommen jetzt aus deiner eigenen Seite und deinem Cirkel
-  zusammen: was ein Tag teilt, steht vorne, egal von wem, und was zeitlich nah
-  liegt, füllt auf, abwechselnd eigene und aus dem Cirkel, sodass jeder Beitrag
-  seine eigene Auswahl bekommt. Es erscheint nur, was auch auf der
-  öffentlichen Cirkel-Seite stehen darf. Eine Cirkel-Karte nennt ihre Quelle und
-  öffnet den ursprünglichen Beitrag; hinter einer Inhaltswarnung steht die
-  Warnung, nicht der Text.
-
-### Geändert
-- **Nachrichten öffnen sich als Chat.** Ein Gespräch im Dashboard öffnet sich
-  als Chat; die eigene Seite liest von alt nach neu und bleibt nach einer
-  Antwort offen, und die Knöpfe in der Chatleiste haben wieder Platz.
-- **Hub:** Der Kopf des Mediaplayers und der Titel eines Beitrags stehen in der
-  Mitte.
-- **Zeitung:** Ein bearbeiteter Beitrag bekommt die Karte seines neuen Links.
-
-### Entfernt
-- **Die Ward-PWA (`/ward`).** Sie ist aus main entfernt. Der Ward-Modus und die
-  Guardian-PWA bleiben.
-
-### Behoben
-- **Die Lautstärkeregelung ist zurück** im Player.
-- **Vorschaubilder** starten kein ffmpeg mehr für einen Ordner oder ein SVG.
-- **`klonkt-update`** prüft die neu installierten Pakete streng, bevor es
-  Klonkt neu startet.
 
 ## [2.0.0] · 2026-12-09
 
