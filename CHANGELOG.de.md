@@ -5,6 +5,15 @@ Versionen folgen [SemVer](https://semver.org/lang/de/) (`1.0.0-beta.N` während 
 
 ## [Unreleased]
 
+### Sicherheit
+- **Ein neues Passwort meldet überall sonst ab.** Wer sein Passwort
+  zurücksetzte oder unter Konto änderte, blieb in allen bestehenden Sitzungen
+  angemeldet. Dabei setzt man es meist zurück, weil man glaubt, dass jemand
+  anderes drin ist, und der blieb drin. Jetzt meldet ein Zurücksetzen alle
+  Sitzungen und verknüpften Apps wie Shaer ab; eine Änderung meldet alle ab
+  außer der, mit der du sie vornimmst. Der Notfallweg `npm run reset-admin`
+  macht dasselbe. Apps bitten dich, dich neu anzumelden.
+
 ## [2.0.1] · 2026-12-13
 
 ### Hinzugefügt

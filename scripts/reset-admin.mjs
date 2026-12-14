@@ -161,6 +161,17 @@ if (changes !== 1) {
   process.exit(1);
 }
 
+// Ook hier overal uitloggen (shaer-az0y): het noodpad is precies wat je pakt
+// als je denkt dat een ander binnen is. Een database die nooit door de server
+// is geïnitialiseerd heeft die tabellen nog niet, en dan valt er niets uit te
+// loggen.
+const tabellen = new Set(db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((r) => r.name));
+if (['sessions', 'oauth_tokens', 'oauth_codes'].every((n) => tabellen.has(n))) {
+  const { endSessionsOf } = await import('../src/services/AccountSessions.js');
+  const weg = endSessionsOf(user.id);
+  console.log(`Uitgelogd: ${weg.sessions} sessie(s), ${weg.tokens} app-token(s).`);
+}
+
 console.log(`Wachtwoord gereset voor ${user.username} <${user.email}> (rol: ${user.role}).`);
 console.log(`Database: ${dbPad}`);
 if (!pwArg) console.log(`Nieuw wachtwoord: ${newPw}`);

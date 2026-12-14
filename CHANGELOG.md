@@ -5,6 +5,15 @@ Versions follow [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+### Security
+- **A new password signs out everywhere else.** Resetting your password, or
+  changing it under Account, used to leave every existing session signed in.
+  Yet you usually reset because you think someone else got in, and that person
+  stayed in. Now a reset signs out every session and every linked app, such as
+  Shaer; changing your password signs out all of them except the one you are
+  using. The emergency `npm run reset-admin` does the same. Apps ask you to
+  sign in again.
+
 ## [2.0.1] · 2026-12-13
 
 ### Added

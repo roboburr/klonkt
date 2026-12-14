@@ -5,6 +5,14 @@ Versies volgen [SemVer](https://semver.org/lang/nl/) (`1.0.0-beta.N` tijdens de 
 
 ## [Unreleased]
 
+### Beveiliging
+- **Een nieuw wachtwoord logt overal elders uit.** Je wachtwoord resetten, of
+  het wijzigen onder Account, liet alle bestaande sessies ingelogd. Terwijl je
+  meestal reset omdat je denkt dat een ander binnen is, en die bleef binnen. Nu
+  logt een reset alle sessies en gekoppelde apps uit, zoals Shaer; wijzigen
+  logt ze allemaal uit behalve de sessie waarmee je het doet. Het noodpad
+  `npm run reset-admin` doet hetzelfde. Apps vragen je opnieuw in te loggen.
+
 ## [2.0.1] · 2026-12-13
 
 ### Toegevoegd

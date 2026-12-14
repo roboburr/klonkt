@@ -12,6 +12,7 @@ import { resolveLang, t } from '../services/i18n.js';
 import { setSetting } from '../services/SettingsService.js';
 import { createPendingAccount, enrollmentEnabled } from '../services/PapAccounts.js';
 import { getPapCommunity } from '../services/PapCommunity.js';
+import { endSessionsOf } from '../services/AccountSessions.js';
 
 const router = express.Router();
 
@@ -286,6 +287,9 @@ router.post('/reset/:token', (req, res) => {
     UPDATE users SET password_hash = ?, reset_token = NULL, reset_token_expires = NULL,
       updated_at = CURRENT_TIMESTAMP WHERE id = ?
   `).run(hash, row.id);
+  // Wie reset, denkt vaak dat een ander binnen is: die gaat er nu ook uit,
+  // met zijn cookie en met de apps die hij koppelde (shaer-az0y).
+  endSessionsOf(row.id);
   res.redirect('/auth/admin?success=' + encodeURIComponent('Wachtwoord gereset — log nu in.'));
 });
 

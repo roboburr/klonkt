@@ -23,6 +23,7 @@ import db from '../config/database.js';
 import { getPrimarySite } from '../middleware/site.js';
 import { renderPage } from '../middleware/render.js';
 import OAuth from '../services/OAuthService.js';
+import { endSessionsOf } from '../services/AccountSessions.js';
 import { t } from '../services/i18n.js';
 import { requireAuth } from '../middleware/auth.js';
 import { toWebp } from '../services/ImageWebpService.js';
@@ -271,8 +272,10 @@ router.post('/password', requireAuth, (req, res) => {
   const newHash = bcrypt.hashSync(new_password, 10);
   db.prepare('UPDATE users SET password_hash = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?')
     .run(newHash, req.session.user.id);
+  // Alle ANDERE sessies en de gekoppelde apps eruit; deze blijft (shaer-az0y).
+  endSessionsOf(req.session.user.id, { keepSid: req.sessionID });
 
-  res.redirect('/account?success=' + encodeURIComponent('Wachtwoord gewijzigd'));
+  res.redirect('/account?success=' + encodeURIComponent('Wachtwoord gewijzigd. Je andere sessies en gekoppelde apps zijn uitgelogd.'));
 });
 
 // ==================== UPLOAD AVATAR ====================
