@@ -40,6 +40,18 @@ Versions follow [SemVer](https://semver.org/).
   server fetch it; on a shared Klonkt, any account could probe internal
   addresses by following a domain that points inward. Both now refuse
   internal addresses on every hop.
+- **A shared Klonkt signs only on behalf of the user a request concerns.**
+  When Klonkt has to sign a fetch nobody asked for (checking a sender's key,
+  a forwarded reply, a boost, a re-check), a shared Klonkt used to sign as
+  its first site: one real user's name, and with authorized fetch their
+  access, under requests they never made. Now it signs as the user it
+  concerns: a local follower of the sender, the owner of what is asked for,
+  the user an activity names, the follower a boost is for. If there is no
+  such user, it does not sign. What comes back signed is only used if that
+  user may see it, and then exactly as if it had been delivered to them, so a
+  missed direct reply still gets its second chance. A single-owner Klonkt
+  keeps signing as its owner when nobody else fits. Boosts of posts behind
+  authorized fetch now arrive too.
 
 ## [2.0.1] · 2026-12-13
 

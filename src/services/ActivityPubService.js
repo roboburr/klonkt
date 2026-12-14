@@ -39,7 +39,9 @@ import {
   safeFetch, getOrCreateKeys, deliver, fetchActor,
   enqueueDelivery, deliverWithRetry, deliverNowOrQueue, cancelUndelivered, processDeliveryQueue, startDeliveryWorker,
   anySigningSlug, verifyRequest, signedGetHeaders, signedGetJson, apGetJson, wireLocalTransport,
+  asksForSignature, logSigned,
 } from './ap-transport.js';
+import { MAX_SIGNERS, signerInAudience } from './ap-signers.js';
 export {
   safeFetch, getOrCreateKeys, deliver, fetchActor,
   enqueueDelivery, deliverWithRetry, deliverNowOrQueue, cancelUndelivered, processDeliveryQueue, startDeliveryWorker,
@@ -3476,15 +3478,17 @@ function emojiJsonOf(map) { return (map && Object.keys(map).length) ? JSON.strin
 // during a flux window, e.g. a fleet-wide update), and drops notes that are gone
 // (404/410). Bump SELFHEAL_VERSION only on a release that warrants a re-sync.
 const SELFHEAL_VERSION = 23; // v23: een bandje blijft een bandje, ook in rijen van voor 5-12 (shaer-iwcx)
-async function fetchNoteAP(url) {
+async function fetchNoteAP(url, { signers = [], reden = 'note', eigenRij = false } = {}) {
   // Via safeFetch (shaer-yawk). Dit stond op de kale fetch(), en de URL komt
   // uit een boost van iemand die een lokale gebruiker volgt: zo'n account kon
   // de server laten ophalen wat het wilde, ook 127.0.0.1 of het metadata-adres
   // van de cloud, en via een redirect ook vanaf een gewone publieke URL.
   // safeFetch weigert interne adressen op elke hop; dan gooit hij, en dat is
   // hier hetzelfde als onbereikbaar.
+  let status = 0;
   try {
     const r = await safeFetch(url, { headers: { Accept: 'application/activity+json' } });
+    status = r.status;
     if (r.status === 404 || r.status === 410) return 404;
     if (r.ok) {
       const len = Number(r.headers.get('content-length') || 0);
@@ -3492,6 +3496,27 @@ async function fetchNoteAP(url) {
       return await r.json();
     }
   } catch { /* onbereikbaar, of een intern adres */ }
+  // Vraagt de bron om een handtekening (authorized fetch), dan tekent de
+  // gebruiker om wie het gaat (shaer-94pb): bij een boost de lokale volger van
+  // de booster -- het komt in zijn feed -- bij het zelfherstel de eigenaar van
+  // de rij. Nooit "iemand". Wat zo binnenkomt telt alleen als de ondertekenaar
+  // volgens het object zelf bij het publiek hoort; het zelfherstel werkt een
+  // rij bij die al in zijn eigen feed stond (eigenRij).
+  if (!asksForSignature(status)) return null;
+  for (const slug of [...new Set(signers.filter(Boolean))].slice(0, MAX_SIGNERS)) {
+    let st = 0;
+    logSigned(slug, reden, url);
+    const doc = await signedGetJson(slug, url, (x) => { st = x; }).catch(() => null);
+    if (st === 404 || st === 410) return 404;
+    if (doc) {
+      if (!eigenRij && !signerInAudience(doc, slug)) {
+        console.log(`[AP] ondertekend opgehaald, maar ${slug} hoort niet bij het publiek (${noteVisibility(doc)}); niet bewaard:`, url);
+        return null;
+      }
+      return doc;
+    }
+    if (!asksForSignature(st)) break;
+  }
   return null;
 }
 function noteMedia(note) {
@@ -4016,7 +4041,7 @@ export async function selfHealTimeline() {
         } catch { /* best-effort, never blocks the heal */ }
       }
       try {
-        const note = await fetchNoteAP(r.id);
+        const note = await fetchNoteAP(r.id, { signers: [r.slug], reden: 'zelfherstel', eigenRij: true });
         if (note === 404) { db.prepare('DELETE FROM ap_timeline WHERE id = ?').run(r.id); healed++; continue; }
         if (!note || typeof note !== 'object') { failed++; continue; } // origin unreachable right now
         // Door DEZELFDE bouwer als de innamekant (v22). Hij bouwde de inhoud

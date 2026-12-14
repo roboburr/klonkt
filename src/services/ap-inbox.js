@@ -24,8 +24,10 @@ import { safeUrl, actorId, AP_CONTEXT } from './ap-core.js';
 import { papActorSuspended, papSiteSuspended, papSiteVisible } from './PapAccounts.js';
 import {
   verifyRequest, fetchActor, deliver, deliverWithRetry, signedGetJson,
-  apGetJson, anySigningSlug, getOrCreateKeys, asksForSignature,
+  apGetJson, anySigningSlug, getOrCreateKeys, asksForSignature, logSigned,
 } from './ap-transport.js';
+import { noteOwners, signerInAudience, MAX_SIGNERS } from './ap-signers.js';
+import { papEnabled } from '../config/features.js';
 import { tlStmts, extractEmojiTags, extractLinkJson, quoteHrefOf } from './ap-timeline.js';
 import { parsePoll, recordPollBallot } from './ap-polls.js';
 import { fwStmts } from './ap-following.js';
@@ -372,14 +374,23 @@ async function dereferenceForwarded(act, claimedActor, type, slugParam, signerId
   // de afzender nog steeds waarheen ons ondertekende verzoek ging.
   let status = 0;
   let fetched = await apGetJson(objId, (st) => { status = st; }).catch(() => null);
+  let viaSigned = null;
   if (!fetched && asksForSignature(status)) {
-    // The signer used to be slugParam, which is null on the shared inbox — and
-    // that is where forwarded traffic lands, because we advertise a sharedInbox.
-    // signedGetJson falls back to an unsigned GET for a null slug, so a source in
-    // secure mode could never be dereferenced at all. Same fix verifyRequest got
-    // in shaer-afq: any local actor is a valid signer.
-    const asSlug = slugParam || anySigningSlug();
-    if (asSlug) fetched = await signedGetJson(asSlug, objId).catch(() => null);
+    // NAMENS WIE (shaer-94pb). Eerst was dat slugParam, en die is null op de
+    // gedeelde inbox -- precies waar doorgestuurd verkeer landt. Daarna "elke
+    // lokale actor", en op PAP is dat een willekeurige gebruiker die zijn naam
+    // zet onder iets wat hij niet deed. Nu: de eigen inbox, anders de eigenaar
+    // van de ouderpost -- het is zijn thread -- of wie hem in zijn feed heeft.
+    // Niemand? Dan op PAP niet tekenen; op een gewone Klonkt de eigenaar.
+    let signers = [...new Set([slugParam, ...noteOwners(parent)].filter(Boolean))].slice(0, MAX_SIGNERS);
+    if (!signers.length && !papEnabled()) signers = [anySigningSlug()].filter(Boolean);
+    for (const slug of signers) {
+      let st = 0;
+      logSigned(slug, 'doorgestuurd antwoord', objId);
+      fetched = await signedGetJson(slug, objId, (x) => { st = x; }).catch(() => null);
+      if (fetched) { viaSigned = slug; break; }
+      if (!asksForSignature(st)) break;
+    }
   }
   const attributed = fetched && (typeof fetched.attributedTo === 'string'
     ? fetched.attributedTo
@@ -407,6 +418,13 @@ async function dereferenceForwarded(act, claimedActor, type, slugParam, signerId
   if (echteOuder !== parent) {
     noteDerefFailure(objId, claimedActor);
     return skipped('inReplyTo mismatch', `${objId} replies to ${echteOuder || '(none)'}, claimed ${parent}`);
+  }
+  // Wat we ONDERTEKEND ophaalden, verwerken we alleen als de ondertekenaar
+  // volgens het object zelf bij het publiek hoort (shaer-94pb) -- en dan net
+  // als een aflevering: de adressering bepaalt wie het ziet. Een gemist direct
+  // bericht of een antwoord voor volgers krijgt zo alsnog zijn kans.
+  if (viaSigned && !signerInAudience(fetched, viaSigned)) {
+    return skipped('signer not in audience', `${objId} (${noteVisibility(fetched)}, as ${viaSigned})`);
   }
   return fetched;
 }
@@ -1161,14 +1179,19 @@ export async function handleInbox(req, slugParam, preVerified = null) {
       // re-announcing an incoming Announce would cascade boosts across the network).
       let subs = []; try { subs = db.prepare(`SELECT slug FROM ap_following f WHERE actor_uri = ? AND ${papSiteVisible('f.slug')}`).all(actorUri); } catch { /* table may not exist */ }
       if (subs.length) {
-        const bn = await fetchNoteAP(objUrl);
+        const volgers = subs.map((x) => x.slug);
+        const bn = await fetchNoteAP(objUrl, { signers: volgers, reden: 'boost' });
         if (bn && bn !== 404 && (bn.type === 'Note' || bn.type === 'Article') && bn.id) {
           const origUri = actorUriOf(bn.attributedTo);
           if (papActorSuspended(origUri)) return 202;
           // Block completeness: even if you follow the booster, drop a boost whose ORIGINAL
           // author is blocked — otherwise a block is bypassed via someone else's boost.
           if (origUri && isBlockedAny(origUri)) { console.log('[AP] timeline boost dropped (blocked origin)', origUri, 'via', actorUri); return 202; }
-          const oai = actorInfo(await resolveActor(origUri), origUri);
+          // De auteur van de geboostte post kennen we vaak niet; ook die haalt
+          // de volger op als zijn server om een handtekening vraagt (shaer-94pb).
+          const oai = actorInfo((verified && verified.id === origUri)
+            ? verified
+            : await fetchActor(origUri, { asSlug: volgers, reason: 'boost-auteur' }).catch(() => null), origUri);
           const html = HtmlSanitizerService.sanitize(bn.content || '');
           const media = mediaFromNote(bn);
           const booster = actorInfo(await resolveActor(actorUri), actorUri);

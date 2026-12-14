@@ -22,6 +22,7 @@ import db from '../config/database.js';
 import { papEnabled } from '../config/features.js';
 import { papActorSuspended, papSiteSuspended, papSiteVisible } from './PapAccounts.js';
 import { actorId, canonicalLocalNoteId } from './ap-core.js';
+import { keyFetchSigners, MAX_SIGNERS } from './ap-signers.js';
 
 let actorOnInstance, deliverOnInstance;
 export function wireLocalTransport(actor, deliver) {
@@ -230,11 +231,34 @@ export async function fetchActor(url, opts = {}) {
   // Genoeg? Dan klaar. Sommige instances serveren onbetekend wel een document
   // maar zonder sleutel; voor een verificatie hebben we daar niets aan, dus die
   // telt als een vraag om een handtekening.
-  if (doc && (!opts.asSlug || (doc.publicKey && doc.publicKey.publicKeyPem))) return doc;
-  if (!opts.asSlug) return doc;
+  //
+  // asSlug mag een lijstje zijn (shaer-94pb): de eerste tekent, en geeft die
+  // een 401/403 -- de server van de afzender weigert juist deze gebruiker --
+  // dan nog één. Meer niet: elke poging is een ondertekend verzoek.
+  const signers = [].concat(opts.asSlug || []).filter(Boolean).slice(0, MAX_SIGNERS);
+  if (doc && (!signers.length || (doc.publicKey && doc.publicKey.publicKeyPem))) return doc;
+  if (!signers.length) return doc;
   if (!doc && !asksForSignature(status)) return null;
-  const signed = await signedGetJson(opts.asSlug, url).catch(() => null);
-  return (signed && signed.id) ? signed : doc;
+  for (const slug of signers) {
+    let st = 0;
+    logSigned(slug, opts.reason || 'actor', url);
+    const signed = await signedGetJson(slug, url, (x) => { st = x; }).catch(() => null);
+    if (signed && signed.id) return signed;
+    if (!asksForSignature(st)) break;
+  }
+  return doc;
+}
+
+/**
+ * Eén regel per ondertekend verzoek dat niet door een gebruiker zelf werd
+ * gedaan (shaer-94pb): wie, waarom, naar welke host. Zo is te tellen wat er
+ * namens wie de deur uitgaat, naast de telling van de afwijzingen. Alleen de
+ * host: het pad kan iets zeggen over wie we volgen.
+ */
+export function logSigned(slug, reden, url) {
+  let host = '?';
+  try { host = new URL(url).host; } catch { /* laat staan */ }
+  console.log(`[AP] ondertekend als ${slug} (${reden}) -> ${host}`);
 }
 
 // ── Delivery queue with retries ───────────────────────────────────
@@ -497,10 +521,15 @@ export async function verifyRequest(req, asSlug = null) {
   const p = Object.fromEntries([...sigH.matchAll(/([a-zA-Z]+)="([^"]*)"/g)].map((m) => [m[1], m[2]]));
   if (!p.keyId || !p.signature) return null;
   // Onderteken de sleutel-ophaal, anders faalt elke instance met authorized
-  // fetch (shaer-afq). Zonder aangewezen site -- de gedeelde inbox -- tekenen we
-  // als een willekeurige lokale actor: elke Klonkt-actor is een geldige
-  // ondertekenaar, het gaat de andere kant er alleen om DAT er ondertekend is.
-  const actor = await fetchActor(p.keyId.split('#')[0], { asSlug: asSlug || anySigningSlug() });
+  // fetch (shaer-afq). Maar namens WIE (shaer-94pb): de gebruiker om wie het
+  // gaat -- de eigen inbox, de eigenaar van wat er gevraagd wordt, een lokale
+  // volger van de afzender, of de gebruiker die de activiteit noemt. Is er
+  // niemand, dan tekent op PAP niemand; op een gewone Klonkt nog de eerste
+  // site, want daar is dat de eigenaar (Barts besluit, 14-12).
+  const keyActor = p.keyId.split('#')[0];
+  let signers = keyFetchSigners(req, asSlug, keyActor);
+  if (!signers.length && !papEnabled()) signers = [anySigningSlug()].filter(Boolean);
+  const actor = await fetchActor(keyActor, { asSlug: signers, reason: 'sleutel' });
   const pem = actor && actor.publicKey && actor.publicKey.publicKeyPem;
   if (!pem) return null;
   // Bind the key to the actor it speaks for. Without this we hand back whatever

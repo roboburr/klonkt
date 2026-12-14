@@ -42,6 +42,19 @@ Versies volgen [SemVer](https://semver.org/lang/nl/) (`1.0.0-beta.N` tijdens de 
   en de server dat laten ophalen; op een gedeelde Klonkt kon elke account
   interne adressen aftasten door een domein te volgen dat naar binnen wijst.
   Beide weigeren nu interne adressen, op elke hop.
+- **Een gedeelde Klonkt tekent alleen namens de gebruiker om wie het gaat.**
+  Moet Klonkt een ophaalactie tekenen waar niemand om vroeg (de sleutel van
+  een afzender, een doorgestuurd antwoord, een boost, een herstel), dan tekende
+  een gedeelde Klonkt als zijn eerste site: de naam van één echte gebruiker, en
+  bij authorized fetch diens rechten, onder verzoeken die hij nooit deed. Nu
+  tekent hij als de gebruiker om wie het gaat: een lokale volger van de
+  afzender, de eigenaar van wat er gevraagd wordt, de gebruiker die een
+  activiteit noemt, de volger voor wie een boost is. Is die er niet, dan tekent
+  hij niet. Wat ondertekend terugkomt telt alleen als die gebruiker het mag
+  zien, en dan precies alsof het bij hem was afgeleverd, zodat een gemist
+  direct antwoord toch zijn tweede kans krijgt. Een Klonkt met één eigenaar
+  tekent als niemand anders past nog steeds als die eigenaar. Boosts van posts
+  achter authorized fetch komen nu ook binnen.
 
 ## [2.0.1] · 2026-12-13
 

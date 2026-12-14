@@ -42,6 +42,20 @@ Versionen folgen [SemVer](https://semver.org/lang/de/) (`1.0.0-beta.N` während 
   gemeinsamen Klonkt konnte jedes Konto interne Adressen abtasten, indem es
   einer Domain folgte, die nach innen zeigt. Beide verweigern jetzt interne
   Adressen, bei jedem Schritt.
+- **Ein gemeinsames Klonkt signiert nur im Namen des Nutzers, um den es
+  geht.** Muss Klonkt einen Abruf signieren, um den niemand gebeten hat (den
+  Schlüssel eines Absenders, eine weitergeleitete Antwort, einen Boost, eine
+  Wiederherstellung), signierte ein gemeinsames Klonkt als seine erste Seite:
+  der Name eines echten Nutzers, und bei Authorized Fetch dessen Rechte, unter
+  Anfragen, die er nie gestellt hat. Jetzt signiert es als der Nutzer, um den
+  es geht: ein lokaler Follower des Absenders, der Eigentümer des Angefragten,
+  der Nutzer, den eine Aktivität nennt, der Follower, für den ein Boost ist.
+  Gibt es keinen, signiert es nicht. Was signiert zurückkommt, zählt nur, wenn
+  dieser Nutzer es sehen darf, und dann genau so, als wäre es ihm zugestellt
+  worden; so bekommt eine verpasste direkte Antwort doch ihre zweite Chance.
+  Ein Klonkt mit einem Eigentümer signiert, wenn sonst niemand passt, weiterhin
+  als dieser Eigentümer. Boosts von Beiträgen hinter Authorized Fetch kommen
+  jetzt auch an.
 
 ## [2.0.1] · 2026-12-13
 

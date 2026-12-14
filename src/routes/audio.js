@@ -96,7 +96,8 @@ async function isMoveTargetAudio(req, filename) {
       .get(filename, `%${filename}`);
   } catch { return false; }
   if (!rij || !rij.slug) return false;
-  const v = await AP.verifyRequest(req).catch(() => null);
+  // Namens de eigenaar van de track (shaer-94pb): om hem gaat het verzoek.
+  const v = await AP.verifyRequest(req, rij.slug).catch(() => null);
   return !!(v && v.id && AP.isMoveTarget(rij.slug, v.id));
 }
 
