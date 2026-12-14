@@ -60,7 +60,24 @@ Versies volgen [SemVer](https://semver.org/lang/nl/) (`1.0.0-beta.N` tijdens de 
   gebruiker hij handelt, en een ondertekende ophaalactie als iemand anders
   wordt in het log gemeld (`[AP] bewaking: …`). Voorlopig alleen melden; met
   `KLONKT_SIGNER_GUARD=enforce` wordt zo'n handtekening geweigerd (de
-  ophaalactie gaat dan onbetekend), met `off` staat de controle uit.
+  ophaalactie gaat dan onondertekend), met `off` staat de controle uit.
+- **Een archief kan niet meer groter uitpakken dan de server aankan.** Een
+  sitearchief importeren pakte elke ingang volledig uit, zonder grens. Een zip
+  van een paar honderd kilobyte kan uitgroeien tot gigabytes, dus één slecht
+  archief kon de server plat leggen. Uitgepakt mag een archief nu hooguit 1 GB
+  zijn, 512 MB per bestand, met hooguit 20.000 bestanden. Een archief dat
+  zegt kleiner te zijn dan het is, wordt tijdens het uitpakken gestopt.
+  Andere compressie dan "opgeslagen" en deflate wordt geweigerd in plaats van
+  als ruwe bytes ingelezen.
+
+### Opgelost
+- **"Weet je het zeker?" wordt weer gevraagd voor je een site verhuist.** De
+  vraag was een inline script, en dat houdt het content security policy
+  tegen, dus het formulier ging zonder vraag de deur uit. Het gebruikt nu
+  dezelfde bevestiging als de andere formulieren.
+- **Het stijlblad van de antwoord-editor draagt een versie,** zodat een
+  terugkerende bezoeker na een update het nieuwe krijgt in plaats van een kopie
+  die tot een jaar in de cache kan staan.
 
 ## [2.0.1] · 2026-12-13
 

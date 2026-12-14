@@ -27,7 +27,7 @@
               <% if (f.last_error_at) { %><span class="tl-foll-err">· <%= t('tl.delivery_failed') %>: <%= formatDateTime(f.last_error_at) %></span><% } %>
             </span>
           </span>
-          <form method="post" action="/followers/<%= f.id %>/remove" onsubmit="return confirm('<%= t('tl.remove_confirm') %>')">
+          <form method="post" action="/followers/<%= f.id %>/remove" data-confirm="<%= t('tl.remove_confirm') %>">
             <button type="submit" class="tl-unfollow"><%= t('tl.remove_follower') %></button>
           </form>
         </li>

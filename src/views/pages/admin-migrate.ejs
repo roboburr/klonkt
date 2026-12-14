@@ -257,7 +257,7 @@
       <p class="alert alert-error"><%= t('mig.move_done') %> <code><%= movedTo %></code></p>
     <% } else { %>
       <form method="post" action="/admin/sites/<%= site.slug %>/move"
-            onsubmit="return confirm('<%= t('mig.move_confirm') %>');">
+            data-confirm="<%= t('mig.move_confirm') %>">
         <input type="hidden" name="next" value="/admin/migrate">
         <label for="mig-move"><%= t('mig.move_label') %></label>
         <input type="text" id="mig-move" name="move_target" class="mig-input"

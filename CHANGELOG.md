@@ -58,6 +58,20 @@ Versions follow [SemVer](https://semver.org/).
   (`[AP] bewaking: …`). For now it only reports; set
   `KLONKT_SIGNER_GUARD=enforce` to refuse such a signature instead (the fetch
   then goes out unsigned), or `off` to disable the check.
+- **An archive can no longer unpack into more than the server holds.** Importing
+  a site archive unpacked every entry in full, with no limit. A zip of a few
+  hundred kilobytes can grow to gigabytes, so one bad archive could take the
+  server down. Unpacked, an archive may now be at most 1 GB in total and 512 MB
+  per file, with at most 20,000 files. An archive that claims to be smaller than
+  it is gets stopped while unpacking. Compression methods other than "stored"
+  and deflate are refused instead of being read as raw bytes.
+
+### Fixed
+- **"Are you sure?" is asked again before moving a site.** The question was an
+  inline script, which the content security policy blocks, so the form was
+  sent without asking. It now uses the same confirmation as the other forms.
+- **The reply editor's stylesheet carries a version,** so a returning visitor
+  gets the new one after an update instead of a copy cached for up to a year.
 
 ## [2.0.1] · 2026-12-13
 

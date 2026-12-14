@@ -63,6 +63,23 @@ Versionen folgen [SemVer](https://semver.org/lang/de/) (`1.0.0-beta.N` während 
   (`[AP] bewaking: …`). Vorerst nur melden; mit `KLONKT_SIGNER_GUARD=enforce`
   wird eine solche Signatur verweigert (der Abruf geht dann unsigniert), mit
   `off` ist die Prüfung aus.
+- **Ein Archiv kann nicht mehr größer entpacken, als der Server verkraftet.**
+  Der Import eines Seitenarchivs entpackte jeden Eintrag vollständig, ohne
+  Grenze. Ein Zip von ein paar hundert Kilobyte kann zu Gigabytes anwachsen,
+  ein schlechtes Archiv konnte den Server also lahmlegen. Entpackt darf ein
+  Archiv jetzt höchstens 1 GB groß sein, 512 MB pro Datei, mit höchstens
+  20.000 Dateien. Ein Archiv, das behauptet, kleiner zu sein, als es ist, wird
+  beim Entpacken gestoppt. Andere Kompression als „gespeichert" und Deflate
+  wird abgelehnt, statt als rohe Bytes gelesen zu werden.
+
+### Behoben
+- **„Bist du sicher?" wird vor dem Umzug einer Seite wieder gefragt.** Die
+  Frage war ein Inline-Skript, das die Content Security Policy blockiert, also
+  ging das Formular ohne Nachfrage ab. Es nutzt jetzt dieselbe Bestätigung wie
+  die anderen Formulare.
+- **Das Stylesheet des Antwort-Editors trägt eine Version,** sodass ein
+  wiederkehrender Besucher nach einem Update das neue bekommt statt einer
+  Kopie, die bis zu einem Jahr im Cache liegen kann.
 
 ## [2.0.1] · 2026-12-13
 
