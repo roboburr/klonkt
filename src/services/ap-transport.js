@@ -110,9 +110,37 @@ export async function safeFetch(url, opts = {}, maxRedirects = 3) {
       signal: opts.signal || AbortSignal.timeout(8000),
     });
     const loc = (r.status >= 300 && r.status < 400) ? r.headers.get('location') : null;
-    if (loc && hop < maxRedirects) { target = new URL(loc, target).toString(); continue; }
+    if (loc && hop < maxRedirects) {
+      const next = new URL(loc, target);
+      // Naar een andere host gaat onze handtekening niet mee (shaer-hdyx). Hij
+      // is gebonden aan host en pad, dus daar verifieert hij niet -- maar hij
+      // levert wel onze naam af bij een partij die we niet kozen. Browsers
+      // laten om dezelfde reden credentials vallen bij een cross-origin
+      // redirect. Verder dus onbetekend; wie daar een handtekening eist,
+      // antwoordt met 401 en dan is het mislukt, niet stilletjes gelukt.
+      if (next.origin !== new URL(target).origin) opts = { ...opts, headers: zonderHandtekening(opts.headers) };
+      target = next.toString();
+      continue;
+    }
     return r;
   }
+}
+
+const HANDTEKENING_HEADERS = new Set(['signature', 'date', 'digest', 'authorization']);
+function zonderHandtekening(headers) {
+  if (!headers) return headers;
+  return Object.fromEntries(Object.entries(headers).filter(([k]) => !HANDTEKENING_HEADERS.has(k.toLowerCase())));
+}
+
+/**
+ * Vraagt dit antwoord om een handtekening? Alleen dan tekenen we een tweede
+ * poging (shaer-hdyx). Authorized fetch weigert een onbetekend verzoek met 401
+ * (Mastodon, GoToSocial) of 403; een 404, een storing of een document met een
+ * ander id wordt door tekenen niet beter. Tekenden we toch, dan kon wie de URL
+ * koos ons met onze naam eronder naar elke host laten kloppen.
+ */
+export function asksForSignature(status) {
+  return status === 401 || status === 403;
 }
 
 // ── RSA keys per actor (lazy, cached in DB) ───────────────────────
@@ -183,20 +211,28 @@ export async function fetchActor(url, opts = {}) {
   // sturen naar een adres van zijn keuze -- met onze identiteit eronder. Dat is
   // precies hoe een instance op een blocklist belandt. Ondertekenen doen we dus
   // pas als het onbetekend niet lukt, en dan alleen voor deze ene URL.
+  //
+  // En dan nog alleen als de andere kant er OM VRAAGT (shaer-hdyx): een 401 of
+  // 403, of een document zonder sleutel. Een 404 of een storing wordt door
+  // tekenen niet beter; tekenden we dan toch, dan bepaalde de keyId-header nog
+  // steeds waarheen ons ondertekende verzoek ging.
   let doc = null;
+  let status = 0;
   try {
     const r = await safeFetch(url, { headers: { Accept: 'application/activity+json' } });
+    status = r.status;
     if (r.ok) {
       const len = Number(r.headers.get('content-length') || 0);
       if (len > 2_000_000) return null; // refuse oversized actor docs
       doc = await r.json();
     }
-  } catch { /* val door naar de ondertekende poging */ }
+  } catch { /* storing of geen JSON: tekenen helpt daar niet */ }
   // Genoeg? Dan klaar. Sommige instances serveren onbetekend wel een document
   // maar zonder sleutel; voor een verificatie hebben we daar niets aan, dus die
-  // telt als mislukt.
+  // telt als een vraag om een handtekening.
   if (doc && (!opts.asSlug || (doc.publicKey && doc.publicKey.publicKeyPem))) return doc;
   if (!opts.asSlug) return doc;
+  if (!doc && !asksForSignature(status)) return null;
   const signed = await signedGetJson(opts.asSlug, url).catch(() => null);
   return (signed && signed.id) ? signed : doc;
 }
@@ -567,7 +603,7 @@ export async function signedGetJson(slug, url, onStatus) {
   }
   try {
     const headers = signedGetHeaders(slug, url);
-    if (!headers) return apGetJson(url);
+    if (!headers) return apGetJson(url, onStatus);
     const r = await safeFetch(url, { headers });
     // De status doorgeven aan wie erom vroeg: null alleen zegt "het lukte
     // niet", en dat is te weinig om een WEIGERING van een STORING te
@@ -580,9 +616,12 @@ export async function signedGetJson(slug, url, onStatus) {
   } catch { return null; }
 }
 
-export async function apGetJson(url) {
+export async function apGetJson(url, onStatus) {
   try {
     const r = await safeFetch(url, { headers: { Accept: 'application/activity+json' } });
+    // Zoals bij signedGetJson: wie wil weten OF er om een handtekening werd
+    // gevraagd, heeft de status nodig, niet alleen een null.
+    if (typeof onStatus === 'function') onStatus(r.status);
     if (!r.ok) return null;
     const len = Number(r.headers.get('content-length') || 0);
     if (len > 3_000_000) return null;

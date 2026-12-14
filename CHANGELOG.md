@@ -13,6 +13,15 @@ Versions follow [SemVer](https://semver.org/).
   Shaer; changing your password signs out all of them except the one you are
   using. The emergency `npm run reset-admin` does the same. Apps ask you to
   sign in again.
+- **Our signature only goes where it is asked for.** When another server
+  forwards a reply in one of your threads, Klonkt fetches the original to
+  check it. A stranger chooses that address, and Klonkt used to retry it
+  signed after any failure, so anyone could make it knock on any server with
+  your site's name on the request. Now it signs only when the other server
+  asks for it (401 or 403), checks that what comes back really is a reply to
+  you, and limits how many of these fetches one sending server can cause per
+  target server. The same 401/403 rule applies when fetching a sender's key.
+  A redirect to another host no longer carries the signature along.
 
 ## [2.0.1] · 2026-12-13
 

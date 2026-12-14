@@ -13,6 +13,16 @@ Versionen folgen [SemVer](https://semver.org/lang/de/) (`1.0.0-beta.N` während 
   Sitzungen und verknüpften Apps wie Shaer ab; eine Änderung meldet alle ab
   außer der, mit der du sie vornimmst. Der Notfallweg `npm run reset-admin`
   macht dasselbe. Apps bitten dich, dich neu anzumelden.
+- **Unsere Signatur geht nur dorthin, wo sie verlangt wird.** Leitet ein
+  anderer Server eine Antwort in einem deiner Threads weiter, holt Klonkt das
+  Original, um es zu prüfen. Diese Adresse wählt ein Fremder, und Klonkt
+  versuchte es nach jedem Fehlschlag signiert erneut: So konnte jeder es mit
+  dem Namen deiner Seite bei jedem Server anklopfen lassen. Jetzt signiert es
+  nur, wenn der andere Server danach fragt (401 oder 403), prüft, dass das
+  Zurückgegebene wirklich eine Antwort an dich ist, und begrenzt, wie viele
+  solcher Abrufe ein weiterleitender Server pro Zielserver auslösen kann.
+  Dieselbe 401/403-Regel gilt beim Abrufen des Schlüssels eines Absenders.
+  Eine Weiterleitung zu einem anderen Host nimmt die Signatur nicht mehr mit.
 
 ## [2.0.1] · 2026-12-13
 

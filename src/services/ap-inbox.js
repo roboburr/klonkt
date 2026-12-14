@@ -24,7 +24,7 @@ import { safeUrl, actorId, AP_CONTEXT } from './ap-core.js';
 import { papActorSuspended, papSiteSuspended, papSiteVisible } from './PapAccounts.js';
 import {
   verifyRequest, fetchActor, deliver, deliverWithRetry, signedGetJson,
-  apGetJson, anySigningSlug, getOrCreateKeys,
+  apGetJson, anySigningSlug, getOrCreateKeys, asksForSignature,
 } from './ap-transport.js';
 import { tlStmts, extractEmojiTags, extractLinkJson, quoteHrefOf } from './ap-timeline.js';
 import { parsePoll, recordPollBallot } from './ap-polls.js';
@@ -300,7 +300,40 @@ function noteDerefFailure(uri, claimedActor) {
 // dienstlaag exporteert ze niet, dus het uitvoeroppervlak blijft gelijk.
 export const _derefCacheForTests = { derefRecentlyFailed, noteDerefFailure };
 
-async function dereferenceForwarded(act, claimedActor, type, slugParam) {
+// Een BUDGET voor dereferences die een vreemde kan uitlokken (shaer-hdyx).
+// Elke ondertekende actor kan ons een doorgestuurde Create sturen, en dan halen
+// wij de bron op -- zonder rem een scanner die een ander op afstand bedient.
+//
+// Per RIJSTROOK, niet per host: (host van de doorstuurder) naar (host van de
+// bron). Om dezelfde reden als hierboven geen rem per host staat: een budget
+// per bron-host kan een aanvaller opmaken, en dan zwijgen de echte
+// doorgestuurde antwoorden van die hele host mee. Zo maakt een vloed alleen
+// zijn eigen strook op; mastodon.social -> X merkt niets van evil.example -> X.
+// Wie over zijn budget gaat krijgt een 429, en een nette server probeert het
+// later opnieuw.
+const DEREF_BUDGET = { perMs: 10 * 60 * 1000, max: 30 };
+const DEREF_OVER_BUDGET = Symbol('deref-over-budget');
+const _derefLanes = new Map();
+function derefBudgetLeft(signerId, objId) {
+  let lane;
+  try { lane = `${new URL(signerId).host.toLowerCase()}>${new URL(objId).host.toLowerCase()}`; }
+  catch { return false; }
+  const nu = Date.now();
+  let b = _derefLanes.get(lane);
+  if (!b || nu - b.start > DEREF_BUDGET.perMs) {
+    if (_derefLanes.size > 1000) {
+      for (const [k, v] of _derefLanes) if (nu - v.start > DEREF_BUDGET.perMs) _derefLanes.delete(k);
+    }
+    b = { start: nu, n: 0 };
+    _derefLanes.set(lane, b);
+  }
+  if (b.n >= DEREF_BUDGET.max) return false;
+  b.n++;
+  return true;
+}
+export const _derefBudgetForTests = { reset: () => _derefLanes.clear(), max: DEREF_BUDGET.max };
+
+async function dereferenceForwarded(act, claimedActor, type, slugParam, signerId) {
   // Every exit states its reason. Five of the six used to return silently, so a
   // rejection count could not be told apart from a narrowing that closed too far
   // — and that is exactly the measurement shaer-drf is waiting for. Bounded by
@@ -327,11 +360,19 @@ async function dereferenceForwarded(act, claimedActor, type, slugParam) {
     : null;
   if (!knownNoteUri(parent)) return skipped('unknown inReplyTo', parent || '(none)');
   if (derefRecentlyFailed(objId, claimedActor)) return skipped('recent failure', objId);
+  if (!derefBudgetLeft(signerId, objId)) {
+    console.log('[AP] inbox forwarded, over budget:', signerId, '->', objId);
+    return DEREF_OVER_BUDGET;
+  }
   // Onbetekend eerst; tekenen alleen als terugval. Anders kan een ander ons een
   // ONDERTEKEND verzoek naar een adres van zijn keuze laten sturen -- dezelfde
-  // reden als bij fetchActor sinds efe5633.
-  let fetched = await apGetJson(objId).catch(() => null);
-  if (!fetched || fetched.id !== objId) {
+  // reden als bij fetchActor sinds efe5633. En die terugval alleen als de bron
+  // erom VRAAGT met een 401 of 403 (shaer-hdyx): een 404 of een document met een
+  // ander id wordt door tekenen niet beter, en tekenden we dan toch, dan koos
+  // de afzender nog steeds waarheen ons ondertekende verzoek ging.
+  let status = 0;
+  let fetched = await apGetJson(objId, (st) => { status = st; }).catch(() => null);
+  if (!fetched && asksForSignature(status)) {
     // The signer used to be slugParam, which is null on the shared inbox — and
     // that is where forwarded traffic lands, because we advertise a sharedInbox.
     // signedGetJson falls back to an unsigned GET for a null slug, so a source in
@@ -354,6 +395,18 @@ async function dereferenceForwarded(act, claimedActor, type, slugParam) {
     // note van een ander (shaer-qawr).
     noteDerefFailure(objId, claimedActor);
     return skipped('attributedTo mismatch', `${objId} claims ${attributed || '(none)'}`);
+  }
+  // De poort hierboven keurde de BEWERING van de afzender goed: een antwoord op
+  // iets van ons. Wat de bron teruggeeft moet dat ook zijn (shaer-hdyx), anders
+  // verwerken we als doorgestuurd antwoord iets dat nooit een antwoord op ons
+  // was. Per (note, beweerde actor), net als hierboven: dit zegt iets over deze
+  // doorstuurder, niet over de note.
+  const echteOuder = typeof fetched.inReplyTo === 'string'
+    ? fetched.inReplyTo
+    : (fetched.inReplyTo && fetched.inReplyTo.id);
+  if (echteOuder !== parent) {
+    noteDerefFailure(objId, claimedActor);
+    return skipped('inReplyTo mismatch', `${objId} replies to ${echteOuder || '(none)'}, claimed ${parent}`);
   }
   return fetched;
 }
@@ -427,7 +480,8 @@ export async function handleInbox(req, slugParam, preVerified = null) {
     // te wijzen; lukt dat niet, dan valt het door naar de weigering hieronder.
     let forwarded = null;
     if (verified && claimedActor && verified.id !== claimedActor) {
-      forwarded = await dereferenceForwarded(act, claimedActor, type, slugParam).catch(() => null);
+      forwarded = await dereferenceForwarded(act, claimedActor, type, slugParam, verified.id).catch(() => null);
+      if (forwarded === DEREF_OVER_BUDGET) return 429;
       if (forwarded) {
         act.object = forwarded;   // de OPGEHAALDE inhoud, niet de bezorgde
         console.log('[AP] inbox forwarded, verified at the source:', type, claimedActor, 'via', verified.id);

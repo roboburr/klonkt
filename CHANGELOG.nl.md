@@ -12,6 +12,17 @@ Versies volgen [SemVer](https://semver.org/lang/nl/) (`1.0.0-beta.N` tijdens de 
   logt een reset alle sessies en gekoppelde apps uit, zoals Shaer; wijzigen
   logt ze allemaal uit behalve de sessie waarmee je het doet. Het noodpad
   `npm run reset-admin` doet hetzelfde. Apps vragen je opnieuw in te loggen.
+- **Onze handtekening gaat alleen waar erom gevraagd wordt.** Stuurt een
+  andere server een antwoord in een van je threads door, dan haalt Klonkt het
+  origineel op om het te controleren. Dat adres kiest een vreemde, en Klonkt
+  probeerde het na elke mislukking ondertekend opnieuw: zo kon iedereen het
+  met de naam van je site eronder bij elke server laten aankloppen. Nu tekent
+  het alleen als de andere server erom vraagt (401 of 403), controleert het
+  dat wat terugkomt echt een antwoord op jou is, en is er een grens aan
+  hoeveel van die ophaalacties één doorsturende server per doelserver kan
+  uitlokken. Dezelfde 401/403-regel geldt bij het ophalen van de sleutel van
+  een afzender. Een redirect naar een andere host neemt de handtekening niet
+  meer mee.
 
 ## [2.0.1] · 2026-12-13
 
