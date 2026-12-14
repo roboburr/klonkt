@@ -111,8 +111,8 @@ sudo klonkt-update
 code and dependencies. For a standard installation:
 
 ```bash
-runuser -u klonkt -- git -C /opt/klonkt checkout -qf -B stable <previous-sha>
-runuser -u klonkt -- env HOME=/opt/klonkt npm --prefix /opt/klonkt ci --omit=dev
+runuser -u klonkt-deploy -- git -C /opt/klonkt checkout -qf -B stable <previous-sha>
+runuser -u klonkt-deploy -- env HOME=/var/lib/klonkt-deploy npm --prefix /opt/klonkt ci --omit=dev
 systemctl restart 'klonkt@*'
 ```
 

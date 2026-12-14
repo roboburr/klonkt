@@ -34,6 +34,9 @@ KLONKT_DATA_ROOT="${KLONKT_DATA_ROOT:-/var/lib/klonkt}"
 # systemd unit (klonkt@<slug>). Derived from the domain when left empty.
 KLONKT_SLUG="${KLONKT_SLUG:-}"
 KLONKT_USER="${KLONKT_USER:-klonkt}"
+# Owns the code. The service user only reads it, so a compromised site cannot
+# change what it runs; git and npm (and npm's install scripts) never run as root.
+KLONKT_DEPLOY_USER="${KLONKT_DEPLOY_USER:-klonkt-deploy}"
 KLONKT_PORT="${KLONKT_PORT:-3000}"
 KLONKT_DOMAIN="${KLONKT_DOMAIN:-}"
 KLONKT_LANG="${KLONKT_DEFAULT_LANG:-}"
@@ -62,7 +65,8 @@ log()  { printf '\n\033[1;33m▸ %s\033[0m\n' "$*"; }
 ok()   { printf '\033[1;32m  ✓ %s\033[0m\n' "$*"; }
 warn() { printf '\033[1;33m  ! %s\033[0m\n' "$*"; }
 die()  { printf '\033[1;31m✗ %s\033[0m\n' "$*" >&2; exit 1; }
-as_klonkt() { runuser -u "$KLONKT_USER" -- env HOME="$KLONKT_DIR" "$@"; }
+DEPLOY_HOME="/var/lib/${KLONKT_DEPLOY_USER}"
+as_deploy() { runuser -u "$KLONKT_DEPLOY_USER" -- env HOME="$DEPLOY_HOME" "$@"; }
 port_busy() { ss -ltnH 2>/dev/null | awk '{print $4}' | grep -qE "[:.]${1}$"; }
 
 [ "$(id -u)" = 0 ] || die "Run this as root (sudo bash install.sh)."
@@ -165,36 +169,39 @@ EOF
   fi
 fi
 
-log "Service user '${KLONKT_USER}'…"
-id -u "$KLONKT_USER" >/dev/null 2>&1 || useradd --system --home-dir "$KLONKT_DIR" --shell /usr/sbin/nologin "$KLONKT_USER"
-ok "user"
+log "Users '${KLONKT_USER}' (runs the sites) and '${KLONKT_DEPLOY_USER}' (owns the code)…"
+id -u "$KLONKT_USER" >/dev/null 2>&1 || useradd --system --no-create-home --home-dir "$KLONKT_DATA_ROOT" --shell /usr/sbin/nologin "$KLONKT_USER"
+id -u "$KLONKT_DEPLOY_USER" >/dev/null 2>&1 || useradd --system --create-home --home-dir "$DEPLOY_HOME" --shell /usr/sbin/nologin "$KLONKT_DEPLOY_USER"
+ok "users"
 
 log "Fetching Klonkt source…"
 if [ -d "$KLONKT_DIR/.git" ]; then
-  git -C "$KLONKT_DIR" remote set-url origin "$KLONKT_REPO"
+  # An older install has the code owned by the service user: hand it over.
+  chown -R "$KLONKT_DEPLOY_USER:$KLONKT_DEPLOY_USER" "$KLONKT_DIR"
+  as_deploy git -C "$KLONKT_DIR" remote set-url origin "$KLONKT_REPO"
   # Re-run on an EXISTING install: keep the channel this install already tracks — never
   # silently switch it to the stable default. Only an explicit --branch / KLONKT_BRANCH
   # overrides; a fresh install (else-branch) uses the stable default.
   if [ "$BRANCH_EXPLICIT" != "1" ]; then
-    _cur=$(git -C "$KLONKT_DIR" rev-parse --abbrev-ref HEAD 2>/dev/null || true)
+    _cur=$(as_deploy git -C "$KLONKT_DIR" rev-parse --abbrev-ref HEAD 2>/dev/null || true)
     [ -n "$_cur" ] && [ "$_cur" != "HEAD" ] && KLONKT_BRANCH="$_cur"
   fi
   log "Channel: $KLONKT_BRANCH"
-  git -C "$KLONKT_DIR" fetch --depth 1 origin "$KLONKT_BRANCH"
+  as_deploy git -C "$KLONKT_DIR" fetch --depth 1 origin "$KLONKT_BRANCH"
   # Check out FETCH_HEAD AS the target branch — not `reset --hard origin/$KLONKT_BRANCH`
   # (a single-branch/shallow clone, or one that started on a different branch like main,
   # has no origin/<branch> ref → "ambiguous argument 'origin/stable'"), and not a plain
   # `reset --hard FETCH_HEAD` (that would leave the OLD local branch, e.g. main, pointing at
   # a stable commit → `git status` reports it as diverged from origin/main). `checkout -f -B`
   # makes the local branch BE $KLONKT_BRANCH at the fetched tip: robust, forced, no divergence.
-  git -C "$KLONKT_DIR" checkout -qf -B "$KLONKT_BRANCH" FETCH_HEAD
+  as_deploy git -C "$KLONKT_DIR" checkout -qf -B "$KLONKT_BRANCH" FETCH_HEAD
 else
   [ -e "$KLONKT_DIR" ] && [ -n "$(ls -A "$KLONKT_DIR" 2>/dev/null)" ] && die "$KLONKT_DIR already exists and is not a git checkout. Pick --dir, or clean it up."
   mkdir -p "$KLONKT_DIR"
-  git clone --depth 1 --branch "$KLONKT_BRANCH" "$KLONKT_REPO" "$KLONKT_DIR"
+  chown "$KLONKT_DEPLOY_USER:$KLONKT_DEPLOY_USER" "$KLONKT_DIR"
+  as_deploy git clone --depth 1 --branch "$KLONKT_BRANCH" "$KLONKT_REPO" "$KLONKT_DIR"
 fi
-chown -R "$KLONKT_USER:$KLONKT_USER" "$KLONKT_DIR"
-ok "code in $KLONKT_DIR"
+ok "code in $KLONKT_DIR (owned by $KLONKT_DEPLOY_USER, read-only to $KLONKT_USER)"
 
 # --- where this instance keeps its data -------------------------------------
 # New installs put data in /var/lib/klonkt/<slug> so the checkout stays free of
@@ -220,6 +227,8 @@ if [ -f "$KLONKT_DIR/.env" ]; then
   SERVICE="klonkt"
   mkdir -p "$DATA_DIR/media" "$DATA_DIR/audio"
   chown -R "$KLONKT_USER:$KLONKT_USER" "$DATA_DIR"
+  # Inside a checkout the deploy user now owns, the service must still read its .env.
+  chown "$KLONKT_USER:$KLONKT_USER" "$ENV"; chmod 600 "$ENV"
   ok "existing layout kept (data inside $KLONKT_DIR; split it with scripts/klonkt-migrate-data.sh)"
 else
   LAYOUT=split
@@ -233,7 +242,7 @@ else
 fi
 
 log "Installing dependencies (npm ci)…"
-as_klonkt bash -c "cd '$KLONKT_DIR' && npm ci --omit=dev"
+as_deploy bash -c "cd '$KLONKT_DIR' && npm ci --omit=dev"
 ok "node_modules"
 
 log ".env…"
@@ -275,6 +284,9 @@ if [ "$LAYOUT" = split ]; then
       -e "s#^WorkingDirectory=/opt/klonkt\$#WorkingDirectory=${KLONKT_DIR}#" \
       -e "s#^EnvironmentFile=/var/lib/klonkt/%i/.env\$#EnvironmentFile=${KLONKT_DATA_ROOT}/%i/.env#" \
       -e "s#^ReadWritePaths=/var/lib/klonkt/%i\$#ReadWritePaths=${KLONKT_DATA_ROOT}/%i#" \
+      -e "s#^TemporaryFileSystem=/var/lib/klonkt:ro\$#TemporaryFileSystem=${KLONKT_DATA_ROOT}:ro#" \
+      -e "s#^BindPaths=/var/lib/klonkt/%i\$#BindPaths=${KLONKT_DATA_ROOT}/%i#" \
+      -e "s#GIT_CONFIG_VALUE_0=/opt/klonkt\$#GIT_CONFIG_VALUE_0=${KLONKT_DIR}#" \
       -e "s#^ExecStart=/usr/bin/node src/server.js\$#ExecStart=${NODE_BIN} src/server.js#" \
       "$KLONKT_DIR/deploy/klonkt@.service" > /etc/systemd/system/klonkt@.service
   chmod 0644 /etc/systemd/system/klonkt@.service
@@ -294,6 +306,7 @@ User=${KLONKT_USER}
 WorkingDirectory=${KLONKT_DIR}
 ExecStart=${NODE_BIN} src/server.js
 Environment=NODE_ENV=production
+Environment=GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0=${KLONKT_DIR}
 Restart=always
 RestartSec=3
 NoNewPrivileges=true
@@ -330,7 +343,7 @@ fi
 log "Update command 'klonkt-update'…"
 # Generated by the shared script so an install and a later layout migration
 # can never drift apart on what the updater restarts.
-KLONKT_DIR="$KLONKT_DIR" KLONKT_USER="$KLONKT_USER" \
+KLONKT_DIR="$KLONKT_DIR" KLONKT_USER="$KLONKT_USER" KLONKT_DEPLOY_USER="$KLONKT_DEPLOY_USER" \
 KLONKT_DATA_ROOT="$KLONKT_DATA_ROOT" KLONKT_BRANCH="$KLONKT_BRANCH" \
   bash "$KLONKT_DIR/scripts/klonkt-refresh-updater.sh"
 ok "klonkt-update"
@@ -362,7 +375,7 @@ echo "  • First run:       go to /auth/register and create your admin account.
 echo
 echo "  Manage:  systemctl status ${SERVICE} · journalctl -u ${SERVICE} -f · klonkt-update"
 echo "  Status:  shown at every SSH login (sites, versions, upgrades, Docker leftovers)"
-echo "  Lost password: cd ${KLONKT_DIR} && runuser -u ${KLONKT_USER} -- env HOME=${KLONKT_DIR} npm run reset-admin"
+echo "  Lost password: cd ${KLONKT_DIR} && runuser -u ${KLONKT_USER} -- node scripts/reset-admin.mjs"
 if [ "$LAYOUT" = split ]; then
   echo
   echo "  Code:  ${KLONKT_DIR}          shared, nothing of yours lives here"

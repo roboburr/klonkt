@@ -39,28 +39,38 @@ the whole instance, configuration included.
 
 ## Who owns what
 
-Everything runs as the unprivileged `klonkt` system user, which is created by
-the installer and cannot log in.
+The sites run as the unprivileged `klonkt` system user. The code belongs to a
+second one, `klonkt-deploy`, so a site can read what it runs but never change
+it. Both are created by the installer and cannot log in.
 
 | Path | Owner | Mode | Written by |
 |---|---|---|---|
-| `/opt/klonkt` | `klonkt` | `0755` | `klonkt-update`, never the running app |
+| `/opt/klonkt` | `klonkt-deploy` | `0755` | `klonkt-update`, never the running app |
 | `/var/lib/klonkt/<slug>` | `klonkt` | `0750` | the app |
 | `/var/lib/klonkt/<slug>/.env` | `klonkt` | `0600` | you |
 
 Root is needed to install the systemd unit, create the directory and edit the
-web server config. The application itself never runs as root.
+web server config. The application itself never runs as root, and neither do
+git and npm: `klonkt-update` runs them as `klonkt-deploy`. Pulling by hand
+goes the same way, `runuser -u klonkt-deploy -- git -C /opt/klonkt pull`; a
+plain `git pull` as root is refused, because the checkout is not root's.
 
 The service unit narrows this further:
 
 ```ini
 ProtectSystem=strict
 ReadWritePaths=/var/lib/klonkt/%i
+TemporaryFileSystem=/var/lib/klonkt:ro
+BindPaths=/var/lib/klonkt/%i
 ```
 
 The whole filesystem is read-only to the process except its own data directory.
-An instance cannot write into the code, and it cannot reach another instance's
-data, even if something inside the application goes wrong.
+And because all instances share one user, the data root itself is replaced by
+an empty directory with only this instance's own one mounted into it: an
+instance cannot write into the code, and cannot even see another instance's
+database or `.env`, even if something inside the application goes wrong. The
+rest of the unit closes what a web app never needs (capabilities, devices,
+kernel settings, other processes, privileged system calls).
 
 ## Migrating an existing install
 
