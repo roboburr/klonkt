@@ -55,6 +55,12 @@ Versies volgen [SemVer](https://semver.org/lang/nl/) (`1.0.0-beta.N` tijdens de 
   direct antwoord toch zijn tweede kans krijgt. Een Klonkt met één eigenaar
   tekent als niemand anders past nog steeds als die eigenaar. Boosts van posts
   achter authorized fetch komen nu ook binnen.
+- **Een bewaking op wiens naam onder een handtekening komt.** Elk webverzoek,
+  app-token, eigen inbox en elke achtergrondtaak legt nu vast namens welke
+  gebruiker hij handelt, en een ondertekende ophaalactie als iemand anders
+  wordt in het log gemeld (`[AP] bewaking: …`). Voorlopig alleen melden; met
+  `KLONKT_SIGNER_GUARD=enforce` wordt zo'n handtekening geweigerd (de
+  ophaalactie gaat dan onbetekend), met `off` staat de controle uit.
 
 ## [2.0.1] · 2026-12-13
 

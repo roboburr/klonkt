@@ -13,6 +13,10 @@ import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'crypto';
 
+// In de strenge stand van de bewaking (deel B): elk pad hier moet zijn
+// ondertekenaar dus ook als handelende gebruiker zetten, anders gaat het
+// verzoek onbetekend en faalt de toets.
+process.env.KLONKT_SIGNER_GUARD = 'enforce';
 process.env.DATABASE_PATH = ':memory:';
 process.env.PUBLIC_BASE_URL = 'https://klonkt.test';
 

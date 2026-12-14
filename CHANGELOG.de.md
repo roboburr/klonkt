@@ -56,6 +56,13 @@ Versionen folgen [SemVer](https://semver.org/lang/de/) (`1.0.0-beta.N` während 
   Ein Klonkt mit einem Eigentümer signiert, wenn sonst niemand passt, weiterhin
   als dieser Eigentümer. Boosts von Beiträgen hinter Authorized Fetch kommen
   jetzt auch an.
+- **Eine Wache darüber, wessen Name unter einer Signatur steht.** Jede
+  Web-Anfrage, jedes App-Token, jeder eigene Posteingang und jede
+  Hintergrundaufgabe hält jetzt fest, für welchen Nutzer sie handelt, und ein
+  signierter Abruf als jemand anderes wird im Log gemeldet
+  (`[AP] bewaking: …`). Vorerst nur melden; mit `KLONKT_SIGNER_GUARD=enforce`
+  wird eine solche Signatur verweigert (der Abruf geht dann unsigniert), mit
+  `off` ist die Prüfung aus.
 
 ## [2.0.1] · 2026-12-13
 

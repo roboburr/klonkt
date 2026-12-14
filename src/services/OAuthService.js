@@ -145,6 +145,18 @@ export function inspectBearer(authHeader) {
 }
 
 /**
+ * De site achter een app-token, ALLEEN om de handelende gebruiker vast te
+ * leggen (shaer-94pb, deel B). Geen autorisatie: elke route controleert het
+ * token en zijn scope nog zelf.
+ */
+export function bearerSiteSlug(authHeader) {
+  const m = /^Bearer\s+([A-Za-z0-9_-]{20,})$/i.exec(String(authHeader || '').trim());
+  if (!m) return null;
+  try { return db.prepare('SELECT site_slug FROM oauth_tokens WHERE token_hash = ?').get(b64url(sha256(m[1])))?.site_slug || null; }
+  catch { return null; }
+}
+
+/**
  * FEP-c180 "Client not authorized": de gebruiker mag het misschien wel, deze
  * client niet -- zijn scope dekt het niet. 403 met het client-id erbij.
  */

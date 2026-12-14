@@ -16,6 +16,8 @@ import crypto from 'crypto';
 import { fileURLToPath } from 'url';
 import http from 'http';
 import db, { initializeDatabase } from './config/database.js';
+import { bearerSiteSlug } from './services/OAuthService.js';
+import { actingUserMiddleware } from './services/acting-user.js';
 import ThemeService from './services/ThemeService.js';
 import { startScheduler } from './services/Scheduler.js';
 import { attachLiveSocket } from './services/LiveSocket.js';
@@ -267,6 +269,13 @@ if (isPap) app.use((req, res, next) => {
 });
 
 app.use('/assets', express.static(path.join(__dirname, 'assets'), { maxAge: isDev ? 0 : '1y' }));
+
+// De handelende gebruiker (shaer-94pb, deel B), na de statische bestanden
+// zodat die er niets van merken.
+app.use(actingUserMiddleware({
+  sitesOfUser: (uid) => db.prepare('SELECT slug FROM sites WHERE owner_id = ?').all(uid).map((r) => r.slug),
+  siteOfBearer: bearerSiteSlug,
+}));
 // Lay-outthema's (experimental/theme). De versie staat in het pad, dus een
 // nieuwe versie is een nieuwe URL en deze cache van een jaar klopt altijd --
 // geen ?v= om bij te houden. Alleen wat het pakket zelf noemt wordt geserveerd

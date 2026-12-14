@@ -42,6 +42,7 @@ import {
   asksForSignature, logSigned,
 } from './ap-transport.js';
 import { MAX_SIGNERS, signerInAudience } from './ap-signers.js';
+import { actingAs } from './acting-user.js';
 export {
   safeFetch, getOrCreateKeys, deliver, fetchActor,
   enqueueDelivery, deliverWithRetry, deliverNowOrQueue, cancelUndelivered, processDeliveryQueue, startDeliveryWorker,
@@ -132,7 +133,8 @@ const _herkeurd = new Set();
 export function recheckCirkelOnce(slug) {
   if (!slug || _herkeurd.has(slug)) return null;
   _herkeurd.add(slug);
-  return herkeurCirkel(slug, { get: signedGetJson, zicht: noteVisibility })
+  // Namens de site wiens Cirkel het is, ook als een anonieme bezoeker hem opvroeg.
+  return actingAs([slug], 'cirkel-herkeuring', () => herkeurCirkel(slug, { get: signedGetJson, zicht: noteVisibility }))
     .catch((e) => { console.warn('[AP] Cirkel-herkeuring mislukt:', e && e.message); return null; });
 }
 // Doorgeven wat hier altijd vandaan kwam, zodat elke bestaande aanroep blijft werken.
@@ -1658,7 +1660,7 @@ export function refreshStaleDisplaysSoon(slug) {
   const nu = Date.now();
   if (!slug || nu - (_laatsteVerversing.get(slug) || 0) < 3600_000) return null;
   _laatsteVerversing.set(slug, nu);
-  return refreshStaleDisplays(slug).catch((e) => { console.warn('[AP] avatars verversen mislukt:', e && e.message); return null; });
+  return actingAs([slug], 'avatars verversen', () => refreshStaleDisplays(slug)).catch((e) => { console.warn('[AP] avatars verversen mislukt:', e && e.message); return null; });
 }
 
 export function actorDisplay(slug, uri) {
@@ -3506,7 +3508,7 @@ async function fetchNoteAP(url, { signers = [], reden = 'note', eigenRij = false
   for (const slug of [...new Set(signers.filter(Boolean))].slice(0, MAX_SIGNERS)) {
     let st = 0;
     logSigned(slug, reden, url);
-    const doc = await signedGetJson(slug, url, (x) => { st = x; }).catch(() => null);
+    const doc = await actingAs([slug], reden, () => signedGetJson(slug, url, (x) => { st = x; })).catch(() => null);
     if (st === 404 || st === 410) return 404;
     if (doc) {
       if (!eigenRij && !signerInAudience(doc, slug)) {
@@ -3840,7 +3842,12 @@ async function resolveCard(o) {
 // inhalen na een afwezigheid (shaer-xzab.4): dan hoort niet de hele eerste
 // pagina erbij, alleen wat er sinds het wegvallen bij kwam. Een post zonder
 // datum telt dan niet mee -- van die weet je niet of hij gemist is.
-export async function backfillFromOutbox(slug, actorUri, limit = 20, { since = null } = {}) {
+export function backfillFromOutbox(slug, actorUri, limit = 20, { since = null } = {}) {
+  // Namens de volger: hij volgt, het komt in zijn feed (shaer-94pb, deel B).
+  // Ook als dit afgaat op een binnenkomende Accept, waar niemand handelt.
+  return actingAs([slug], 'backfill', () => backfillFromOutboxInner(slug, actorUri, limit, { since }));
+}
+async function backfillFromOutboxInner(slug, actorUri, limit, { since }) {
   try {
     if (!slug || !actorUri) return 0;
     const actor = await fetchActor(actorUri);
@@ -4420,7 +4427,8 @@ export async function gateOutgoingFollow(site, targetUri) {
 export async function performApprovedFollow(pending) {
   const site = db.prepare('SELECT * FROM sites WHERE slug = ?').get(pending.ward_slug);
   if (!site) return { error: 'no_such_ward' };
-  const r = await followActor(site, pending.target_uri, false, { approved: true });
+  // Een guardian keurde goed; de follow zelf is van de ward, en die tekent.
+  const r = await actingAs([site.slug], 'goedgekeurde follow', () => followActor(site, pending.target_uri, false, { approved: true }));
   if (r && r.error) return { error: r.error };
   console.log('[AP] outgoing Follow approved', pending.ward_slug, '→', pending.target_uri);
   return { ok: true };

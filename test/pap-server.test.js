@@ -80,6 +80,9 @@ test('PAP serves public Notes and media while the website is management-only', {
       MEDIA_PATH: path.join(root, 'media'),
       AUDIO_PATH: path.join(root, 'audio'),
       AP_ALLOW_HOSTS: peerHost,
+      // De bewaking streng (shaer-94pb, deel B): elke ondertekende GET in deze
+      // toets moet een handelende gebruiker hebben, anders gaat hij onbetekend.
+      KLONKT_SIGNER_GUARD: 'enforce',
     },
   });
   let log = '';

@@ -26,6 +26,7 @@ import {
   verifyRequest, fetchActor, deliver, deliverWithRetry, signedGetJson,
   apGetJson, anySigningSlug, getOrCreateKeys, asksForSignature, logSigned,
 } from './ap-transport.js';
+import { actingAs } from './acting-user.js';
 import { noteOwners, signerInAudience, MAX_SIGNERS } from './ap-signers.js';
 import { papEnabled } from '../config/features.js';
 import { tlStmts, extractEmojiTags, extractLinkJson, quoteHrefOf } from './ap-timeline.js';
@@ -387,7 +388,7 @@ async function dereferenceForwarded(act, claimedActor, type, slugParam, signerId
     for (const slug of signers) {
       let st = 0;
       logSigned(slug, 'doorgestuurd antwoord', objId);
-      fetched = await signedGetJson(slug, objId, (x) => { st = x; }).catch(() => null);
+      fetched = await actingAs([slug], 'doorgestuurd antwoord', () => signedGetJson(slug, objId, (x) => { st = x; })).catch(() => null);
       if (fetched) { viaSigned = slug; break; }
       if (!asksForSignature(st)) break;
     }
@@ -470,7 +471,13 @@ function refreshCardAfterEdit(o, author, html, tables) {
   }).catch(() => { /* best-effort: de tekst is al bijgewerkt */ });
 }
 
-export async function handleInbox(req, slugParam, preVerified = null) {
+// De eigen inbox van een gebruiker: om hem gaat het (shaer-94pb, deel B). De
+// gedeelde inbox heeft niemand; daar zet elke afleiding zijn eigen grant.
+export function handleInbox(req, slugParam, preVerified = null) {
+  return actingAs(slugParam ? [slugParam] : [], slugParam ? 'eigen inbox' : 'gedeelde inbox',
+    () => handleInboxInner(req, slugParam, preVerified));
+}
+async function handleInboxInner(req, slugParam, preVerified = null) {
   const act = req.body || {};
   const type = act.type;
   // Real client IP (behind the proxy via `trust proxy`) — logged on dropped/rejected/
@@ -1191,7 +1198,7 @@ export async function handleInbox(req, slugParam, preVerified = null) {
           // de volger op als zijn server om een handtekening vraagt (shaer-94pb).
           const oai = actorInfo((verified && verified.id === origUri)
             ? verified
-            : await fetchActor(origUri, { asSlug: volgers, reason: 'boost-auteur' }).catch(() => null), origUri);
+            : await actingAs(volgers, 'boost-auteur', () => fetchActor(origUri, { asSlug: volgers, reason: 'boost-auteur' })).catch(() => null), origUri);
           const html = HtmlSanitizerService.sanitize(bn.content || '');
           const media = mediaFromNote(bn);
           const booster = actorInfo(await resolveActor(actorUri), actorUri);

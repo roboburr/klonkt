@@ -52,6 +52,12 @@ Versions follow [SemVer](https://semver.org/).
   missed direct reply still gets its second chance. A single-owner Klonkt
   keeps signing as its owner when nobody else fits. Boosts of posts behind
   authorized fetch now arrive too.
+- **A guard on whose name goes under a signature.** Every web request, app
+  token, own inbox and background task now records which user it acts for,
+  and a signed fetch as anyone else is reported in the log
+  (`[AP] bewaking: …`). For now it only reports; set
+  `KLONKT_SIGNER_GUARD=enforce` to refuse such a signature instead (the fetch
+  then goes out unsigned), or `off` to disable the check.
 
 ## [2.0.1] · 2026-12-13
 

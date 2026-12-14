@@ -23,6 +23,7 @@ import { papEnabled } from '../config/features.js';
 import { papActorSuspended, papSiteSuspended, papSiteVisible } from './PapAccounts.js';
 import { actorId, canonicalLocalNoteId } from './ap-core.js';
 import { keyFetchSigners, MAX_SIGNERS } from './ap-signers.js';
+import { actingAs, mayActAs } from './acting-user.js';
 
 let actorOnInstance, deliverOnInstance;
 export function wireLocalTransport(actor, deliver) {
@@ -529,7 +530,7 @@ export async function verifyRequest(req, asSlug = null) {
   const keyActor = p.keyId.split('#')[0];
   let signers = keyFetchSigners(req, asSlug, keyActor);
   if (!signers.length && !papEnabled()) signers = [anySigningSlug()].filter(Boolean);
-  const actor = await fetchActor(keyActor, { asSlug: signers, reason: 'sleutel' });
+  const actor = await actingAs(signers, 'sleutel van afzender', () => fetchActor(keyActor, { asSlug: signers, reason: 'sleutel' }));
   const pem = actor && actor.publicKey && actor.publicKey.publicKeyPem;
   if (!pem) return null;
   // Bind the key to the actor it speaks for. Without this we hand back whatever
@@ -606,6 +607,10 @@ export async function verifyRequest(req, asSlug = null) {
 export function signedGetHeaders(slug, url, accept = 'application/activity+json') {
   const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
   if (!base || !slug || papSiteSuspended(slug)) return null;
+  // Alleen als de handelende gebruiker (shaer-94pb, deel B). In de stand
+  // 'log' tekenen we nog wel en melden we de afwijking; in 'enforce' niet,
+  // en dan gaat het verzoek onbetekend.
+  if (!mayActAs(slug, url)) return null;
   const me = actorId(base, slug);
   const keys = getOrCreateKeys(slug);
   const u = new URL(url);
