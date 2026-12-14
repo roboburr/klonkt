@@ -33,6 +33,13 @@ Versions follow [SemVer](https://semver.org/).
   of service), plus smaller fixes deeper in the tree. Nodemailer 10 needs
   Node.js 20 or newer, which Klonkt already required. Still open: uuid, whose
   advisory concerns v3, v5 and v6; Klonkt only uses v4.
+- **Two fetches no longer reach inside the server.** A boost from someone you
+  follow, and following a site by its bare domain, fetched their URL without
+  the check that every other fetch has. Someone you follow could boost an
+  internal address (or a public one that redirects inward) and make the
+  server fetch it; on a shared Klonkt, any account could probe internal
+  addresses by following a domain that points inward. Both now refuse
+  internal addresses on every hop.
 
 ## [2.0.1] · 2026-12-13
 

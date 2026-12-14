@@ -35,6 +35,13 @@ Versies volgen [SemVer](https://semver.org/lang/nl/) (`1.0.0-beta.N` tijdens de 
   dieper in de boom. Nodemailer 10 vraagt Node.js 20 of nieuwer, en dat vroeg
   Klonkt al. Nog open: uuid, waarvan de melding over v3, v5 en v6 gaat; Klonkt
   gebruikt alleen v4.
+- **Twee ophaalacties komen niet meer binnen in de server.** Een boost van
+  iemand die je volgt, en een site volgen via alleen het domein, haalden hun
+  URL op zonder de controle die elke andere ophaalactie heeft. Wie je volgde
+  kon een intern adres boosten (of een publiek adres dat naar binnen omleidt)
+  en de server dat laten ophalen; op een gedeelde Klonkt kon elke account
+  interne adressen aftasten door een domein te volgen dat naar binnen wijst.
+  Beide weigeren nu interne adressen, op elke hop.
 
 ## [2.0.1] · 2026-12-13
 

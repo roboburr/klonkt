@@ -34,6 +34,14 @@ Versionen folgen [SemVer](https://semver.org/lang/de/) (`1.0.0-beta.N` während 
   und qs 6.16.3 (Denial of Service), plus kleinere Korrekturen tiefer im Baum.
   Nodemailer 10 braucht Node.js 20 oder neuer, was Klonkt ohnehin verlangte.
   Noch offen: uuid, dessen Meldung v3, v5 und v6 betrifft; Klonkt nutzt nur v4.
+- **Zwei Abrufe gelangen nicht mehr ins Innere des Servers.** Ein Boost von
+  jemandem, dem du folgst, und das Folgen einer Seite nur über ihre Domain
+  riefen ihre URL ohne die Prüfung ab, die jeder andere Abruf hat. Wem du
+  folgtest, konnte eine interne Adresse boosten (oder eine öffentliche, die
+  nach innen weiterleitet) und den Server sie abrufen lassen; auf einem
+  gemeinsamen Klonkt konnte jedes Konto interne Adressen abtasten, indem es
+  einer Domain folgte, die nach innen zeigt. Beide verweigern jetzt interne
+  Adressen, bei jedem Schritt.
 
 ## [2.0.1] · 2026-12-13
 

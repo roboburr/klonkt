@@ -3477,11 +3477,21 @@ function emojiJsonOf(map) { return (map && Object.keys(map).length) ? JSON.strin
 // (404/410). Bump SELFHEAL_VERSION only on a release that warrants a re-sync.
 const SELFHEAL_VERSION = 23; // v23: een bandje blijft een bandje, ook in rijen van voor 5-12 (shaer-iwcx)
 async function fetchNoteAP(url) {
+  // Via safeFetch (shaer-yawk). Dit stond op de kale fetch(), en de URL komt
+  // uit een boost van iemand die een lokale gebruiker volgt: zo'n account kon
+  // de server laten ophalen wat het wilde, ook 127.0.0.1 of het metadata-adres
+  // van de cloud, en via een redirect ook vanaf een gewone publieke URL.
+  // safeFetch weigert interne adressen op elke hop; dan gooit hij, en dat is
+  // hier hetzelfde als onbereikbaar.
   try {
-    const r = await fetch(url, { headers: { Accept: 'application/activity+json' } });
+    const r = await safeFetch(url, { headers: { Accept: 'application/activity+json' } });
     if (r.status === 404 || r.status === 410) return 404;
-    if (r.ok) return await r.json();
-  } catch { /* unreachable */ }
+    if (r.ok) {
+      const len = Number(r.headers.get('content-length') || 0);
+      if (len > 3_000_000) return null;
+      return await r.json();
+    }
+  } catch { /* onbereikbaar, of een intern adres */ }
   return null;
 }
 function noteMedia(note) {
