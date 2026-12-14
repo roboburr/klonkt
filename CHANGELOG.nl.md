@@ -28,6 +28,13 @@ Versies volgen [SemVer](https://semver.org/lang/nl/) (`1.0.0-beta.N` tijdens de 
   op de mailserver, en dat verschil was aan de responstijd af te lezen. De mail
   gaat nu na de pagina de deur uit. Het reset-formulier zelf staat nu tien
   pogingen per 15 minuten toe.
+- **Bijgewerkte afhankelijkheden.** sanitize-html 2.18.2 (verschillende manieren
+  om HTML langs het filter te smokkelen), proxy-addr 2.0.8 (een vervalsbaar
+  clientadres achter een proxy), nodemailer 10.6.7, express 4.22.3,
+  body-parser 1.20.9 en qs 6.16.3 (denial of service), plus kleinere fixes
+  dieper in de boom. Nodemailer 10 vraagt Node.js 20 of nieuwer, en dat vroeg
+  Klonkt al. Nog open: uuid, waarvan de melding over v3, v5 en v6 gaat; Klonkt
+  gebruikt alleen v4.
 
 ## [2.0.1] · 2026-12-13
 

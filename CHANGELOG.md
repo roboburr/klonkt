@@ -27,6 +27,12 @@ Versions follow [SemVer](https://semver.org/).
   first waited for the mail server, so the response time told the difference.
   The mail now goes out after the page. The reset form itself now allows ten
   attempts per 15 minutes.
+- **Dependency updates.** sanitize-html 2.18.2 (several ways to sneak HTML past
+  the filter), proxy-addr 2.0.8 (a spoofable client address behind a proxy),
+  nodemailer 10.6.7, express 4.22.3, body-parser 1.20.9 and qs 6.16.3 (denial
+  of service), plus smaller fixes deeper in the tree. Nodemailer 10 needs
+  Node.js 20 or newer, which Klonkt already required. Still open: uuid, whose
+  advisory concerns v3, v5 and v6; Klonkt only uses v4.
 
 ## [2.0.1] · 2026-12-13
 

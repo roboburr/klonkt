@@ -28,6 +28,12 @@ Versionen folgen [SemVer](https://semver.org/lang/de/) (`1.0.0-beta.N` während 
   aber erst auf den Mailserver, und das war an der Antwortzeit abzulesen. Die
   Mail geht jetzt nach der Seite hinaus. Das Reset-Formular selbst erlaubt
   jetzt zehn Versuche pro 15 Minuten.
+- **Aktualisierte Abhängigkeiten.** sanitize-html 2.18.2 (mehrere Wege, HTML am
+  Filter vorbeizuschmuggeln), proxy-addr 2.0.8 (eine fälschbare Client-Adresse
+  hinter einem Proxy), nodemailer 10.6.7, express 4.22.3, body-parser 1.20.9
+  und qs 6.16.3 (Denial of Service), plus kleinere Korrekturen tiefer im Baum.
+  Nodemailer 10 braucht Node.js 20 oder neuer, was Klonkt ohnehin verlangte.
+  Noch offen: uuid, dessen Meldung v3, v5 und v6 betrifft; Klonkt nutzt nur v4.
 
 ## [2.0.1] · 2026-12-13
 
