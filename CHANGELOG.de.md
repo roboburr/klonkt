@@ -71,6 +71,14 @@ Versionen folgen [SemVer](https://semver.org/lang/de/) (`1.0.0-beta.N` während 
   20.000 Dateien. Ein Archiv, das behauptet, kleiner zu sein, als es ist, wird
   beim Entpacken gestoppt. Andere Kompression als „gespeichert" und Deflate
   wird abgelehnt, statt als rohe Bytes gelesen zu werden.
+- **Deine privaten Sammlungen gelten nicht mehr als öffentlich cachebar.**
+  ActivityPub-Antworten standen standardmäßig auf „öffentlich, darf zwei
+  Minuten gespeichert werden", auch dein Posteingang, deine Nachrichten, Likes
+  und Blockierungen, wenn eine App wie Shaer sie mit deinem Token abfragte. Ein
+  Browser oder der Cache der App konnte deine Direktnachrichten so speichern,
+  als wären sie öffentlich. Eine Anfrage mit Token bekommt jetzt eine private
+  Antwort, die nicht gespeichert wird, und jede ActivityPub-Antwort sagt dazu,
+  dass sie vom Token abhängt.
 
 ### Behoben
 - **„Bist du sicher?" wird vor dem Umzug einer Seite wieder gefragt.** Die

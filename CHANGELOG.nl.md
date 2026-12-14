@@ -69,6 +69,13 @@ Versies volgen [SemVer](https://semver.org/lang/nl/) (`1.0.0-beta.N` tijdens de 
   zegt kleiner te zijn dan het is, wordt tijdens het uitpakken gestopt.
   Andere compressie dan "opgeslagen" en deflate wordt geweigerd in plaats van
   als ruwe bytes ingelezen.
+- **Je privécollecties heten niet meer openbaar cachebaar.** ActivityPub-
+  antwoorden stonden standaard op "openbaar, mag twee minuten bewaard worden",
+  ook je inbox, berichten, likes en blokkades als een app zoals Shaer ze met
+  jouw token opvroeg. Een browser of de cache van de app kon je directe
+  berichten zo bewaren alsof ze openbaar waren. Een verzoek met token krijgt nu
+  een privé-antwoord dat niet bewaard wordt, en elk ActivityPub-antwoord zegt
+  erbij dat het van het token afhangt.
 
 ### Opgelost
 - **"Weet je het zeker?" wordt weer gevraagd voor je een site verhuist.** De

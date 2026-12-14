@@ -65,6 +65,13 @@ Versions follow [SemVer](https://semver.org/).
   per file, with at most 20,000 files. An archive that claims to be smaller than
   it is gets stopped while unpacking. Compression methods other than "stored"
   and deflate are refused instead of being read as raw bytes.
+- **Your private collections are no longer marked as publicly cacheable.**
+  ActivityPub responses defaulted to "public, may be cached for two minutes",
+  including your inbox, messages, likes and blocks when an app such as Shaer
+  asked for them with your token. A browser or the app's own cache could keep
+  your direct messages as if they were public. A request with a token now gets
+  a private answer that is not stored, and every ActivityPub response says that
+  it depends on the token.
 
 ### Fixed
 - **"Are you sure?" is asked again before moving a site.** The question was an

@@ -224,7 +224,19 @@ export function sendMaybe304(req, res, obj, { cacheControl, contentType } = {}) 
 export function sendAP(res, obj, cacheControl) {
   res.type(AP_CONTENT_TYPE);
   // A per-caller (e.g. guardian-widened) view must not be publicly cached.
-  res.set('Cache-Control', cacheControl || (papEnabled() ? 'public, no-cache' : 'public, max-age=120'));
+  //
+  // Kwam het verzoek met een app-token, dan hoort het antwoord bij DIE gebruiker
+  // (shaer-gwl9): de inbox, berichten, likes en blokkades van de eigenaar lopen
+  // allemaal hierlangs, en een tiental aanroepen gaf geen cacheControl mee. Dan
+  // werd het 'public, max-age=120', en bewaarde de browser of de URLCache van
+  // de app iemands DM's als iets openbaars. Dus hier, op de ene plek, en niet bij
+  // elke aanroep apart: een nieuwe route kan het dan niet meer vergeten. Vary
+  // altijd, zodat een cache ook het openbare antwoord niet hergebruikt voor een
+  // verzoek met token.
+  res.vary('Authorization');
+  const metToken = !!(res.req && res.req.headers && res.req.headers.authorization);
+  res.set('Cache-Control', cacheControl
+    || (metToken ? 'private, no-store' : papEnabled() ? 'public, no-cache' : 'public, max-age=120'));
   res.send(JSON.stringify(obj));
 }
 
