@@ -83,6 +83,30 @@ export const registerLimiter = rateLimit({
   handler: blockedHandler('pages/auth-register', 'on-special', 'Too many signup attempts.'),
 });
 
+// Het reset-formulier (shaer-brtc). Een token van 32 bytes raad je niet, maar
+// een endpoint zonder enige rem is een gratis plek om tegenaan te hameren.
+// Elke poging telt: een mislukte poging rendert met status 200, dus "alleen
+// mislukte tellen" zou hier niets tellen. Eigen handler, omdat de pagina een
+// `token` verwacht die de gedeelde handler niet meegeeft; zonder token toont
+// ze precies wat hier hoort: de weg naar een nieuwe link.
+export const resetLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,        // 15 min
+  max: 10,                         // 10 pogingen per IP per venster
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: clientKey,
+  validate: { ip: false },
+  handler: (req, res, next, options) => {
+    // htmx wisselt een 4xx niet in, dus daar 200 (zoals blockedHandler doet).
+    if (req.headers['hx-request'] !== 'true') res.status(options.statusCode);
+    renderPage(req, res, 'pages/auth-reset', {
+      pageTitle: 'Wachtwoord resetten', bodyClass: 'on-special',
+      error: 'Te veel pogingen. Probeer het over een paar minuten opnieuw.',
+      token: null, username: null,
+    });
+  },
+});
+
 // ─── Fediverse (/ap/*) ────────────────────────────────────────────
 // These endpoints are hit by REMOTE SERVERS, not browsers, so the default
 // plain-text 429 is the right response (no HTML page). Deliberately generous:

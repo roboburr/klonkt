@@ -23,6 +23,11 @@ Versies volgen [SemVer](https://semver.org/lang/nl/) (`1.0.0-beta.N` tijdens de 
   uitlokken. Dezelfde 401/403-regel geldt bij het ophalen van de sleutel van
   een afzender. Een redirect naar een andere host neemt de handtekening niet
   meer mee.
+- **Een wachtwoordreset verraadt niet meer wie een account heeft.** De pagina
+  zei al voor elk adres hetzelfde, maar bij een bekend adres wachtte hij eerst
+  op de mailserver, en dat verschil was aan de responstijd af te lezen. De mail
+  gaat nu na de pagina de deur uit. Het reset-formulier zelf staat nu tien
+  pogingen per 15 minuten toe.
 
 ## [2.0.1] · 2026-12-13
 

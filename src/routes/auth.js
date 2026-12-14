@@ -5,7 +5,7 @@ import { v4 as uuid } from 'uuid';
 import db from '../config/database.js';
 import { papEnabled } from '../config/features.js';
 import { renderPage } from '../middleware/render.js';
-import { loginLimiter, registerLimiter } from '../middleware/rate-limit.js';
+import { loginLimiter, registerLimiter, resetLimiter } from '../middleware/rate-limit.js';
 import { safeNext, requireAuth, hasExpectedOAuthActor } from '../middleware/auth.js';
 import { mailerConfigured, sendMail } from '../config/mailer.js';
 import { resolveLang, t } from '../services/i18n.js';
@@ -224,16 +224,16 @@ router.post('/reset-request', registerLimiter, async (req, res) => {
       const url = `${publicBaseUrl(req)}/auth/reset/${token}`;
 
       if (mailerConfigured()) {
-        try {
-          await sendMail({
-            to: user.email,
-            subject: 'Wachtwoord resetten',
-            text: `Reset je wachtwoord via deze link (30 min geldig):\n\n${url}\n\nNiet aangevraagd? Negeer deze mail.`,
-            html: `<p>Reset je wachtwoord via deze link (30 min geldig):</p><p><a href="${url}">${url}</a></p><p>Niet aangevraagd? Negeer deze mail.</p>`,
-          });
-        } catch (e) {
-          console.error('[reset-request] mail faalde:', e.message);
-        }
+        // NIET awaiten (shaer-brtc). Het antwoord is met opzet hetzelfde of het
+        // adres bestaat of niet, maar een SMTP-ronde duurt honderden
+        // milliseconden: wie de responstijd mat, las er alsnog uit of iemand
+        // een account heeft. De mail gaat nu na het antwoord de deur uit.
+        sendMail({
+          to: user.email,
+          subject: 'Wachtwoord resetten',
+          text: `Reset je wachtwoord via deze link (30 min geldig):\n\n${url}\n\nNiet aangevraagd? Negeer deze mail.`,
+          html: `<p>Reset je wachtwoord via deze link (30 min geldig):</p><p><a href="${url}">${url}</a></p><p>Niet aangevraagd? Negeer deze mail.</p>`,
+        }).catch((e) => console.error('[reset-request] mail faalde:', e.message));
       } else if (process.env.NODE_ENV !== 'production') {
         // Dev without SMTP: show the link in the log + on the page.
         console.log(`[password-reset] ${user.email} -> ${url}`);
@@ -266,7 +266,7 @@ router.get('/reset/:token', (req, res) => {
   });
 });
 
-router.post('/reset/:token', (req, res) => {
+router.post('/reset/:token', resetLimiter, (req, res) => {
   const { new_password, confirm } = req.body;
   const row = db.prepare(`
     SELECT id, username FROM users

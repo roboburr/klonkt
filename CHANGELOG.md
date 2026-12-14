@@ -22,6 +22,11 @@ Versions follow [SemVer](https://semver.org/).
   you, and limits how many of these fetches one sending server can cause per
   target server. The same 401/403 rule applies when fetching a sender's key.
   A redirect to another host no longer carries the signature along.
+- **A password reset no longer gives away who has an account.** The page
+  already said the same thing for every address, but for a known address it
+  first waited for the mail server, so the response time told the difference.
+  The mail now goes out after the page. The reset form itself now allows ten
+  attempts per 15 minutes.
 
 ## [2.0.1] · 2026-12-13
 

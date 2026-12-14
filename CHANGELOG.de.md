@@ -23,6 +23,11 @@ Versionen folgen [SemVer](https://semver.org/lang/de/) (`1.0.0-beta.N` während 
   solcher Abrufe ein weiterleitender Server pro Zielserver auslösen kann.
   Dieselbe 401/403-Regel gilt beim Abrufen des Schlüssels eines Absenders.
   Eine Weiterleitung zu einem anderen Host nimmt die Signatur nicht mehr mit.
+- **Ein Passwort-Reset verrät nicht mehr, wer ein Konto hat.** Die Seite
+  sagte schon für jede Adresse dasselbe, wartete bei einer bekannten Adresse
+  aber erst auf den Mailserver, und das war an der Antwortzeit abzulesen. Die
+  Mail geht jetzt nach der Seite hinaus. Das Reset-Formular selbst erlaubt
+  jetzt zehn Versuche pro 15 Minuten.
 
 ## [2.0.1] · 2026-12-13
 
