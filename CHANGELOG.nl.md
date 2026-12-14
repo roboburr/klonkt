@@ -86,6 +86,14 @@ Versies volgen [SemVer](https://semver.org/lang/nl/) (`1.0.0-beta.N` tijdens de 
   terugkerende bezoeker na een update het nieuwe krijgt in plaats van een kopie
   die tot een jaar in de cache kan staan.
 
+### Gewijzigd
+- **De sleutel van een afzender wordt onthouden.** Klonkt haalde bij elke
+  binnenkomende activiteit de publieke sleutel van de afzender opnieuw op, vaak
+  als ondertekend verzoek. Nu bewaart het sleutels 12 uur (tot 2.000
+  afzenders) en haalt het alleen opnieuw op als een handtekening er niet meer
+  mee klopt, hooguit eens per minuut per afzender. Een afzender die zijn eigen
+  account bijwerkt, verwijdert of verhuist, wordt meteen vergeten.
+
 ## [2.0.1] · 2026-12-13
 
 ### Toegevoegd

@@ -80,6 +80,13 @@ Versions follow [SemVer](https://semver.org/).
 - **The reply editor's stylesheet carries a version,** so a returning visitor
   gets the new one after an update instead of a copy cached for up to a year.
 
+### Changed
+- **A sender's key is remembered.** Klonkt used to fetch the sender's public
+  key again for every incoming activity, often as a signed request. It now
+  keeps keys for 12 hours (up to 2,000 senders) and fetches again only when a
+  signature no longer matches, at most once a minute per sender. A sender that
+  updates, deletes or moves its own account is forgotten right away.
+
 ## [2.0.1] · 2026-12-13
 
 ### Added

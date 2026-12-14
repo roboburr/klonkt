@@ -27,6 +27,7 @@ import {
   apGetJson, anySigningSlug, getOrCreateKeys, asksForSignature, logSigned,
 } from './ap-transport.js';
 import { actingAs } from './acting-user.js';
+import { forgetActorKey } from './ap-key-cache.js';
 import { noteOwners, signerInAudience, MAX_SIGNERS } from './ap-signers.js';
 import { papEnabled } from '../config/features.js';
 import { tlStmts, extractEmojiTags, extractLinkJson, quoteHrefOf } from './ap-timeline.js';
@@ -533,6 +534,14 @@ async function handleInboxInner(req, slugParam, preVerified = null) {
       if (ev.restored.length) console.log('[AP] guardian restored (one answer, 3.6):', claimedActor, '→', ev.restored.join(', '));
       for (const c of ev.cancelledLapses) console.log('[AP] lapse cancelled by an answer from its target:', c.id);
     } catch { /* availability is never load-bearing for delivery */ }
+  }
+
+  // De sleutelcache (shaer-94pb) vergeet een actor die over ZICHZELF een nieuw
+  // profiel stuurt, verdwijnt of verhuist: daar kan een nieuwe sleutel bij
+  // horen. Vergeten kost hooguit één ophaalactie, dus hier geen fijnere toets.
+  if ((type === 'Update' || type === 'Delete' || type === 'Move') && claimedActor) {
+    const oid = typeof act.object === 'string' ? act.object : (act.object && act.object.id);
+    if (oid === claimedActor) forgetActorKey(claimedActor);
   }
 
   // De deuren die WIJ volgen (shaer-3dwr). Vóór alle andere Accept/Reject-takken:

@@ -89,6 +89,14 @@ Versionen folgen [SemVer](https://semver.org/lang/de/) (`1.0.0-beta.N` während 
   wiederkehrender Besucher nach einem Update das neue bekommt statt einer
   Kopie, die bis zu einem Jahr im Cache liegen kann.
 
+### Geändert
+- **Der Schlüssel eines Absenders wird gemerkt.** Klonkt holte bei jeder
+  eingehenden Aktivität den öffentlichen Schlüssel des Absenders erneut, oft
+  als signierte Anfrage. Jetzt behält es Schlüssel 12 Stunden (bis zu 2.000
+  Absender) und holt sie nur neu, wenn eine Signatur nicht mehr passt,
+  höchstens einmal pro Minute und Absender. Ein Absender, der sein eigenes
+  Konto aktualisiert, löscht oder umzieht, wird sofort vergessen.
+
 ## [2.0.1] · 2026-12-13
 
 ### Hinzugefügt

@@ -21,6 +21,7 @@ import net from 'net';
 import db from '../config/database.js';
 import { papEnabled } from '../config/features.js';
 import { papActorSuspended, papSiteSuspended, papSiteVisible } from './PapAccounts.js';
+import { getCachedActorKey, rememberActorKey, mayRefetchActorKey } from './ap-key-cache.js';
 import { actorId, canonicalLocalNoteId } from './ap-core.js';
 import { keyFetchSigners, MAX_SIGNERS } from './ap-signers.js';
 import { actingAs, mayActAs } from './acting-user.js';
@@ -528,48 +529,28 @@ export async function verifyRequest(req, asSlug = null) {
   // niemand, dan tekent op PAP niemand; op een gewone Klonkt nog de eerste
   // site, want daar is dat de eigenaar (Barts besluit, 14-12).
   const keyActor = p.keyId.split('#')[0];
-  let signers = keyFetchSigners(req, asSlug, keyActor);
-  if (!signers.length && !papEnabled()) signers = [anySigningSlug()].filter(Boolean);
-  const actor = await actingAs(signers, 'sleutel van afzender', () => fetchActor(keyActor, { asSlug: signers, reason: 'sleutel' }));
-  const pem = actor && actor.publicKey && actor.publicKey.publicKeyPem;
-  if (!pem) return null;
-  // Bind the key to the actor it speaks for. Without this we hand back whatever
-  // `id` the fetched document claims, so anyone could host a document carrying a
-  // VICTIM's id next to their OWN public key, sign with their own private half,
-  // and be believed: the victim's server is never contacted. The caller decides on
-  // `verified.id`, so the identity has to come from where the key was FETCHED,
-  // never from what the document says about itself.
-  // Adds conditions only, and there is no exemption list on purpose: an
-  // "unless it's a known peer" escape hatch is exactly the door this closes.
-  // Note this does not narrow what we accept in practice, since the line above
-  // already requires the embedded publicKey object (an array or a bare URI
-  // reference never worked here).
-  const key = actor.publicKey;
-  try {
-    if (new URL(p.keyId).host !== new URL(actor.id).host) return null;   // same origin as the key
-    if (key.id && key.id !== p.keyId) return null;                       // this key, not a neighbour's
-    if (key.owner && key.owner !== actor.id) return null;                // and it belongs to this actor
-  } catch { return null; }                                               // unparseable id or keyId
+  // Een geschorste (lokale) actor spreekt niet, ook niet via de cache: dezelfde
+  // weigering als vooraan fetchActor.
+  if (papActorSuspended(keyActor)) return null;
+  const haal = async () => {
+    let signers = keyFetchSigners(req, asSlug, keyActor);
+    if (!signers.length && !papEnabled()) signers = [anySigningSlug()].filter(Boolean);
+    const doc = await actingAs(signers, 'sleutel van afzender', () => fetchActor(keyActor, { asSlug: signers, reason: 'sleutel' }));
+    // Een lokale actor niet: die kost niets om op te halen en verandert hier.
+    if (doc && keyBinds(doc, p.keyId) && !actorOnInstance?.(keyActor)) rememberActorKey(keyActor, doc);
+    return doc;
+  };
   const hs = (p.headers || '(request-target) host date').split(/\s+/);
-  // Behind a reverse proxy the raw Host header is the backend bind (e.g. localhost:3000, when
-  // the proxy doesn't preserve it — Apache .htaccess [P] proxying), but the sender signed the
-  // HTTP-Signature over the PUBLIC host. Try each candidate host (the configured PUBLIC_BASE_URL
-  // host, the proxy's X-Forwarded-Host, and the raw Host) and accept if the signature verifies
-  // against any. An attacker can't forge a match (no private key), so this only rescues the
-  // legitimate proxied case. Also normalise a leading double-slash in the request-target.
-  let _pubHost = null;
-  if (process.env.PUBLIC_BASE_URL) { try { _pubHost = new URL(process.env.PUBLIC_BASE_URL).host; } catch { /* ignore */ } }
-  const _hosts = [...new Set([_pubHost, req.headers['x-forwarded-host'], req.headers['host']].filter(Boolean))];
-  const _target = `${req.method.toLowerCase()} ${String(req.originalUrl || '').replace(/^\/{2,}/, '/')}`;
-  const _sig = Buffer.from(p.signature, 'base64');
-  let ok = false;
-  for (const _h of _hosts) {
-    const line = hs.map((x) => x === '(request-target)'
-      ? `(request-target): ${_target}`
-      : x === 'host' ? `host: ${_h}`
-      : `${x}: ${req.headers[x] || ''}`).join('\n');
-    try { if (crypto.verify('sha256', Buffer.from(line), pem, _sig)) { ok = true; break; } } catch { /* try next host */ }
+  // De sleutelcache (shaer-94pb): eerst wat we al hebben. Klopt de handtekening
+  // daar niet mee, dan kan de afzender een nieuwe sleutel hebben -- één keer
+  // opnieuw ophalen, en dat hooguit eens per minuut per actor (ap-key-cache.js).
+  let actor = getCachedActorKey(keyActor);
+  let ok = !!actor && keyBinds(actor, p.keyId) && signatureMatches(req, p, hs, actor.publicKey.publicKeyPem);
+  if (!ok && (!actor || mayRefetchActorKey(keyActor))) {
+    actor = await haal();
+    ok = !!actor && keyBinds(actor, p.keyId) && signatureMatches(req, p, hs, actor.publicKey.publicKeyPem);
   }
+  if (!ok) return null;
   // Replay defence: the Date header must be signed and recent. A captured signed request
   // replayed later (or with a swapped body) is rejected.
   if (ok) {
@@ -589,6 +570,54 @@ export async function verifyRequest(req, asSlug = null) {
     }
   }
   return ok ? actor : null;
+}
+
+/**
+ * Hoort deze sleutel bij deze actor? Zonder dit geven we terug wat het
+ * opgehaalde document over zijn eigen `id` beweert, en kan iedereen een
+ * document hosten met het id van een SLACHTOFFER naast zijn EIGEN sleutel,
+ * ondertekenen met zijn eigen privésleutel, en geloofd worden: de server van
+ * het slachtoffer wordt nooit gevraagd. De aanroeper beslist op `verified.id`,
+ * dus de identiteit moet komen van waar de sleutel werd OPGEHAALD, nooit van wat
+ * het document over zichzelf zegt.
+ * Alleen extra voorwaarden, en met opzet geen uitzonderingslijst: een "tenzij
+ * het een bekende peer is" is precies de deur die dit dichtdoet. Een array of
+ * een kale URI als publicKey werkte hier nooit, dus dat vernauwt niets.
+ */
+function keyBinds(actor, keyId) {
+  const key = actor && actor.publicKey;
+  if (!key || !key.publicKeyPem) return false;
+  try {
+    if (new URL(keyId).host !== new URL(actor.id).host) return false;   // same origin as the key
+    if (key.id && key.id !== keyId) return false;                       // this key, not a neighbour's
+    if (key.owner && key.owner !== actor.id) return false;              // and it belongs to this actor
+  } catch { return false; }                                             // unparseable id or keyId
+  return true;
+}
+
+/**
+ * Klopt de handtekening met deze sleutel? Achter een reverse proxy is de kale
+ * Host-header de backend (localhost:3000, als de proxy hem niet doorgeeft), maar
+ * de afzender tekende over de PUBLIEKE host. Probeer elke kandidaat (de
+ * PUBLIC_BASE_URL-host, X-Forwarded-Host, de kale Host) en accepteer als er een
+ * klopt. Vervalsen kan niet (geen privésleutel), dus dit redt alleen het
+ * legitieme proxy-geval. Een dubbele slash vooraan het request-target wordt
+ * genormaliseerd.
+ */
+function signatureMatches(req, p, hs, pem) {
+  let pubHost = null;
+  if (process.env.PUBLIC_BASE_URL) { try { pubHost = new URL(process.env.PUBLIC_BASE_URL).host; } catch { /* ignore */ } }
+  const hosts = [...new Set([pubHost, req.headers['x-forwarded-host'], req.headers['host']].filter(Boolean))];
+  const target = `${req.method.toLowerCase()} ${String(req.originalUrl || '').replace(/^\/{2,}/, '/')}`;
+  const sig = Buffer.from(p.signature, 'base64');
+  for (const h of hosts) {
+    const line = hs.map((x) => x === '(request-target)'
+      ? `(request-target): ${target}`
+      : x === 'host' ? `host: ${h}`
+      : `${x}: ${req.headers[x] || ''}`).join('\n');
+    try { if (crypto.verify('sha256', Buffer.from(line), pem, sig)) return true; } catch { /* try next host */ }
+  }
+  return false;
 }
 
 // A generic SSRF-safe AP GET (collections / pages).

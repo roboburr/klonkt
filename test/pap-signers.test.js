@@ -24,6 +24,9 @@ const dbMod = await import('../src/config/database.js');
 const db = dbMod.default;
 { const stil = console.log; console.log = () => {}; try { dbMod.initializeDatabase(); } finally { console.log = stil; } }
 const AP = await import('../src/services/ActivityPubService.js');
+// Deze toetsen kijken WIE de sleutel ophaalt; met de sleutelcache gebeurt dat
+// na de eerste keer niet meer. Elke toets begint daarom met een lege cache.
+const KC = await import('../src/services/ap-key-cache.js');
 
 for (const [i, slug] of [[1, 'eerste'], [2, 'volger'], [3, 'genoemd']]) {
   db.prepare('INSERT INTO users (id, username, email, password_hash, role) VALUES (?,?,?,?,?)').run(`u${i}`, slug, `${slug}@test`, 'x', i === 1 ? 'god' : 'user');
@@ -56,7 +59,7 @@ globalThis.fetch = async (url, opts = {}) => {
   if (bronnen[u]) return json(bronnen[u]);
   return new Response('not found', { status: 404 });
 };
-afterEach(() => { tekenaars = []; weigert = null; bronnen = {}; delete process.env.KLONKT_MODE; });
+afterEach(() => { tekenaars = []; weigert = null; bronnen = {}; delete process.env.KLONKT_MODE; KC.clearActorKeyCache(); });
 test.after(() => { globalThis.fetch = echteFetch; });
 
 const getekend = (url) => tekenaars.filter((t) => t.url === url && t.wie).map((t) => t.wie);
@@ -129,6 +132,7 @@ test('weigert de server de eerste ondertekenaar, dan nog één -- en niet meer',
   assert.deepEqual(getekend(ZENDER), ['volger', 'genoemd']);
   tekenaars = [];
   weigert = 'volger';
+  KC.clearActorKeyCache();
   db.prepare("INSERT INTO ap_following (slug, actor_uri, status) VALUES ('eerste', ?, 'accepted')").run(ZENDER);
   try {
     // Drie kandidaten (volger, eerste, genoemd); de eerste twee geweigerd.
