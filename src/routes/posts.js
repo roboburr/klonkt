@@ -1356,11 +1356,13 @@ router.post('/fediverse/:id/edit', requireSiteManager, async (req, res) => {
   const site = res.locals.site;
   const text = String(req.body.text || '');
   const html = String(req.body.content || '');   // rich reply editor HTML (sanitized in deliverOutboxUpdate)
+  let mentions;   // undefined = geen balk meegestuurd: de genoemden blijven (shaer-4mo)
+  try { if (req.body.mentions !== undefined) mentions = JSON.parse(req.body.mentions || '[]'); } catch { mentions = undefined; }
   let saved = false;
   if (site && (text.trim() || html.trim())) {
     try {
       const update = await ActivityPubService.deliverOutboxUpdate(site, req.params.id, text, {
-        html, language: String(req.body.language || ''),
+        html, language: String(req.body.language || ''), mentions,
       });
       saved = !!update?.ok;
     } catch (e) { console.warn('[AP] outbox edit failed:', e.message); }

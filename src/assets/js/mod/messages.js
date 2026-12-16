@@ -468,6 +468,29 @@ import { initForm as initReplyEditor } from './reply-editor.js';
     }, { signal });
   }
 
+  // Wie het antwoord noemt, als chips met een kruisje (shaer-4mo). Zonder
+  // genoemden geen balk en geen veld: dan laat de server ze zoals ze waren.
+  function fillMentions(form, json) {
+    const slot = form.querySelector('template[data-re-mentions]');
+    if (!slot) return;
+    let people = [];
+    try { people = JSON.parse(json || '[]'); } catch { /* geen balk */ }
+    if (Array.isArray(people) && people.length) {
+      const bar = slot.content.cloneNode(true);
+      bar.querySelector('input[name="mentions"]').value = JSON.stringify(people);
+      const chip = bar.querySelector('.re-mention');
+      for (const p of people) {
+        const c = chip.cloneNode(true);
+        c.dataset.uri = p.uri;
+        c.prepend(String(p.handle || p.uri).replace(/^@?/, '@'));
+        chip.before(c);
+      }
+      chip.remove();
+      form.querySelector('.re-head').after(bar);   // onder de titel, zoals de aanhaling bij een antwoord
+    }
+    slot.remove();
+  }
+
   document.addEventListener('click', function (event) {
     const opener = event.target.closest('[data-msg-reply], [data-msg-compose], [data-msg-edit]');
     if (!opener) return;
@@ -493,6 +516,7 @@ import { initForm as initReplyEditor } from './reply-editor.js';
       title.textContent = opener.getAttribute('aria-label');
       form.action = opener.dataset.msgEdit;
       editor.innerHTML = opener.dataset.editHtml;
+      fillMentions(form, opener.dataset.editMentions);
       const lang = form.elements.language;
       const originalLang = opener.dataset.editLanguage;
       if (originalLang) {

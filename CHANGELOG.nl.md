@@ -12,6 +12,13 @@ Versies volgen [SemVer](https://semver.org/lang/nl/) (`1.0.0-beta.N` tijdens de 
   iedereen naar zijn profielpagina en gebruikt de naam die hij voert in plaats
   van het nummer in zijn adres. Noem je in een privé-antwoord iemand in de
   tekst, dan wordt dat daar een link en staat hij niet nog eens vooraan.
+- **Je kunt na het versturen nog veranderen wie een antwoord noemt.** Bewerk je
+  een antwoord, dan zie je nu wie erin genoemd worden, in Klonkt en in Shaer, en
+  kun je mensen weghalen of toevoegen. Wie erbij komt krijgt het als een nieuw
+  antwoord; wie het al had, krijgt de bewerking. Een privébericht houdt zijn
+  ontvangers.
+- **Je eigen wijziging staat meteen in het draadje,** in plaats van na hooguit
+  twee minuten.
 
 ### Opgelost
 - **Een antwoord verwijderen of bewerken bereikt iedereen die het kreeg.**

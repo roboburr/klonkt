@@ -275,16 +275,10 @@ export async function ingestOutboxActivity(site, user, activity) {
           // een client die geen tags kent, koos niets. Een uitdrukkelijk LEGE
           // lijst is wel een keuze (shaer-asso): in Shaer haal je iedereen uit
           // de balk, en dan noemen we niemand, ook de auteur van de ouder niet.
-          const gezien = new Set();
-          const mentions = (Array.isArray(object.tag) ? object.tag : (object.tag ? [object.tag] : []))
-            .filter((t) => t && t.type === 'Mention' && typeof t.href === 'string' && /^https?:\/\//i.test(t.href))
-            .filter((t) => !gezien.has(t.href) && gezien.add(t.href))
-            .map((t) => ({ uri: t.href, url: t.href, handle: typeof t.name === 'string' ? t.name : undefined }));
+          const genoemd = await mentionsFrom(object, site.slug);
           // Honour the client's visibility for the reply: 'friends' (followers-
           // only, the Shaer detail-view Reply) drops Public; anything else stays
           // quiet-public. 'direct' was already handled above.
-          const niemand = Array.isArray(object.tag) && object.tag.length === 0;
-          const genoemd = mentions.length ? await mentionedPeople(mentions, site.slug) : (niemand ? [] : undefined);
           const r = await deliverReply(site, {
             postId: parent.localPostId || '', postSlug: null, parent, text: plain,
             html: object.content || null, attachments: atts,
@@ -452,6 +446,7 @@ export async function ingestOutboxActivity(site, user, activity) {
         }
         const plain = (object.source && object.source.content) || HtmlSanitizerService.toPlainText(object.content || '');
         const ok = await deliverOutboxUpdate(site, pid, plain, {
+          mentions: await mentionsFrom(object, site.slug),   // de genoemden bewerken (shaer-4mo)
           html: object.content || null,
           language: object.language || null,
           attachments: Array.isArray(object.attachment) ? localMedia(base, object.attachment) : undefined,
@@ -466,6 +461,19 @@ export async function ingestOutboxActivity(site, user, activity) {
     console.warn('[AP] C2S ingest failed:', e && e.message);
     return { status: 500, error: 'ingest_error' };
   }
+}
+
+// Wie een client noemt, uit zijn Mention-tags. Geen tag-veld, of alleen andere
+// tags: undefined, en dan blijft het bij het oude. Een uitdrukkelijk lege lijst
+// is niemand. Zo bij een nieuw antwoord en bij een bewerking.
+async function mentionsFrom(object, slug) {
+  const gezien = new Set();
+  const people = (Array.isArray(object.tag) ? object.tag : (object.tag ? [object.tag] : []))
+    .filter((t) => t && t.type === 'Mention' && typeof t.href === 'string' && /^https?:\/\//i.test(t.href))
+    .filter((t) => !gezien.has(t.href) && gezien.add(t.href))
+    .map((t) => ({ uri: t.href, url: t.href, handle: typeof t.name === 'string' ? t.name : undefined }));
+  if (people.length) return mentionedPeople(people, slug);
+  return Array.isArray(object.tag) && object.tag.length === 0 ? [] : undefined;
 }
 
 // Wat een client als bijlage meestuurt, als eigen /media-paden: onze eigen

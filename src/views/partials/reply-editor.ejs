@@ -21,6 +21,9 @@
     participants  [{uri, url, handle}] conversation partners → the mentions bar
                   (u02): implicit mentions live here as removable chips, not in
                   the text. Absent = no bar, legacy addressing.
+    mentionsSlot  true in a template that is filled per message (the dashboard's
+                  edit dialog): an empty bar in its own <template>, which
+                  mod/messages.js fills from data-edit-mentions (shaer-4mo).
 %>
 <% var _reInitHtml = (typeof initialHtml !== 'undefined' && initialHtml) || ''; %>
 <% var _reInitText = (typeof initialText !== 'undefined' && initialText) || ''; %>
@@ -33,6 +36,15 @@
     <input type="hidden" name="<%= h.name %>" value="<%= h.value %>">
   <% }); %>
   <input type="hidden" name="content" value="">
+  <% if (typeof mentionsSlot !== 'undefined' && mentionsSlot) { %>
+    <template data-re-mentions>
+      <input type="hidden" name="mentions" value="[]">
+      <div class="re-mentions">
+        <span class="re-mentions-label"><%= t('re.to') %></span>
+        <span class="re-mention" data-uri=""><button type="button" class="re-mention-del" title="<%= t('re.mention_del') %>" aria-label="<%= t('re.mention_del') %>">×</button></span>
+      </div>
+    </template>
+  <% } %>
   <%# Mentions bar (u02): the conversation partners as removable chips. The
       hidden field always carries the CURRENT kept list (server-rendered full,
       so the no-JS path addresses everyone). %>

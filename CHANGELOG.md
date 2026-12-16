@@ -12,6 +12,12 @@ Versions follow [SemVer](https://semver.org/).
   uses the name they go by instead of the number in their address. In a private
   reply, someone you name in the text becomes a link there and is no longer
   repeated at the start.
+- **You can change who a reply mentions after sending it.** Editing a reply now
+  shows the people it mentions, in Klonkt and in Shaer, and you can remove or
+  add them. Someone you add gets the reply as a new one; everyone who already
+  had it gets the edit. A private message keeps its recipients.
+- **Your own change shows up in a thread right away,** instead of after up to
+  two minutes.
 
 ### Fixed
 - **Deleting or editing a reply reaches everyone who got it.** With several

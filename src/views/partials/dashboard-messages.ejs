@@ -34,7 +34,7 @@
     </template>
     <template data-msg-edit-form>
       <%- include('reply-editor', {
-        action: '', placeholder: t('fedi.reply_ph'), submitLabel: t('fedi.save_edit'), rows: 4, noAttach: true,
+        action: '', placeholder: t('fedi.reply_ph'), submitLabel: t('fedi.save_edit'), rows: 4, noAttach: true, mentionsSlot: true,
       }) %>
     </template>
   </dialog>

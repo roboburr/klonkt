@@ -16,6 +16,7 @@
  *   note    = <base>/ap/notes/<postId>
  */
 import { deliverStored, initialDelivery } from './OutboxDelivery.js';
+import { linkInlineRecipients } from './guardianship/delivery.js';
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
@@ -1147,7 +1148,7 @@ export function getMessages(slug, limit, offset) {
         type: 'sent', outboxId: m.id, to_handle: m.to_handle, to_actor: m.to_actor, to_actors: m.to_actors,
         visibility: m.visibility,
         in_reply_to: m.in_reply_to, post_slug: m.post_slug, content: m.content,
-        editable: m.editable, language: m.language, created_at: m.created_at,
+        editable: m.editable, mentions: m.mentions, language: m.language, created_at: m.created_at,
         // Je eigen bericht hoort er hetzelfde uit te zien als dat van een ander:
         // note-body rendert Berichten, de Krant en de Guardian-PWA, maar leest
         // media uit media_json met een `type`, terwijl ap_outbox ze als
@@ -2770,6 +2771,38 @@ export function proposeGate(site, wardUri, feature, allow) {
   return { status: 200, ok: true, allow, state: 'open', offerId, ...(progress || { federated: true }) };
 }
 
+/**
+ * De genoemden uit een balk of uit de tags van een client, nagekeken: echte
+ * adressen, hooguit acht, en nooit wijzelf. Null als er geen lijst meekwam --
+ * dat is iets anders dan een lege.
+ */
+function keptPeople(mentions, me) {
+  if (!Array.isArray(mentions)) return null;
+  return mentions
+    .filter((m) => m && typeof m.uri === 'string' && /^https?:\/\//i.test(m.uri) && m.uri !== me)
+    .slice(0, 8)
+    .map((m) => ({
+      uri: m.uri,
+      url: (typeof m.url === 'string' && /^https?:\/\//i.test(m.url)) ? m.url : m.uri,
+      handle: String(m.handle || deriveHandle(m.uri)).slice(0, 120),
+    }));
+}
+
+const mentionAnchor = (uri, url, h) => {
+  const disp = h && h[0] === '@' ? h : '@' + (h || '');
+  return `<a href="${escHtml(url || uri)}" class="u-url mention" data-actor="${escHtml(uri)}">${escHtml(disp)}</a> `;
+};
+
+// De mention-ankers waarmee een antwoord begint: de balk zoals hij verstuurd is.
+const LEADING_ANCHORS = /^\s*(?:<p[^>]*>)?\s*((?:<a\b[^>]*class="u-url mention"[^>]*>\s*@[^<]+<\/a>[\s\u00a0]*)+)/i;
+const anchorPeople = (html) => [...String(html || '').matchAll(/<a href="([^"]*)" class="u-url mention" data-actor="([^"]+)">(@[^<]+)<\/a>/gi)]
+  .map((m) => ({ uri: m[2], url: m[1], handle: m[3] }));
+
+/** Wie er vooraan een antwoord genoemd staat, voor de balk bij het bewerken. */
+export function leadingMentions(content) {
+  return anchorPeople((String(content || '').match(LEADING_ANCHORS) || [])[1]);
+}
+
 export async function deliverReply(site, { postId, postSlug, parent, text, html, language, attachments, mentions, visibility, emojiStory, onStored }) {
   const _mv = movedRefusal(site, 'reply'); if (_mv) return _mv;
   const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
@@ -2806,20 +2839,7 @@ export async function deliverReply(site, { postId, postSlug, parent, text, html,
   // Nooit onszelf noemen (shaer-shjv): een antwoord op je EIGEN post begon
   // met je eigen handle, en een video-antwoord was zo niets dan
   // "@boiert@boiert.eu" plus de video (boiert.eu/n-ab850cb7, 4-12).
-  const kept = Array.isArray(mentions)
-    ? mentions
-      .filter((m) => m && typeof m.uri === 'string' && /^https?:\/\//i.test(m.uri) && m.uri !== me)
-      .slice(0, 8)
-      .map((m) => ({
-        uri: m.uri,
-        url: (typeof m.url === 'string' && /^https?:\/\//i.test(m.url)) ? m.url : m.uri,
-        handle: String(m.handle || deriveHandle(m.uri)).slice(0, 120),
-      }))
-    : null;
-  const mentionAnchor = (uri, url, h) => {
-    const disp = h && h[0] === '@' ? h : '@' + (h || '');
-    return `<a href="${escHtml(url || uri)}" class="u-url mention" data-actor="${escHtml(uri)}">${escHtml(disp)}</a> `;
-  };
+  const kept = keptPeople(mentions, me);
   const handle = parent.actor_handle || deriveHandle(parent.actor_uri);
   const mention = kept
     ? kept.map((k) => mentionAnchor(k.uri, k.url, k.handle)).join('')
@@ -2871,6 +2891,7 @@ export async function deliverReply(site, { postId, postSlug, parent, text, html,
   const story = normalizeEmojiStory(emojiStory);
   if (story && story.render && !media.some((a) => a.url === story.render)) delete story.render;
   if (story) { try { db.prepare('UPDATE ap_outbox SET emoji_story_json = ? WHERE id = ?').run(JSON.stringify(story), id); } catch { /* column via ensureColumn */ } }
+  forgetThread(site.slug, parent.object_uri);
   const row = iStmts().getO.get(id);
   const note = buildReplyNote(base, site, row);
   const create = {
@@ -2982,6 +3003,14 @@ const THREAD_VIEW_TTL_MS = 120_000;
 const THREAD_VIEW_CACHE_MAX = 200;
 const threadViewCache = new Map();   // `${slug}|${uri}` -> { at, out } -- geheugen, weg bij herstart
 
+/**
+ * Wij veranderden zelf iets in dit draadje: de volgende keer kijken we opnieuw.
+ * Zonder dit stond je eigen bewerking er pas na twee minuten (shaer-4mo).
+ */
+function forgetThread(slug, parentUri) {
+  if (parentUri) threadViewCache.delete(`${slug}|${parentUri}`);
+}
+
 /** Eén pagina items uit een AS2-collectie, welke spelling hij ook koos. */
 function collectionItems(coll) {
   if (!coll || typeof coll !== 'object') return [];
@@ -3036,13 +3065,18 @@ function readerNote(o, actorUri, authorDoc, parentFallback = null) {
     // Zonder deze tags rendert een reply van een Mastodon-account zijn emoji
     // als kale tekst (Barts punt, 8-8). Alleen naam + geschoond icoon-adres
     // gaan door; de rest van de vreemde tag-array blijft achter.
+    // En wie hij noemt (shaer-4mo): alleen actor en handle. Wie antwoordt neemt
+    // die mensen mee, en wie zijn eigen antwoord bewerkt ziet ze in de balk.
     tag: (() => {
-      const j = extractEmojiTags(o.tag);
-      if (!j) return undefined;
-      const out = JSON.parse(j)
+      const emoji = JSON.parse(extractEmojiTags(o.tag) || '[]')
         .map((t) => ({ type: 'Emoji', name: t.name, icon: { type: 'Image', url: safeUrl(t.icon && (t.icon.url || (Array.isArray(t.icon) && t.icon[0] && t.icon[0].url))) } }))
         .filter((t) => t.icon.url)
         .slice(0, 30);
+      const people = (Array.isArray(o.tag) ? o.tag : (o.tag ? [o.tag] : []))
+        .filter((t) => t && t.type === 'Mention' && typeof t.href === 'string' && safeUrl(t.href))
+        .slice(0, 20)
+        .map((t) => ({ type: 'Mention', href: safeUrl(t.href), name: typeof t.name === 'string' ? t.name.slice(0, 200) : undefined }));
+      const out = [...emoji, ...people];
       return out.length ? out : undefined;
     })(),
   };
@@ -3365,7 +3399,12 @@ export function listOutbox(siteSlug) {
   // gaat staan (zie threadKey). Zonder die kolom viel een uitwisseling uit
   // elkaar in "Verzonden" en "Gesprekken".
   return db.prepare('SELECT id, content, to_handle, to_actor, to_actors, post_slug, in_reply_to, attachments, language, visibility, created_at FROM ap_outbox WHERE site_slug = ? ORDER BY created_at DESC')
-    .all(siteSlug).map((r) => { const c = stripLeadingMentions(r.content); return { ...r, content: c, editable: outboxEditableText(c) }; });
+    .all(siteSlug).map((r) => {
+      const c = stripLeadingMentions(r.content);
+      // De balk bij het bewerken (shaer-4mo). Niet bij een direct bericht: wie
+      // het kreeg, kreeg het.
+      return { ...r, content: c, editable: outboxEditableText(c), mentions: r.visibility === 'direct' ? null : leadingMentions(r.content) };
+    });
 }
 
 const jsonList = (v) => { try { const l = JSON.parse(v || '[]'); return Array.isArray(l) ? l : []; } catch { return []; } };
@@ -3448,6 +3487,7 @@ export async function deliverOutboxDelete(site, outboxId) {
     await deliverToReached(site, row, del);
   }
   db.prepare('DELETE FROM ap_outbox WHERE id = ?').run(outboxId);
+  forgetThread(site.slug, row.in_reply_to);
   return true;
 }
 
@@ -3466,29 +3506,48 @@ export async function deliverOutboxUpdate(site, outboxId, newText, opts = {}) {
   const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
   if (!base) return false;
   const me = actorId(base, site.slug);
-  const toActor = row.to_actor ? await fetchActor(row.to_actor, { asSlug: site.slug }).catch(() => null) : null;
-  const toProfile = row.to_actor ? (actorInfo(toActor, row.to_actor).url || row.to_actor) : '';
-  const _h = row.to_handle || deriveHandle(row.to_actor);
-  const toHandle = _h && _h[0] === '@' ? _h : '@' + (_h || '');
-  // An edit must not drop co-mentions (u02): reuse the OLD content's leading
-  // mention anchors (the bar's kept list at send time) when present; only fall
-  // back to rebuilding the single to_actor mention for legacy rows.
-  const oldPrefix = (String(row.content || '')
-    .match(/^\s*(?:<p[^>]*>)?\s*((?:<a\b[^>]*class="u-url mention"[^>]*>\s*@[^<]+<\/a>[\s ]*)+)/i) || [])[1] || '';
-  const mention = oldPrefix || (row.to_actor
-    ? `<a href="${escHtml(toProfile)}" class="u-url mention" data-actor="${escHtml(row.to_actor)}">${escHtml(toHandle)}</a> ` : '');
-  let content;
+  const direct = row.visibility === 'direct';
+  // Wie de client noemt (shaer-4mo). Null: niets meegestuurd, dan blijft het
+  // zoals het was. Van een direct bericht liggen de ontvangers vast: wie het
+  // kreeg, kreeg het, en iemand toevoegen zou een oud bericht doorsturen zijn.
+  const given = direct ? null : keptPeople(opts.mentions, me);
+  // Een client stuurt terug wat hij las, en daar zijn vermeldingen en hashtags
+  // al links. Eerst weer tekst, anders zetten we er een link in een link.
+  const source = (rich || escHtml(text).replace(/\r?\n/g, '<br>'))
+    .replace(/<a\b[^>]*>\s*(@[^<\s@]+@[^<\s@]+|#[^<\s]+)\s*<\/a>/gi, '$1');
   let mres;
-  if (rich) {
-    mres = await resolveMentionsInText(base, rich);
-    const processed = linkUrls(linkHashtags(base, mres.html));
-    if (processed.startsWith('<p>')) content = processed.replace('<p>', `<p>${mention}`);
-    else if (/^<(blockquote|ul|ol|pre|h[1-6]|div|hr)\b/i.test(processed)) content = `<p>${mention}</p>${processed}`;
-    else content = `<p>${mention}${processed}</p>`;
+  let mention;
+  if (direct) {
+    const oud = new Map(anchorPeople(row.content).map((p) => [p.uri, p]));
+    const people = directRecipients(row).map((uri) => {
+      const p = oud.get(uri) || { uri, url: uri, handle: (uri === row.to_actor && row.to_handle) || deriveHandle(uri) };
+      return { ...p, handles: [p.handle, deriveHandle(uri)] };
+    });
+    const { html, genoemd } = linkInlineRecipients(source, people, (p) => mentionAnchor(p.uri, p.url, p.handle).trimEnd());
+    mres = { html, inboxes: [] };
+    mention = people.filter((p) => !genoemd.has(p.uri)).map((p) => mentionAnchor(p.uri, p.url, p.handle)).join('');
   } else {
-    mres = await resolveMentionsInText(base, escHtml(text).replace(/\r?\n/g, '<br>'));
-    content = `<p>${mention}${linkUrls(linkHashtags(base, mres.html))}</p>`;
+    mres = await resolveMentionsInText(base, source);
+    if (given) {
+      const inline = new Set(anchorPeople(mres.html).map((p) => p.uri));
+      mention = given.filter((k) => !inline.has(k.uri)).map((k) => mentionAnchor(k.uri, k.url, k.handle)).join('');
+    } else {
+      // An edit must not drop co-mentions (u02): reuse the OLD content's leading
+      // mention anchors (the bar's kept list at send time) when present; only fall
+      // back to rebuilding the single to_actor mention for legacy rows.
+      mention = (String(row.content || '').match(LEADING_ANCHORS) || [])[1] || '';
+      if (!mention && row.to_actor) {
+        const doc = await fetchActor(row.to_actor, { asSlug: site.slug }).catch(() => null);
+        mention = mentionAnchor(row.to_actor, actorInfo(doc, row.to_actor).url, row.to_handle || deriveHandle(row.to_actor));
+      }
+    }
   }
+  const processed = linkUrls(linkHashtags(base, mres.html));
+  let content;
+  if (!rich) content = `<p>${mention}${processed}</p>`;
+  else if (processed.startsWith('<p>')) content = processed.replace('<p>', () => `<p>${mention}`);
+  else if (/^<(blockquote|ul|ol|pre|h[1-6]|div|hr)\b/i.test(processed)) content = `${mention ? `<p>${mention}</p>` : ''}${processed}`;
+  else content = `<p>${mention}${processed}</p>`;
   // Language may be updated with the edit. Attachments survive untouched,
   // unless the edit brings its own (shaer-v3pc: a re-drawn Emoji Story has a
   // new PNG): then the same rule as deliverReply, own /media only, max 4.
@@ -3496,6 +3555,13 @@ export async function deliverOutboxUpdate(site, outboxId, newText, opts = {}) {
   let saved = db.prepare('UPDATE ap_outbox SET content = ?, language = COALESCE(?, language) WHERE id = ? AND site_slug = ? RETURNING *')
     .get(content, newLang, outboxId, site.slug);
   if (!saved) return false;
+  if (given) {
+    // Aan wie het gericht is, met dezelfde regel als bij een nieuw antwoord: de
+    // schrijver van de ouder zolang die genoemd blijft, anders de eerste.
+    const aan = given.find((k) => k.uri === row.to_actor) || given[0] || null;
+    saved = db.prepare('UPDATE ap_outbox SET to_actor = ?, to_handle = ? WHERE id = ? RETURNING *')
+      .get(aan && aan.uri, aan && aan.handle, outboxId) || saved;
+  }
   if (Array.isArray(opts.attachments)) {
     const media = opts.attachments
       .filter((a) => a && typeof a.url === 'string' && /^\/media\/[\w./-]+$/.test(a.url)
@@ -3514,8 +3580,8 @@ export async function deliverOutboxUpdate(site, outboxId, newText, opts = {}) {
     saved = db.prepare('UPDATE ap_outbox SET emoji_story_json = ? WHERE id = ? RETURNING *')
       .get(story ? JSON.stringify(story) : null, outboxId) || saved;
   }
+  forgetThread(site.slug, saved.in_reply_to);
   const note = buildReplyNote(base, site, saved);
-  const direct = saved.visibility === 'direct';
   if (direct && (!Array.isArray(note.to) || !note.to.length)) note.to = row.to_actor ? [row.to_actor] : [];
   note.updated = new Date().toISOString();
   const update = {
@@ -3523,9 +3589,29 @@ export async function deliverOutboxUpdate(site, outboxId, newText, opts = {}) {
     id: `${note.id}#update-${Date.now()}-${rid()}`, type: 'Update', actor: me,
     published: note.published, updated: note.updated, to: note.to, cc: note.cc, object: note,
   };
-  // Wie er met deze bewerking in de tekst bij kwam, hoort er voortaan ook bij.
-  if (!direct) rememberReached(outboxId, mres.inboxes);
-  const delivered = await deliverToReached(site, saved, update, direct ? [] : mres.inboxes);
+  // WIE ERBIJ KOMT kent deze note nog niet, en een Update van iets onbekends doet
+  // op de meeste servers niets. Die krijgt het antwoord dus als nieuw; wie het al
+  // had, krijgt de bewerking -- ook wie er nu uit gehaald is, want die heeft het.
+  let delivered = 0;
+  if (!direct) {
+    const had = new Set([row.to_actor, me, ...anchorPeople(row.content).map((p) => p.uri)]);
+    const fresh = new Set();
+    for (const { uri } of anchorPeople(content)) {
+      if (had.has(uri)) continue;
+      const a = await fetchActor(uri, { asSlug: site.slug }).catch(() => null);
+      const inbox = a && ((a.endpoints && a.endpoints.sharedInbox) || a.inbox);
+      if (inbox && inbox !== `${base}/ap/inbox`) fresh.add(inbox);
+    }
+    const keys = getOrCreateKeys(site.slug);
+    const create = { ...update, id: `${note.id}#create`, type: 'Create', updated: undefined };
+    for (const inbox of fresh) {
+      if ((await deliverNowOrQueue(site.slug, inbox, create, `${me}#main-key`, keys.private_pem)) === 'sent') delivered++;
+    }
+    delivered += await deliverToReached(site, { ...saved, content: row.content, to_actor: row.to_actor }, update);
+    rememberReached(outboxId, fresh);
+  } else {
+    delivered = await deliverToReached(site, saved, update);
+  }
   console.log('[AP] outreply edit', site.slug, 'delivered', delivered);
   return { ok: true, content, delivered };
 }

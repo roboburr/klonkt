@@ -13,6 +13,13 @@ Versionen folgen [SemVer](https://semver.org/lang/de/) (`1.0.0-beta.N` während 
   er führt, statt der Nummer in seiner Adresse. Nennst du in einer privaten
   Antwort jemanden im Text, wird das dort ein Link und steht nicht noch einmal
   am Anfang.
+- **Du kannst nach dem Senden noch ändern, wen eine Antwort erwähnt.** Wenn du
+  eine Antwort bearbeitest, siehst du jetzt, wer darin erwähnt wird, in Klonkt
+  und in Shaer, und kannst Personen entfernen oder hinzufügen. Wer dazukommt,
+  bekommt sie als neue Antwort; wer sie schon hatte, bekommt die Bearbeitung.
+  Eine private Nachricht behält ihre Empfänger.
+- **Deine eigene Änderung steht sofort im Thread,** statt erst nach bis zu zwei
+  Minuten.
 
 ### Behoben
 - **Eine Antwort löschen oder bearbeiten erreicht alle, die sie bekamen.**
