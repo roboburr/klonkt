@@ -36,14 +36,14 @@ let proposeGate, deriveHandle, resolveRemoteNote, deliverReply, markRead,
   followActor, unfollowActor, blockTarget, unblock, deliverDelete,
   deliverOutboxDelete, bakePostContent, bakePostContentWithMentions,
   deliverCreate, decideOwnerFollowRequest, retractFollowRequest, reportPost,
-  deliverUpdate, deliverOutboxUpdate;
+  deliverUpdate, deliverOutboxUpdate, mentionedPeople;
 export function wireC2S(deps) {
   ({ proposeGate, deriveHandle, resolveRemoteNote, deliverReply, markRead,
     postIdFromNoteUrl, sendInteraction, setReaction, gateOutgoingFollow,
     followActor, unfollowActor, blockTarget, unblock, deliverDelete,
     deliverOutboxDelete, bakePostContent, bakePostContentWithMentions,
     deliverCreate, decideOwnerFollowRequest, retractFollowRequest, reportPost,
-    deliverUpdate, deliverOutboxUpdate } = deps);
+    deliverUpdate, deliverOutboxUpdate, mentionedPeople } = deps);
 }
 
 // ── ActivityPub Client-to-Server: ingest an activity POSTed to the outbox ──
@@ -271,9 +271,10 @@ export async function ingestOutboxActivity(site, user, activity) {
           // Ontdubbeld op actor, want de ouder-auteur zit meestal ook in de
           // tags en zou anders twee keer vooraan komen te staan.
           //
-          // GEEN tags meegestuurd blijft undefined en dus het oude gedrag. Een
-          // LEGE lijst kan niet: dat betekent in deliverReply "niemand noemen",
-          // en dat is een keuze die een client die geen tags kent nooit maakte.
+          // GEEN tag-veld meegestuurd blijft undefined en dus het oude gedrag:
+          // een client die geen tags kent, koos niets. Een uitdrukkelijk LEGE
+          // lijst is wel een keuze (shaer-asso): in Shaer haal je iedereen uit
+          // de balk, en dan noemen we niemand, ook de auteur van de ouder niet.
           const gezien = new Set();
           const mentions = (Array.isArray(object.tag) ? object.tag : (object.tag ? [object.tag] : []))
             .filter((t) => t && t.type === 'Mention' && typeof t.href === 'string' && /^https?:\/\//i.test(t.href))
@@ -282,11 +283,13 @@ export async function ingestOutboxActivity(site, user, activity) {
           // Honour the client's visibility for the reply: 'friends' (followers-
           // only, the Shaer detail-view Reply) drops Public; anything else stays
           // quiet-public. 'direct' was already handled above.
+          const niemand = Array.isArray(object.tag) && object.tag.length === 0;
+          const genoemd = mentions.length ? await mentionedPeople(mentions, site.slug) : (niemand ? [] : undefined);
           const r = await deliverReply(site, {
             postId: parent.localPostId || '', postSlug: null, parent, text: plain,
             html: object.content || null, attachments: atts,
             language: object.language || null, visibility: c2sVisibility(object),
-            mentions: mentions.length ? mentions : undefined,
+            mentions: genoemd,
             // Een Emoji Story als antwoord (shaer-v3pc): de bron reist mee.
             emojiStory: storyFrom(base, object),
           });

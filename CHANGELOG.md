@@ -5,6 +5,19 @@ Versions follow [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- **An app can edit who a reply mentions.** Shaer now lets you add and remove
+  the people a reply mentions. Klonkt honours an empty list (nobody is
+  mentioned, not even the author), links each person to their profile page, and
+  uses the name they go by instead of the number in their address. In a private
+  reply, someone you name in the text becomes a link there and is no longer
+  repeated at the start.
+
+### Security
+- **A friends-only reply that mentions nobody stays friends-only.** If you
+  removed everyone from the mentions bar, the reply was addressed to the public
+  instead of to your followers.
+
 ## [2.0.1] · 2026-12-14
 
 ### Added

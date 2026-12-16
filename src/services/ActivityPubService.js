@@ -658,7 +658,11 @@ export function buildNote(base, site, post, opts = {}) {
       // shows in public timelines (the Mastodon DM model).
       to: post.visibility === 'direct'
         ? (JSON.parse(post.to_actors || '[]'))
-        : (post.to_actor ? [post.to_actor] : [PUBLIC]),
+        // Besloten en niemand genoemd (alle chips uit de balk gehaald, of een
+        // antwoord op jezelf): dan aan de volgers, en NOOIT aan Public. Dat
+        // deed het wel -- de terugval hieronder gold voor elke zichtbaarheid,
+        // en maakte van een friends-antwoord een openbaar (shaer-asso).
+        : (post.to_actor ? [post.to_actor] : [post.visibility === 'friends' ? `${meR}/followers` : PUBLIC]),
       // Followers-only reply ('friends', shaer detail-view Reply): the parent
       // author (in `to`) + our followers, but NO Public — it does not federate
       // into open discovery. Default reply stays quiet-public (Public in cc).
@@ -1890,6 +1894,22 @@ function suspendedNoteUri(uri) {
   const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
   return papNoteSuspended(canonicalLocalNoteId(base, uri));
 }
+/**
+ * De mensen die een C2S-client in zijn Mention-tags noemt, zoals deliverReply ze
+ * wil hebben (shaer-asso). Een tag draagt alleen de actor; voor de link in de
+ * tekst hoort daar de profielpagina bij, en de naam die de actor zelf voert --
+ * een Mastodon-actor kan `/ap/users/1157` heten, en dan stond er "@1157".
+ * Lukt het ophalen niet, dan blijft het bij wat de client stuurde.
+ */
+export async function mentionedPeople(list, asSlug) {
+  return Promise.all(list.slice(0, 8).map(async (m) => {
+    const doc = localActor(m.uri) || await fetchActor(m.uri, { asSlug }).catch(() => null);
+    if (!doc) return m;
+    const info = actorInfo(doc, m.uri);
+    return { uri: m.uri, url: info.url || m.url, handle: doc.preferredUsername ? info.handle : (m.handle || info.handle) };
+  }));
+}
+
 export function deriveHandle(actorUri) {
   try { const u = new URL(actorUri); const seg = u.pathname.split('/').filter(Boolean).pop() || ''; return `@${seg}@${u.host}`; } catch { return String(actorUri || ''); }
 }
@@ -5170,7 +5190,7 @@ wireC2S({
   followActor, unfollowActor, blockTarget, unblock, deliverDelete,
   deliverOutboxDelete, bakePostContent, bakePostContentWithMentions,
   deliverCreate, decideOwnerFollowRequest, retractFollowRequest, reportPost,
-  deliverUpdate, deliverOutboxUpdate,
+  deliverUpdate, deliverOutboxUpdate, mentionedPeople,
 });
 // En de tijdlijn-leeskant zijn ene werktuig (stap 5): liked/boosted komen
 // sinds stap 6 uit ap-reactions, maar de koppeling blijft HIER lopen -- twee

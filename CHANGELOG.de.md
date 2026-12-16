@@ -5,6 +5,20 @@ Versionen folgen [SemVer](https://semver.org/lang/de/) (`1.0.0-beta.N` während 
 
 ## [Unreleased]
 
+### Geändert
+- **Eine App kann bearbeiten, wen eine Antwort erwähnt.** In Shaer kannst du
+  jetzt Personen zu den Erwähnungen einer Antwort hinzufügen und daraus
+  entfernen. Klonkt beachtet eine leere Liste (niemand wird erwähnt, auch nicht
+  der Autor), verlinkt jeden mit seiner Profilseite und verwendet den Namen, den
+  er führt, statt der Nummer in seiner Adresse. Nennst du in einer privaten
+  Antwort jemanden im Text, wird das dort ein Link und steht nicht noch einmal
+  am Anfang.
+
+### Sicherheit
+- **Eine Antwort an Freunde, die niemanden erwähnt, bleibt bei Freunden.**
+  Hattest du alle aus der Leiste mit Erwähnungen entfernt, ging die Antwort an
+  die Öffentlichkeit statt an deine Follower.
+
 ## [2.0.1] · 2026-12-14
 
 ### Hinzugefügt

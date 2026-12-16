@@ -90,6 +90,26 @@ export function directNoteHasContent({ text, html, attachments } = {}) {
   return Array.isArray(attachments) && attachments.length > 0;
 }
 
+/**
+ * Wie al in de TEKST genoemd staat ("vraag het @cas@host eens") wordt dáár een
+ * link, en hoeft niet nog eens vooraan (shaer-asso). Alleen ontvangers: een
+ * handle van iemand die dit bericht niet krijgt blijft gewone tekst, want een
+ * link suggereert dat hij het leest. De grens om de handle is die van
+ * resolveMentionsInText. Puur, dus los te toetsen.
+ */
+export function linkInlineRecipients(html, people, anchor) {
+  let out = String(html || '');
+  const genoemd = new Set();
+  for (const p of people) {
+    for (const h of new Set((p.handles || []).filter(Boolean).map((x) => String(x).replace(/^@/, '')))) {
+      const re = new RegExp(`(^|[\\s>([{])@${h.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{M}\\p{N}_-]|\\.[\\p{L}\\p{N}])`, 'giu');
+      const nieuw = out.replace(re, (_, voor) => `${voor}${anchor(p)}`);
+      if (nieuw !== out) { out = nieuw; genoemd.add(p.uri); break; }
+    }
+  }
+  return { html: out, genoemd };
+}
+
 // A direct note: a NEW conversation (or a direct reply) addressed to specific
 // actors only. Stored in ap_outbox with visibility 'direct' + the recipient
 // list, delivered to exactly those inboxes: no followers fan-out, no Public,
@@ -142,7 +162,11 @@ export async function deliverDirectNote(site, { recipients, text, html, language
     // Only for a call for help. An ordinary direct note is not an escalation,
     // and a ward is perfectly entitled to message another ward.
     if (helpRequest && carriesGuardians(a)) { teapots.push(uri); continue; }
-    resolved.push({ uri, inbox: (a.endpoints && a.endpoints.sharedInbox) || a.inbox, local: !!a.local, handle: deriveHandle(uri), url: profileUrl(a.url, uri) });
+    // Een Mastodon-actor kan `/ap/users/1157` heten; de naam die hij zelf voert
+    // is wat een mens in de tekst typt, en dus wat we ook schrijven.
+    let host = ''; try { host = new URL(uri).host; } catch { /* leeg */ }
+    const eigen = a.preferredUsername && host ? `@${a.preferredUsername}@${host}` : null;
+    resolved.push({ uri, inbox: (a.endpoints && a.endpoints.sharedInbox) || a.inbox, local: !!a.local, handle: eigen || deriveHandle(uri), handles: [eigen, deriveHandle(uri)], url: profileUrl(a.url, uri) });
   }
   if (teapots.length) console.warn('[AP] not a teapot: escalation dropped for malformed guardian(s)', teapots.join(', '));
   if (!resolved.length) {
@@ -154,10 +178,10 @@ export async function deliverDirectNote(site, { recipients, text, html, language
     if (teapots.length) console.error('[AP] EVERY guardian of', site.slug, 'is malformed: the call for help reached no one');
     return null;
   }
-  const mention = resolved.map((r) => {
+  const anker = (r) => {
     const disp = r.handle && r.handle[0] === '@' ? r.handle : '@' + (r.handle || '');
-    return `<a href="${escHtml(r.url)}" class="u-url mention" data-actor="${escHtml(r.uri)}">${escHtml(disp)}</a> `;
-  }).join('');
+    return `<a href="${escHtml(r.url)}" class="u-url mention" data-actor="${escHtml(r.uri)}">${escHtml(disp)}</a>`;
+  };
   // Rijk antwoord: `html` is de HTML uit de reply-editor, hier gesaneerd; `text`
   // blijft de platte versie (het `source`-veld en de no-JS-fallback). Levert de
   // sanitizer niets bruikbaars op, dan valt hij terug op de escaped tekst --
@@ -165,11 +189,13 @@ export async function deliverDirectNote(site, { recipients, text, html, language
   const richClean = html ? deps.sanitizeHtml(String(html)) : '';
   const rich = richClean && deps.htmlToPlainText(richClean).trim() ? richClean : '';
   const body = escHtml(String(text || '').trim()).replace(/\r?\n/g, '<br>');
+  const { html: tekst, genoemd } = linkInlineRecipients(rich || body, resolved, anker);
+  const mention = resolved.filter((r) => !genoemd.has(r.uri)).map((r) => `${anker(r)} `).join('');
   // De mention-anker blijft een eigen alinea vooraan: de ontvanger moet in het
   // bericht genoemd staan, ook als de rijke inhoud met een kop of lijst begint.
   const content = rich
-    ? `<p>${mention}</p>${linkUrls(linkHashtags(base, rich))}`
-    : `<p>${mention}${linkUrls(linkHashtags(base, body))}</p>`;
+    ? `${mention ? `<p>${mention}</p>` : ''}${linkUrls(linkHashtags(base, tekst))}`
+    : `<p>${mention}${linkUrls(linkHashtags(base, tekst))}</p>`;
   const lang = /^[a-z]{2,3}(-[A-Za-z0-9-]+)?$/.test(String(language || '')) ? language : null;
   // Attachments: same rules as deliverReply (own /media/ uploads only,
   // image/audio/video, max 4) — the help-buoy capture rides this.

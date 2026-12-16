@@ -5,6 +5,19 @@ Versies volgen [SemVer](https://semver.org/lang/nl/) (`1.0.0-beta.N` tijdens de 
 
 ## [Unreleased]
 
+### Gewijzigd
+- **Een app kan bewerken wie een antwoord noemt.** In Shaer kun je nu mensen
+  toevoegen aan en weghalen uit de vermeldingen van een antwoord. Klonkt houdt
+  zich aan een lege lijst (niemand genoemd, ook de schrijver niet), linkt
+  iedereen naar zijn profielpagina en gebruikt de naam die hij voert in plaats
+  van het nummer in zijn adres. Noem je in een privé-antwoord iemand in de
+  tekst, dan wordt dat daar een link en staat hij niet nog eens vooraan.
+
+### Beveiliging
+- **Een antwoord aan vrienden dat niemand noemt, blijft bij vrienden.** Haalde
+  je iedereen uit de balk met vermeldingen, dan ging het antwoord naar het
+  openbaar in plaats van naar je volgers.
+
 ## [2.0.1] · 2026-12-14
 
 ### Toegevoegd
