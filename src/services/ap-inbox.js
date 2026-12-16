@@ -488,11 +488,9 @@ async function handleInboxInner(req, slugParam, preVerified = null) {
   // ignored inbox hits so an operator can see who is probing their fediverse inbox.
   const ip = req.ip || (req.connection && req.connection.remoteAddress) || '?';
   const base = (process.env.PUBLIC_BASE_URL || `${req.protocol}://${req.get('host')}`).replace(/\/+$/, '');
-  // preVerified is the loopback (see deliverToActor): a delivery between two
-  // actors on THIS instance never crosses a socket, so there is no signature to
-  // check — but we do know who signed, because we signed it. Handing that in
-  // keeps everything below identical, including the actor-versus-signer check,
-  // which is exactly the check that must not be skipped for being local.
+  // preVerified is ALLEEN NOG VOOR TOETSEN. De interne lus gebruikte het: tussen
+  // twee actors op deze machine was er geen handtekening. Sinds 16-12 tekent de
+  // lus ook (shaer-3pa), dus productie komt hier altijd met een echte.
   const verified = preVerified || await verifyRequest(req, slugParam).catch(() => null);
 
   // ENFORCE HTTP signatures: a data-affecting activity must be signed by the very
@@ -886,7 +884,12 @@ async function handleInboxInner(req, slugParam, preVerified = null) {
       }
     }
     const tgt = findThreadTarget(o.inReplyTo, base);
-    if (tgt && actorUri && !isLocalActor) {
+    // Van wie de post is. Op een server met meer mensen is "een antwoord bij ons"
+    // niet hetzelfde als "een antwoord aan jou" (shaer-wy1c): wie er verder in
+    // genoemd wordt hoort het hieronder ook nog.
+    const postOwner = tgt ? db.prepare('SELECT s.slug FROM posts p JOIN sites s ON s.id = p.site_id WHERE p.id = ?').get(tgt.post_id)?.slug : null;
+    const ownPost = !!postOwner && postOwner === localSlugOf(actorUri);   // staat al in ap_outbox
+    if (tgt && actorUri && !isLocalActor && !ownPost) {
       const ai = actorInfo(await resolveActor(actorUri), actorUri);
       const html = HtmlSanitizerService.sanitize(o.content || '');
       if (isRejectedObject(o.id)) { console.log('[AP] reply skipped (tombstoned)', o.id); return 202; }
@@ -919,10 +922,9 @@ async function handleInboxInner(req, slugParam, preVerified = null) {
           else pushEvent(ctx.site, { type: 'reply', title: i18nT(L, 'push.n_reply_t', { title: ctx.title }), body: `${who}: ${HtmlSanitizerService.toPlainText(html).slice(0, 90)}`, url: ctx.url });
         }
       }
-      return 202;
     }
     // Home timeline (client): a top-level post from an account we follow.
-    if (actorUri && !isLocalActor && belongsInTimeline(o)) {
+    if (!tgt && actorUri && !isLocalActor && belongsInTimeline(o)) {
       let subs = []; try { subs = db.prepare(`SELECT slug, auto_boost FROM ap_following f WHERE actor_uri = ? AND ${papSiteVisible('f.slug')}`).all(actorUri); } catch { /* table may not exist yet */ }
       if (subs.length) {
         const ai = actorInfo(await resolveActor(actorUri), actorUri);
@@ -974,11 +976,11 @@ async function handleInboxInner(req, slugParam, preVerified = null) {
     // ouder niet en wezen we het af -- terwijl we hem wel degelijk hadden gehad.
     // Er verandert niets aan wat we tonen of van vreemden aannemen: de schrijver
     // moet iemand zijn die je zelf bent gaan volgen.
-    if (actorUri && !isLocalActor && o.id && o.inReplyTo && noteVisibility(o) !== 'direct' && isFollowedActor(actorUri)) {
+    if (!tgt && actorUri && !isLocalActor && o.id && o.inReplyTo && noteVisibility(o) !== 'direct' && isFollowedActor(actorUri)) {
       rememberNoteUri(o.id);
     }
-    // Mentioned in a post that is NOT a reply to our content (a reply to us already returned
-    // above): store a mention notification for each of our actors named in the Mention tags.
+    // Mentioned: store a mention notification for each of our actors named in the Mention
+    // tags, except the owner of the post this replies to -- they got it above, as a reply.
     // Requires our own base prefix on the tag href — /ap/users/<slug> on a REMOTE host is
     // someone else's actor, not ours.
     // Een markering op een hulpvraag (shaer-lgo): een mede-guardian laat weten
@@ -986,7 +988,7 @@ async function handleInboxInner(req, slugParam, preVerified = null) {
     // een shaer:-markering, net als de zwaai -- dus die komt hier langs. VOOR de
     // mention-opslag, want dit is staat en geen bericht om te bewaren; de ward
     // krijgt hem wel als bericht te lezen, en dat gebeurt hieronder.
-    if (actorUri && !isLocalActor) {
+    if (!tgt && actorUri && !isLocalActor) {
       const mark = Guardianship.help.parseMarker(o);
       if (mark) {
         // WIE MAG DIT (shaer-gt70). Hier stond alleen "de actor is niet lokaal",
@@ -1025,7 +1027,7 @@ async function handleInboxInner(req, slugParam, preVerified = null) {
       }
     }
     if (actorUri && !isLocalActor && o.id) {
-      const slugs = localMentionSlugs(o.tag, base);
+      const slugs = localMentionSlugs(o.tag, base).filter((s) => s !== postOwner && s !== localSlugOf(actorUri));
       if (slugs.length) {
         const ai = actorInfo(await resolveActor(actorUri), actorUri);
         const html = HtmlSanitizerService.sanitize(o.content || '');

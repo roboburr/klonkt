@@ -1038,7 +1038,8 @@ export function getReplyUris(base, postId, { viewer = null } = {}) {
       out.push(noteId(base, r.id));
     }
   } catch { /* non-fatal */ }
-  return out;
+  // Een antwoord van een mede-gebruiker staat in allebei de tabellen.
+  return [...new Set(out)];
 }
 
 // Notifications "seen" tracking → a real bell badge. Stored per site in app_settings.
@@ -2051,10 +2052,18 @@ export function getInteractions(postId, base, site) {
   // vriendenantwoord of een DM in dit draadje stond hier voor iedereen, en
   // vertelde zo ook met wie we spraken. Dezelfde regel als hierboven voor de
   // antwoorden van een ander.
+  const binnen = new Set(nodes.map((n) => n.noteId));
   for (const o of s.listO.all(postId).filter((r) => r.visibility !== 'friends' && r.visibility !== 'direct')) {
+    // Op een gedeelde server kan dit een antwoord van een MEDE-GEBRUIKER zijn
+    // (shaer-wy1c). Dat stond hier op naam van de schrijver van de post. Meestal
+    // is het al binnen, als elk ander antwoord; zo niet, dan onder zijn eigen naam.
+    const noteUri = baseClean ? `${baseClean}/ap/notes/${o.id}` : o.id;
+    const ander = site && site.slug && o.site_slug !== site.slug
+      ? (db.prepare('SELECT slug, title, profile_photo FROM sites WHERE slug = ?').get(o.site_slug) || { slug: o.site_slug }) : null;
+    if (ander && binnen.has(noteUri)) continue;
     nodes.push({
-      noteId: baseClean ? `${baseClean}/ap/notes/${o.id}` : o.id, parent: o.in_reply_to || null,
-      mine: true, outboxId: o.id, content: stripLeadingMentions(o.content), created_at: o.created_at,
+      noteId: noteUri, parent: o.in_reply_to || null,
+      mine: !ander, outboxId: ander ? undefined : o.id, ...(ander ? { actor_uri: actorId(baseClean, ander.slug) } : {}), content: stripLeadingMentions(o.content), created_at: o.created_at,
       // De PNG van een Emoji Story blijft van de webpagina af (shaer-v3pc):
       // daar staat de tabel al, net als op een post.
       media: (() => {
@@ -2063,7 +2072,9 @@ export function getInteractions(postId, base, site) {
         const st = parseEmojiStory(o.emoji_story_json);
         return st && st.render ? m.filter((a) => a && a.url !== st.render) : m;
       })(),
-      actor_name: siteName, actor_handle: siteHandle, actor_url: siteUrl, actor_icon: siteIcon,
+      ...(ander ? {
+        actor_name: ander.title || ander.slug, actor_handle: `@${ander.slug}@${host}`, actor_url: actorId(baseClean, ander.slug), actor_icon: ander.profile_photo || null,
+      } : { actor_name: siteName, actor_handle: siteHandle, actor_url: siteUrl, actor_icon: siteIcon }),
       children: [],
     });
   }
@@ -2904,7 +2915,7 @@ export async function deliverReply(site, { postId, postSlug, parent, text, html,
   return deliverStored(id, onStored, async () => {
     const inboxes = new Set();
     // Everyone the mentions bar kept gets pinged; legacy path = the parent only.
-    const mentionTargets = kept ? kept.map((k) => k.uri) : (parent.actor_uri ? [parent.actor_uri] : []);
+    const mentionTargets = kept ? kept.map((k) => k.uri) : (parent.actor_uri && parent.actor_uri !== me ? [parent.actor_uri] : []);
     for (const uri of mentionTargets) {
       const a = await fetchActor(uri).catch(() => null);
       if (a) inboxes.add((a.endpoints && a.endpoints.sharedInbox) || a.inbox);
@@ -2912,10 +2923,10 @@ export async function deliverReply(site, { postId, postSlug, parent, text, html,
     if (parent.threadInbox) inboxes.add(parent.threadInbox); // back-compat (single)
     (parent.threadInboxes || []).forEach((i) => inboxes.add(i)); // whole ancestor chain
     mres.inboxes.forEach((i) => inboxes.add(i)); // people @mentioned inline in the reply
+    dropOwnInboxes(inboxes, site, base); // never deliver to ourselves (already in ap_outbox)
     rememberReached(id, inboxes);        // vóór de volgers: die kennen we straks nog wel
     for (const f of fStmts().list.all(site.slug)) inboxes.add(f.shared_inbox || f.inbox);
-    inboxes.delete(`${me}/inbox`);       // never deliver to ourselves (already in ap_outbox)
-    inboxes.delete(`${base}/ap/inbox`);  // (our own shared inbox) → avoids a self-duplicate
+    dropOwnInboxes(inboxes, site, base);
     let delivered = 0;
     for (const inbox of [...inboxes].filter(Boolean)) {
       // Langs de volgorde per inbox (shaer-xzab.3); wat niet meteen kan, gaat
@@ -3461,7 +3472,7 @@ async function deliverToReached(site, row, activity, extra = []) {
     if (a) inboxes.add((a.endpoints && a.endpoints.sharedInbox) || a.inbox);
   }
   if (!direct) for (const f of fStmts().list.all(site.slug)) inboxes.add(f.shared_inbox || f.inbox);
-  inboxes.delete(`${me}/inbox`); inboxes.delete(`${base}/ap/inbox`);
+  dropOwnInboxes(inboxes, site, base);
   // Langs de volgorde per inbox (shaer-xzab.3): een bewerking of verwijdering
   // die vóór de nog wachtende Create aankomt, wordt genegeerd, en daarna brengt
   // de Create de oude tekst.
@@ -3600,8 +3611,9 @@ export async function deliverOutboxUpdate(site, outboxId, newText, opts = {}) {
       if (had.has(uri)) continue;
       const a = await fetchActor(uri, { asSlug: site.slug }).catch(() => null);
       const inbox = a && ((a.endpoints && a.endpoints.sharedInbox) || a.inbox);
-      if (inbox && inbox !== `${base}/ap/inbox`) fresh.add(inbox);
+      if (inbox) fresh.add(inbox);
     }
+    dropOwnInboxes(fresh, site, base);
     const keys = getOrCreateKeys(site.slug);
     const create = { ...update, id: `${note.id}#create`, type: 'Create', updated: undefined };
     for (const inbox of fresh) {
@@ -5074,11 +5086,9 @@ export async function deliverToActor(site, actorUri, activity) {
   // one.
   const localSlug = localSlugOf(actorUri);
   if (localSlug && db.prepare('SELECT 1 FROM sites WHERE slug = ?').get(localSlug)) {
-    const host = (() => { try { return new URL(selfActorId(site.slug)).host; } catch { return ''; } })();
-    const req = { body: payload, ip: 'loopback', protocol: 'https', get: () => host, headers: {} };
-    // The signer is us, and we say so: the actor-versus-signer check runs
-    // exactly as it does over the wire, so a mismatch fails here too.
-    const status = await handleInbox(req, localSlug, { id: me }).catch(() => 500);
+    // Ondertekend, en aan de andere kant nagekeken (shaer-3pa): `deliver` ziet
+    // dat deze inbox hier woont en slaat alleen het net over.
+    const status = await deliver(`${selfActorId(localSlug)}/inbox`, payload, `${me}#main-key`, keys.private_pem).catch(() => 500);
     const ok = status >= 200 && status < 300;
     console.log('[AP]', activity.type, ok ? 'delivered (loopback) →' : `got ${status} (loopback) from`, actorUri);
     return { delivered: ok, inbox: `${actorUri}/inbox`, loopback: true, status };
@@ -5122,9 +5132,9 @@ function localActor(actorUri) {
   try { return { ...buildActor(base, { ...site, primary_slug: p && p.slug }), local: true }; } catch { return null; }
 }
 
-// PAP bedient meerdere actors op één origin. Een lokale inbox gebruikt
-// dezelfde intake als federatieverkeer, met de eigen Actor als ondertekenaar.
-function papLocalActor(uri) {
+// Een actor die hier woont: zijn document komt uit de eigen database, ook als
+// een handtekening gecontroleerd wordt.
+function hostedActor(uri) {
   const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
   const prefix = `${base}/ap/users/`;
   if (!base || typeof uri !== 'string' || !uri.startsWith(prefix)) return null;
@@ -5133,22 +5143,47 @@ function papLocalActor(uri) {
   return localActor(uri);
 }
 
-function deliverPapLocal(inbox, body, keyId) {
+/**
+ * Een aflevering aan een inbox op deze machine: dezelfde intake als een POST van
+ * buiten, met dezelfde koppen, dezelfde bytes en dezelfde controle. Null als die
+ * inbox niet van ons is; dan gaat hij het net op.
+ *
+ * Tot 16-12 gaf de lus de afzender als "al gecontroleerd" mee en liep er een
+ * tweede naast voor PAP. Nu is er één, en die slaat niets over.
+ */
+async function deliverHere(url, raw, headers) {
   const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
+  const inbox = String(url);
+  if (!base || !inbox.startsWith(`${base}/`)) return null;
   const shared = inbox === `${base}/ap/inbox`;
-  const targetUri = !shared && typeof inbox === 'string' && inbox.endsWith('/inbox') ? inbox.slice(0, -'/inbox'.length) : null;
-  if (papActorSuspended(targetUri)) return 404;
-  const target = targetUri ? papLocalActor(targetUri) : null;
-  if (!shared && !target) return null;
-  const sender = typeof keyId === 'string' ? papLocalActor(keyId.split('#')[0]) : null;
-  if (!sender || sender.publicKey.id !== keyId) return 401;
-  const origin = new URL(base);
-  return handleInbox({
-    body, headers: {}, ip: 'loopback', protocol: origin.protocol.slice(0, -1), get: () => origin.host,
-  }, target?.preferredUsername || null, sender);
+  const target = !shared && inbox.endsWith('/inbox') ? inbox.slice(0, -'/inbox'.length) : null;
+  if (papActorSuspended(target)) return 404;
+  if (!shared && !(target && hostedActor(target))) return null;
+  const lower = Object.fromEntries(Object.entries(headers).map(([k, v]) => [k.toLowerCase(), v]));
+  const req = {
+    method: 'POST', originalUrl: url.pathname, headers: lower, get: (h) => lower[String(h).toLowerCase()],
+    body: JSON.parse(raw), rawBody: Buffer.from(raw), ip: 'loopback', protocol: url.protocol.slice(0, -1),
+  };
+  return (await handleInbox(req, shared ? null : localSlugOf(target))) || 202;
 }
 
-if (papEnabled()) wireLocalTransport(papLocalActor, deliverPapLocal);
+/** Wonen er nog anderen op deze server? Dan is de gedeelde inbox ook van hen. */
+function hasNeighbours(slug) {
+  try { return !!db.prepare('SELECT 1 FROM sites WHERE slug <> ? LIMIT 1').get(slug); } catch { return false; }
+}
+
+/**
+ * De eigen inboxen uit een verzendlijst. Je eigen inbox altijd: wat je stuurt
+ * staat al in ap_outbox. De gedeelde alleen als er niemand anders woont -- die
+ * ging er altijd uit, en daarmee kreeg een mede-gebruiker nooit een antwoord
+ * (shaer-wy1c). Wat van jezelf is slaat de intake zelf over.
+ */
+function dropOwnInboxes(inboxes, site, base) {
+  inboxes.delete(`${actorId(base, site.slug)}/inbox`);
+  if (!hasNeighbours(site.slug)) inboxes.delete(`${base}/ap/inbox`);
+}
+
+wireLocalTransport(hostedActor, deliverHere);
 // Which local site (if any) hosts this actor URI — used by the handshake to
 // apply the local side of a commit and to derive a ward's existing guardians.
 export function localSlugOf(actorUri) {

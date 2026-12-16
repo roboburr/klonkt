@@ -175,8 +175,6 @@ export function getOrCreateKeys(slug) {
 // Sign + POST an activity to a remote inbox (draft-cavage HTTP Signatures, RSA-SHA256).
 export async function deliver(inboxUrl, bodyObj, keyId, privatePem) {
   if (papActorSuspended(keyId?.split('#')[0])) return 403;
-  const localStatus = deliverOnInstance?.(inboxUrl, bodyObj, keyId);
-  if (localStatus != null) return localStatus;
   const body = JSON.stringify(bodyObj);
   const u = new URL(inboxUrl);
   const date = new Date().toUTCString();
@@ -184,11 +182,14 @@ export async function deliver(inboxUrl, bodyObj, keyId, privatePem) {
   const signingString = `(request-target): post ${u.pathname}\nhost: ${u.host}\ndate: ${date}\ndigest: ${digest}`;
   const signature = crypto.sign('sha256', Buffer.from(signingString), privatePem).toString('base64');
   const sig = `keyId="${keyId}",algorithm="rsa-sha256",headers="(request-target) host date digest",signature="${signature}"`;
-  const r = await safeFetch(inboxUrl, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/activity+json', Accept: 'application/activity+json', Date: date, Digest: digest, Signature: sig },
-    body,
-  });
+  const headers = { 'Content-Type': 'application/activity+json', Accept: 'application/activity+json', Date: date, Digest: digest, Signature: sig };
+  // Een inbox op DEZE machine krijgt precies wat er anders over het net ging,
+  // handtekening en al (Barts besluit, 16-12, shaer-3pa): alleen het net valt
+  // weg, de ontvanger controleert zoals altijd. Daarom pas hier, en niet vóór
+  // het ondertekenen.
+  const here = await deliverOnInstance?.(u, body, { ...headers, Host: u.host });
+  if (here != null) return here;
+  const r = await safeFetch(inboxUrl, { method: 'POST', headers, body });
   return r.status;
 }
 

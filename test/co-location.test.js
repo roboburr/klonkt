@@ -191,9 +191,9 @@ test('the same note read from the wire produces the same state for a remote guar
 });
 
 test('the loopback still checks the signer against the actor', async () => {
-  // The loopback hands the inbox a verified signer instead of a signature. If
-  // that were taken on faith, a local delivery would be the one place where a
-  // forged actor passes. It is not: the same check runs.
+  // Since 16-12 the loopback signs, and the inbox verifies it (shaer-3pa; see
+  // same-server.test.js for that with real keys). This one isolates the second
+  // check: a valid signer who is not the actor in the body is still refused.
   site('mmward'); const b = site('mmguard');
   const status = await AP.handleInbox(
     { body: { type: 'Offer', actor: local('someone-else'), object: {} }, ip: 'loopback', protocol: 'https', get: () => 'test.example', headers: {} },
