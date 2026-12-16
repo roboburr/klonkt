@@ -5,6 +5,8 @@ Versies volgen [SemVer](https://semver.org/lang/nl/) (`1.0.0-beta.N` tijdens de 
 
 ## [Unreleased]
 
+## [2.0.2] · 2026-12-16
+
 ### Gewijzigd
 - **Een app kan bewerken wie een antwoord noemt.** In Shaer kun je nu mensen
   toevoegen aan en weghalen uit de vermeldingen van een antwoord. Klonkt houdt
@@ -30,11 +32,25 @@ Versies volgen [SemVer](https://semver.org/lang/nl/) (`1.0.0-beta.N` tijdens de 
   een bericht aan jou, dan verandert of verdwijnt het nu ook in jouw Berichten.
   Een hulpvraag van een kind blijft bij de guardian staan, ook als hij gewist
   wordt.
+- **Op een gedeelde server bereikt een antwoord de anderen daar.** Op een Klonkt
+  met meer mensen kwam een antwoord aan vrienden of openbaar nooit aan bij
+  iemand op dezelfde server, en een vermelding ook niet. Onder de post stond het
+  alsof de schrijver van de post het geschreven had. Allebei werkt nu zoals
+  tussen servers.
 
 ### Beveiliging
 - **Een antwoord aan vrienden dat niemand noemt, blijft bij vrienden.** Haalde
   je iedereen uit de balk met vermeldingen, dan ging het antwoord naar het
   openbaar in plaats van naar je volgers.
+- **Ook binnen één server wordt ondertekend en gecontroleerd.** Tussen twee
+  accounts op dezelfde server geloofde Klonkt de afzender op zijn woord. Nu valt
+  alleen het netwerk weg: de ontvanger controleert de handtekening zoals altijd.
+- **Sites op één server zijn van elkaar afgesloten.** Met de nieuwe
+  systemd-unit ziet een site alleen zijn eigen gegevens, en niet de database of
+  `.env` van een andere. Nieuwe installaties geven de code een eigen gebruiker,
+  `klonkt-deploy`: een site kan zijn code lezen maar niet veranderen, en
+  `klonkt-update` draait git en npm als de eigenaar van de code in plaats van
+  als root. Zie `deploy/MULTI-INSTANCE.md`.
 
 ## [2.0.1] · 2026-12-14
 

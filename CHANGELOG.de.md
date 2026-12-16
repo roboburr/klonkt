@@ -5,6 +5,8 @@ Versionen folgen [SemVer](https://semver.org/lang/de/) (`1.0.0-beta.N` während 
 
 ## [Unreleased]
 
+## [2.0.2] · 2026-12-16
+
 ### Geändert
 - **Eine App kann bearbeiten, wen eine Antwort erwähnt.** In Shaer kannst du
   jetzt Personen zu den Erwähnungen einer Antwort hinzufügen und daraus
@@ -31,11 +33,25 @@ Versionen folgen [SemVer](https://semver.org/lang/de/) (`1.0.0-beta.N` während 
   jemand eine Nachricht an dich, ändert sie sich oder verschwindet sie jetzt
   auch in deinen Nachrichten. Der Hilferuf eines Kindes bleibt beim Guardian,
   auch wenn er gelöscht wird.
+- **Auf einem gemeinsamen Server erreicht eine Antwort die anderen dort.** Auf
+  einem Klonkt mit mehreren Personen kam eine Antwort an Freunde oder
+  öffentlich nie bei jemandem auf demselben Server an, eine Erwähnung auch
+  nicht. Unter dem Beitrag stand sie, als hätte der Autor des Beitrags sie
+  geschrieben. Beides funktioniert jetzt wie zwischen Servern.
 
 ### Sicherheit
 - **Eine Antwort an Freunde, die niemanden erwähnt, bleibt bei Freunden.**
   Hattest du alle aus der Leiste mit Erwähnungen entfernt, ging die Antwort an
   die Öffentlichkeit statt an deine Follower.
+- **Auch innerhalb eines Servers wird signiert und geprüft.** Zwischen zwei
+  Konten auf demselben Server glaubte Klonkt dem Absender aufs Wort. Jetzt
+  entfällt nur das Netzwerk: Der Empfänger prüft die Signatur wie immer.
+- **Seiten auf einem Server sind voneinander abgeschlossen.** Mit der neuen
+  systemd-Unit sieht eine Seite nur ihre eigenen Daten, nicht die Datenbank oder
+  `.env` einer anderen. Neue Installationen geben dem Code einen eigenen
+  Benutzer, `klonkt-deploy`: Eine Seite kann ihren Code lesen, aber nicht
+  ändern, und `klonkt-update` führt git und npm als Eigentümer des Codes aus
+  statt als root. Siehe `deploy/MULTI-INSTANCE.md`.
 
 ## [2.0.1] · 2026-12-14
 

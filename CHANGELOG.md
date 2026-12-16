@@ -5,6 +5,8 @@ Versions follow [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.0.2] · 2026-12-16
+
 ### Changed
 - **An app can edit who a reply mentions.** Shaer now lets you add and remove
   the people a reply mentions. Klonkt honours an empty list (nobody is
@@ -27,11 +29,23 @@ Versions follow [SemVer](https://semver.org/).
 - **A received message follows its sender.** If someone edits or deletes a
   message they sent you, it now changes or disappears in your Messages too. A
   child's call for help stays with the guardian, even when it is deleted.
+- **On a shared server, a reply reaches the others there.** On a Klonkt with
+  several people, a Friends or Public reply to someone on the same server never
+  arrived, and neither did a mention. Under the post it appeared as if the
+  author of the post had written it. Both now work as they do between servers.
 
 ### Security
 - **A friends-only reply that mentions nobody stays friends-only.** If you
   removed everyone from the mentions bar, the reply was addressed to the public
   instead of to your followers.
+- **Delivery within one server is signed and checked too.** Between two accounts
+  on the same server, Klonkt used to take the sender's word. Now only the
+  network is skipped: the receiver verifies the signature as always.
+- **Sites on one server are closed off from each other.** With the new systemd
+  unit a site only sees its own data, not another site's database or `.env`.
+  New installs give the code its own user, `klonkt-deploy`, so a site can read
+  its code but not change it, and `klonkt-update` runs git and npm as the owner
+  of the code instead of as root. See `deploy/MULTI-INSTANCE.md`.
 
 ## [2.0.1] · 2026-12-14
 
