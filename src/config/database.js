@@ -1055,6 +1055,7 @@ export function initializeDatabase() {
   ensureColumn('paid_patreon', 'patreon_url', 'TEXT');       // owner's public Patreon page → "Word supporter" link (klonkt-demo-aki)
   ensureColumn('ap_outbox', 'visibility', 'TEXT');  // 'direct' = private mention, never Public (shaer-tqc)
   ensureColumn('ap_outbox', 'to_actors', 'TEXT');   // JSON array of recipient actor URIs for direct notes
+  ensureColumn('ap_outbox', 'reached', 'TEXT');     // JSON: de inboxen waar dit heen ging, zonder de volgers (shaer-gr8l)
   ensureColumn('ap_outbox', 'help_request', 'INTEGER'); // FEP-633c shaer:helpRequest (ward's call for help)
   // Wie er op een hulpvraag af is, en wanneer hij is afgesloten (shaer-lgo).
   // Los van ap_mentions, want dit is GEDEELDE staat: elke guardian van dit kind

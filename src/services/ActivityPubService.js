@@ -2890,8 +2890,9 @@ export async function deliverReply(site, { postId, postSlug, parent, text, html,
     }
     if (parent.threadInbox) inboxes.add(parent.threadInbox); // back-compat (single)
     (parent.threadInboxes || []).forEach((i) => inboxes.add(i)); // whole ancestor chain
-    for (const f of fStmts().list.all(site.slug)) inboxes.add(f.shared_inbox || f.inbox);
     mres.inboxes.forEach((i) => inboxes.add(i)); // people @mentioned inline in the reply
+    rememberReached(id, inboxes);        // vóór de volgers: die kennen we straks nog wel
+    for (const f of fStmts().list.all(site.slug)) inboxes.add(f.shared_inbox || f.inbox);
     inboxes.delete(`${me}/inbox`);       // never deliver to ourselves (already in ap_outbox)
     inboxes.delete(`${base}/ap/inbox`);  // (our own shared inbox) → avoids a self-duplicate
     let delivered = 0;
@@ -3367,7 +3368,71 @@ export function listOutbox(siteSlug) {
     .all(siteSlug).map((r) => { const c = stripLeadingMentions(r.content); return { ...r, content: c, editable: outboxEditableText(c) }; });
 }
 
-// Delete one of our outbound replies: send Delete(Tombstone) to recipients + remove it.
+const jsonList = (v) => { try { const l = JSON.parse(v || '[]'); return Array.isArray(l) ? l : []; } catch { return []; } };
+
+/** Wie een direct bericht kreeg. */
+const directRecipients = (row) => {
+  const list = jsonList(row.to_actors).filter((u) => typeof u === 'string');
+  return list.length ? list : (row.to_actor ? [row.to_actor] : []);
+};
+
+/**
+ * Onthoud in welke inboxen een antwoord terechtkwam, buiten de volgers
+ * (shaer-gr8l). Een bewerking of verwijdering moet daar later ook heen, en dan
+ * is het niet meer af te leiden: iemand kan uit de vermeldingen gehaald zijn,
+ * de keten erboven staat nergens, en een profiel kan net onbereikbaar zijn.
+ * Alleen aanvullen, nooit weghalen: wie het ooit kreeg, heeft het.
+ */
+function rememberReached(id, inboxes) {
+  try {
+    const oud = jsonList(db.prepare('SELECT reached FROM ap_outbox WHERE id = ?').get(id)?.reached);
+    const nu = [...new Set([...oud, ...inboxes])].filter((i) => /^https?:\/\//i.test(String(i || '')));
+    db.prepare('UPDATE ap_outbox SET reached = ? WHERE id = ?').run(JSON.stringify(nu), id);
+  } catch { /* column via ensureColumn */ }
+}
+
+/**
+ * Een bewerking of verwijdering van een verzonden antwoord naar IEDEREEN die het
+ * kreeg (shaer-gr8l). Beide gingen alleen naar `to_actor`, de eerste: van een
+ * bericht aan drie mensen hielden er twee wat jij verwijderd had.
+ *
+ * Een direct bericht gaat alleen naar zijn ontvangers, en een ontvanger op deze
+ * machine krijgt het over de lus (deliverToActor). De rest gaat ook naar de
+ * volgers. Een rij van voor de kolom `reached` heeft zijn mensen nog in de
+ * mention-ankers van de tekst staan.
+ */
+async function deliverToReached(site, row, activity, extra = []) {
+  const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
+  const me = actorId(base, site.slug);
+  const keys = getOrCreateKeys(site.slug);
+  const direct = row.visibility === 'direct';
+  const known = jsonList(row.reached);
+  const inboxes = new Set([...known, ...extra]);
+  const people = direct ? directRecipients(row)
+    : [row.to_actor, ...mentionTags(row.content).map((t) => t.href)];
+  let delivered = 0;
+  for (const uri of new Set(people)) {
+    if (!uri || uri === me) continue;
+    if (direct && localActor(uri)) {
+      if ((await deliverToActor(site, uri, activity)).delivered) delivered++;
+      continue;
+    }
+    if (known.length) continue;
+    const a = await fetchActor(uri, { asSlug: site.slug }).catch(() => null);
+    if (a) inboxes.add((a.endpoints && a.endpoints.sharedInbox) || a.inbox);
+  }
+  if (!direct) for (const f of fStmts().list.all(site.slug)) inboxes.add(f.shared_inbox || f.inbox);
+  inboxes.delete(`${me}/inbox`); inboxes.delete(`${base}/ap/inbox`);
+  // Langs de volgorde per inbox (shaer-xzab.3): een bewerking of verwijdering
+  // die vóór de nog wachtende Create aankomt, wordt genegeerd, en daarna brengt
+  // de Create de oude tekst.
+  for (const inbox of [...inboxes].filter(Boolean)) {
+    if ((await deliverNowOrQueue(site.slug, inbox, activity, `${me}#main-key`, keys.private_pem)) === 'sent') delivered++;
+  }
+  return delivered;
+}
+
+// Delete one of our outbound replies: send Delete(Tombstone) to everyone who got it + remove it.
 export async function deliverOutboxDelete(site, outboxId) {
   const pending = initialDelivery(outboxId);
   if (pending) await pending;
@@ -3377,15 +3442,10 @@ export async function deliverOutboxDelete(site, outboxId) {
   if (base) {
     const me = actorId(base, site.slug);
     const nid = noteId(base, row.id);
-    const del = { '@context': AP_CONTEXT, id: `${nid}#delete-${Date.now()}-${rid()}`, type: 'Delete', actor: me, to: [PUBLIC], object: { id: nid, type: 'Tombstone' } };
-    const keys = getOrCreateKeys(site.slug);
-    const inboxes = new Set();
-    if (row.to_actor) { const a = await fetchActor(row.to_actor).catch(() => null); if (a) inboxes.add((a.endpoints && a.endpoints.sharedInbox) || a.inbox); }
-    for (const f of fStmts().list.all(site.slug)) inboxes.add(f.shared_inbox || f.inbox);
-    // Langs de volgorde per inbox (shaer-xzab.3): deze Delete mag niet vóór
-    // de Create van dezelfde reactie aankomen als die nog in de rij wacht --
-    // dan stond de reactie daarna weer op die server.
-    for (const inbox of [...inboxes].filter(Boolean)) await deliverNowOrQueue(site.slug, inbox, del, `${me}#main-key`, keys.private_pem);
+    // Van een direct bericht hoeft niemand anders te weten dat het bestond.
+    const to = row.visibility === 'direct' ? directRecipients(row) : [PUBLIC];
+    const del = { '@context': AP_CONTEXT, id: `${nid}#delete-${Date.now()}-${rid()}`, type: 'Delete', actor: me, to, object: { id: nid, type: 'Tombstone' } };
+    await deliverToReached(site, row, del);
   }
   db.prepare('DELETE FROM ap_outbox WHERE id = ?').run(outboxId);
   return true;
@@ -3463,30 +3523,9 @@ export async function deliverOutboxUpdate(site, outboxId, newText, opts = {}) {
     id: `${note.id}#update-${Date.now()}-${rid()}`, type: 'Update', actor: me,
     published: note.published, updated: note.updated, to: note.to, cc: note.cc, object: note,
   };
-  const keys = getOrCreateKeys(site.slug);
-  const inboxes = new Set();
-  let delivered = 0;
-  // Een bewerkt privébericht gaat alleen naar de oorspronkelijke ontvangers.
-  for (const uri of new Set(direct ? note.to : [row.to_actor])) {
-    if (!uri || uri === me) continue;
-    if (direct && localActor(uri)) {
-      if ((await deliverToActor(site, uri, update)).delivered) delivered++;
-      continue;
-    }
-    const target = uri === row.to_actor ? toActor : await fetchActor(uri, { asSlug: site.slug }).catch(() => null);
-    if (target) inboxes.add(target.endpoints?.sharedInbox || target.inbox);
-  }
-  if (!direct) {
-    for (const f of fStmts().list.all(site.slug)) inboxes.add(f.shared_inbox || f.inbox);
-    mres.inboxes.forEach((i) => inboxes.add(i));
-  }
-  inboxes.delete(`${me}/inbox`); inboxes.delete(`${base}/ap/inbox`);
-  // Langs de volgorde per inbox (shaer-xzab.3): een bewerking die vóór de nog
-  // wachtende Create aankomt, wordt genegeerd, en daarna brengt de Create de
-  // oude tekst.
-  for (const inbox of [...inboxes].filter(Boolean)) {
-    if ((await deliverNowOrQueue(site.slug, inbox, update, `${me}#main-key`, keys.private_pem)) === 'sent') delivered++;
-  }
+  // Wie er met deze bewerking in de tekst bij kwam, hoort er voortaan ook bij.
+  if (!direct) rememberReached(outboxId, mres.inboxes);
+  const delivered = await deliverToReached(site, saved, update, direct ? [] : mres.inboxes);
   console.log('[AP] outreply edit', site.slug, 'delivered', delivered);
   return { ok: true, content, delivered };
 }

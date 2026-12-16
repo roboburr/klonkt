@@ -13,6 +13,15 @@ Versions follow [SemVer](https://semver.org/).
   reply, someone you name in the text becomes a link there and is no longer
   repeated at the start.
 
+### Fixed
+- **Deleting or editing a reply reaches everyone who got it.** With several
+  people mentioned, only the first one heard about it: two out of three kept a
+  private message you had deleted. Klonkt now remembers where a reply went. The
+  deletion of a private message also no longer goes to your followers.
+- **A received message follows its sender.** If someone edits or deletes a
+  message they sent you, it now changes or disappears in your Messages too. A
+  child's call for help stays with the guardian, even when it is deleted.
+
 ### Security
 - **A friends-only reply that mentions nobody stays friends-only.** If you
   removed everyone from the mentions bar, the reply was addressed to the public

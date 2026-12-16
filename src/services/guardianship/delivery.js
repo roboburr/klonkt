@@ -218,6 +218,10 @@ export async function deliverDirectNote(site, { recipients, text, html, language
   db.prepare(`INSERT INTO ap_outbox (id, site_slug, post_id, post_slug, in_reply_to, to_actor, to_handle, content, language, attachments, visibility, to_actors, help_request, wave, away_until, conv, context, created_at)
               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,${NU_ISO})`)
     .run(id, site.slug, post?.id || '', post?.slug || null, inReplyTo || null, resolved[0].uri, handle, content, lang, media.length ? JSON.stringify(media) : null, 'direct', JSON.stringify(resolved.map((r) => r.uri)), helpRequest ? 1 : 0, wave ? 1 : 0, awayUntil || null, conv, context);
+  // Voor een latere bewerking of verwijdering (shaer-gr8l): de inboxen buiten
+  // deze machine. Wie hier woont staat in to_actors en gaat over de lus.
+  db.prepare('UPDATE ap_outbox SET reached = ? WHERE id = ?')
+    .run(JSON.stringify([...new Set(resolved.filter((r) => !r.local).map((r) => r.inbox))]), id);
   const row = getOutboxRow(id);
   const note = buildReplyNote(base, site, row);
   // Markering op een hulpvraag (shaer-lgo): een gewone directe note die er een

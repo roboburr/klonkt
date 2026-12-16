@@ -13,6 +13,17 @@ Versies volgen [SemVer](https://semver.org/lang/nl/) (`1.0.0-beta.N` tijdens de 
   van het nummer in zijn adres. Noem je in een privé-antwoord iemand in de
   tekst, dan wordt dat daar een link en staat hij niet nog eens vooraan.
 
+### Opgelost
+- **Een antwoord verwijderen of bewerken bereikt iedereen die het kreeg.**
+  Noemde je meer mensen, dan hoorde alleen de eerste ervan: van een
+  privébericht aan drie mensen hielden er twee wat jij verwijderd had. Klonkt
+  onthoudt nu waar een antwoord heen ging. De verwijdering van een privébericht
+  gaat ook niet meer naar je volgers.
+- **Een ontvangen bericht volgt zijn afzender.** Bewerkt of verwijdert iemand
+  een bericht aan jou, dan verandert of verdwijnt het nu ook in jouw Berichten.
+  Een hulpvraag van een kind blijft bij de guardian staan, ook als hij gewist
+  wordt.
+
 ### Beveiliging
 - **Een antwoord aan vrienden dat niemand noemt, blijft bij vrienden.** Haalde
   je iedereen uit de balk met vermeldingen, dan ging het antwoord naar het

@@ -14,6 +14,17 @@ Versionen folgen [SemVer](https://semver.org/lang/de/) (`1.0.0-beta.N` während 
   Antwort jemanden im Text, wird das dort ein Link und steht nicht noch einmal
   am Anfang.
 
+### Behoben
+- **Eine Antwort löschen oder bearbeiten erreicht alle, die sie bekamen.**
+  Waren mehrere Personen erwähnt, erfuhr es nur die erste: Von einer privaten
+  Nachricht an drei Personen behielten zwei, was du gelöscht hattest. Klonkt
+  merkt sich jetzt, wohin eine Antwort ging. Die Löschung einer privaten
+  Nachricht geht auch nicht mehr an deine Follower.
+- **Eine empfangene Nachricht folgt ihrem Absender.** Bearbeitet oder löscht
+  jemand eine Nachricht an dich, ändert sie sich oder verschwindet sie jetzt
+  auch in deinen Nachrichten. Der Hilferuf eines Kindes bleibt beim Guardian,
+  auch wenn er gelöscht wird.
+
 ### Sicherheit
 - **Eine Antwort an Freunde, die niemanden erwähnt, bleibt bei Freunden.**
   Hattest du alle aus der Leiste mit Erwähnungen entfernt, ging die Antwort an

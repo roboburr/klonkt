@@ -437,6 +437,9 @@ async function dereferenceForwarded(act, claimedActor, type, slugParam, signerId
 const CARD_ROWS = {
   ap_timeline: 'id = ? AND author_uri = ?',
   ap_interactions: 'object_uri = ? AND actor_uri = ?',
+  // Berichten en vermeldingen (shaer-gr8l). Geen hulpvraag: die blijft bij de
+  // guardian staan zoals hij gesteld is.
+  ap_mentions: 'object_uri = ? AND actor_uri = ? AND IFNULL(help_request, 0) = 0',
 };
 
 /**
@@ -1160,6 +1163,12 @@ async function handleInboxInner(req, slugParam, preVerified = null) {
       } catch { /* ignore */ }
       // If this note is a cached fediverse reply on one of our posts, refresh its text too.
       try { db.prepare('UPDATE ap_interactions SET content = ? WHERE object_uri = ? AND actor_uri = ?').run(html, o.id, claimedActor); } catch { /* ignore */ }
+      // En een bericht of vermelding aan ons (shaer-gr8l): die bleef de oude
+      // tekst houden, dus een bewerkt bericht was alleen bij de schrijver bewerkt.
+      try {
+        db.prepare(`UPDATE ap_mentions SET content = ?, media_json = ?, emoji_json = ? WHERE ${CARD_ROWS.ap_mentions}`)
+          .run(html, media, extractEmojiTags(o.tag), o.id, claimedActor);
+      } catch { /* ignore */ }
       const edited = Object.keys(CARD_ROWS).filter((table) => before[table] !== undefined && before[table] !== html);
       if (edited.length) refreshCardAfterEdit(o, claimedActor, html, edited);
     }
@@ -1248,6 +1257,10 @@ async function handleInboxInner(req, slugParam, preVerified = null) {
     if (oid && claimedActor) {
       try { db.prepare('DELETE FROM ap_interactions WHERE object_uri = ? AND actor_uri = ?').run(oid, claimedActor); } catch { /* ignore */ }
       try { db.prepare('DELETE FROM ap_timeline WHERE id = ? AND author_uri = ?').run(oid, claimedActor); } catch { /* ignore */ }
+      // Een verwijderd bericht is ook uit Berichten weg (shaer-gr8l). Een
+      // hulpvraag niet: wie een kind onder druk zet kan hem laten wissen, en dan
+      // zou juist de guardian hem niet meer zien.
+      try { db.prepare(`DELETE FROM ap_mentions WHERE ${CARD_ROWS.ap_mentions}`).run(oid, claimedActor); } catch { /* ignore */ }
       // Also clear a boost/like YOU made of this now-deleted remote post (the interact-page
       // ap_my_reactions state), so it can't stay stuck as "boosted" on a post that's gone.
       // Guard: only when the deleter owns the note's domain (B mustn't clear your reactions
