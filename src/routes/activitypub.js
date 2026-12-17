@@ -80,6 +80,10 @@ router.use('/ap/users/:slug', (req, res, next) => {
   const authorization = req.headers.authorization;
   const t = OAuth.inspectBearer(authorization);
   if (t?.pap_suspended_at) return res.set('Cache-Control', 'no-store').status(403).json({ error: 'account_suspended' });
+  // Een token dat we niet (meer) kennen krijgt dat te horen, ook als het account
+  // zelf al dicht of weg is (shaer-5k8g): een app moet weten dat hij eruit ligt,
+  // en niet dat de server het adres niet kan vinden.
+  if (!t && /^Bearer(?:\s|$)/i.test(authorization || '')) return invalidBearer(res);
   const reading = req.method === 'GET' || req.method === 'HEAD';
   // Een opgeheven account (shaer-5k8g) is weg en komt niet terug.
   if (papDeparted(req.params.slug)) {
@@ -89,7 +93,7 @@ router.use('/ap/users/:slug', (req, res, next) => {
   // Wie vertrekt houdt alleen zijn adres over; al het andere is weg van het net.
   const address = reading && req.path === '/' && !papSiteMuted(req.params.slug);
   if (!address && papSiteSuspended(req.params.slug)) return res.set('Cache-Control', 'no-store').sendStatus(404);
-  if (!t) return /^Bearer(?:\s|$)/i.test(authorization || '') ? invalidBearer(res) : next();
+  if (!t) return next();
   const need = OAuth.needFor(req);
   const pendingOutbox = req.method === 'POST' && /^\/outbox\/?$/i.test(req.path);
   if (papEnabled() && (t.pap_status === 'rejected' || (!pendingOutbox && need?.startsWith('write') && t.pap_status !== 'approved'))) {

@@ -158,7 +158,7 @@ test('een lid neemt zijn gegevens mee en heft zijn account op', { timeout: 40000
   assert.equal((await a.get(`/ap/notes/${annaPost}`, { Accept: AP })).status, 404);
   assert.equal((await a.get(photoUrl)).status, 404);
   assert.equal((await a.get('/ap/users/anna/outbox', { Accept: AP })).status, 404);
-  assert.equal((await a.get('/ap/users/anna/inbox', anna)).status, 404, 'de app komt er niet meer in');
+  for (const url of ['/ap/users/anna', '/ap/users/anna/inbox']) assert.equal((await a.get(url, anna)).status, 401, 'de app hoort dat hij eruit ligt');
   const bare = await (await a.get('/ap/users/anna', { Accept: AP })).json();
   assert.equal(bare.id, annaUri);
   assert.ok(bare.publicKey.publicKeyPem);
@@ -206,6 +206,8 @@ test('een lid neemt zijn gegevens mee en heft zijn account op', { timeout: 40000
   assert.equal(login.status, 410);
   assert.match(await login.text(), /This account has been deleted/);
   assert.equal((await a.form('/auth/enroll', { username: 'anna', email: 'ander@example.test', password: PASSWORD })).status, 409, 'niemand neemt haar adres over');
+
+  assert.equal((await a.get('/ap/users/anna/inbox', anna)).status, 401, 'ook daarna');
 
   // ...en bij Vera, die op een andere server woont. Die vraagt pas NA het wissen
   // naar de sleutel, en moet hem dan nog krijgen.
