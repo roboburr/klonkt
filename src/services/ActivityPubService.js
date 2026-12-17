@@ -5034,6 +5034,24 @@ async function reportPost(site, uri, content) {
   const ownPost = { status: 403, error: 'cannot_report_own_post' };
   if (!asciiOrigin(uri)) return { status: 400, error: 'invalid_report' };
 
+  // Een privébericht aan jou (shaer-22li). Dat werd altijd geweigerd, terwijl juist
+  // daar iemand kan zitten die een ander lastigvalt. Niet ophalen of hij het mag
+  // lezen, maar kijken of het bij hem LIGT: alleen wie het kreeg kan het melden.
+  const received = db.prepare(`SELECT actor_uri, content FROM ap_mentions WHERE slug = @slug AND object_uri = @uri AND visibility = 'direct'
+    UNION ALL SELECT i.actor_uri, i.content FROM ap_interactions i JOIN posts p ON p.id = i.post_id
+      WHERE p.site_id = @site AND i.object_uri = @uri AND i.kind = 'reply' AND i.visibility = 'direct' LIMIT 1`)
+    .get({ slug: site.slug, site: site.id, uri });
+  if (received && received.actor_uri !== reporter) {
+    const slug = localSlugOf(received.actor_uri);
+    if (!slug) return federateReport(site, base, received.actor_uri, uri, escHtml(plainModerationReason(reason)));
+    // Een moderator kan niet in andermans gesprekken, dus zonder de tekst erbij
+    // valt er niets te beoordelen. De melder geeft hem zelf, en alleen deze ene.
+    const quoted = HtmlSanitizerService.toPlainText(received.content).slice(0, 2000);
+    storeModerationReport(slug, reporter, { preferredUsername: site.slug, name: site.title },
+      `${escHtml(plainModerationReason(reason).slice(0, 900))} [Private message: “${quoted}”]`, [received.actor_uri, uri]);
+    return { status: 202 };
+  }
+
   // Lokale posts komen meteen in dezelfde wachtrij als een gefedereerde Flag.
   // Gebruik de auteur uit het bericht zelf en controleer eerst de leesrechten.
   if (isOwnUrl(uri)) {
