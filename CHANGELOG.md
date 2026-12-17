@@ -30,6 +30,10 @@ Versions follow [SemVer](https://semver.org/).
   child's last guardian stays listed, so the child's limits do not vanish.
 - **The activity list for administrators shows names again** instead of internal
   ids.
+- **Undoing a boost now works on Mastodon too.** Mastodon only removes a boost
+  when the undo names the same id, and Klonkt sent a new one each time. Boosts
+  from before this version stay there. If someone you follow undoes a boost, the
+  post now also leaves your feed.
 
 ## [2.0.2] · 2026-12-16
 

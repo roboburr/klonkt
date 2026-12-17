@@ -33,6 +33,11 @@ Versionen folgen [SemVer](https://semver.org/lang/de/) (`1.0.0-beta.N` während 
   Grenzen des Kindes nicht wegfallen.
 - **Die Aktivitätsliste für Administratoren zeigt wieder Namen** statt interner
   Nummern.
+- **Einen Boost zurücknehmen funktioniert jetzt auch bei Mastodon.** Mastodon
+  entfernt einen Boost nur, wenn die Rücknahme dieselbe ID nennt, und Klonkt
+  schickte jedes Mal eine neue. Boosts von vor dieser Version bleiben dort
+  stehen. Nimmt jemand, dem du folgst, einen Boost zurück, verschwindet der
+  Beitrag jetzt auch aus deinem Feed.
 
 ## [2.0.2] · 2026-12-16
 

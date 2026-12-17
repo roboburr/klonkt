@@ -31,6 +31,10 @@ Versies volgen [SemVer](https://semver.org/lang/nl/) (`1.0.0-beta.N` tijdens de 
   dat kind niet wegvallen.
 - **De activiteitenlijst voor beheerders toont weer namen** in plaats van interne
   nummers.
+- **Een boost intrekken werkt nu ook bij Mastodon.** Mastodon haalt een boost
+  alleen weg als het intrekken hetzelfde id noemt, en Klonkt stuurde telkens een
+  nieuw. Boosts van voor deze versie blijven daar staan. Trekt iemand die je
+  volgt een boost in, dan verdwijnt het bericht nu ook uit je Krant.
 
 ## [2.0.2] · 2026-12-16
 
