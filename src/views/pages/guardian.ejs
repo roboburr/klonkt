@@ -6,100 +6,211 @@
   <title><%= t('guardian.app_name') %></title>
   <link rel="manifest" href="/guardian/manifest.webmanifest">
   <link rel="icon" href="/guardian/icon.svg" type="image/svg+xml">
-  <meta name="theme-color" content="#ff6b35">
+  <meta name="theme-color" id="theme-color-meta" content="#faf7f4">
   <link rel="stylesheet" href="/guardian/app.css">
 </head>
 <body>
-  <header class="g-head">
-    <span class="g-buoy">🛟</span>
-    <div class="g-head-txt">
-      <h1><%= t('guardian.app_name') %></h1>
-      <p class="g-sub"><%= t('guardian.tagline') %></p>
+  <div class="md-app">
+    <!-- Top App Bar (Material 3) -->
+    <header class="md-topbar">
+      <div class="md-topbar-start">
+        <button type="button" id="nav-open-btn" class="md-icon-btn md-mobile-only" aria-label="<%= t('guardian.nav_menu') %>" aria-controls="nav-drawer" aria-expanded="false">
+          <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="currentColor" d="M3 18h18v-2H3v2zm0-5h18v-2H3v2zm0-7v2h18V6H3z"/></svg>
+        </button>
+        <button type="button" id="brand-home-btn" class="md-brand">
+          <span class="md-brand-mark" aria-hidden="true">🛟</span>
+          <span class="md-brand-text">
+            <span class="md-brand-title"><%= t('guardian.app_name') %></span>
+            <span class="md-brand-sub"><%= t('guardian.tagline') %></span>
+          </span>
+        </button>
+      </div>
+
+      <div class="md-topbar-end">
+        <button type="button" id="theme-toggle" class="md-icon-btn" aria-label="<%= t('guardian.theme_toggle') %>" title="<%= t('guardian.theme_toggle') %>">
+          <svg class="md-icon-sun" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10zm0-5a1 1 0 0 1 1 1v2a1 1 0 1 1-2 0V3a1 1 0 0 1 1-1zm0 16a1 1 0 0 1 1 1v2a1 1 0 1 1-2 0v-2a1 1 0 0 1 1-1zM4.22 5.64a1 1 0 0 1 1.42-1.42l1.41 1.42a1 1 0 1 1-1.41 1.41L4.22 5.64zm12.73 12.72a1 1 0 0 1 1.41-1.41l1.42 1.41a1 1 0 0 1-1.42 1.42l-1.41-1.42zM2 12a1 1 0 0 1 1-1h2a1 1 0 1 1 0 2H3a1 1 0 0 1-1-1zm16 0a1 1 0 0 1 1-1h2a1 1 0 1 1 0 2h-2a1 1 0 0 1-1-1zM5.64 19.78a1 1 0 0 1-1.42-1.42l1.42-1.41a1 1 0 0 1 1.41 1.41l-1.41 1.42zM18.36 7.05a1 1 0 0 1-1.41-1.41l1.41-1.42a1 1 0 1 1 1.42 1.42l-1.42 1.41z"/></svg>
+          <svg class="md-icon-moon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M12.3 3a9 9 0 1 0 8.7 11.3 7 7 0 0 1-8.7-11.3z"/></svg>
+        </button>
+
+        <% if (sites.length > 1) { %>
+        <div class="md-account-select-wrap">
+          <select id="site-picker" class="md-account-select" aria-label="<%= t('guardian.acting_as') %>">
+            <% for (const s of sites) { %>
+            <option value="<%= s.slug %>" <%= s.slug === state.site ? 'selected' : '' %>>@<%= s.slug %></option>
+            <% } %>
+          </select>
+        </div>
+        <% } else { %>
+        <span class="md-account-chip" title="<%= t('guardian.acting_as') %>">@<%= state.site %></span>
+        <% } %>
+      </div>
+    </header>
+
+    <!-- Mobile Quick Switcher Strip (1-tap switching across multiple people on phones) -->
+    <nav id="mobile-ward-strip" class="md-mobile-strip md-mobile-only" aria-label="<%= t('guardian.nav_care') %>"></nav>
+
+    <div class="md-shell">
+      <!-- Backdrop scrim for mobile drawer -->
+      <div id="drawer-scrim" class="md-scrim" hidden></div>
+
+      <!-- Left Navigation Drawer (Material 3) -->
+      <aside id="nav-drawer" class="md-drawer" aria-label="<%= t('guardian.app_name') %>">
+        <div class="md-drawer-mobile-head md-mobile-only">
+          <span class="md-drawer-mobile-title"><%= t('guardian.app_name') %></span>
+          <button type="button" id="nav-close-btn" class="md-icon-btn" aria-label="<%= t('guardian.nav_close') %>">
+            <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+          </button>
+        </div>
+
+        <div class="md-drawer-group">
+          <button type="button" id="nav-overview-btn" class="md-nav-item is-active">
+            <span class="md-nav-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M4 13h6a1 1 0 0 0 1-1V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1zm0 8h6a1 1 0 0 0 1-1v-4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v4a1 1 0 0 0 1 1zm10 0h6a1 1 0 0 0 1-1v-8a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1zm-1-12a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1V4a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v5z"/></svg>
+            </span>
+            <span class="md-nav-label"><%= t('guardian.nav_overview') %></span>
+            <span id="nav-overview-badge" class="md-badge is-urgent" hidden></span>
+          </button>
+        </div>
+
+        <div class="md-drawer-divider"></div>
+
+        <div class="md-drawer-group md-drawer-grow">
+          <div class="md-drawer-head">
+            <span><%= t('guardian.nav_care') %></span>
+            <span id="nav-wards-count" class="md-count-pill">0</span>
+          </div>
+          <div id="nav-wards-list" class="md-nav-list"></div>
+        </div>
+
+        <div class="md-drawer-divider"></div>
+
+        <div class="md-drawer-group md-drawer-foot">
+          <button type="button" id="nav-connect-btn" class="md-btn md-btn-tonal md-btn-full">
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M15 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm-9-2V7H4v3H1v2h3v3h2v-3h3v-2H6zm9 4c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/></svg>
+            <span><%= t('guardian.nav_connect') %></span>
+          </button>
+          <button type="button" id="nav-prefs-btn" class="md-nav-item md-nav-subtle">
+            <span class="md-nav-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M12 22c1.1 0 2-.9 2-2h-4a2 2 0 0 0 2 2zm6-6v-5c0-3.07-1.64-5.64-4.5-6.32V4c0-.83-.67-1.5-1.5-1.5s-1.5.67-1.5 1.5v.68C7.63 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2z"/></svg>
+            </span>
+            <span class="md-nav-label"><%= t('guardian.nav_prefs') %></span>
+          </button>
+        </div>
+      </aside>
+
+      <!-- Main Workspace -->
+      <main id="main-workspace" class="md-main">
+        <!-- VIEW 1: OVERVIEW (All people under your care) -->
+        <div id="view-overview" class="md-view">
+          <div class="md-page-head">
+            <div>
+              <h1 class="md-headline"><%= t('guardian.nav_overview') %></h1>
+              <p class="md-subhead"><%= t('guardian.ov_sub') %></p>
+            </div>
+            <div id="overview-stats" class="md-stat-row"></div>
+          </div>
+
+          <!-- 1. Urgent Help Requests across everyone -->
+          <section id="help-section" class="md-section">
+            <div class="md-sec-head">
+              <div class="md-sec-title-row">
+                <span class="md-sec-icon is-buoy" aria-hidden="true">🛟</span>
+                <h2><%= t('guardian.help_title') %></h2>
+                <span id="help-count" class="md-badge is-urgent" hidden></span>
+              </div>
+              <p class="md-sec-sub"><%= t('guardian.help_sub') %></p>
+            </div>
+            <div id="help-list" class="md-stack"></div>
+            <div id="help-empty" class="md-calm-banner">
+              <span class="md-calm-dot" aria-hidden="true"></span>
+              <span><%= t('guardian.help_empty') %></span>
+            </div>
+          </section>
+
+          <!-- 2. Open Approvals, Proposals & Follow Requests across everyone -->
+          <section id="pending-section" class="md-section" hidden>
+            <div class="md-sec-head">
+              <div class="md-sec-title-row">
+                <h2><%= t('guardian.pending_title') %></h2>
+                <span id="pending-count" class="md-badge" hidden></span>
+              </div>
+              <p class="md-sec-sub"><%= t('guardian.pending_sub') %></p>
+            </div>
+            <div id="pending-list" class="md-stack"></div>
+          </section>
+
+          <!-- 3. People Under Your Care (Multi-ward overview grid) -->
+          <section id="wards-section" class="md-section">
+            <div class="md-sec-head">
+              <div class="md-sec-title-row">
+                <h2><%= t('guardian.wards_title') %></h2>
+              </div>
+            </div>
+            <div id="wards-list" class="md-ward-grid"></div>
+            <div id="wards-empty" class="md-empty-card">
+              <p><%= t('guardian.wards_empty') %></p>
+            </div>
+          </section>
+
+          <!-- 4. Connect Someone & Away / Notifications (2-column responsive cards) -->
+          <div class="md-util-grid">
+            <section id="adopt-section" class="md-surface-card">
+              <div class="md-card-head">
+                <h2><%= t('guardian.adopt_title') %></h2>
+                <p class="md-sec-sub"><%= t('guardian.adopt_sub') %></p>
+              </div>
+              <form id="adopt-form" class="md-connect-form" autocomplete="off">
+                <div class="md-field-wrap">
+                  <label for="adopt-handle" class="md-field-label"><%= t('guardian.adopt_label') %></label>
+                  <input id="adopt-handle" class="md-input" type="text" inputmode="email" autocomplete="off"
+                         placeholder="@naam@server.nl">
+                </div>
+                <button type="submit" id="adopt-btn" class="md-btn md-btn-filled"><%= t('guardian.adopt_btn') %></button>
+              </form>
+              <p id="adopt-msg" class="md-feedback" hidden></p>
+            </section>
+
+            <div id="prefs-card" class="md-surface-card md-prefs-stack">
+              <section id="push-section" class="md-pref-block">
+                <div class="md-card-head">
+                  <h2><%= t('guardian.push_title') %></h2>
+                  <p class="md-sec-sub"><%= t('guardian.push_sub') %></p>
+                </div>
+                <button type="button" id="push-toggle" class="md-btn md-btn-outlined"
+                        data-on-label="<%= t('guardian.push_off') %>"
+                        data-off-label="<%= t('guardian.push_on') %>"><%= t('guardian.push_on') %></button>
+                <p id="push-msg" class="md-feedback" hidden></p>
+              </section>
+
+              <section id="away-section" class="md-pref-block md-pref-divider" hidden>
+                <div class="md-card-head">
+                  <h2><%= t('guardian.away_title') %></h2>
+                  <p class="md-sec-sub"><%= t('guardian.away_sub') %></p>
+                </div>
+                <div class="md-btn-row">
+                  <button type="button" id="away-week" class="md-btn md-btn-tonal"><%= t('guardian.away_week') %></button>
+                  <button type="button" id="away-month" class="md-btn md-btn-outlined"><%= t('guardian.away_month') %></button>
+                </div>
+                <p id="away-msg" class="md-feedback" hidden></p>
+              </section>
+            </div>
+          </div>
+
+          <!-- 5. Decision Logbook (Collapsed by default) -->
+          <section id="log-section" class="md-section">
+            <div id="g-log"></div>
+          </section>
+        </div>
+
+        <!-- VIEW 2: SELECTED PERSON WORKSPACE -->
+        <div id="view-ward" class="md-view" hidden>
+          <div id="ward-header" class="md-person-hero"></div>
+          <div id="ward-tabs" class="md-tabs" role="tablist"></div>
+          <div id="ward-tab-body" class="md-tab-panel"></div>
+        </div>
+      </main>
     </div>
-    <% if (sites.length > 1) { %>
-    <select id="site-picker" aria-label="<%= t('guardian.acting_as') %>">
-      <% for (const s of sites) { %>
-      <option value="<%= s.slug %>" <%= s.slug === state.site ? 'selected' : '' %>>@<%= s.slug %></option>
-      <% } %>
-    </select>
-    <% } else { %>
-    <span class="g-me" title="<%= t('guardian.acting_as') %>">@<%= state.site %></span>
-    <% } %>
-</header>
-
-  <main>
-    <!-- 1. Hulpverzoeken, uitgelicht over alle wards heen. Dat is waar dit voor
-            bestaat, en het moet opvallen zonder dat je eerst een kind opent.
-            De volledige geschiedenis per kind staat in dat kind zijn paneel. -->
-    <section id="help-section">
-      <div class="g-sec-head">
-        <h2><%= t('guardian.help_title') %></h2>
-        <span id="help-count" class="g-badge" hidden></span>
-      </div>
-      <p class="g-sec-sub"><%= t('guardian.help_sub') %></p>
-      <div id="help-list" class="g-list"></div>
-      <p id="help-empty" class="g-empty"><%= t('guardian.help_empty') %></p>
-    </section>
-
-    <!-- 2. Nieuwe ward adopteren. -->
-    <section id="adopt-section">
-      <div class="g-sec-head"><h2><%= t('guardian.adopt_title') %></h2></div>
-      <p class="g-sec-sub"><%= t('guardian.adopt_sub') %></p>
-      <form id="adopt-form" autocomplete="off">
-        <input id="adopt-handle" type="text" inputmode="email" autocomplete="off"
-               placeholder="@kind@server.eu" aria-label="<%= t('guardian.adopt_label') %>">
-        <button type="submit" id="adopt-btn"><%= t('guardian.adopt_btn') %></button>
-      </form>
-      <p id="adopt-msg" class="g-msg" hidden></p>
-    </section>
-
-    <!-- 3. Verzonden aanvragen (nog niet beantwoord). -->
-    <section id="pending-section" hidden>
-      <div class="g-sec-head"><h2><%= t('guardian.pending_title') %></h2></div>
-      <p class="g-sec-sub"><%= t('guardian.pending_sub') %></p>
-      <div id="pending-list" class="g-list"></div>
-    </section>
-
-    <!-- 4. Mijn wards. Elk kind is een regel die opent naar een paneel met
-            alles over dat kind: instellingen, volgverzoeken, hulpvragen en
-            recente berichten. Een guardian denkt per kind, niet per functie. -->
-    <section id="wards-section">
-      <div class="g-sec-head"><h2><%= t('guardian.wards_title') %></h2></div>
-      <div id="wards-list" class="g-list"></div>
-      <p id="wards-empty" class="g-empty"><%= t('guardian.wards_empty') %></p>
-    </section>
-
-    <!-- 4b. Even afwezig (FEP-633c 3.6.1): de verantwoordelijke handeling.
-            Wie zich afmeldt telt niet mee in de besluiten, en een enkel
-            antwoord brengt je meteen terug. Alleen zichtbaar met wards. -->
-    <section id="away-section" hidden>
-      <div class="g-sec-head"><h2><%= t('guardian.away_title') %></h2></div>
-      <p class="g-sec-sub"><%= t('guardian.away_sub') %></p>
-      <div class="g-away-row">
-        <button id="away-week" class="quiet small"><%= t('guardian.away_week') %></button>
-        <button id="away-month" class="quiet small"><%= t('guardian.away_month') %></button>
-      </div>
-      <p id="away-msg" class="g-msg" hidden></p>
-    </section>
-
-    <!-- 5. Meldingen. -->
-    <section id="push-section">
-      <div class="g-sec-head"><h2><%= t('guardian.push_title') %></h2></div>
-      <p class="g-sec-sub"><%= t('guardian.push_sub') %></p>
-      <button id="push-toggle" class="quiet" data-on-label="<%= t('guardian.push_off') %>"
-              data-off-label="<%= t('guardian.push_on') %>"><%= t('guardian.push_on') %></button>
-      <p id="push-msg" class="g-msg" hidden></p>
-    </section>
-
-    <!-- 6. Het logboek (FEP-633c §4.2). Onderaan en ingeklapt, want hier vraagt
-         niets om een antwoord: het staat er zodat een besluit -- en vooral de
-         REDEN ervan -- ergens na te lezen is. Zonder dit merkte een ward een
-         weigering alleen doordat er iets uit een lijst verdween. -->
-    <section id="log-section">
-      <div class="g-sec-head"><h2><%= t('guardian.panel_history') %></h2></div>
-      <div id="g-log"></div>
-    </section>
-  </main>
+  </div>
 
   <script type="application/json" id="guardian-state"><%- JSON.stringify(state) %></script>
   <script src="/guardian/app.js" defer></script>
