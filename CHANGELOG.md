@@ -5,6 +5,15 @@ Versions follow [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.0.4] · 2026-12-17
+
+### Fixed
+- **You can report a private message.** Reporting one from Shaer always failed,
+  because Klonkt treated a message to one person as unreadable, even for that
+  person. Now whoever received it can report it. If the sender is on the same
+  server, the moderators get the text of that one message and nothing else from
+  the conversation; otherwise the report goes to the sender's server.
+
 ## [2.0.3] · 2026-12-17
 
 ### Added

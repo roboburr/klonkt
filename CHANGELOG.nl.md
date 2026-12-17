@@ -5,6 +5,15 @@ Versies volgen [SemVer](https://semver.org/lang/nl/) (`1.0.0-beta.N` tijdens de 
 
 ## [Unreleased]
 
+## [2.0.4] · 2026-12-17
+
+### Opgelost
+- **Een privébericht is te melden.** Dat mislukte vanuit Shaer altijd, omdat
+  Klonkt een bericht aan één persoon onleesbaar vond, ook voor die ene persoon.
+  Nu kan wie het kreeg het melden. Zit de afzender op dezelfde server, dan
+  krijgen de moderators de tekst van dat ene bericht en verder niets uit het
+  gesprek; anders gaat de melding naar de server van de afzender.
+
 ## [2.0.3] · 2026-12-17
 
 ### Toegevoegd

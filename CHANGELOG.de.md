@@ -5,6 +5,16 @@ Versionen folgen [SemVer](https://semver.org/lang/de/) (`1.0.0-beta.N` während 
 
 ## [Unreleased]
 
+## [2.0.4] · 2026-12-17
+
+### Behoben
+- **Eine private Nachricht lässt sich melden.** Aus Shaer heraus schlug das
+  immer fehl, weil Klonkt eine Nachricht an eine einzelne Person für unlesbar
+  hielt, auch für diese Person. Jetzt kann sie melden, wer sie bekommen hat. Ist
+  der Absender auf demselben Server, bekommen die Moderatoren den Text dieser
+  einen Nachricht und sonst nichts aus der Unterhaltung; andernfalls geht die
+  Meldung an den Server des Absenders.
+
 ## [2.0.3] · 2026-12-17
 
 ### Hinzugefügt
