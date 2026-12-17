@@ -221,7 +221,7 @@ export function verifyBearer(authHeader, need = FULL, { pendingOutbox = false } 
   const user = db.prepare('SELECT * FROM users WHERE id = ?').get(row.user_id);
   const site = db.prepare('SELECT * FROM sites WHERE slug = ?').get(row.site_slug);
   if (!user || !site) return null;
-  if (papEnabled() && (site.owner_id !== user.id || user.pap_status === 'rejected' || user.pap_suspended_at
+  if (papEnabled() && (site.owner_id !== user.id || user.pap_status === 'rejected' || user.pap_suspended_at || user.pap_closing_at
     || (!pendingOutbox && [].concat(need).some((scope) => scope?.startsWith('write')) && !canFederate(user)))) return null;
   return { user, site, scope: row.scope, client_id: row.client_id };
 }

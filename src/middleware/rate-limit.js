@@ -107,6 +107,19 @@ export const resetLimiter = rateLimit({
   },
 });
 
+// Je account opheffen (shaer-5k8g) vraagt je wachtwoord, dus ook hier een rem op
+// raden. Alleen wat mislukt telt; de pagina toont de melding zelf.
+export const accountDeletionLimiter = (handler) => rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: clientKey,
+  validate: { ip: false },
+  skipSuccessfulRequests: true,
+  handler,
+});
+
 // ─── Fediverse (/ap/*) ────────────────────────────────────────────
 // These endpoints are hit by REMOTE SERVERS, not browsers, so the default
 // plain-text 429 is the right response (no HTML page). Deliberately generous:

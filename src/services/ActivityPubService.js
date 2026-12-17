@@ -22,7 +22,7 @@ import fs from 'fs';
 import path from 'path';
 import db, { NU_ISO, isoSql } from '../config/database.js';
 import { papEnabled } from '../config/features.js';
-import { papActorSuspended, papActorVisible, papFeedVisibilityChanged, papNoteSuspended, papSiteSuspended, papSiteVisible } from './PapAccounts.js';
+import { papActorSuspended, papActorVisible, papFeedVisibilityChanged, papNoteSuspended, papSiteMuted, papSiteSuspended, papSiteVisible } from './PapAccounts.js';
 import ThemeService from './ThemeService.js';
 import HtmlSanitizerService from './HtmlSanitizerService.js';
 import AudioEmbedService from './AudioEmbedService.js';
@@ -532,7 +532,29 @@ export function buildActor(base, site) {
       actor.attachment = [...(actor.attachment || []), ...bewijzen.filter((b) => b && b.type === 'VerifiableIdentityStatement')];
     }
   } catch { /* skip malformed identity_proofs */ }
-  return actor;
+  // Wie vertrekt (shaer-5k8g) houdt alleen een adres over: genoeg om zijn Move
+  // en zijn Delete te controleren, en niets dat nog iets over hem zegt.
+  return papSiteSuspended(site.slug) ? bareActor(actor) : actor;
+}
+
+const BARE_ACTOR = ['@context', 'id', 'type', 'preferredUsername', 'manuallyApprovesFollowers',
+  'inbox', 'outbox', 'followers', 'following', 'endpoints', 'publicKey', 'alsoKnownAs', 'movedTo'];
+const bareActor = (actor) => Object.fromEntries(BARE_ACTOR.filter((k) => actor[k] !== undefined).map((k) => [k, actor[k]]));
+
+/**
+ * Een opgeheven account, zolang zijn Delete nog onderweg is. Een server die dan
+ * pas naar de sleutel vraagt moet hem krijgen, anders wijst hij de Delete af en
+ * houdt hij alles. Null als dat voorbij is: dan is het adres gewoon weg (410).
+ */
+export function buildDepartedActor(base, slug) {
+  const key = db.prepare('SELECT public_pem FROM ap_keys WHERE slug = ?').get(slug);
+  if (!key) return null;
+  const id = actorId(base, slug);
+  return {
+    '@context': AP_CONTEXT, id, type: 'Person', preferredUsername: slug,
+    inbox: `${id}/inbox`, outbox: `${id}/outbox`,
+    publicKey: { id: `${id}#main-key`, owner: id, publicKeyPem: key.public_pem },
+  };
 }
 
 // Does a post's audio shortcodes reference at least one PLAYABLE (file-backed)
@@ -5122,7 +5144,7 @@ Guardianship.wireDelivery({
  */
 function localActor(actorUri) {
   const slug = localSlugOf(actorUri);
-  if (!slug || papSiteSuspended(slug)) return null;
+  if (!slug || papSiteMuted(slug)) return null;
   const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
   const site = db.prepare('SELECT * FROM sites WHERE slug = ?').get(slug);
   if (!site) return null;
@@ -5387,7 +5409,7 @@ export default {
   isMoveTarget, signedGetJson, signedGetHeaders,
   AP_CONTEXT, getOrCreateKeys, apWants, sendAP, actorId, noteId, stripLeadingMentions, pagedCollection,
   deriveHandle, localSlugOf, outboxSlice, PAGINA_GROOTTE,
-  buildActor, buildNote, buildCreate, buildOutbox, buildFollowers, buildFollowing, buildFeatured,
+  buildActor, buildDepartedActor, buildNote, buildCreate, buildOutbox, buildFollowers, buildFollowing, buildFeatured,
   channelUrls, channelCategory, timelineFields, guessMediaType,
   siteOpenTracks, openTrack, buildTrackAudio, buildTrackCollection, buildTrackCreate, trackHostPosts,
   buildPlaylistCollection, playlistOpenTracks, listPlaylistsAP, playlistLinkTags,

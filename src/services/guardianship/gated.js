@@ -68,6 +68,7 @@ const FEATURES = {
   'shaer:quoteCards': 'gate_quote_cards',
   'shaer:customEmoji': 'gate_custom_emoji',
   'shaer:accountMove': 'gate_account_move',
+  'shaer:accountDelete': 'gate_account_delete',
   'shaer:following': 'gate_following',
 };
 /**
@@ -117,6 +118,10 @@ export const GATE_CATALOGUE = [
   { feature: 'shaer:quoteCards', kind: 'setting', reversible: true, bead: 'shaer-mls' },
   { feature: 'shaer:customEmoji', kind: 'setting', reversible: true, bead: 'shaer-ytw' },
   { feature: 'shaer:accountMove', kind: 'setting', reversible: true, bead: 'shaer-tge' },
+  // Weggaan zonder iets mee te nemen. Dezelfde vraag als verhuizen en dezelfde
+  // stand: een kind vraagt het, de guardians beslissen. Alleen een Klonkt-PAP
+  // kent het opheffen zelf (services/PapDeparture.js).
+  { feature: 'shaer:accountDelete', kind: 'setting', reversible: true, bead: 'shaer-5k8g' },
   // Wie de ward mag VOLGEN, en wie de ward mag volgen: twee poorten, want twee
   // vragen. Ze stonden hier als één rij, en dan telt het paneel de ene richting
   // en zwijgt over de andere -- een guardian ziet "follows: 3 wachtend" en weet

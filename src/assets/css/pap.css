@@ -328,3 +328,22 @@
 }
 /* Een korte tekst achter een waarschuwing: genoeg hoogte voor de sluier en zijn knop. */
 .pap-post-body .tl-content.nsfw-media { min-block-size: 5.5rem; }
+
+/* Account opheffen (shaer-5k8g) */
+.pap-delete { max-width: 40rem; margin-inline: auto; overflow-wrap: anywhere; }
+.pap-delete .pap-panel h2 { margin: 0 0 .5rem; font-size: 1.15rem; }
+.pap-delete ul { padding-inline-start: 1.25rem; }
+.pap-delete li { margin-block: .4rem; }
+.pap-delete .pap-form { max-width: none; }
+.pap-delete .pap-form input:not([type="checkbox"]) {
+  width: min(100%, 24rem); padding: .55rem .7rem; font: inherit;
+  color: var(--ink); background: var(--paper-2); border: 1px solid var(--rule); border-radius: .375rem;
+}
+.pap-delete .pap-checkbox { align-items: flex-start; }
+.pap-delete .pap-checkbox input { flex: none; margin-top: .45rem; }
+.pap-delete .pap-panel > :last-child { margin-bottom: 0; }
+.pap-delete .pap-form + .pap-meta { margin-top: 1rem; }
+.pap-notice { border-inline-start: .25rem solid #2a9d5e; padding-inline-start: .75rem; }
+.pap-danger { border-color: #b74934; }
+.pap-danger-btn { background: #b74934; border-color: #b74934; color: #fff; }
+.pap-danger-btn:hover { background: #9c3b29; border-color: #9c3b29; color: #fff; }

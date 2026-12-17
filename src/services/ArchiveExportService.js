@@ -17,9 +17,14 @@
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
+import zlib from 'zlib';
 import db, { isoSql } from '../config/database.js';
 import { MEDIA_ROOT, resolveAudioPath } from '../config/paths.js';
 import { parseEmojiStory } from './emoji-story.js';
+import HtmlSanitizerService from './HtmlSanitizerService.js';
+import { participantsOfKey } from './conversation-key.js';
+import { wholeConversations } from './ap-timeline.js';
+import { papMediaSuspended } from './PapStorage.js';
 
 // v2: audio zit er eindelijk echt in. Tot v1 kon dat niet: gehoste audio staat
 // BUITEN MEDIA_ROOT (eigen gated route, zie routes/audio.js), en het archief
@@ -45,6 +50,35 @@ export function stableJson(value) {
 }
 
 const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
+
+/**
+ * Een bestand van schijf voor in het archief.
+ *
+ * Gewoon: de bytes zelf. Lui: alleen waar het staat, met de maat en de twee
+ * controlesommen, in stukken gelezen. Een lid mag video's tot 600 MB plaatsen,
+ * en zijn download mag het geheugen van de hele server niet opeten.
+ */
+function vanSchijf(schijf, lui) {
+  if (!lui) {
+    const bytes = fs.readFileSync(schijf);
+    return { hash: sha256(bytes), inhoud: bytes };
+  }
+  const fd = fs.openSync(schijf, 'r');
+  try {
+    const som = crypto.createHash('sha256');
+    const stuk = Buffer.allocUnsafe(1024 * 1024);
+    let crc = 0;
+    let length = 0;
+    for (let n; (n = fs.readSync(fd, stuk, 0, stuk.length, null)) > 0;) {
+      const deel = stuk.subarray(0, n);
+      som.update(deel);
+      crc = crc32(deel, crc);
+      length += n;
+    }
+    const hash = som.digest('hex');
+    return { hash, inhoud: { file: schijf, length, crc, sha256: hash } };
+  } finally { fs.closeSync(fd); }
+}
 /**
  * Naar ISO 8601 in UTC.
  *
@@ -85,7 +119,7 @@ const as2TypeOf = (mime) => (mime.startsWith('video/') ? 'Video' : mime.startsWi
  * De ../-controle is geen formaliteit: een verzonnen pad in oude inhoud zou
  * anders een willekeurig bestand van de schijf het archief in trekken.
  */
-function localMediaPath(url, origin) {
+export function localMediaPath(url, origin) {
   let p = String(url || '');
   if (!p) return null;
   if (/^https?:/i.test(p)) {
@@ -191,18 +225,17 @@ function audioOf(post, audioKaart) {
  *
  * @returns {string|null} het pad in het archief, of null
  */
-function hoesToevoegen(url, origin, bestanden, tellingen) {
+function hoesToevoegen(url, origin, bestanden, tellingen, lui) {
   const schijf = localMediaPath(url, origin);
   if (!schijf) return null;
-  let bytes = null;
-  try { bytes = fs.readFileSync(schijf); } catch { return null; }
-  const hash = sha256(bytes);
-  const naam = `media/${hash}${extOf(url) ? `.${extOf(url)}` : ''}`;
-  if (!bestanden.has(naam)) { bestanden.set(naam, bytes); tellingen.media += 1; }
+  let gelezen;
+  try { gelezen = vanSchijf(schijf, lui); } catch { return null; }
+  const naam = `media/${gelezen.hash}${extOf(url) ? `.${extOf(url)}` : ''}`;
+  if (!bestanden.has(naam)) { bestanden.set(naam, gelezen.inhoud); tellingen.media += 1; }
   return naam;
 }
 
-function audioBibliotheek(site, origin, bestanden, tellingen, ontbrekend) {
+function audioBibliotheek(site, origin, bestanden, tellingen, ontbrekend, lui) {
   const kaart = new Map();
   let tracks = [];
   try {
@@ -220,11 +253,11 @@ function audioBibliotheek(site, origin, bestanden, tellingen, ontbrekend) {
     let hash = null;
     if (schijf) {
       try {
-        const bytes = fs.readFileSync(schijf);
-        hash = sha256(bytes);
+        const gelezen = vanSchijf(schijf, lui);
+        hash = gelezen.hash;
         const ext = (path.extname(schijf).slice(1) || 'mp3').toLowerCase();
         naam = `audio/${hash}.${ext}`;
-        if (!bestanden.has(naam)) { bestanden.set(naam, bytes); tellingen.audio += 1; }
+        if (!bestanden.has(naam)) { bestanden.set(naam, gelezen.inhoud); tellingen.audio += 1; }
         kaart.set(t.id, naam);
       } catch { naam = null; }           // onleesbaar telt als ontbrekend, niet als stilte
     }
@@ -244,7 +277,7 @@ function audioBibliotheek(site, origin, bestanden, tellingen, ontbrekend) {
       credit: t.credit || undefined, license: t.license || undefined,
       'shaer:coverUrl': t.cover_url || undefined,
       // De BYTES van de hoes, niet alleen de verwijzing.
-      'shaer:coverFile': hoesToevoegen(t.cover_url, origin, bestanden, tellingen) || undefined,
+      'shaer:coverFile': hoesToevoegen(t.cover_url, origin, bestanden, tellingen, lui) || undefined,
       'shaer:downloadable': t.downloadable ? 1 : 0,
       'shaer:fediOpen': t.fedi_open ? 1 : 0,
       'shaer:mediaType': t.mime_type || 'audio/mpeg',
@@ -272,7 +305,7 @@ function audioBibliotheek(site, origin, bestanden, tellingen, ontbrekend) {
       const lijst = pls.map((p) => ({
         id: p.id, name: p.title || '', artist: p.artist || undefined, year: p.year || undefined,
         'shaer:kind': p.kind || undefined, 'shaer:coverUrl': p.cover_url || undefined,
-        'shaer:coverFile': hoesToevoegen(p.cover_url, origin, bestanden, tellingen) || undefined,
+        'shaer:coverFile': hoesToevoegen(p.cover_url, origin, bestanden, tellingen, lui) || undefined,
         'shaer:tracks': db.prepare('SELECT track_id, position FROM playlist_tracks WHERE playlist_id = ? ORDER BY position')
           .all(p.id).map((r) => ({ id: r.track_id, position: r.position })),
       }));
@@ -471,6 +504,9 @@ function splitsCsvRegel(regel) {
  *
  * Bewust geen schrijven naar schijf hier: dat maakt de vorm testbaar zonder
  * tijdelijke mappen, en de beller bepaalt of het een map of een zip wordt.
+ *
+ * `lui: true` laat de grote bestanden op schijf staan (zie vanSchijf): de lijst
+ * bevat dan verwijzingen, en die zijn alleen met zipStream te schrijven.
  */
 export function buildArchive(slug, opts = {}) {
   const origin = (opts.origin || process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
@@ -493,7 +529,7 @@ export function buildArchive(slug, opts = {}) {
 
   // De audiobibliotheek EERST. De posts verwijzen ernaar met [[track:]], dus de
   // kaart moet klaar zijn voor de eerste post gebouwd wordt.
-  const audioKaart = audioBibliotheek(site, origin, bestanden, tellingen, ontbrekend);
+  const audioKaart = audioBibliotheek(site, origin, bestanden, tellingen, ontbrekend, opts.lui);
 
   // Vaste volgorde: eerst op publicatiedatum, dan op id. Zonder tweede sleutel
   // is de volgorde van twee posts op dezelfde seconde niet bepaald.
@@ -505,12 +541,12 @@ export function buildArchive(slug, opts = {}) {
     for (const ref of mediaRefsOf(post, origin)) {
       const schijf = localMediaPath(ref.url, origin);
       const mime = mimeOf(ref.url);
-      let bytes = null;
-      if (schijf) { try { bytes = fs.readFileSync(schijf); } catch { bytes = null; } }
-      if (bytes) {
-        const hash = sha256(bytes);
+      let gelezen = null;
+      if (schijf) { try { gelezen = vanSchijf(schijf, opts.lui); } catch { gelezen = null; } }
+      if (gelezen) {
+        const hash = gelezen.hash;
         const naam = `media/${hash}${extOf(ref.url) ? `.${extOf(ref.url)}` : ''}`;
-        if (!bestanden.has(naam)) { bestanden.set(naam, bytes); tellingen.media += 1; }
+        if (!bestanden.has(naam)) { bestanden.set(naam, gelezen.inhoud); tellingen.media += 1; }
         attachments.push({
           type: as2TypeOf(mime), mediaType: mime, name: ref.name || undefined,
           url: naam, 'shaer:availability': 'included',
@@ -578,7 +614,7 @@ export function buildArchive(slug, opts = {}) {
   if (volgCsv) { bestanden.set('following.csv', Buffer.from(volgCsv, 'utf8')); tellingen.following = volgCsv.trim().split('\n').length - 1; }
 
   const files = {};
-  for (const pad of [...bestanden.keys()].sort()) files[pad] = sha256(bestanden.get(pad));
+  for (const pad of [...bestanden.keys()].sort()) files[pad] = somVan(bestanden.get(pad));
   const manifest = {
     formatVersion: FORMAT_VERSION,
     generator: `klonkt/${opts.version || 'dev'}`,
@@ -594,6 +630,182 @@ export function buildArchive(slug, opts = {}) {
   return { files: bestanden, manifest, counts: tellingen, missing: ontbrekend };
 }
 
+const somVan = (inhoud) => (Buffer.isBuffer(inhoud) ? sha256(inhoud) : inhoud.sha256);
+
+// ── Je eigen gegevens ─────────────────────────────────────────────
+//
+// NIET het inhoudsarchief, en met opzet een apart bestand (docs/EXPORT-FORMAT.md):
+// dat is je werk, draagbaar en weer in te lezen; dit is wat de server verder van
+// je weet. Niets leest dit terug.
+//
+// Je gesprekken staan er HEEL in, dus ook wat de ander schreef (Barts besluit,
+// 17-12). Dat die berichten uit het inhoudsarchief blijven is omdat je dat kunt
+// doorgeven; dit is je eigen exemplaar van wat je toch al kon lezen.
+
+const uitJson = (tekst, terugval) => { try { return JSON.parse(tekst) ?? terugval; } catch { return terugval; } };
+
+const PERSONAL_README = `Your account data
+
+account.json        your account and profile, and who your guardians or wards are
+conversations/      your conversations, one text file each, from both sides
+conversations.json  the same conversations, for software to read
+replies.json        the replies you wrote under other people's posts
+following.csv       who you follow (Mastodon can import this file)
+followers.csv       who follows you
+blocks.csv          who you blocked
+reactions.csv       what you liked or boosted
+media/              the pictures, sound and video that go with these, and your profile photo
+
+A file is only there if there is something in it. All times are in UTC.
+
+Your posts are in the other download: "Posts and media".
+
+Pictures and video that someone sent you from another server are on that server,
+so you will find a link to them here and not the file. Your password is not
+included: this server only keeps it in unreadable form.
+`;
+
+/** HTML van een bericht als gewone tekst, met de alinea's en regels er nog in. */
+function alsTekst(html) {
+  return String(html || '').split(/<br\s*\/?>|<\/(?:p|div|li|h[1-6]|blockquote|pre)>/i)
+    .map((regel) => HtmlSanitizerService.toPlainText(regel)
+      .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&'))
+    .filter(Boolean).join('\n');
+}
+
+export function buildPersonalData(slug, opts = {}) {
+  const origin = (opts.origin || process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
+  const site = db.prepare('SELECT * FROM sites WHERE slug = ?').get(slug);
+  if (!site) throw new Error(`onbekende site: ${slug}`);
+  const user = db.prepare('SELECT * FROM users WHERE id = ?').get(site.owner_id);
+  const me = `${origin}/ap/users/${encodeURIComponent(site.slug)}`;
+  const myHandle = `@${site.slug}@${(() => { try { return new URL(origin).host; } catch { return ''; } })()}`;
+  const bestanden = new Map();
+  const tellingen = { conversations: 0, messages: 0, replies: 0, media: 0, mediaMissing: 0, following: 0, followers: 0, blocks: 0, reactions: 0 };
+  const voegMediaToe = (url) => hoesToevoegen(url, origin, bestanden, tellingen, opts.lui);
+  const csv = (kop, rijen) => Buffer.from(`${[kop, ...rijen.map((r) => r.map(csvVeld).join(','))].join('\n')}\n`, 'utf8');
+  const collectie = (extra) => Buffer.from(stableJson({
+    '@context': ['https://www.w3.org/ns/activitystreams', { shaer: 'https://klonkt.com/ns#' }], type: 'OrderedCollection', ...extra,
+  }), 'utf8');
+
+  const relaties = db.prepare("SELECT role, other_uri, other_handle, status FROM ap_guardianships WHERE slug = ? ORDER BY role, other_uri").all(slug);
+  bestanden.set('account.json', Buffer.from(stableJson({
+    actor: me, handle: myHandle,
+    username: user?.username, email: user?.email || undefined, bio: user?.bio || undefined,
+    language: user?.lang || undefined, role: user?.role, joined: toISO(user?.created_at) || undefined,
+    profile: {
+      name: site.title || undefined, bio: site.tagline || undefined, description: site.description || undefined,
+      links: uitJson(site.profile_links, undefined), photo: voegMediaToe(site.profile_photo) || site.profile_photo || undefined,
+      formerAccounts: uitJson(site.ap_aliases, undefined), movedTo: site.moved_to || undefined,
+      identityProofs: uitJson(site.identity_proofs, undefined), approveFollowers: !!site.approve_followers,
+    },
+    // `role` is wat JIJ in die relatie bent.
+    guardianship: relaties.map((r) => ({ youAre: r.role, other: r.other_uri, handle: r.other_handle || undefined, status: r.status })),
+  }), 'utf8'));
+
+  // `mag`: een bijlage van een ander is een adres dat hij zelf opgaf. Wijst dat
+  // naar een bestand hier dat van het net is gehaald, dan blijft het een adres.
+  const bijlagen = (lijst, mag) => (Array.isArray(lijst) ? lijst : []).filter((a) => a && a.url).map((a) => {
+    const bestand = mag(a.url) ? voegMediaToe(a.url) : null;
+    if (!bestand) tellingen.mediaMissing += 1;
+    const mime = a.mediaType || a.type || mimeOf(a.url);
+    return { type: as2TypeOf(mime), mediaType: mime, name: a.name || undefined,
+      url: bestand || (/^https?:/i.test(a.url) ? a.url : `${origin}${a.url}`), 'shaer:availability': bestand ? 'included' : 'missing' };
+  });
+  const openHier = (url) => {
+    const pad = String(url).startsWith(`${origin}/media/`) ? url.slice(`${origin}/media`.length) : String(url).startsWith('/media/') ? url.slice('/media'.length) : null;
+    return !!pad && !papMediaSuspended(pad);
+  };
+  const vanMij = (r) => {
+    const bij = bijlagen(uitJson(r.attachments, []), () => true);
+    return {
+      id: `${origin}/ap/notes/${encodeURIComponent(r.id)}`, type: 'Note', attributedTo: me, content: r.content || '',
+      published: toISO(r.created_at) || undefined, inReplyTo: r.in_reply_to || undefined,
+      to: uitJson(r.to_actors, null) || (r.to_actor ? [r.to_actor] : undefined),
+      'shaer:visibility': r.visibility || 'public', 'shaer:helpRequest': r.help_request ? true : undefined,
+      'shaer:emojiStory': parseEmojiStory(r.emoji_story_json) || undefined,
+      attachment: bij.length ? bij : undefined,
+    };
+  };
+  const vanDeAnder = (r) => {
+    const bij = bijlagen(uitJson(r.media_json, []), openHier);
+    return {
+      id: r.object_uri, type: 'Note', attributedTo: r.actor_uri, content: r.content || '',
+      published: toISO(r.published || r.created_at) || undefined, inReplyTo: r.in_reply_to || undefined,
+      url: r.note_url || undefined, to: [me],
+      'shaer:visibility': r.visibility || undefined, 'shaer:helpRequest': r.help_request ? true : undefined,
+      'shaer:actorName': r.actor_name || undefined, 'shaer:actorHandle': r.actor_handle || undefined,
+      attachment: bij.length ? bij : undefined,
+    };
+  };
+
+  // De gesprekken, precies zoals de app ze groepeert.
+  const verstuurd = db.prepare('SELECT * FROM ap_outbox WHERE id = ? AND site_slug = ?');
+  const ontvangen = db.prepare('SELECT * FROM ap_mentions WHERE slug = ? AND object_uri = ?');
+  const onderMijnBericht = db.prepare(`SELECT i.*, i.parent_uri AS in_reply_to FROM ap_interactions i JOIN posts p ON p.id = i.post_id
+    WHERE p.site_id = ? AND i.object_uri = ? AND i.kind = 'reply'`);
+  const inGesprek = new Set();
+  const gesprekken = [];
+  for (const [sleutel, refs] of wholeConversations(slug)) {
+    const namen = new Map();
+    const berichten = [];
+    for (const { direction, ref } of refs) {
+      if (direction === 'out') {
+        const r = verstuurd.get(ref, slug);
+        if (!r) continue;
+        inGesprek.add(r.id);
+        if (r.to_actor && r.to_handle && !namen.has(r.to_actor)) namen.set(r.to_actor, { handle: r.to_handle });
+        berichten.push(vanMij(r));
+      } else {
+        const r = ontvangen.get(slug, ref) || onderMijnBericht.get(site.id, ref);
+        if (!r) continue;
+        namen.set(r.actor_uri, { name: r.actor_name || undefined, handle: r.actor_handle || undefined });
+        berichten.push(vanDeAnder(r));
+      }
+    }
+    if (!berichten.length) continue;
+    const met = participantsOfKey(sleutel).map((uri) => ({ id: uri, ...namen.get(uri) }));
+    gesprekken.push({ with: met.length ? met : [{ id: sleutel, ...namen.get(sleutel) }], messages: berichten });
+    tellingen.messages += berichten.length;
+  }
+  tellingen.conversations = gesprekken.length;
+  if (gesprekken.length) bestanden.set('conversations.json', Buffer.from(stableJson({ you: me, conversations: gesprekken }), 'utf8'));
+  gesprekken.forEach((g, n) => {
+    const naamVan = (p) => [p.name, p.handle || p.id].filter(Boolean).join(' ');
+    const regels = [`Conversation with ${g.with.map(naamVan).join(', ')}`, ''];
+    for (const b of g.messages) {
+      const wie = b.attributedTo === me ? `You (${myHandle})` : naamVan({ id: b.attributedTo, name: b['shaer:actorName'], handle: b['shaer:actorHandle'] });
+      regels.push(`${(b.published || '').slice(0, 16).replace('T', ' ')}  ${wie}`, alsTekst(b.content));
+      for (const a of b.attachment || []) regels.push(`[${a.type}: ${a.url}${a.name ? ` (${a.name})` : ''}]`);
+      regels.push('');
+    }
+    const naam = g.with.map((p) => (p.handle || p.id).replace(/^@|^https?:\/\//, '')).join('+').replace(/[^\w.@+-]+/g, '_').slice(0, 80);
+    bestanden.set(`conversations/${String(n + 1).padStart(3, '0')}-${naam}.txt`, Buffer.from(regels.filter((r, i, l) => r || l[i - 1]).join('\n'), 'utf8'));
+  });
+
+  // Wat je verder schreef: antwoorden onder de berichten van een ander.
+  const antwoorden = db.prepare(`SELECT * FROM ap_outbox WHERE site_slug = ? ORDER BY ${isoSql('created_at')}, id`).all(slug)
+    .filter((r) => !inGesprek.has(r.id)).map(vanMij);
+  tellingen.replies = antwoorden.length;
+  if (antwoorden.length) bestanden.set('replies.json', collectie({ totalItems: antwoorden.length, orderedItems: antwoorden }));
+
+  const volgt = followingCsv(slug);
+  if (volgt) { bestanden.set('following.csv', Buffer.from(volgt, 'utf8')); tellingen.following = volgt.trim().split('\n').length - 1; }
+  const lijst = (naam, kop, rijen) => {
+    tellingen[naam] = rijen.length;
+    if (rijen.length) bestanden.set(`${naam}.csv`, csv(kop, rijen));
+  };
+  lijst('followers', 'Account address,Actor,Since', db.prepare(`SELECT handle, actor_uri, created_at FROM ap_followers
+    WHERE slug = ? ORDER BY actor_uri`).all(slug).map((r) => [(r.handle || '').replace(/^@/, ''), r.actor_uri, toISO(r.created_at) || '']));
+  lijst('blocks', 'Blocked,Kind,Since', db.prepare('SELECT target, kind, created_at FROM ap_blocks WHERE slug = ? ORDER BY target')
+    .all(slug).map((r) => [r.target, r.kind, toISO(r.created_at) || '']));
+  lijst('reactions', 'Post,Reaction,When', db.prepare(`SELECT target_uri, kind, created_at FROM ap_my_reactions
+    WHERE site_slug = ? ORDER BY target_uri, kind`).all(slug).map((r) => [r.target_uri, r.kind, toISO(r.created_at) || '']));
+
+  bestanden.set('README.txt', Buffer.from(PERSONAL_README, 'utf8'));
+  return { files: bestanden, counts: tellingen };
+}
+
 // ── Zip, store-only en deterministisch ────────────────────────────
 // Geen nieuwe afhankelijkheid, en zonder compressie is byte-gelijkheid geen
 // kwestie van vertrouwen in de instellingen van een bibliotheek. De mtime is
@@ -604,46 +816,106 @@ const _crcTabel = (() => {
   for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c; }
   return t;
 })();
-function crc32(buf) {
-  let c = 0 ^ -1;
+/** `vorige`: de som tot hier, om een bestand in stukken te kunnen doen. */
+function crc32(buf, vorige = 0) {
+  if (zlib.crc32) return zlib.crc32(buf, vorige);   // Node 20.15 en 22.2
+  let c = ~vorige;
   for (let i = 0; i < buf.length; i++) c = (c >>> 8) ^ _crcTabel[(c ^ buf[i]) & 0xFF];
-  return (c ^ -1) >>> 0;
+  return ~c >>> 0;
 }
 
-export function zipArchive(files) {
-  const paden = [...files.keys()].sort();
-  const lokaal = [];
+const ZIP_32 = 0xFFFFFFFF;
+
+function lokaleKop(naam, crc, length) {
+  const lh = Buffer.alloc(30);
+  lh.writeUInt32LE(0x04034b50, 0); lh.writeUInt16LE(20, 4); lh.writeUInt16LE(0x0800, 6);
+  lh.writeUInt16LE(0, 8);                       // store, geen compressie
+  lh.writeUInt16LE(0, 10); lh.writeUInt16LE(33, 12);   // vaste tijd: 1980-01-01
+  lh.writeUInt32LE(crc, 14); lh.writeUInt32LE(length, 18); lh.writeUInt32LE(length, 22);
+  lh.writeUInt16LE(naam.length, 26); lh.writeUInt16LE(0, 28);
+  return lh;
+}
+
+/**
+ * Eén regel in de inhoudsopgave. Staat een bestand voorbij de 4 GB, dan past
+ * zijn plek niet in het gewone veld en gaat die in een zip64-extra.
+ */
+function centraleKop(naam, crc, length, offset) {
+  const ver = offset >= ZIP_32;
+  const extra = Buffer.alloc(ver ? 12 : 0);
+  if (ver) { extra.writeUInt16LE(1, 0); extra.writeUInt16LE(8, 2); extra.writeBigUInt64LE(BigInt(offset), 4); }
+  const ch = Buffer.alloc(46);
+  ch.writeUInt32LE(0x02014b50, 0); ch.writeUInt16LE(ver ? 45 : 20, 4); ch.writeUInt16LE(ver ? 45 : 20, 6);
+  ch.writeUInt16LE(0x0800, 8); ch.writeUInt16LE(0, 10);
+  ch.writeUInt16LE(0, 12); ch.writeUInt16LE(33, 14);
+  ch.writeUInt32LE(crc, 16); ch.writeUInt32LE(length, 20); ch.writeUInt32LE(length, 24);
+  ch.writeUInt16LE(naam.length, 28); ch.writeUInt16LE(extra.length, 30); ch.writeUInt16LE(0, 32);
+  ch.writeUInt16LE(0, 34); ch.writeUInt16LE(0, 36); ch.writeUInt32LE(0, 38);
+  ch.writeUInt32LE(ver ? ZIP_32 : offset, 42);
+  return Buffer.concat([ch, naam, extra]);
+}
+
+/** Het slot. Boven 65.535 bestanden of 4 GB komt er een zip64-slot voor. */
+function zipSlot(aantal, cdLengte, cdOffset) {
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(Math.min(aantal, 0xFFFF), 8); eocd.writeUInt16LE(Math.min(aantal, 0xFFFF), 10);
+  eocd.writeUInt32LE(Math.min(cdLengte, ZIP_32), 12); eocd.writeUInt32LE(Math.min(cdOffset, ZIP_32), 16);
+  if (aantal < 0xFFFF && cdLengte < ZIP_32 && cdOffset < ZIP_32) return eocd;
+  const e64 = Buffer.alloc(56);
+  e64.writeUInt32LE(0x06064b50, 0); e64.writeBigUInt64LE(44n, 4);
+  e64.writeUInt16LE(45, 12); e64.writeUInt16LE(45, 14);
+  e64.writeBigUInt64LE(BigInt(aantal), 24); e64.writeBigUInt64LE(BigInt(aantal), 32);
+  e64.writeBigUInt64LE(BigInt(cdLengte), 40); e64.writeBigUInt64LE(BigInt(cdOffset), 48);
+  const wijzer = Buffer.alloc(20);
+  wijzer.writeUInt32LE(0x07064b50, 0); wijzer.writeBigUInt64LE(BigInt(cdOffset + cdLengte), 8); wijzer.writeUInt32LE(1, 16);
+  return Buffer.concat([e64, wijzer, eocd]);
+}
+
+/** De zip als losse stukken: een Buffer, of een verwijzing naar een bestand op schijf. */
+function* zipDelen(files) {
   const centraal = [];
   let offset = 0;
-  for (const pad of paden) {
+  for (const pad of [...files.keys()].sort()) {
     const naam = Buffer.from(pad, 'utf8');
     const data = files.get(pad);
-    const crc = crc32(data);
-    const lh = Buffer.alloc(30);
-    lh.writeUInt32LE(0x04034b50, 0); lh.writeUInt16LE(20, 4); lh.writeUInt16LE(0x0800, 6);
-    lh.writeUInt16LE(0, 8);                       // store, geen compressie
-    lh.writeUInt16LE(0, 10); lh.writeUInt16LE(33, 12);   // vaste tijd: 1980-01-01
-    lh.writeUInt32LE(crc, 14); lh.writeUInt32LE(data.length, 18); lh.writeUInt32LE(data.length, 22);
-    lh.writeUInt16LE(naam.length, 26); lh.writeUInt16LE(0, 28);
-    lokaal.push(lh, naam, data);
-
-    const ch = Buffer.alloc(46);
-    ch.writeUInt32LE(0x02014b50, 0); ch.writeUInt16LE(20, 4); ch.writeUInt16LE(20, 6);
-    ch.writeUInt16LE(0x0800, 8); ch.writeUInt16LE(0, 10);
-    ch.writeUInt16LE(0, 12); ch.writeUInt16LE(33, 14);
-    ch.writeUInt32LE(crc, 16); ch.writeUInt32LE(data.length, 20); ch.writeUInt32LE(data.length, 24);
-    ch.writeUInt16LE(naam.length, 28); ch.writeUInt16LE(0, 30); ch.writeUInt16LE(0, 32);
-    ch.writeUInt16LE(0, 34); ch.writeUInt16LE(0, 36); ch.writeUInt32LE(0, 38);
-    ch.writeUInt32LE(offset, 42);
-    centraal.push(ch, naam);
+    const crc = Buffer.isBuffer(data) ? crc32(data) : data.crc;
+    yield lokaleKop(naam, crc, data.length);
+    yield naam;
+    yield data;
+    centraal.push(centraleKop(naam, crc, data.length, offset));
     offset += 30 + naam.length + data.length;
   }
   const cd = Buffer.concat(centraal);
-  const eocd = Buffer.alloc(22);
-  eocd.writeUInt32LE(0x06054b50, 0);
-  eocd.writeUInt16LE(paden.length, 8); eocd.writeUInt16LE(paden.length, 10);
-  eocd.writeUInt32LE(cd.length, 12); eocd.writeUInt32LE(offset, 16);
-  return Buffer.concat([...lokaal, cd, eocd]);
+  yield cd;
+  yield zipSlot(centraal.length, cd.length, offset);
+}
+
+export function zipArchive(files) {
+  return Buffer.concat([...zipDelen(files)]);
+}
+
+/** Hoe groot de zip wordt, zonder hem te maken: voor de voortgangsbalk van de browser. */
+export function zipLengte(files) {
+  let n = 0;
+  for (const deel of zipDelen(files)) n += deel.length;
+  return n;
+}
+
+/**
+ * Dezelfde zip als stroom, met de grote bestanden rechtstreeks van schijf.
+ *
+ * Een bestand dat ondertussen van maat veranderde breekt de stroom af: de kop
+ * is dan al verstuurd, en een download die mislukt is beter dan een archief dat
+ * heel lijkt en het niet is.
+ */
+export async function* zipStream(files) {
+  for (const deel of zipDelen(files)) {
+    if (Buffer.isBuffer(deel)) { yield deel; continue; }
+    let gelezen = 0;
+    for await (const stuk of fs.createReadStream(deel.file)) { gelezen += stuk.length; yield stuk; }
+    if (gelezen !== deel.length) throw new Error(`${path.basename(deel.file)} veranderde tijdens het downloaden`);
+  }
 }
 
 /** Schrijf het archief als losse bestanden naar een map. */

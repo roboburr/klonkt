@@ -96,6 +96,11 @@
 
   <% if (typeof papActor !== 'undefined' && papActor) { %>
     <%- include('../partials/pap-actor-settings') %>
+    <section class="ax-card" id="delete">
+      <h2 class="ax-card-title"><%= t('del.link') %></h2>
+      <p><%= t('del.link_lead') %></p>
+      <a class="ax-btn" href="/account/delete"><%= t('del.link') %>…</a>
+    </section>
   <% } %>
   <%# ── SITE (owner may update their site name) ─────────── %>
   <% if (typeof editableSite !== 'undefined' && editableSite && canMutate) { %>

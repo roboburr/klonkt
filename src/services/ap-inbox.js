@@ -21,7 +21,8 @@ import HtmlSanitizerService from './HtmlSanitizerService.js';
 import * as Guardianship from './guardianship/index.js';
 import { t as i18nT } from './i18n.js';
 import { safeUrl, actorId, AP_CONTEXT } from './ap-core.js';
-import { papActorSuspended, papSiteSuspended, papSiteVisible } from './PapAccounts.js';
+import { papActorMuted, papActorSuspended, papSiteSuspended, papSiteVisible } from './PapAccounts.js';
+import { forgetActor } from './ap-forget.js';
 import {
   verifyRequest, fetchActor, deliver, deliverWithRetry, signedGetJson,
   apGetJson, anySigningSlug, getOrCreateKeys, asksForSignature, logSigned,
@@ -497,7 +498,8 @@ async function handleInboxInner(req, slugParam, preVerified = null) {
   // actor it claims to be. No valid signature, or signer ≠ actor → reject (no
   // forged replies/likes/follows/timeline posts). GET/discovery stays open.
   const claimedActor = typeof act.actor === 'string' ? act.actor : (act.actor && act.actor.id);
-  if (papSiteSuspended(slugParam) || papActorSuspended(claimedActor)) return 404;
+  // Wie vertrekt ontvangt niets meer, maar zijn Move en zijn Delete tellen nog.
+  if (papSiteSuspended(slugParam) || papActorMuted(claimedActor)) return 404;
   // Blocked actor/domain → silently drop (202, don't reveal the block).
   if (claimedActor && isBlockedAny(claimedActor)) { console.log('[AP] inbox dropped (blocked)', claimedActor, 'from', ip); return 202; }
   const GATED = ['Create', 'Like', 'Announce', 'Follow', 'Delete', 'Undo', 'Accept', 'Reject', 'Add', 'Remove', 'Update', 'Flag', 'Offer', 'Move'];
@@ -1256,6 +1258,12 @@ async function handleInboxInner(req, slugParam, preVerified = null) {
     // Scope to the SIGNING actor so actor B can't delete actor A's content (the
     // signature gate guarantees claimedActor == the verified signer here).
     const oid = typeof act.object === 'string' ? act.object : (act.object && act.object.id);
+    // Niet één bericht maar het hele account (shaer-5k8g). Hier stond niets voor:
+    // wie elders zijn account ophief, bleef hier met alles staan.
+    if (oid && oid === claimedActor) {
+      console.log('[AP] actor opgeheven:', claimedActor, forgetActor(claimedActor), 'rijen weg');
+      return 202;
+    }
     if (oid && claimedActor) {
       try { db.prepare('DELETE FROM ap_interactions WHERE object_uri = ? AND actor_uri = ?').run(oid, claimedActor); } catch { /* ignore */ }
       try { db.prepare('DELETE FROM ap_timeline WHERE id = ? AND author_uri = ?').run(oid, claimedActor); } catch { /* ignore */ }

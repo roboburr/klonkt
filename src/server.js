@@ -38,7 +38,8 @@ import adminListenersRoutes from './routes/admin-listeners.js';
 import adminSitesRoutes from './routes/admin-sites.js';
 import adminUsersRoutes from './routes/admin-users.js';
 import papAdminRoutes from './routes/pap-admin.js';
-import { papAccountSuspended, papManagementRoleFor } from './services/PapAccounts.js';
+import { papAccountClosing, papAccountSuspended, papManagementRoleFor } from './services/PapAccounts.js';
+import { startDepartures } from './services/PapDeparture.js';
 import { papMediaSuspended } from './services/PapStorage.js';
 import adminSettingsRoutes from './routes/admin-settings.js';
 import adminSeoRoutes from './routes/admin-seo.js';
@@ -218,6 +219,7 @@ app.use((req, res, next) => {
 // queries the `sessions` table on construction, so on a fresh install the tables
 // must exist first (otherwise: "no such table: sessions" → crash loop on first boot).
 initializeDatabase();
+startDepartures(); // PAP: opgeheven accounts wissen als hun termijn om is
 if (!isPap) startScheduler(); // release planning: publish scheduled posts when publish_at is reached
 startDeliveryWorker(); // retry failed fediverse deliveries with backoff
 startDoorWorker(); // shaer-3dwr: de deuren in de lucht volgen, en na een herstart navragen
@@ -266,6 +268,15 @@ attachLiveSocket(server, sessionMiddleware, {
 if (isPap) app.use((req, res, next) => {
   if (!req.session.user || !papAccountSuspended(req.session.user.id)) return next();
   req.session.regenerate(next);
+});
+
+// Wie zijn account opheft (shaer-5k8g) kan nog inloggen, maar komt alleen op de
+// pagina waar hij kan downloaden, verhuizen of zich bedenken. Ook een app die
+// opnieuw om toegang vraagt komt daar uit. Wat hieronder niet genoemd staat is dicht.
+const whileClosing = /^\/(account\/(delete|download)|auth|lang|assets|media|themes|ap|\.well-known|nodeinfo)(\/|$)/;
+if (isPap) app.use((req, res, next) => {
+  if (!req.session.user || whileClosing.test(req.path) || !papAccountClosing(req.session.user.id)) return next();
+  res.redirect(303, '/account/delete');
 });
 
 app.use('/assets', express.static(path.join(__dirname, 'assets'), { maxAge: isDev ? 0 : '1y' }));

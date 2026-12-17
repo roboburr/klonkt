@@ -10,7 +10,7 @@ import { safeNext, requireAuth, hasExpectedOAuthActor } from '../middleware/auth
 import { mailerConfigured, sendMail } from '../config/mailer.js';
 import { resolveLang, t } from '../services/i18n.js';
 import { setSetting } from '../services/SettingsService.js';
-import { createPendingAccount, enrollmentEnabled } from '../services/PapAccounts.js';
+import { createPendingAccount, enrollmentEnabled, papDeparted } from '../services/PapAccounts.js';
 import { getPapCommunity } from '../services/PapCommunity.js';
 import { endSessionsOf } from '../services/AccountSessions.js';
 
@@ -106,6 +106,8 @@ router.post('/login', loginLimiter, (req, res, handleError) => {
   // so response time reveals nothing about whether the account exists.
   const usable = !!(user && user.password_hash && user.password_hash !== '!google-oauth');
   const ok = bcrypt.compareSync(password, usable ? user.password_hash : DUMMY_HASH);
+  // Een opgeheven account (shaer-5k8g): zijn adres geeft 410, dus dit is geen geheim.
+  if (!user && papDeparted(username)) return renderErr(t(resolveLang(req), 'del.login_gone'), 410);
   if (!usable || !ok) return renderErr('Ongeldige inloggegevens', 401);
   if (papEnabled() && user.pap_suspended_at) return renderErr('This account is suspended.', 403);
 

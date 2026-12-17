@@ -15,6 +15,7 @@ import crypto from 'crypto';
 import db, { NU_ISO } from '../../config/database.js';
 import { carriesGuardians } from './context.js';
 import * as ConversationKey from '../conversation-key.js';
+import { papActorSuspended } from '../PapAccounts.js';
 
 const PUBLIC = 'https://www.w3.org/ns/activitystreams#Public';
 
@@ -135,6 +136,9 @@ export async function deliverDirectNote(site, { recipients, text, html, language
   const resolved = [];
   const teapots = [];
   for (const uri of list) {
+    // Wie aan het vertrekken is ontvangt niets meer (shaer-5k8g). Zijn adres is
+    // nog wel te vinden, dus zonder deze regel heette het bericht verstuurd.
+    if (papActorSuspended(uri)) continue;
     // An actor we host is read from our own database, not fetched from our own
     // hostname: that request has to leave the machine and come back, and when
     // it does not, the recipient is silently dropped from the note. Everything

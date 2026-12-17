@@ -3,6 +3,7 @@ import multer from 'multer';
 import db from '../config/database.js';
 import { requireAuth } from '../middleware/auth.js';
 import { canFederate } from '../services/PapAccounts.js';
+import { t } from '../services/i18n.js';
 import { followingCsv } from '../services/ArchiveExportService.js';
 import { importFollowing } from '../services/ArchiveImportService.js';
 import AP from '../services/ActivityPubService.js';
@@ -24,7 +25,7 @@ function done(res, message, error = false) {
 }
 
 router.use(requireAuth, (req, res, next) => {
-  const user = db.prepare('SELECT pap_status, pap_suspended_at FROM users WHERE id = ?').get(req.session.user.id);
+  const user = db.prepare('SELECT pap_status, pap_suspended_at, pap_closing_at FROM users WHERE id = ?').get(req.session.user.id);
   const site = db.prepare('SELECT * FROM sites WHERE owner_id = ? ORDER BY created_at LIMIT 1').get(req.session.user.id);
   if (!site) return res.sendStatus(404);
   if (req.method !== 'GET' && req.method !== 'HEAD' && !canFederate(user)) {
@@ -46,20 +47,17 @@ router.post('/settings', async (req, res) => {
   return done(res, 'Actor settings saved.');
 });
 
+/** De uitslag van AP.moveAccount in woorden. Ook de opheffen-pagina verhuist (shaer-5k8g). */
+export function moveMessage(result, lang = 'en') {
+  const known = ['no_backreference', 'guarded_account', 'already_moved', 'self', 'not_found', 'unreachable'];
+  return t(lang, 'pap.move_' + (result?.ok ? 'ok' : known.includes(result?.error) ? result.error : 'failed'));
+}
+
 router.post('/move', async (req, res, next) => {
   if (req.body.confirm !== '1') return done(res, 'Confirm the account move first.', true);
   try {
     const result = await AP.moveAccount(res.locals.actorSite, String(req.body.target || ''));
-    if (result?.ok) return done(res, 'Account move announced.');
-    const errors = {
-      no_backreference: 'Add this Actor as an alias on the destination account first.',
-      guarded_account: 'This account has guardians. Its guardianship must move with it.',
-      already_moved: 'This account has already moved.',
-      self: 'Choose a different destination account.',
-      not_found: 'Destination account was not found.',
-      unreachable: 'The destination Actor could not be reached.',
-    };
-    return done(res, errors[result?.error] || 'Unable to move the account.', true);
+    return done(res, moveMessage(result), !result?.ok);
   } catch (error) { return next(error); }
 });
 

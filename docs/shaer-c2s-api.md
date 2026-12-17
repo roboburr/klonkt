@@ -45,8 +45,27 @@ requests send and accept `application/activity+json`.
    `code_challenge_methods_supported: ["S256"]`,
    `token_endpoint_auth_methods_supported: ["none"]`, `scopes_supported: ["read", "write", "c2s", "write:door"]`.
 
+   Klonkt-PAP adds two of its own: `account_enrollment_endpoint` (only while
+   sign-up is open) and `account_deletion_endpoint`.
+
 If the actor lacks the OAuth endpoints, the server does not support posting from
 apps; the client should degrade to read-only.
+
+### Deleting an account (Klonkt-PAP, `shaer-5k8g`)
+
+The account lives on the server, so the server deletes it. An app opens
+`account_deletion_endpoint` in a browser session with `?account=<actor id>`; if
+someone else is signed in there, the server asks for the right account first.
+No such endpoint means this server does not offer deletion, and the app should
+say so and name the server.
+
+Once the member confirms, every token of the account is revoked (`401
+invalid_token`) and the account closes for 14 days. Signing in again during that
+time leads back to the deletion page. Afterwards the actor answers `410 Gone`.
+
+For an account with guardians, `shaer:accountDelete` in `shaer:capabilities` is
+false until they allow it. The app can send the same `shaer:gateRequest` as for
+any other gate.
 
 ## 2. Authentication (OAuth 2.0, public client + PKCE)
 

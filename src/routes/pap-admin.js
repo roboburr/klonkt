@@ -188,9 +188,10 @@ router.post('/community', administrator, (req, res, next) => {
 
 router.get('/stats', administrator, (req, res) => {
   const stats = db.prepare(`SELECT
-    (SELECT COUNT(*) FROM users WHERE pap_status = 'approved' AND pap_suspended_at IS NULL) AS approved,
-    (SELECT COUNT(*) FROM users WHERE pap_status = 'pending' AND pap_suspended_at IS NULL) AS pending,
+    (SELECT COUNT(*) FROM users WHERE pap_status = 'approved' AND pap_suspended_at IS NULL AND pap_closing_at IS NULL) AS approved,
+    (SELECT COUNT(*) FROM users WHERE pap_status = 'pending' AND pap_suspended_at IS NULL AND pap_closing_at IS NULL) AS pending,
     (SELECT COUNT(*) FROM users WHERE pap_suspended_at IS NOT NULL) AS suspended,
+    (SELECT COUNT(*) FROM users WHERE pap_closing_at IS NOT NULL) AS closing,
     (SELECT COUNT(*) FROM posts WHERE status = 'published') AS published,
     (SELECT COUNT(*) FROM posts WHERE status = 'moderated') AS hidden,
     (SELECT COUNT(*) FROM ap_reports WHERE NOT seen) AS reports,

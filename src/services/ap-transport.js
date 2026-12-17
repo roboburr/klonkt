@@ -20,7 +20,7 @@ import dns from 'dns';
 import net from 'net';
 import db from '../config/database.js';
 import { papEnabled } from '../config/features.js';
-import { papActorSuspended, papSiteSuspended, papSiteVisible } from './PapAccounts.js';
+import { papActorDeparted, papActorMuted, papActorSuspended, papSiteMaySend, papSiteMuted, papSiteSuspended, papSiteVisible } from './PapAccounts.js';
 import { getCachedActorKey, rememberActorKey, mayRefetchActorKey } from './ap-key-cache.js';
 import { actorId, canonicalLocalNoteId } from './ap-core.js';
 import { keyFetchSigners, MAX_SIGNERS } from './ap-signers.js';
@@ -174,7 +174,7 @@ export function getOrCreateKeys(slug) {
 // ── HTTP Signatures + delivery ────────────────────────────────────
 // Sign + POST an activity to a remote inbox (draft-cavage HTTP Signatures, RSA-SHA256).
 export async function deliver(inboxUrl, bodyObj, keyId, privatePem) {
-  if (papActorSuspended(keyId?.split('#')[0])) return 403;
+  if (papActorMuted(keyId?.split('#')[0])) return 403;
   const body = JSON.stringify(bodyObj);
   const u = new URL(inboxUrl);
   const date = new Date().toUTCString();
@@ -194,7 +194,7 @@ export async function deliver(inboxUrl, bodyObj, keyId, privatePem) {
 }
 
 export async function fetchActor(url, opts = {}) {
-  if (papActorSuspended(url)) return null;
+  if (papActorMuted(url) || papActorDeparted(url)) return null;
   const local = actorOnInstance?.(url);
   if (local) return local;
   // Authorized fetch (Mastodons secure mode): zo'n instance serveert zijn
@@ -323,8 +323,8 @@ function deliveryStmts() {
     // waarin ze ontstonden.
     _dueDeliv = db.prepare(`SELECT d.* FROM ap_delivery d
       WHERE datetime(d.next_at) <= datetime('now')
-        AND ${papSiteVisible('d.slug')}
-        AND NOT EXISTS (SELECT 1 FROM ap_delivery o WHERE o.inbox = d.inbox AND o.id < d.id AND ${papSiteVisible('o.slug')})
+        AND ${papSiteMaySend('d.slug')}
+        AND NOT EXISTS (SELECT 1 FROM ap_delivery o WHERE o.inbox = d.inbox AND o.id < d.id AND ${papSiteMaySend('o.slug')})
       ORDER BY d.id LIMIT 30`);
     _delDeliv = db.prepare('DELETE FROM ap_delivery WHERE id = ?');
     _bumpDeliv = db.prepare('UPDATE ap_delivery SET attempts = ?, next_at = ? WHERE id = ?');
@@ -332,7 +332,7 @@ function deliveryStmts() {
     _hostDeliv = db.prepare('UPDATE ap_delivery SET next_at = ? WHERE host = ? AND datetime(next_at) < datetime(?)');
     // Wij offline: opschuiven, de telling ongemoeid.
     _offDeliv = db.prepare('UPDATE ap_delivery SET next_at = ? WHERE id = ?');
-    _pendInbox = db.prepare(`SELECT 1 FROM ap_delivery d WHERE inbox = ? AND ${papSiteVisible('d.slug')} LIMIT 1`);
+    _pendInbox = db.prepare(`SELECT 1 FROM ap_delivery d WHERE inbox = ? AND ${papSiteMaySend('d.slug')} LIMIT 1`);
     _hostWaits = db.prepare("SELECT 1 FROM ap_delivery WHERE host = ? AND datetime(next_at) > datetime('now') LIMIT 1");
   }
   return { ins: _insDeliv, due: _dueDeliv, del: _delDeliv, bump: _bumpDeliv, host: _hostDeliv, off: _offDeliv, pendInbox: _pendInbox, hostWaits: _hostWaits };
@@ -341,7 +341,7 @@ function deliveryStmts() {
 // dit aan: na een mislukte deliver(). Alleen wie in de rij zet zonder te
 // proberen (deliverNowOrQueue bij een wachtende inbox of server) zegt nee.
 export function enqueueDelivery(slug, inbox, activity, { tried = true } = {}) {
-  if (!slug || !inbox || !activity || papSiteSuspended(slug)) return;
+  if (!slug || !inbox || !activity || papSiteMuted(slug)) return;
   try {
     if (withdrawnPost(slug, activity)) return;
     deliveryStmts().ins.run(slug, inbox, inboxHost(inbox), JSON.stringify(activity), tried ? 1 : 0);
@@ -418,7 +418,7 @@ function markFollowerDelivery(slug, inbox, ok) {
 // 'cancelled': een Delete van iets dat deze inbox nooit kreeg; er gaat niets
 // heen (zie cancelUndelivered).
 export async function deliverNowOrQueue(slug, inbox, activity, keyId, privPem) {
-  if (papSiteSuspended(slug)) return 'cancelled';
+  if (papSiteMuted(slug)) return 'cancelled';
   if (!inbox) return 'queued';
   if (withdrawnPost(slug, activity)) return 'cancelled';
   if (activity && activity.type === 'Delete') {
@@ -453,7 +453,7 @@ export async function processDeliveryQueue() {
     const skipped = [];         // rijen van zo'n server, niet meer geprobeerd
     let answered = false;       // kwam er ergens een HTTP-antwoord?
     for (const row of rows) {
-      if (papSiteSuspended(row.slug)) continue;
+      if (papSiteMuted(row.slug)) continue;
       const host = row.host || inboxHost(row.inbox);
       if (host && down.has(host)) { skipped.push(row); continue; }
       let ok = false, network = false;
@@ -532,7 +532,7 @@ export async function verifyRequest(req, asSlug = null) {
   const keyActor = p.keyId.split('#')[0];
   // Een geschorste (lokale) actor spreekt niet, ook niet via de cache: dezelfde
   // weigering als vooraan fetchActor.
-  if (papActorSuspended(keyActor)) return null;
+  if (papActorMuted(keyActor)) return null;
   const haal = async () => {
     let signers = keyFetchSigners(req, asSlug, keyActor);
     if (!signers.length && !papEnabled()) signers = [anySigningSlug()].filter(Boolean);
@@ -636,7 +636,7 @@ function signatureMatches(req, p, hs, pem) {
  */
 export function signedGetHeaders(slug, url, accept = 'application/activity+json') {
   const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
-  if (!base || !slug || papSiteSuspended(slug)) return null;
+  if (!base || !slug || papSiteMuted(slug)) return null;
   // Alleen als de handelende gebruiker (shaer-94pb, deel B). In de stand
   // 'log' tekenen we nog wel en melden we de afwijking; in 'enforce' niet,
   // en dan gaat het verzoek onbetekend.
@@ -656,7 +656,7 @@ export function signedGetHeaders(slug, url, accept = 'application/activity+json'
 }
 
 export async function signedGetJson(slug, url, onStatus) {
-  if (papActorSuspended(url) || papSiteSuspended(slug)) {
+  if (papActorSuspended(url) || papSiteMuted(slug)) {
     onStatus?.(404);
     return null;
   }

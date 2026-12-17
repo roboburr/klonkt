@@ -13,7 +13,7 @@ export function papDirectory() {
   return db.prepare(`WITH ${links}, recent AS (
     SELECT account, MAX(${isoSql('stamp')}) AS latest FROM account_events GROUP BY account
   )
-  SELECT u.id, u.username, u.email, u.role, u.readonly, u.pap_moderator, u.pap_status, u.pap_suspended_at,
+  SELECT u.id, u.username, u.email, u.role, u.readonly, u.pap_moderator, u.pap_status, u.pap_suspended_at, u.pap_closing_at, u.pap_delete_at,
     ${isoSql('u.created_at')} AS created_at,
     max(coalesce(${isoSql('u.created_at')}, ''), coalesce(recent.latest, '')) AS last_action,
     (SELECT slug FROM sites WHERE owner_id = u.id ORDER BY is_primary DESC, created_at, id LIMIT 1) AS slug
@@ -33,8 +33,8 @@ export function readPapActivity(account, before = '') {
     ORDER BY epoch DESC, kind DESC, id DESC LIMIT 51
   )
   SELECT p.kind, p.id, p.epoch, coalesce(a.created_at, r.created_at) AS created_at,
-    a.actor_id, a.actor_name, a.action, a.target_name, a.target_id, a.report_id,
-    r.slug, r.content, r.seen, r.actor_name, r.actor_handle, r.actor_uri, r.actor_icon, r.objects
+    a.actor_id, coalesce(a.actor_name, r.actor_name) AS actor_name, a.action, a.target_name, a.target_id, a.report_id,
+    r.slug, r.content, r.seen, r.actor_handle, r.actor_uri, r.actor_icon, r.objects
     FROM page p LEFT JOIN pap_audit_events a ON p.kind = 1 AND a.id = p.id
     LEFT JOIN ap_reports r ON p.kind = 0 AND r.id = p.id
     ORDER BY p.epoch DESC, p.kind DESC, p.id DESC`).all({

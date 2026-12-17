@@ -9,17 +9,34 @@ export function recordPapMediaOwner(relativePath, userId) {
   db.prepare('INSERT INTO pap_media_owners (path, user_id) VALUES (?, ?)').run(relativePath, userId);
 }
 
+/**
+ * Ligt dit bestand ook bij iemand anders, in een persoonlijk bericht aan hem?
+ *
+ * Een foto in een gesprek hoort bij dat gesprek (Barts besluit, 17-12), ook al
+ * staat het bestand op naam van wie hem stuurde.
+ * @returns {string|undefined} het account waar het ligt
+ */
+export function papMediaHeldBy(file, exceptUserId) {
+  return db.prepare(`SELECT s.owner_id FROM ap_mentions m JOIN sites s ON s.slug = m.slug
+      WHERE s.owner_id <> @exceptUserId AND COALESCE(m.visibility, 'direct') = 'direct' AND instr(m.media_json, @url) > 0
+    UNION ALL SELECT s.owner_id FROM ap_interactions i JOIN posts p ON p.id = i.post_id JOIN sites s ON s.id = p.site_id
+      WHERE s.owner_id <> @exceptUserId AND i.visibility = 'direct' AND instr(i.media_json, @url) > 0
+    LIMIT 1`).pluck().get({ exceptUserId, url: `/media/${file}"` });
+}
+
 export function papMediaSuspended(requestPath) {
   let relative;
   try { relative = path.posix.normalize(decodeURIComponent(requestPath)).replace(/^\/+/, ''); }
   catch { return false; }
   const file = relative.replace(/^thumb\/\d+\//, '').replace(/\.poster\.(jpg|png)$/, '');
-  if (db.prepare(`SELECT 1 FROM pap_media_owners m JOIN users u ON u.id = m.user_id
-    WHERE m.path = ? AND u.pap_suspended_at IS NOT NULL`).get(file)) return true;
+  const owner = db.prepare(`SELECT u.id, u.pap_suspended_at, u.pap_closing_at FROM pap_media_owners m JOIN users u ON u.id = m.user_id
+    WHERE m.path = ?`).get(file);
+  if (owner?.pap_suspended_at) return true;
+  if (owner?.pap_closing_at) return !papMediaHeldBy(file, owner.id);
   // De bestaande profieluploads hadden al een eigenaar via de opgeslagen profiel-URL.
   if (!file.startsWith('avatars/')) return false;
   const url = `/media/${file}`;
-  return !!db.prepare(`SELECT 1 FROM users u WHERE u.pap_suspended_at IS NOT NULL AND
+  return !!db.prepare(`SELECT 1 FROM users u WHERE (u.pap_suspended_at IS NOT NULL OR u.pap_closing_at IS NOT NULL) AND
     (u.avatar_url = ? OR EXISTS (SELECT 1 FROM sites s WHERE s.owner_id = u.id AND s.profile_photo = ?))`).get(url, url);
 }
 
