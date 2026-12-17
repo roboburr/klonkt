@@ -5,6 +5,33 @@ Versies volgen [SemVer](https://semver.org/lang/nl/) (`1.0.0-beta.N` tijdens de 
 
 ## [Unreleased]
 
+## [2.0.3] · 2026-12-17
+
+### Toegevoegd
+- **Klonkt-PAP: leden kunnen hun eigen account opheffen.** Onder Account, of
+  vanuit Shaer. Het account gaat meteen dicht en wordt na 14 dagen gewist; tot
+  die tijd kun je alles downloaden, verhuizen, je bedenken of het meteen laten
+  wissen. Je gebruikersnaam blijft bezet, zodat niemand je adres overneemt. Een
+  kind vraagt het eerst aan zijn guardians, en die krijgen er een poort voor.
+- **Klonkt-PAP: neem alles mee.** Twee downloads voor elk lid: je berichten en
+  media, die een andere Klonkt kan inlezen, en je overige gegevens, met je
+  gesprekken van beide kanten als gewone tekst.
+
+### Gewijzigd
+- **Een gesprek blijft heel als iemand weggaat.** Het is van iedereen die erin
+  zit: je kunt ermee stoppen, maar het niet voor een ander ongedaan maken. Heft
+  iemand zijn account op, dan houd jij de privéberichten die hij je stuurde, met
+  de foto's erbij als hij op dezelfde server zat. Een server waar zo'n gesprek
+  ligt krijgt het verzoek om de rest te wissen, en het gesprek niet.
+
+### Opgelost
+- **Een account dat elders is opgeheven, verdwijnt nu ook hier.** Klonkt negeerde
+  dat bericht, dus de berichten, antwoorden en likes van wie weg was bleven
+  staan. De laatste guardian van een kind blijft genoemd, zodat de grenzen van
+  dat kind niet wegvallen.
+- **De activiteitenlijst voor beheerders toont weer namen** in plaats van interne
+  nummers.
+
 ## [2.0.2] · 2026-12-16
 
 ### Gewijzigd

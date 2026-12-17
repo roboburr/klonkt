@@ -5,6 +5,32 @@ Versions follow [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.0.3] · 2026-12-17
+
+### Added
+- **Klonkt-PAP: members can delete their own account.** Under Account, or from
+  Shaer. The account closes right away and is erased after 14 days; until then
+  you can download everything, move, change your mind, or have it erased at
+  once. Your username stays reserved, so nobody can take over your address. A
+  child asks their guardians first, and guardians get a permission for it.
+- **Klonkt-PAP: take everything with you.** Two downloads for every member: your
+  posts and media, which another Klonkt can import, and your other data,
+  including both sides of your conversations as readable text.
+
+### Changed
+- **A conversation stays whole when someone leaves.** It belongs to everyone in
+  it: you can end it, but not undo it for someone else. If someone deletes their
+  account, the private messages they sent you stay with you, with their photos
+  if they are on the same server. Servers holding such a conversation are asked
+  to delete the rest without the conversation.
+
+### Fixed
+- **An account deleted elsewhere is now deleted here too.** Klonkt ignored that
+  message, so the posts, replies and likes of someone who had left stayed. A
+  child's last guardian stays listed, so the child's limits do not vanish.
+- **The activity list for administrators shows names again** instead of internal
+  ids.
+
 ## [2.0.2] · 2026-12-16
 
 ### Changed

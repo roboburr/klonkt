@@ -5,6 +5,35 @@ Versionen folgen [SemVer](https://semver.org/lang/de/) (`1.0.0-beta.N` während 
 
 ## [Unreleased]
 
+## [2.0.3] · 2026-12-17
+
+### Hinzugefügt
+- **Klonkt-PAP: Mitglieder können ihr eigenes Konto löschen.** Unter Konto oder
+  aus Shaer heraus. Das Konto wird sofort geschlossen und nach 14 Tagen
+  gelöscht; bis dahin kannst du alles herunterladen, umziehen, es dir anders
+  überlegen oder es sofort löschen lassen. Dein Benutzername bleibt reserviert,
+  damit niemand deine Adresse übernimmt. Ein Kind fragt zuerst seine Guardians,
+  und die bekommen dafür eine eigene Freigabe.
+- **Klonkt-PAP: Nimm alles mit.** Zwei Downloads für jedes Mitglied: deine
+  Beiträge und Medien, die ein anderes Klonkt importieren kann, und deine
+  übrigen Daten, mit deinen Unterhaltungen von beiden Seiten als lesbarer Text.
+
+### Geändert
+- **Eine Unterhaltung bleibt ganz, wenn jemand geht.** Sie gehört allen, die
+  daran teilnehmen: Du kannst sie beenden, aber nicht für andere ungeschehen
+  machen. Löscht jemand sein Konto, behältst du die privaten Nachrichten an
+  dich, mit den Fotos, wenn die Person auf demselben Server war. Ein Server mit
+  so einer Unterhaltung wird gebeten, den Rest zu löschen, nicht aber die
+  Unterhaltung.
+
+### Behoben
+- **Ein anderswo gelöschtes Konto verschwindet jetzt auch hier.** Klonkt
+  ignorierte diese Nachricht, sodass Beiträge, Antworten und Likes stehen
+  blieben. Der letzte Guardian eines Kindes bleibt eingetragen, damit die
+  Grenzen des Kindes nicht wegfallen.
+- **Die Aktivitätsliste für Administratoren zeigt wieder Namen** statt interner
+  Nummern.
+
 ## [2.0.2] · 2026-12-16
 
 ### Geändert
