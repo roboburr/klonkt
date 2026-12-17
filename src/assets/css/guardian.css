@@ -224,13 +224,10 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
 .md-brand:hover { background: var(--md-state-hover); }
 
 .md-brand-mark {
-  width: 38px;
-  height: 38px;
-  border-radius: var(--md-radius-md);
-  background: var(--md-primary-box);
-  display: grid;
+  display: inline-grid;
   place-items: center;
-  font-size: 1.3rem;
+  font-size: 1.65rem;
+  line-height: 1;
   flex: 0 0 auto;
 }
 
