@@ -106,7 +106,7 @@ export const ACCOUNT_TABLES = {
     ['ap_gated_votes', 'slug'], ['ap_guardian_attention', 'ward_slug'], ['ap_guardian_events', 'slug'],
     ['ap_guardian_offer_accepts', 'slug'], ['ap_guardian_offers', 'slug'], ['ap_guardianships', 'slug'],
     ['ap_lapses', 'ward_slug'], ['ap_library_followers', 'slug'], ['ap_mentions', 'slug'],
-    ['ap_migration', 'slug'], ['ap_moves', 'slug'], ['ap_my_reactions', 'site_slug'], ['ap_outbox', 'site_slug'],
+    ['ap_migration', 'slug'], ['ap_moves', 'slug'], ['ap_my_reactions', 'site_slug'], ['ap_sent_reactions', 'site_slug'], ['ap_outbox', 'site_slug'],
     ['ap_pending_follows', 'ward_slug'], ['ap_pending_outgoing_follows', 'ward_slug'],
     ['ap_read_markers', 'slug'], ['ap_reports', 'slug'], ['ap_thread_read_markers', 'slug'], ['ap_timeline', 'slug'],
     ['identity_proof_clients', 'slug'], ['oauth_codes', 'site_slug'], ['oauth_tokens', 'site_slug'],
@@ -238,8 +238,8 @@ async function serversKnowing(site) {
  * een Delete per bericht dat voor meer mensen was. Wat er dan overblijft is dat
  * gesprek, en een leeg profiel met alleen zijn adres.
  *
- * Een boost kan niet los terug: van een Announce bewaren we het id niet, en
- * Mastodon zoekt hem daarop.
+ * Een boost van voor 17-12 kan niet los terug: Mastodon zoekt hem op zijn id, en
+ * dat bewaarden we toen nog niet (shaer-ql9n).
  *
  * Roep dit aan VOOR het wissen; het geeft terug wat er daarna in de rij moet.
  */
@@ -261,8 +261,14 @@ function farewell(site, { inboxes, held }) {
     .map(({ actor_uri: uri }, n) => [uri, activity(`reject-${stamp}-${n}`, { type: 'Reject', to: [uri], object: { type: 'Follow', actor: uri, object: me } })]);
   const following = db.prepare('SELECT actor_uri, follow_id FROM ap_following WHERE slug = ?').all(site.slug)
     .map(({ actor_uri: uri, follow_id: id }, n) => [uri, activity(`undo-follow-${stamp}-${n}`, { type: 'Undo', to: [uri], object: { id: id || undefined, type: 'Follow', actor: me, object: uri } })]);
-  const likes = db.prepare("SELECT target_uri FROM ap_my_reactions WHERE site_slug = ? AND kind = 'like'").all(site.slug)
-    .map(({ target_uri: uri }, n) => [uri, activity(`undo-like-${stamp}-${n}`, { type: 'Undo', object: { id: `${me}#like-${n}`, type: 'Like', actor: me, object: uri } })]);
+  const reactions = db.prepare(`SELECT r.target_uri AS uri, r.kind, s.activity_id AS sentAs FROM ap_my_reactions r
+    LEFT JOIN ap_sent_reactions s ON s.site_slug = r.site_slug AND s.target_uri = r.target_uri AND s.kind = r.kind
+    WHERE r.site_slug = ?`).all(site.slug);
+  const undo = (type, { uri, sentAs }, n) => activity(`undo-${type.toLowerCase()}-${stamp}-${n}`, {
+    type: 'Undo', object: { id: sentAs || `${me}#${type.toLowerCase()}-${n}`, type, actor: me, object: uri } });
+  const likes = reactions.filter((r) => r.kind === 'like').map((r, n) => [r.uri, undo('Like', r, n)]);
+  // Een boost ging naar al zijn volgers, dus die kan op elke server liggen.
+  const boosts = reactions.filter((r) => r.kind === 'boost' && r.sentAs).map((r, n) => undo('Announce', r, n));
 
   const queue = [];
   const told = new Set();
@@ -273,6 +279,7 @@ function farewell(site, { inboxes, held }) {
     // Wat over één persoon gaat hoeft die server maar één keer te horen.
     if (told.has(host)) continue;
     told.add(host);
+    for (const a of boosts) queue.push([inbox, a]);
     for (const [uri, a] of [...followers, ...following, ...likes]) if (hostOf(uri) === host) queue.push([inbox, a]);
   }
   return { keeps, queue };

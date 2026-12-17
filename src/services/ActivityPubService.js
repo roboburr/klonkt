@@ -86,6 +86,7 @@ import {
   markBoosted, unmarkBoosted, markLiked, unmarkLiked,
   migrateReactions, canonicalReactionUri, getReaction, getReactionsFor,
   setReaction, getTimelineReaction, upsertBoostedNote, boostedCount,
+  rememberSentReaction, takeSentReaction,
 } from './ap-reactions.js';
 export {
   setMyReaction, getMyReactions,
@@ -4789,8 +4790,7 @@ export async function sendInteraction(site, kind, targetNoteId, authorUri) {
   if (!base || !site || !site.slug || !targetNoteId) return { error: 'config' };
   const me = actorId(base, site.slug);
   const keys = getOrCreateKeys(site.slug);
-  // 'unboost' = Undo(Announce): retracts a boost so followers' servers remove the
-  // reblog (matched on actor+object — no record of the original Announce needed).
+  // 'unboost' = Undo(Announce): retracts a boost so followers' servers remove the reblog.
   const fanout = (kind === 'boost' || kind === 'unboost'); // also goes to our followers
   const followersCol = `${me}/followers`;
   // Address the original author in cc so their server (Mastodon, WordPress/ActivityPub, …)
@@ -4800,20 +4800,23 @@ export async function sendInteraction(site, kind, targetNoteId, authorUri) {
   const audience = authorUri ? [followersCol, authorUri] : [followersCol];
   let act;
   if (kind === 'unboost' || kind === 'unlike') {
-    // Undo(Announce) retracts a boost; Undo(Like) un-favourites (matched on actor+object,
-    // no record of the original activity needed — Mastodon honours both).
+    // MET HET ID WAARONDER HIJ VERTROK (shaer-ql9n). Hier stond een vers id, met de
+    // uitleg dat Mastodon op actor+object zoekt. Dat doet het voor een like; een
+    // boost zoekt het op zijn id, en die bleef er dus staan. Van voor 17-12 weten
+    // we het id niet, en dan kan het niet beter dan het was.
     const inner = kind === 'unboost' ? 'Announce' : 'Like';
+    const sentAs = takeSentReaction(site.slug, targetNoteId, kind.slice(2)) || `${me}/${inner.toLowerCase()}/${Date.now()}-${rid()}`;
     act = {
       '@context': AP_CONTEXT,
       id: `${me}/undo/${Date.now()}-${rid()}`, type: 'Undo', actor: me,
-      object: { id: `${me}/${inner.toLowerCase()}/${Date.now()}-${rid()}`, type: inner, actor: me, object: targetNoteId },
+      object: { id: sentAs, type: inner, actor: me, object: targetNoteId },
     };
     if (kind === 'unboost') { act.to = [PUBLIC]; act.cc = audience; }
   } else {
     const type = kind === 'boost' ? 'Announce' : 'Like';
     act = {
       '@context': AP_CONTEXT,
-      id: `${me}/${type.toLowerCase()}/${Date.now()}-${rid()}`,
+      id: rememberSentReaction(site.slug, targetNoteId, kind, `${me}/${type.toLowerCase()}/${Date.now()}-${rid()}`),
       type, actor: me, object: targetNoteId,
     };
     if (type === 'Announce') { act.published = new Date().toISOString(); act.to = [PUBLIC]; act.cc = audience; }

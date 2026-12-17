@@ -687,6 +687,18 @@ export function initializeDatabase() {
       UNIQUE(site_slug, target_uri, kind)
     );
   `);
+  // Onder welk id een like of boost van jou de deur uit ging (shaer-ql9n). Mastodon
+  // vindt een boost alleen op dat id terug; met een vers id in de Undo bleef hij
+  // daar staan. Een eigen tabel en geen kolom hierboven: die rij schrijven de
+  // aanroepers, soms voor en soms na het versturen.
+  db.exec(`CREATE TABLE IF NOT EXISTS ap_sent_reactions (
+    site_slug TEXT NOT NULL,
+    target_uri TEXT NOT NULL,
+    kind TEXT NOT NULL,               -- 'like' | 'boost'
+    activity_id TEXT NOT NULL,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (site_slug, target_uri, kind)
+  )`);
   ensureColumn('ap_interactions', 'parent_uri', 'TEXT'); // nesting (existing DBs)
   ensureColumn('ap_interactions', 'acted_boost', 'INTEGER DEFAULT 0'); // owner boosted this comment (🔁) → can undo
   ensureColumn('ap_interactions', 'acted_like', 'INTEGER DEFAULT 0'); // owner liked this comment (⭐) → can undo

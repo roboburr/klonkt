@@ -22,7 +22,7 @@ import * as Guardianship from './guardianship/index.js';
 import { t as i18nT } from './i18n.js';
 import { safeUrl, actorId, AP_CONTEXT } from './ap-core.js';
 import { papActorMuted, papActorSuspended, papSiteSuspended, papSiteVisible } from './PapAccounts.js';
-import { forgetActor } from './ap-forget.js';
+import { dropBoosts, forgetActor } from './ap-forget.js';
 import {
   verifyRequest, fetchActor, deliver, deliverWithRetry, signedGetJson,
   apGetJson, anySigningSlug, getOrCreateKeys, asksForSignature, logSigned,
@@ -854,8 +854,19 @@ async function handleInboxInner(req, slugParam, preVerified = null) {
     }
     if (ot === 'Like' || ot === 'Announce') {
       const tgt = act.object.object;
-      const pid = postIdFromNoteUrl(typeof tgt === 'string' ? tgt : (tgt && tgt.id), base);
+      const tgtId = typeof tgt === 'string' ? tgt : (tgt && tgt.id);
+      const pid = postIdFromNoteUrl(tgtId, base);
       if (who && pid) { iStmts().delLA.run(ot.toLowerCase(), pid, who); console.log('[AP] Undo', ot, who, '→', pid); }
+      // Een boost van iemand die we volgen, van een bericht van elders (shaer-ql9n):
+      // die bleef in de Krant staan nadat hij hem had ingetrokken.
+      if (who && ot === 'Announce' && tgtId) {
+        // Zijn naam zoals we die bij het opslaan van de boost ook bepaalden, en
+        // zoals hij in de volglijst staat; meestal zijn die gelijk.
+        const handles = new Set([actorInfo(verified, who).handle,
+          ...db.prepare('SELECT handle FROM ap_following WHERE actor_uri = ? AND handle IS NOT NULL').pluck().all(who)]);
+        const n = [...handles].reduce((sum, handle) => sum + dropBoosts(handle, tgtId), 0);
+        if (n) console.log('[AP] boost ingetrokken', who, '→', tgtId);
+      }
       return 202;
     }
     return 202;

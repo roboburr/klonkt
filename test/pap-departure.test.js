@@ -262,6 +262,8 @@ test('een server met een privégesprek krijgt alles los, en geen Delete van het 
   follow.run('anna', 'https://anders.test/u/wim', 'https://anders.test/u/wim/inbox', 'https://anders.test/inbox');
   db.prepare("INSERT INTO ap_following (slug, actor_uri, inbox, follow_id, status) VALUES ('anna','https://gesprek.test/u/vera','https://gesprek.test/u/vera/inbox','https://pap.test/ap/users/anna#follow-1','accepted')").run();
   db.prepare("INSERT INTO ap_my_reactions (site_slug, target_uri, kind) VALUES ('anna','https://gesprek.test/n/5','like')").run();
+  db.prepare("INSERT INTO ap_my_reactions (site_slug, target_uri, kind) VALUES ('anna','https://derde.test/n/9','boost'),('anna','https://derde.test/n/8','boost')").run();
+  db.prepare("INSERT INTO ap_sent_reactions (site_slug, target_uri, kind, activity_id) VALUES ('anna','https://derde.test/n/9','boost','https://pap.test/ap/users/anna/announce/1-abc')").run();
   const post = db.prepare("INSERT INTO posts (id, site_id, slug, author_id, title, content, status) VALUES (?,'s-anna',?,'u-anna','','x',?)");
   post.run('open', 'open', 'published'); post.run('concept', 'concept', 'draft');
   const out = db.prepare("INSERT INTO ap_outbox (id, site_slug, post_id, to_actor, to_actors, content, visibility, reached) VALUES (?,'anna','',?,?,'x',?,?)");
@@ -283,7 +285,8 @@ test('een server met een privégesprek krijgt alles los, en geen Delete van het 
   const deleted = new Set(split.filter((a) => a.type === 'Delete').map((a) => a.object.id));
   assert.deepEqual([...deleted].sort(), ['https://pap.test/ap/notes/antwoord', 'https://pap.test/ap/notes/open'], 'niet het privébericht, en geen concept dat ze nooit zagen');
   assert.deepEqual(split.filter((a) => ['Reject', 'Undo'].includes(a.type)).map((a) => [a.type, a.object.type, a.object.object]).sort(),
-    [['Reject', 'Follow', uri('anna')], ['Undo', 'Follow', 'https://gesprek.test/u/vera'], ['Undo', 'Like', 'https://gesprek.test/n/5']]);
+    [['Reject', 'Follow', uri('anna')], ['Undo', 'Announce', 'https://derde.test/n/9'], ['Undo', 'Follow', 'https://gesprek.test/u/vera'], ['Undo', 'Like', 'https://gesprek.test/n/5']]);
+  assert.equal(split.find((a) => a.object?.type === 'Announce').object.id, 'https://pap.test/ap/users/anna/announce/1-abc', 'onder het id waarmee hij vertrok');
   assert.equal(A.papDepartedStatus('anna'), 404, 'en ook geen 410, want daar doet Mastodon hetzelfde op');
 });
 
