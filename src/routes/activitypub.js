@@ -974,7 +974,7 @@ queueRoute('follows', (id, slug, me) => Guardianship.followsCollection(id, slug,
 // waiting on its guardians. Owner-only like the rest — who a child wants to
 // follow is nobody else's business.
 queueRoute('outgoing-follows', (id, slug, me) => Guardianship.outgoingFollowsCollection(id, slug, me));
-queueRoute('wards', (id, slug) => Guardianship.wardsCollection(id, slug));
+queueRoute('wards', (id, slug, me) => Guardianship.wardsCollection(id, slug, me));
 // Availability (FEP-633c 3.6.1) is never public: the ward reads its
 // guardians' real states here and nowhere else.
 queueRoute('guardians', (id, slug) => Guardianship.guardiansCollection(id, slug));

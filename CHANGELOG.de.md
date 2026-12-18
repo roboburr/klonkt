@@ -5,6 +5,13 @@ Versionen folgen [SemVer](https://semver.org/lang/de/) (`1.0.0-beta.N` während 
 
 ## [Unreleased]
 
+### Behoben
+- **Ein Guardian sieht, wie es um eine Folgeanfrage steht.** Leben ein Kind und
+  seine Guardians auf demselben Server, zeigte die App "0 of 0 guardians
+  approved" und bot die Knöpfe auch dem an, der schon geantwortet hatte. Jetzt
+  bekommt sie die echte Zählung, wie viele nötig sind und ob du schon
+  abgestimmt hast.
+
 ## [2.0.6] · 2026-12-18
 
 ### Behoben

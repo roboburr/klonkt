@@ -5,6 +5,12 @@ Versions follow [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- **A guardian sees where a follow request stands.** When a child and its
+  guardians live on the same server, the app said "0 of 0 guardians approved",
+  and offered the buttons again to someone who had already answered. It now
+  gets the real count, how many are needed, and whether you voted.
+
 ## [2.0.6] · 2026-12-18
 
 ### Fixed

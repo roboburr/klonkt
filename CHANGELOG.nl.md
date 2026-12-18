@@ -5,6 +5,12 @@ Versies volgen [SemVer](https://semver.org/lang/nl/) (`1.0.0-beta.N` tijdens de 
 
 ## [Unreleased]
 
+### Opgelost
+- **Een guardian ziet hoe een volgverzoek ervoor staat.** Wonen een kind en zijn
+  guardians op dezelfde server, dan zei de app "0 of 0 guardians approved", en
+  kreeg wie al geantwoord had de knoppen opnieuw. Nu krijgt hij de echte
+  telling, hoeveel er nodig zijn, en of jij al stemde.
+
 ## [2.0.6] · 2026-12-18
 
 ### Opgelost
