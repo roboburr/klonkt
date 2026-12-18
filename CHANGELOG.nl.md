@@ -5,6 +5,8 @@ Versies volgen [SemVer](https://semver.org/lang/nl/) (`1.0.0-beta.N` tijdens de 
 
 ## [Unreleased]
 
+## [2.0.7] · 2026-12-18
+
 ### Opgelost
 - **Goedkeuren en weigeren werkt in de app.** Een volgverzoek beantwoorden vanuit
   Shaer mislukte altijd: de server kende daar alleen adopties, dus het verzoek

@@ -5,6 +5,8 @@ Versions follow [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.0.7] · 2026-12-18
+
 ### Fixed
 - **Approve and Reject work in the app.** Answering a follow request from Shaer
   always failed: the server only knew adoptions there, so the request stayed

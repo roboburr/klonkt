@@ -5,6 +5,8 @@ Versionen folgen [SemVer](https://semver.org/lang/de/) (`1.0.0-beta.N` während 
 
 ## [Unreleased]
 
+## [2.0.7] · 2026-12-18
+
 ### Behoben
 - **Annehmen und Ablehnen funktioniert in der App.** Eine Folgeanfrage aus Shaer zu
   beantworten schlug immer fehl: der Server kannte dort nur Adoptionen, also
