@@ -136,7 +136,7 @@ fn is_integer(n: f64) -> bool {
 }
 
 /// `parseEmojiStory(json)` uit de kolom.
-fn parse_emoji_story(row: &JsRow) -> Option<Value> {
+pub(crate) fn parse_emoji_story(row: &JsRow) -> Option<Value> {
     let raw = row.or("emoji_story_json")?;
     normalize_emoji_story(&serde_json::from_str(&raw).ok()?)
 }

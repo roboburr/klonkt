@@ -55,6 +55,8 @@ pub struct Config {
     /// `storage/audio` naast zijn broncode; hier vanaf de werkmap, de wortel
     /// van de repo (zoals `THEMES_DIR`).
     pub audio_path: PathBuf,
+    /// `AVATAR_PATH`: de map met avatars (standaard `<media_path>/avatars`).
+    pub avatar_path: PathBuf,
     /// `MEDIA_PATH`: de uploads achter `/media` (standaard `storage/media`).
     pub media_path: PathBuf,
     /// `REPLY_MEDIA_PATH`: uploads via `/ap/users/:slug/uploadMedia` (standaard `<media_path>/reply-media`).
@@ -131,6 +133,12 @@ impl Config {
             audio: get("KLONKT_AUDIO").unwrap_or_else(|| "on".into()).to_lowercase() != "off",
             premium_enabled: non_empty("KLONKT_PREMIUM_ENABLED").unwrap_or_else(|| "on".into()).to_lowercase() != "off",
             audio_path: non_empty("AUDIO_PATH").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("storage/audio")),
+            avatar_path: non_empty("AVATAR_PATH").map(PathBuf::from).unwrap_or_else(|| {
+                non_empty("MEDIA_PATH")
+                    .map(PathBuf::from)
+                    .unwrap_or_else(|| PathBuf::from("./storage/media"))
+                    .join("avatars")
+            }),
             media_path: non_empty("MEDIA_PATH").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("./storage/media")),
             reply_media_path: non_empty("REPLY_MEDIA_PATH")
                 .map(PathBuf::from)

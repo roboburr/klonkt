@@ -1,0 +1,93 @@
+<div class="pap-delete">
+  <h1>{{ t('del.closing_title') if (closing is truthy) else t('del.title') }}</h1>
+  <p class="pap-delete-handle"><strong>{{ handle }}</strong></p>
+  {% if (notice is truthy) %}<p role="status" class="pap-notice">{{ notice }}</p>{% endif %}
+  {% if (error is truthy) %}<p role="alert" class="pap-error">{{ error }}</p>{% endif %}
+
+  {% if (closing is truthy) %}
+    <p>{{ t('del.closing_lead', {'date': closing.date}) }}</p>
+    <p>{{ t('del.closing_can') }}</p>
+  {% else %}
+    <p>{{ t('del.lead', {'host': host, 'days': days|String}) }}</p>
+    <ul>
+      <li>{{ t('del.what_now') }}</li>
+      <li>{{ t('del.what_later', {'days': days|String}) }}</li>
+      <li>{{ t('del.what_conversations') }}</li>
+      <li>{{ t('del.what_elsewhere') }}</li>
+      <li>{{ t('del.what_kept') }}</li>
+    </ul>
+  {% endif %}
+
+  <section class="pap-panel" aria-labelledby="del-download">
+    <h2 id="del-download">{{ t('del.download_title') }}</h2>
+    <p>{{ t('del.download_lead') }}</p>
+    <p class="pap-actions">
+      <a class="btn" href="/account/download/posts" download>{{ t('del.download_posts') }}</a>
+      <a class="btn" href="/account/download/data" download>{{ t('del.download_data') }}</a>
+    </p>
+    <p class="pap-meta">{{ t('del.download_not') }}</p>
+  </section>
+
+  {% if (mayMove is truthy) %}
+    <section class="pap-panel" aria-labelledby="del-move">
+      <h2 id="del-move">{{ t('del.move_title') }}</h2>
+      {% if (movedTo is truthy) %}
+        <p>{{ t('del.moved_to') }} <a href="{{ movedTo }}">{{ movedTo }}</a></p>
+      {% else %}
+        <p>{{ t('del.move_lead', {'handle': handle}) }}</p>
+        {% if (closing is truthy) %}
+          <form method="post" action="/account/delete/move" class="pap-form">
+            <label>{{ t('del.move_target') }} <input name="target" required autocapitalize="none" autocomplete="off"></label>
+            <label class="pap-checkbox"><input type="checkbox" name="confirm" value="1" required> <span>{{ t('del.move_confirm') }}</span></label>
+            <button type="submit" class="btn">{{ t('del.move_button') }}</button>
+          </form>
+        {% else %}
+          <p><a class="btn" href="/account#migration">{{ t('del.move_button') }}</a></p>
+        {% endif %}
+      {% endif %}
+    </section>
+  {% endif %}
+
+  {% if (closing is truthy) %}
+    <section class="pap-panel" aria-labelledby="del-cancel">
+      <h2 id="del-cancel">{{ t('del.cancel_title') }}</h2>
+      <p>{{ t('del.cancel_lead') }}</p>
+      <form method="post" action="/account/delete/cancel"><button type="submit" class="btn btn-primary">{{ t('del.cancel_button') }}</button></form>
+    </section>
+    <section class="pap-panel pap-danger" aria-labelledby="del-now">
+      <h2 id="del-now">{{ t('del.now_title') }}</h2>
+      <p>{{ t('del.now_lead') }}</p>
+      <form method="post" action="/account/delete/now" class="pap-form">
+        <label class="pap-checkbox"><input type="checkbox" name="final" value="1" required> <span>{{ t('del.declare_final') }}</span></label>
+        <button type="submit" class="btn pap-danger-btn">{{ t('del.now_button') }}</button>
+      </form>
+    </section>
+  {% elif blocked == 'administrator' %}
+    <section class="pap-panel"><p>{{ t('del.blocked_administrator') }}</p></section>
+  {% elif blocked == 'guardians' %}
+    <section class="pap-panel" aria-labelledby="del-ask">
+      <h2 id="del-ask">{{ t('del.ask_title') }}</h2>
+      {% if (asked is truthy) %}
+        <p role="status">{{ t('del.asked') }}</p>
+      {% else %}
+        <p>{{ t('del.blocked_guardians') }}</p>
+        <form method="post" action="/account/delete/ask"><button type="submit" class="btn btn-primary">{{ t('del.ask_button') }}</button></form>
+      {% endif %}
+    </section>
+  {% else %}
+    <section class="pap-panel pap-danger" aria-labelledby="del-do">
+      <h2 id="del-do">{{ t('del.do_title') }}</h2>
+      {% if wards|length %}
+        <p class="pap-error">{{ t('del.wards', {'wards': wards|join(', ')}) }}</p>
+      {% endif %}
+      <form method="post" action="/account/delete" class="pap-form">
+        <label class="pap-checkbox"><input type="checkbox" name="saved" value="1" required> <span>{{ t('del.declare_saved') }}</span></label>
+        <label class="pap-checkbox"><input type="checkbox" name="moved" value="1" required> <span>{{ t('del.declare_moved') }}</span></label>
+        <label class="pap-checkbox"><input type="checkbox" name="final" value="1" required> <span>{{ t('del.declare_final') }}</span></label>
+        <label>{{ t('del.password') }} <input type="password" name="password" required autocomplete="current-password"></label>
+        <button type="submit" class="btn pap-danger-btn">{{ t('del.button', {'handle': handle}) }}</button>
+      </form>
+      <p class="pap-meta">{{ t('del.mail_note', {'email': email}) if (email is truthy) else t('del.no_mail_note') }}</p>
+    </section>
+  {% endif %}
+</div>

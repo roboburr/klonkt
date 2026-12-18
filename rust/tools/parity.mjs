@@ -2157,6 +2157,83 @@ const profielen = [
       },
     ],
   },
+  {
+    naam: 'Accountbeheer (niet-PAP)',
+    apart: true,
+    tabellen: ['users', 'sites', 'oauth_tokens', 'sessions'],
+    env: { PUBLIC_BASE_URL: 'http://klonkt.test' },
+    host: 'klonkt.test',
+    base: 'http://klonkt.test',
+    extra: (db) => {
+      db.prepare("INSERT OR IGNORE INTO oauth_clients (client_id, client_name, redirect_uris) VALUES ('c-acct', 'AccountApp', '[]')").run();
+      db.prepare("INSERT INTO oauth_tokens (token_hash, client_id, user_id, site_slug, scope) VALUES ('tok-acct-1', 'c-acct', 'u1', 'kid', 'read write')").run();
+    },
+    cases: [
+      '/account',
+      { ...stuur('/auth/login', 'username=u1&password=geheim'), bewaar: 'u1' },
+      { ...stuur('/auth/login', 'username=u1&password=geheim'), bewaar: 'u1_b' },
+      { path: '/account', koek: 'u1:eigen' },
+      { ...stuur('/account/profile', 'username=u1_nieuw&email=u1%40t.test&bio=Hallo'), koek: 'u1:eigen' },
+      { ...stuur('/account/lang', 'lang=de'), koek: 'u1:eigen' },
+      { ...stuur('/account/site', 'site_title=Nieuwe%20Site&site_tagline=Sub'), koek: 'u1:eigen' },
+      { ...stuur('/account/links', 'profile_link_platform=website&profile_link_url=https%3A%2F%2Fklonkt.example'), koek: 'u1:eigen' },
+      { ...stuur('/account/oauth/revoke', 'token_hash=tok-acct-1'), koek: 'u1:eigen' },
+      { ...stuur('/account/password', 'current=geheim&new_password=geheim22&confirm=geheim22'), koek: 'u1:eigen' },
+      { path: '/account', koek: 'u1_b:eigen' },
+      { path: '/account', koek: 'u1:eigen' },
+    ],
+  },
+  {
+    naam: 'PAP account, actor, vertrek en admin',
+    apart: true,
+    tabellen: ['users', 'sites', 'pap_audit_events', 'ap_reports', 'pap_moderation_actions', 'ap_following'],
+    env: { KLONKT_MODE: 'pap', PUBLIC_BASE_URL: 'http://klonkt.test' },
+    host: 'klonkt.test',
+    base: 'http://klonkt.test',
+    extra: (db) => {
+      db.prepare("UPDATE users SET role = 'god', pap_status = 'approved' WHERE id = 'u1'").run();
+      db.prepare("UPDATE users SET role = 'member', pap_status = 'approved', pap_moderator = 1, pap_suspended_at = NULL WHERE id = 'u2'").run();
+      db.prepare("UPDATE users SET role = 'member', pap_status = 'pending' WHERE id = 'u3'").run();
+      db.prepare("UPDATE users SET role = 'member', pap_status = 'approved', readonly = 0 WHERE id = 'u4'").run();
+      db.prepare("INSERT INTO sites (id, slug, title, owner_id, is_primary) VALUES ('s-vier', 'vier', 'Vier', 'u4', 0)").run();
+      db.prepare("UPDATE sites SET owner_id = 'u3' WHERE id = 's4'").run();
+      db.prepare("INSERT INTO posts (id, site_id, author_id, slug, title, content, status, created_at) VALUES ('n-leent', 's4', 'u3', 'leent-p', 'Meldingtekst', '<p>Inhoud</p>', 'published', '2026-03-01 00:00:00')").run();
+      db.prepare("INSERT INTO ap_reports (id, slug, actor_uri, content, objects, seen) VALUES (1, 'leent', 'https://other.example/u', 'spam', ?, 0)")
+        .run(JSON.stringify(['http://klonkt.test/ap/notes/n-leent']));
+    },
+    cases: [
+      { ...stuur('/auth/login', 'username=u1&password=geheim'), bewaar: 'baas' },
+      { ...stuur('/auth/login', 'username=u2&password=geheim'), bewaar: 'modo' },
+      { ...stuur('/auth/login', 'username=demo&password=geheim'), bewaar: 'vier' },
+      { path: '/account', koek: 'baas:eigen' },
+      { ...stuur('/account/actor/settings', 'aliases=https%3A%2F%2Fold.example%2Fu&approve_followers=1', { origin: 'http://klonkt.test' }), koek: 'baas:eigen' },
+      { path: '/account/actor/following.csv', koek: 'baas:eigen' },
+      { path: '/admin', koek: 'modo:eigen' },
+      { path: '/admin', koek: 'baas:eigen' },
+      { path: '/admin/activity', koek: 'baas:eigen' },
+      { path: '/admin/accounts', koek: 'baas:eigen' },
+      { ...stuur('/admin/accounts/u3/review', 'status=approved', { origin: 'http://klonkt.test' }), koek: 'baas:eigen' },
+      { ...stuur('/admin/users/u3/suspension', 'action=suspend', { origin: 'http://klonkt.test' }), koek: 'baas:eigen' },
+      { ...stuur('/admin/users/u3/suspension', 'action=restore', { origin: 'http://klonkt.test' }), koek: 'baas:eigen' },
+      { path: '/admin/reports?status=pending', koek: 'modo:eigen' },
+      { ...stuur('/admin/reports/1/posts/n-leent', 'action=hide', { origin: 'http://klonkt.test' }), koek: 'modo:eigen' },
+      { ...stuur('/admin/reports/1/review', 'seen=1', { origin: 'http://klonkt.test' }), koek: 'modo:eigen' },
+      { path: '/admin/audit', koek: 'baas:eigen' },
+      { path: '/admin/stats', koek: 'baas:eigen' },
+      { path: '/admin/updates', koek: 'baas:eigen' },
+      { path: '/admin/manual', koek: 'baas:eigen' },
+      { path: '/admin/storage', koek: 'baas:eigen', lijf: false },
+      { path: '/account/delete', koek: 'vier:eigen' },
+      { ...stuur('/account/delete', 'password=geheim', { origin: 'http://klonkt.test' }), koek: 'vier:eigen' },
+      { ...stuur('/account/delete', 'saved=1&moved=1&final=1&password=fout', { origin: 'http://klonkt.test' }), koek: 'vier:eigen' },
+      { ...stuur('/account/delete', 'saved=1&moved=1&final=1&password=geheim', { origin: 'http://klonkt.test' }), koek: 'vier:eigen' },
+      { path: '/account', koek: 'vier:eigen' },
+      { path: '/account/download/posts', koek: 'vier:eigen', lijf: false, koppen: ['content-type', 'cache-control'] },
+      { ...stuur('/account/delete/cancel', '', { origin: 'http://klonkt.test' }), koek: 'vier:eigen' },
+      { ...stuur('/account/delete', 'saved=1&moved=1&final=1&password=geheim', { origin: 'http://klonkt.test' }), koek: 'vier:eigen' },
+      { ...stuur('/account/delete/now', 'final=1', { origin: 'http://klonkt.test' }), koek: 'vier:eigen' },
+    ],
+  },
 ];
 
 // ── Servers ──────────────────────────────────────────────────────────
@@ -2243,7 +2320,7 @@ function jsonVerschil(x, y) {
 }
 
 /** Gemounte routers van Node die Rust al rendert. Zie authRelatief. */
-const GEMOUNT = ['/auth', '/search', '/tag', '/type', '/users'];
+const GEMOUNT = ['/account', '/admin', '/auth', '/search', '/tag', '/type', '/users'];
 
 /** De paden die shell.ejs niet laat indexeren, als het het hele pad zag. */
 const NOINDEX = /^\/(?:search|tag|type|archive|users|account|admin|boosts)(?:$|\/)/;

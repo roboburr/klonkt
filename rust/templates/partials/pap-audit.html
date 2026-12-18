@@ -1,0 +1,22 @@
+<form method="get" action="/admin/audit" class="pap-actions">
+  {% if (selected is truthy) %}<input type="hidden" name="account" value="{{ selected.id }}">{% endif %}
+  <label for="audit-category">Actions</label>
+  <select name="category" id="audit-category">
+    <option value=""{% if not (auditCategory is truthy) %} selected{% endif %}>All actions</option>
+    <option value="account"{% if auditCategory == 'account' %} selected{% endif %}>Account actions</option>
+    <option value="moderation"{% if auditCategory == 'moderation' %} selected{% endif %}>Moderation actions</option>
+  </select>
+  <button type="submit" class="btn">Filter</button>
+</form>
+{% if not auditEntries|length %}<p class="pap-meta">No audit entries to show.</p>{% endif %}
+<ol class="pap-cards">
+  {% for entry in auditEntries %}
+    {% include "partials/pap-audit-entry.html" %}
+  {% endfor %}
+</ol>
+{% if (auditPaginated is truthy) or (auditBefore is truthy) %}
+  <nav class="pap-actions" aria-label="Audit log pages">
+    {% if (auditPaginated is truthy) %}<a href="{{ papViewUrl('audit', selected.id if selected is truthy else none, reportStatus, auditCategory, none) }}">Latest entries</a>{% endif %}
+    {% if (auditBefore is truthy) %}<a href="{{ papViewUrl('audit', selected.id if selected is truthy else none, reportStatus, auditCategory, auditBefore) }}">Older entries</a>{% endif %}
+  </nav>
+{% endif %}

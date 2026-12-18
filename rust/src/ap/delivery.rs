@@ -65,7 +65,7 @@ fn object_id_of(activity: &Value) -> Option<&str> {
     }
 }
 
-fn canonical_local_note_id(base: &str, uri: Option<&str>) -> Option<String> {
+pub(crate) fn canonical_local_note_id(base: &str, uri: Option<&str>) -> Option<String> {
     static PATH: std::sync::LazyLock<regex::Regex> =
         std::sync::LazyLock::new(|| regex::Regex::new(r"^/ap/notes/([^/]+)$").unwrap());
     let uri = uri?;

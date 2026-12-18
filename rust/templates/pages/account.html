@@ -1,0 +1,469 @@
+<div class="container ax-page">
+
+  <header class="ax-header">
+    <a href="/" class="ax-back" aria-label="{{ t('acct.back_home') }}">←</a>
+    <div>
+      <h1>{{ t('acct.title') }}</h1>
+      <p class="ax-tagline">{{ t('acct.subtitle') }}</p>
+    </div>
+  </header>
+
+  {% if (success is truthy) %}<div class="ax-flash ax-flash-ok">{{ success }}</div>{% endif %}
+  {% if (error is truthy) %}<div class="ax-flash ax-flash-err">{{ error }}</div>{% endif %}
+
+  {% if (isViewer is truthy) %}
+    <div class="ax-viewer-note" role="note">
+      <span class="ax-viewer-ico" aria-hidden="true">👁️</span>
+      <div>
+        <strong>{{ t('acct.viewer_mode') }}</strong>
+        <span>{{ t('acct.viewer_note') }}</span>
+      </div>
+    </div>
+  {% endif %}
+
+  {# ── PROFILE ────────────────────────────────────────────── #}
+  <section class="ax-card">
+    <div class="ax-card-title">{{ t('acct.profile') }}</div>
+
+    <div class="ax-profile-id">
+      <span class="ax-profile-avatar ax-profile-avatar-static">
+        {% set _av = siteAvatar|js_or('') %}
+        {% if (_av is truthy) %}
+          <img src="{{ avatar(_av, 128) }}" alt="">
+        {% else %}
+          <span>{{ account.username|charAt(0)|toUpperCase }}</span>
+        {% endif %}
+      </span>
+      <div class="ax-profile-meta">
+        <div class="ax-profile-name">{{ account.username }}</div>
+        <div class="ax-profile-role">{{ account.role }} · {{ account.email }}</div>
+        {% if (account.created_at is truthy) %}
+          <div class="ax-profile-joined">{{ t('acct.member_since') }} {{ formatDate(account.created_at) }}</div>
+        {% endif %}
+        {% if (canMutate is truthy) and (papActor is undefined or not (papActor is truthy)) %}
+          <div class="ax-profile-joined">{{ t('acct.photo_site_hint')|raw }}</div>
+        {% endif %}
+      </div>
+    </div>
+
+    {% if (canMutate is truthy) %}
+      <form action="/account/profile" method="post" class="ax-form ax-form-bio">
+        <label class="ax-field">
+          <span>{{ t('acct.username') }}</span>
+          <input type="text" name="username" value="{{ account.username }}" minlength="2" maxlength="30" pattern="[A-Za-z0-9_\-]{2,30}" autocomplete="username">
+        </label>
+        <label class="ax-field">
+          <span>{{ t('acct.email') }}</span>
+          <input type="email" name="email" value="{{ account.email|js_or('') }}" maxlength="254" autocomplete="email" placeholder="{{ t('acct.email_ph') }}">
+        </label>
+        <label class="ax-field">
+          <span>{{ t('acct.bio') }}</span>
+          <textarea name="bio" rows="3" maxlength="500" placeholder="{{ t('acct.bio_ph') }}">{{ account.bio|js_or('') }}</textarea>
+        </label>
+        <div class="ax-form-actions">
+          <button type="submit" class="ax-btn ax-btn-primary">{{ t('acct.save') }}</button>
+        </div>
+      </form>
+    {% else %}
+      <div class="ax-form ax-form-bio">
+        <label class="ax-field">
+          <span>{{ t('acct.bio') }}</span>
+          <textarea rows="3" disabled placeholder="{{ t('acct.bio_empty') }}">{{ account.bio|js_or('') }}</textarea>
+        </label>
+      </div>
+    {% endif %}
+  </section>
+
+  {# ── PERSONAL LANGUAGE ──────────────────────────────────── #}
+  {% if (canMutate is truthy) %}
+  <section class="ax-card">
+    <div class="ax-card-title">{{ t('acct.lang_label') }}</div>
+    <form action="/account/lang" method="post" class="ax-form">
+      <label class="ax-field">
+        <span>{{ t('acct.lang_label') }} <small>{{ t('acct.lang_hint') }}</small></span>
+        <select name="lang">
+          {% for l in langs %}{% set sel = (account.lang == l.code) if (account is truthy and account.lang is truthy) else (l.active is truthy) %}
+            <option value="{{ l.code }}"{{ (' selected' if (sel is truthy) else '') }}>{{ l.name }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <div class="ax-form-actions">
+        <button type="submit" class="ax-btn ax-btn-primary">{{ t('acct.save') }}</button>
+      </div>
+    </form>
+  </section>
+  {% endif %}
+
+  {% if papActor is defined and (papActor is truthy) %}
+    {% include "partials/pap-actor-settings.html" %}
+    <section class="ax-card" id="delete">
+      <h2 class="ax-card-title">{{ t('del.link') }}</h2>
+      <p>{{ t('del.link_lead') }}</p>
+      <a class="ax-btn" href="/account/delete">{{ t('del.link') }}…</a>
+    </section>
+  {% endif %}
+  {# ── SITE (owner may update their site name) ─────────── #}
+  {% if editableSite is defined and (editableSite is truthy) and (canMutate is truthy) %}
+  <section class="ax-card">
+    <div class="ax-card-title">{{ 'Actor profile' if (papActor is defined and (papActor is truthy)) else t('acct.site') }}</div>
+    <form action="/account/site" method="post" class="ax-form">
+      <label class="ax-field">
+        {% if papActor is defined and (papActor is truthy) %}
+          <span>Display name</span>
+        {% else %}
+          <span>{{ t('acct.site_name') }} <small>{{ t('acct.site_name_hint') }}</small></span>
+        {% endif %}
+        <input type="text" name="site_title" value="{{ editableSite.title|js_or('') }}" maxlength="200" required>
+      </label>
+      <label class="ax-field">
+        {% if papActor is defined and (papActor is truthy) %}
+          <span>Actor bio</span>
+        {% else %}
+          <span>{{ t('acct.tagline') }} <small>{{ t('acct.tagline_hint') }}</small></span>
+        {% endif %}
+        <input type="text" name="site_tagline" value="{{ editableSite.tagline|js_or('') }}" maxlength="200">
+      </label>
+      <div class="ax-form-actions">
+        <button type="submit" class="ax-btn ax-btn-primary">{{ t('acct.site_save') }}</button>
+      </div>
+    </form>
+  </section>
+  {% endif %}
+
+  {# ── PROFIELLINKS ───────────────────────────────────────────
+      Sinds 30-9 hier, bij je profiel, en niet meer op de Appearance-pagina: ze
+      horen bij je naam, bio en foto. In de wardmodus is dat profiel het enige
+      dat een bezoeker van de site ziet. #}
+  {% if editableSite is defined and (editableSite is truthy) and (canMutate is truthy) %}
+  <section class="ax-card" id="links">
+    <div class="ax-card-title">{{ t('asite.links') }}</div>
+    <p class="form-hint">{{ t('asite.links_hint') }}</p>
+    <form action="/account/links" method="post" class="ax-form">
+      <div id="profile-links-rows">
+        {% for l in profileLinks|js_or([]) %}
+          <div class="profile-link-row">
+            <select name="profile_link_platform[]" aria-label="{{ t('acct.link_platform') }}">
+              {% for p in platforms %}
+                <option value="{{ p.key }}" {{ ('selected' if l.platform == p.key else '') }}>{{ p.label }}</option>
+              {% endfor %}
+            </select>
+            <input type="text" name="profile_link_url[]" value="{{ l.url }}" placeholder="https://…" required aria-label="{{ t('acct.link_url') }}">
+            <button type="button" class="ax-btn pl-remove" aria-label="{{ t('acct.link_remove') }}">×</button>
+          </div>
+        {% endfor %}
+      </div>
+      <template id="profile-link-template">
+        <div class="profile-link-row">
+          <select name="profile_link_platform[]" aria-label="{{ t('acct.link_platform') }}">
+            {% for p in platforms %}
+              <option value="{{ p.key }}">{{ p.label }}</option>
+            {% endfor %}
+          </select>
+          <input type="text" name="profile_link_url[]" placeholder="https://…" required aria-label="{{ t('acct.link_url') }}">
+          <button type="button" class="ax-btn pl-remove" aria-label="{{ t('acct.link_remove') }}">×</button>
+        </div>
+      </template>
+      <div class="ax-form-actions">
+        <button type="button" id="profile-link-add" class="ax-btn">{{ t('asite.link_add') }}</button>
+        <button type="submit" class="ax-btn ax-btn-primary">{{ t('acct.links_save') }}</button>
+      </div>
+    </form>
+  </section>
+  <style>
+    .profile-link-row { display: grid; grid-template-columns: 1fr auto; gap: .5rem; margin-bottom: .5rem; }
+    .profile-link-row select { padding: .45rem .6rem; grid-column: 1 / -1; }
+    .profile-link-row input { min-width: 0; }
+    @media (min-width: 520px) {
+      .profile-link-row { grid-template-columns: 160px 1fr auto; }
+      .profile-link-row select { grid-column: auto; }
+    }
+  </style>
+  {% endif %}
+
+  {% if (canMutate is truthy) and followRequests is defined and followRequests|length %}
+    <section class="ax-card" id="follow-requests">
+      <h2 class="ax-card-title">{{ t('tl.folreq_title') }}</h2>
+      <ul class="ax-oauth-list">
+        {% for request in followRequests %}
+          <li class="ax-oauth-item">
+            <strong>{{ request.follower_handle|js_or(request.follower_uri) }}</strong>
+            <form method="post" action="/account/follow-requests">
+              <input type="hidden" name="id" value="{{ request.id }}">
+              <button type="submit" class="ax-btn" name="decision" value="approve">{{ t('tl.folreq_accept') }}</button>
+              <button type="submit" class="ax-btn" name="decision" value="reject">{{ t('tl.folreq_deny') }}</button>
+            </form>
+          </li>
+        {% endfor %}
+      </ul>
+    </section>
+  {% endif %}
+
+  {% if (canMutate is truthy) and sentFollowRequests is defined and sentFollowRequests|length %}
+    <section class="ax-card" id="sent-follow-requests">
+      <h2 class="ax-card-title">{{ t('tl.folreq_sent_title') }}</h2>
+      <ul class="ax-oauth-list">
+        {% for request in sentFollowRequests %}
+          <li class="ax-oauth-item">
+            <strong>{{ request.handle|js_or(request.name)|js_or(request.actor_uri) }}</strong>
+            <form method="post" action="/account/sent-follow-requests/retract">
+              <input type="hidden" name="actor_uri" value="{{ request.actor_uri }}">
+              <input type="hidden" name="id" value="{{ request.follow_id }}">
+              <button type="submit" class="ax-btn ax-btn-danger">{{ t('tl.folreq_retract') }}</button>
+            </form>
+          </li>
+        {% endfor %}
+      </ul>
+    </section>
+  {% endif %}
+
+  {# ── PASSWORD ──────────────────────────────────────────── #}
+  {# In viewer mode there is no password section (nothing to change). #}
+  {# ── CONNECTED APPS (OAuth C2S) ─────────────────────────── #}
+  <section class="ax-card">
+    <div class="ax-card-title">{{ t('acct.oauth_apps') }}</div>
+    <p class="ax-tagline" style="margin:0 0 .6rem">{{ t('acct.oauth_hint') }}</p>
+    {% if not (authorizations is truthy) or not authorizations|length %}
+      <p class="ax-oauth-empty">{{ t('acct.oauth_none') }}</p>
+    {% else %}
+      <ul class="ax-oauth-list">
+        {% for a in authorizations %}
+          <li class="ax-oauth-item">
+            <div class="ax-oauth-info">
+              <strong>{{ a.client_name|js_or(t('acct.oauth_unknown_app')) }}</strong>
+              <span class="ax-oauth-meta">@{{ a.site_slug }} · {% for p in (a.scope|js_or('c2s'))|split_ws %}{% if not loop.first %} + {% endif %}{% if p == 'c2s' %}{{ t('oauth.scope_name_c2s') }}{% elif p == 'read' %}{{ t('oauth.scope_name_read') }}{% elif p == 'write' %}{{ t('oauth.scope_name_write') }}{% elif p == 'write:door' %}{{ t('oauth.scope_name_door') }}{% else %}{{ p }}{% endif %}{% endfor %} · {{ t('acct.oauth_last_used') }} {{ formatDate(a.last_used_at) if (a.last_used_at is truthy) else t('acct.oauth_never') }}</span>
+            </div>
+            <form action="/account/oauth/revoke" method="post">
+              <input type="hidden" name="token_hash" value="{{ a.token_hash }}">
+              <button type="submit" class="ax-btn ax-btn-danger">{{ t('acct.oauth_revoke') }}</button>
+            </form>
+          </li>
+        {% endfor %}
+      </ul>
+    {% endif %}
+  </section>
+
+  {% if (canMutate is truthy) %}
+  {% if (hasPassword is truthy) %}
+  <section class="ax-card">
+    <div class="ax-card-title">{{ t('acct.password_change') }}</div>
+    <form action="/account/password" method="post" class="ax-form">
+      <label class="ax-field">
+        <span>{{ t('acct.password_current') }}</span>
+        <input type="password" name="current" required autocomplete="current-password">
+      </label>
+      <div class="ax-row ax-row-2">
+        <label class="ax-field">
+          <span>{{ t('acct.password_new') }} <small>{{ t('acct.password_min') }}</small></span>
+          <input type="password" name="new_password" required minlength="8" autocomplete="new-password">
+        </label>
+        <label class="ax-field">
+          <span>{{ t('acct.password_confirm') }}</span>
+          <input type="password" name="confirm" required minlength="8" autocomplete="new-password">
+        </label>
+      </div>
+      <div class="ax-form-actions">
+        <button type="submit" class="ax-btn ax-btn-primary">{{ t('acct.password_change') }}</button>
+      </div>
+    </form>
+  </section>
+
+  {% else %}
+  <section class="ax-card">
+    <div class="ax-card-title">{{ t('acct.login') }}</div>
+    <p class="ax-tagline" style="margin:0">{{ t('acct.login_google_only', {'email': account.email}) }}</p>
+  </section>
+  {% endif %}
+  {% endif %}
+
+</div>
+
+<style>
+.ax-page { max-width: 720px; margin: 1.5rem auto 4rem; padding: 0 1rem; }
+.ax-header { display: flex; align-items: flex-start; gap: 0.75rem; margin-bottom: 1.5rem; }
+.ax-header h1 { font-family: var(--font-display, serif); font-size: 1.75rem; margin: 0 0 0.25rem; }
+.ax-tagline { color: var(--ink-muted, var(--ink-soft)); margin: 0; font-size: 0.9rem; }
+.ax-back {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 40px; height: 40px;
+  border: 1px solid var(--rule); border-radius: 8px;
+  background: var(--paper); color: var(--ink); text-decoration: none;
+  font-size: 1.1rem; flex-shrink: 0; transition: border-color 120ms;
+}
+.ax-back:hover { border-color: var(--accent); }
+
+.ax-flash { padding: 0.75rem 1rem; border-radius: 8px; margin-bottom: 1rem; font-size: 0.9rem; }
+.ax-flash-ok  { background: rgba(40,160,90,.15); color: #2a9d5e; border: 1px solid rgba(40,160,90,.3); }
+.ax-flash-err { background: rgba(200,60,60,.15); color: #c33; border: 1px solid rgba(200,60,60,.3); }
+
+/* ─── Kijker-modus notice ──────────────────────────────────────── */
+.ax-viewer-note {
+  display: flex; align-items: flex-start; gap: 0.75rem;
+  padding: 0.85rem 1rem; margin-bottom: 1rem;
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--rule));
+  border-left: 3px solid var(--accent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 8%, var(--paper));
+}
+.ax-viewer-ico { font-size: 1.1rem; line-height: 1.4; }
+.ax-viewer-note strong { display: block; font-size: 0.92rem; }
+.ax-viewer-note span { color: var(--ink-muted, var(--ink-soft)); font-size: 0.85rem; }
+.ax-profile-avatar-static { flex-shrink: 0; }
+.ax-form-bio textarea:disabled { opacity: 0.7; cursor: default; }
+
+/* ─── Cards ────────────────────────────────────────────────────── */
+.ax-card {
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  padding: 1.25rem;
+  margin-bottom: 1rem;
+}
+.ax-card-title {
+  font-family: var(--font-display, serif);
+  font-size: 1.15rem;
+  font-weight: 600;
+  margin-bottom: 1rem;
+}
+
+/* ─── Form fields ──────────────────────────────────────────────── */
+.ax-form { display: flex; flex-direction: column; gap: 0.85rem; }
+.ax-form-bio { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--rule); }
+.ax-row { display: grid; gap: 0.85rem; }
+.ax-row-2 { grid-template-columns: 1fr 1fr; }
+@media (max-width: 600px) { .ax-row-2 { grid-template-columns: 1fr; } }
+
+.ax-field { display: flex; flex-direction: column; gap: 0.35rem; min-width: 0; }
+.ax-field > span {
+  font-size: 0.8rem; font-weight: 600;
+  color: var(--ink-soft);
+  display: flex; align-items: baseline; gap: 0.4rem; flex-wrap: wrap;
+}
+.ax-field > span small { font-weight: 400; color: var(--ink-muted); font-size: 0.95em; }
+.ax-field input[type="text"],
+.ax-field input[type="email"],
+.ax-field input[type="password"],
+.ax-field input[type="url"],
+.ax-field select,
+.ax-field textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: var(--paper-2);
+  color: var(--ink);
+  font-family: var(--font-ui, system-ui), sans-serif;
+  font-size: 0.95rem;
+  -webkit-appearance: none; appearance: none;
+  transition: border-color 120ms;
+}
+.ax-field textarea { resize: vertical; min-height: 70px; font-family: inherit; }
+.ax-field input:focus, .ax-field select:focus, .ax-field textarea:focus {
+  outline: 2px solid var(--accent); outline-offset: -1px; border-color: var(--accent);
+}
+
+/* ─── File upload ─────────────────────────────────────────────── */
+.ax-file-control {
+  display: flex; align-items: center; gap: 0.5rem;
+  flex-wrap: wrap;
+  position: relative;
+  min-height: 40px;
+}
+.ax-file-control input[type="file"] {
+  position: absolute; inset: 0;
+  opacity: 0; cursor: pointer;
+  z-index: 2;
+}
+.ax-file-btn { pointer-events: none; }
+.ax-file-name {
+  font-size: 0.85rem;
+  color: var(--ink);
+  word-break: break-all;
+  flex: 1; min-width: 0;
+}
+.ax-file-name[data-empty] { color: var(--ink-muted, var(--ink-soft)); }
+
+.ax-form-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.25rem; }
+
+/* ─── Buttons ──────────────────────────────────────────────────── */
+.ax-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 0.4rem;
+  padding: 0.55rem 1rem;
+  border: 1px solid var(--rule); background: var(--paper-2);
+  color: var(--ink);
+  font-family: var(--font-ui, system-ui), sans-serif;
+  font-size: 0.9rem; font-weight: 500;
+  text-decoration: none; border-radius: 6px;
+  cursor: pointer; min-height: 40px;
+  transition: background 120ms, border-color 120ms;
+  -webkit-tap-highlight-color: transparent;
+}
+.ax-btn:hover { border-color: var(--accent); }
+.ax-btn-secondary { background: var(--paper-2); }
+.ax-btn-primary, a.ax-btn-primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+.ax-btn-primary:hover, a.ax-btn-primary:hover { opacity: 0.92; border-color: var(--accent); color: #fff; }
+
+/* ─── Profile ID row ──────────────────────────────────────────── */
+.ax-profile-id {
+  display: flex; align-items: center; gap: 1rem;
+  padding-bottom: 1rem;
+  border-bottom: 1px solid var(--rule);
+  margin-bottom: 1rem;
+}
+.ax-avatar-form { margin: 0; flex-shrink: 0; }
+.ax-avatar-wrap {
+  position: relative; display: block;
+  width: 84px; height: 84px; cursor: pointer;
+}
+.ax-profile-avatar {
+  width: 84px; height: 84px;
+  border-radius: 50%;
+  overflow: hidden;
+  background: var(--paper-2);   /* neutral so transparent avatars blend */
+  color: var(--accent);          /* accent only for the fallback initial */
+  display: inline-flex; align-items: center; justify-content: center;
+  font-family: var(--font-display, serif);
+  font-size: 1.7rem; font-weight: 600;
+  border: 1px solid var(--rule);
+  transition: border-color 120ms;
+}
+.ax-avatar-wrap:hover .ax-profile-avatar { border-color: var(--accent); }
+.ax-profile-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.ax-avatar-edit {
+  position: absolute; right: -2px; bottom: -2px;
+  width: 28px; height: 28px; border-radius: 50%;
+  background: var(--accent); color: #fff;
+  display: flex; align-items: center; justify-content: center;
+  border: 3px solid var(--paper);
+  transition: transform 120ms;
+}
+.ax-avatar-wrap:hover .ax-avatar-edit { transform: scale(1.08); }
+.ax-avatar-remove { margin-top: 0.45rem; }
+.ax-linkbtn {
+  background: none; border: 0; padding: 0; cursor: pointer;
+  color: var(--ink-muted, var(--ink-soft)); font-size: 0.8rem; text-decoration: underline;
+  font-family: var(--font-ui, system-ui), sans-serif;
+}
+.ax-linkbtn:hover { color: #c33; }
+.ax-profile-meta { min-width: 0; }
+.ax-profile-name { font-weight: 600; font-size: 1.1rem; }
+.ax-profile-role,
+.ax-profile-joined {
+  color: var(--ink-muted, var(--ink-soft));
+  font-size: 0.85rem;
+}
+
+@media (max-width: 480px) {
+  .ax-profile-id { flex-direction: column; align-items: flex-start; gap: 0.75rem; text-align: left; }
+}
+
+.ax-oauth-empty { margin: 0; color: var(--ink-soft, #888); }
+.ax-oauth-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .6rem; }
+.ax-oauth-item { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .7rem .85rem; border-radius: 12px; background: var(--paper-2, rgba(0,0,0,.04)); }
+.ax-oauth-info { display: flex; flex-direction: column; gap: .15rem; min-width: 0; }
+.ax-oauth-info strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ax-oauth-meta { font-size: .8rem; color: var(--ink-soft, #888); }
+@media (max-width: 480px) {
+  .ax-oauth-item { flex-direction: column; align-items: stretch; }
+}
+</style>

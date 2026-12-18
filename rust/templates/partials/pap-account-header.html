@@ -1,0 +1,32 @@
+<header class="pap-account-head">
+  <h2>{{ account.username }}</h2>
+  {% if (account.slug is truthy) %}<p>@{{ account.slug }}@{{ ogOrigin|urlHost }}</p>{% endif %}
+  <p>{{ account.email }} · {{ 'Administrator' if account.role == 'god' else ('Post moderator' if (account.pap_moderator is truthy) else 'Member') }} · {{ 'Suspended' if (account.pap_suspended_at is truthy) else ('Closing' if (account.pap_closing_at is truthy) else account.pap_status) }}</p>
+  {% if (account.pap_closing_at is truthy) %}<p role="status">Deletion requested by the member. Everything is erased on {{ formatDateTime(account.pap_delete_at) }}, unless they cancel.</p>{% endif %}
+  <p class="pap-meta">Joined {{ formatDateTime(account.created_at) }} · Last activity {{ formatDateTime(account.last_action) }}</p>
+  <div class="pap-account-actions">
+  {% if account.pap_status == 'pending' and not (account.pap_suspended_at is truthy) and not (account.pap_closing_at is truthy) %}
+  <form method="post" action="/admin/accounts/{{ account.id }}/review" class="pap-actions">
+    <input type="hidden" name="from" value="{{ returnView }}">
+    <button type="submit" class="btn btn-primary" name="status" value="approved">Approve</button>
+    <button type="submit" class="btn" name="status" value="rejected">Reject</button>
+  </form>
+  {% endif %}
+  {% if account.role == 'member' and account.pap_status == 'approved' and not (account.pap_suspended_at is truthy) and not (account.pap_closing_at is truthy) and not (account.readonly is truthy) %}
+    <form method="post" action="/admin/users/{{ account.id }}/moderator" class="pap-actions">
+      <input type="hidden" name="from" value="{{ returnView }}">
+      <button type="submit" class="btn" name="moderator" value="{{ 0 if (account.pap_moderator is truthy) else 1 }}">{{ ('Remove moderator access' if (account.pap_moderator is truthy) else 'Make post moderator') }}</button>
+    </form>
+  {% endif %}
+  {% if account.role != 'god' %}
+    <form method="post" action="/admin/users/{{ account.id }}/suspension" class="pap-actions">
+      <input type="hidden" name="from" value="{{ returnView }}">
+      {% if (account.pap_suspended_at is truthy) %}
+        <button type="submit" class="btn" name="action" value="restore" aria-label="Restore {{ account.username }}">Restore</button>
+      {% else %}
+        <button type="submit" class="btn" name="action" value="suspend" aria-label="Suspend {{ account.username }}">Suspend</button>
+      {% endif %}
+    </form>
+  {% endif %}
+  </div>
+</header>

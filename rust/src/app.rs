@@ -14,7 +14,10 @@ use crate::db::Db;
 use crate::http::normalize_path;
 use crate::http::rate_limit::RateLimiter;
 use crate::http::security::security_headers;
-use crate::routes::{self, actor, ap_extra, auth, c2s, guard, inbox, music, nodeinfo, notes, oauth, outbox, owa, pages, reset, signup, webfinger};
+use crate::routes::{
+    self, account, actor, ap_extra, auth, c2s, guard, inbox, music, nodeinfo, notes, oauth, outbox, owa, pages, pap_actor, pap_admin,
+    pap_departure, reset, signup, webfinger,
+};
 use crate::session;
 use crate::themes::Themes;
 
@@ -33,6 +36,12 @@ pub struct AppState {
     pub owa_magic_limiter: Arc<RateLimiter>,
     /// Rate limiter voor `POST /ap/users/:slug/inbox` en `/ap/inbox` (`apInboxLimiter`, 120/min).
     pub ap_inbox_limiter: Arc<RateLimiter>,
+    /// Rate limiter voor `POST /account/delete` (`accountDeletionLimiter`, 5/15m).
+    pub account_deletion_limiter: Arc<RateLimiter>,
+    /// Actieve archiefdownloads per site-slug (`MemberDownload.js`).
+    pub export_running: Arc<tokio::sync::Mutex<std::collections::HashSet<String>>>,
+    /// Lopende accountverwijderingen per user-id (`PapDeparture.js`).
+    pub departure_busy: Arc<tokio::sync::Mutex<std::collections::HashSet<String>>>,
     /// Cache van publieke sleutels per remote actor (`ap/key_cache.rs`).
     pub key_cache: Arc<crate::ap::key_cache::ActorKeyCache>,
     /// Re-entrancy lock voor de bezorgwachtrij (`ap/delivery.rs`).
@@ -66,6 +75,9 @@ impl AppState {
             register_limiter: Arc::new(RateLimiter::register()),
             reset_limiter: Arc::new(RateLimiter::reset()),
             owa_magic_limiter: Arc::new(RateLimiter::owa_magic()),
+            account_deletion_limiter: Arc::new(RateLimiter::account_deletion()),
+            export_running: Arc::new(tokio::sync::Mutex::new(std::collections::HashSet::new())),
+            departure_busy: Arc::new(tokio::sync::Mutex::new(std::collections::HashSet::new())),
             themes,
             og_fonts,
             key_cache,
@@ -92,7 +104,8 @@ impl AppState {
 /// rest van de app (en de terugval). Een GET op een ActivityPub-route raakt
 /// `?owt=` dus niet aan; een GET op alles daarna wel.
 pub fn router(state: AppState) -> Router {
-    let rest = Router::new()
+    let pap = state.cfg.pap;
+    let mut rest = Router::new()
         // Inloggen en accounts (routes/auth.js), voor zover het zonder pagina kan.
         .route("/auth/login", get(auth::login_page).post(auth::login))
         .route("/auth/admin", get(auth::admin_page))
@@ -101,6 +114,49 @@ pub fn router(state: AppState) -> Router {
         .route("/auth/reset-request", get(auth::reset_request_page).post(reset::request))
         .route("/auth/reset/{token}", get(reset::page).post(reset::apply))
         .route("/auth/logout", get(auth::logout).post(auth::logout))
+        // Accountbeheer (routes/account.js).
+        .route("/account", get(account::page))
+        .route("/account/profile", post(account::profile))
+        .route("/account/lang", post(account::lang))
+        .route("/account/site", post(account::site))
+        .route("/account/links", post(account::links))
+        .route("/account/oauth/revoke", post(account::oauth_revoke))
+        .route("/account/password", post(account::password))
+        .route("/account/avatar", post(account::avatar).layer(axum::extract::DefaultBodyLimit::disable()))
+        .route("/account/avatar/remove", post(account::avatar_remove));
+    if pap {
+        rest = rest
+            .route("/account/follow-requests", post(account::follow_requests))
+            .route("/account/sent-follow-requests/retract", post(account::sent_follow_retract))
+            .route("/account/actor/settings", post(pap_actor::settings))
+            .route("/account/actor/move", post(pap_actor::move_post))
+            .route("/account/actor/following.csv", get(pap_actor::following_csv_get))
+            .route("/account/actor/following", post(pap_actor::following_import))
+            .route("/account/delete", get(pap_departure::delete_page).post(pap_departure::delete_post))
+            .route("/account/delete/ask", post(pap_departure::delete_ask))
+            .route("/account/delete/cancel", post(pap_departure::delete_cancel))
+            .route("/account/delete/move", post(pap_departure::delete_move))
+            .route("/account/delete/now", post(pap_departure::delete_now))
+            .route("/account/download/{what}", get(pap_departure::download))
+            .route("/admin", get(pap_admin::root))
+            .route("/admin/activity", get(pap_admin::activity))
+            .route("/admin/accounts", get(pap_admin::accounts_open).post(pap_admin::accounts_create))
+            .route("/admin/users", get(pap_admin::accounts_open))
+            .route("/admin/accounts/{id}/review", post(pap_admin::account_review))
+            .route("/admin/users/{id}/moderator", post(pap_admin::user_moderator))
+            .route("/admin/users/{id}/suspension", post(pap_admin::user_suspension))
+            .route("/admin/reports", get(pap_admin::reports))
+            .route("/admin/reports/{id}/review", post(pap_admin::report_review))
+            .route("/admin/reports/{id}/posts/{post_id}", post(pap_admin::report_post_action))
+            .route("/admin/audit", get(pap_admin::audit))
+            .route("/admin/storage", get(pap_admin::storage))
+            .route("/admin/storage/thumbnails/clear", post(pap_admin::storage_clear))
+            .route("/admin/community", get(pap_admin::community_get).post(pap_admin::community_post).layer(axum::extract::DefaultBodyLimit::disable()))
+            .route("/admin/stats", get(pap_admin::stats))
+            .route("/admin/updates", get(pap_admin::updates))
+            .route("/admin/manual", get(pap_admin::manual));
+    }
+    let rest = rest
         .fallback(pages::fallback)
         .layer(from_fn_with_state(state.clone(), owa::redeem));
     let routes = Router::new()

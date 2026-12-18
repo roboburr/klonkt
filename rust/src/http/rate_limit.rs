@@ -69,6 +69,11 @@ impl RateLimiter {
         Self::new(20, Duration::from_secs(60 * 60))
     }
 
+    /// `accountDeletionLimiter`: vijf mislukte pogingen per kwartier per IP op `POST /account/delete`.
+    pub fn account_deletion() -> Self {
+        RateLimiter { skip_successful: true, ..Self::new(5, Duration::from_secs(15 * 60)) }
+    }
+
     /// Telt een gelukt verzoek achteraf niet mee (`skipSuccessfulRequests`)?
     pub fn skips_successful(&self) -> bool {
         self.skip_successful

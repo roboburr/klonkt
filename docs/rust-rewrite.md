@@ -5,9 +5,11 @@
 > key-cache, ondertekend AP-lezen, OpenWebAuth, uitgaande bezorging met backoff,
 > de binnenkomende S2S-inbox, uitgaande publicaties, reacties, blokkades,
 > follow/door/migration/moves, OAuth 2.0 en alle C2S-endpoints) en van stap 6
-> ronde 1 (thumbnails, LiveSocket `/ws/views` en het Guardian PWA); de rest van
-> stap 6 (account/admin/dashboard/post-CRUD/audio/push), achtergrondwerk (7) en
-> het schema (8) nog niet. Zie "Stand" en "Volgorde van de volgende stappen". Uitrollen alleen met uitdrukkelijke
+> ronde 1 (thumbnails, LiveSocket `/ws/views` en het Guardian PWA) en ronde 2
+> (`/account/*`, `/account/actor/*`, `/account/delete*`, `/account/download/*`
+> en PAP `/admin/*`); de rest van stap 6 (dashboard/admin/post-CRUD/audio/push),
+> achtergrondwerk (7) en het schema (8) nog niet. Zie "Stand" en "Volgorde van de
+> volgende stappen". Uitrollen alleen met uitdrukkelijke
 > toestemming van Robin. Wie het werk overneemt:
 > [rust-rewrite-handover.md](rust-rewrite-handover.md).
 
@@ -701,6 +703,35 @@ Punten uit ronde 2, 3 en 4:
 - Stand na stap 6, ronde 1: `parity.mjs` 1696/1696 gelijk en 35 bewust anders;
   Rust 344 tests in 31 suites geslaagd zonder waarschuwingen.
 
+### Stap 6, ronde 2: `/account`, vertrek, acteur en PAP-beheer (klaar)
+
+| Route of laag | Uit | Rust | Toetsen |
+|---|---|---|---|
+| `/account`, profiel, taal, site, links, OAuth-intrekking, wachtwoord, avatar en PAP-volgverzoeken | `routes/account.js`, `AccountSessions.js`, `PlatformIcons.js`, `pages/account.ejs` | `routes/account.rs`, `oauth.rs`, `platforms.rs`, `session.rs`, `templates/pages/account.html` | `tests/account_pap.rs`, `parity.mjs` |
+| `/account/actor/*` (instellingen, verhuizen, volglijst CSV in/uit) | `routes/pap-actor.js`, `ArchiveImportService.js` (`importFollowing`), `partials/pap-actor-settings.ejs` | `routes/pap_actor.rs`, `archive_export.rs`, `templates/partials/pap-actor-settings.html` | `tests/account_pap.rs`, `parity.mjs` |
+| `/account/delete*` en `/account/download/:what(posts\|data)` | `routes/pap-departure.js`, `PapDeparture.js`, `MemberDownload.js`, `ArchiveExportService.js`, `pages/{pap-delete,pap-deleted}.ejs` | `routes/pap_departure.rs`, `pap_departure.rs`, `archive_export.rs`, `templates/pages/{pap-delete,pap-deleted}.html` | `tests/account_pap.rs`, `parity.mjs` |
+| PAP `/admin/*` (beheer, moderatie, audit, opslag, community en statistieken) | `routes/pap-admin.js`, `PapAccounts.js`, `PapAudit.js`, `PapActivity.js`, `PapModeration.js`, `PapStorage.js`, `PapCommunity.js`, `PostDeletion.js`, `pages/pap-admin.ejs`, `partials/pap-*.ejs` | `routes/pap_admin.rs`, `pap.rs`, `templates/pages/pap-admin.html`, `templates/partials/pap-*.html` | `tests/account_pap.rs`, `parity.mjs` |
+
+- **Accountbeheer** (`routes/account.rs`, `platforms.rs`, `oauth.rs`):
+  profielupdates met sessie-sync, taalwissel, site-gegevens en profiellinks,
+  OAuth-tokenintrekking, wachtwoordwissel met `end_sessions_of`,
+  avataruploads met `pap_media_owners` en schorsingscontrole, plus PAP
+  inkomende/uitgaande volgverzoeken.
+- **Acteur & CSV** (`routes/pap_actor.rs`, `archive_export.rs`):
+  `ap_aliases` (max. 5 handles/URLs met WebFinger-resolutie) en
+  `approve_followers`, accountverhuizing, en volglijst-CSV export en import.
+- **Vertrek & archief-ZIP** (`pap_departure.rs`, `archive_export.rs`):
+  beheerder- en voogdijcontroles, 14-daagse `closing_gate`, annuleren en
+  direct wissen met `pap_departed` en sessieregeneratie, plus deterministische
+  store-only ZIP-streaming zonder tijdelijke bestanden voor `posts` en `data`.
+- **PAP-beheerconsole** (`pap.rs`, `routes/pap_admin.rs`):
+  beheerders vs. moderatoren, accountaanvragen en schorsingen, meldingen met
+  `warning`/`hide`/`delete`, cursor-gepagineerde audit en activiteit,
+  opslagoverzicht en thumbnail-cache legen, communitypagina en statistieken.
+- Stand na stap 6, ronde 2: `parity.mjs` 1740/1740 gelijk en 35 bewust anders;
+  `cargo test` 348 tests (`174` unit + `174` integratie in 29 testbestanden)
+  geslaagd zonder waarschuwingen.
+
 ### Bewuste verschillen
 
 - **Hoofdletters in paden.** Express matcht zonder op hoofdletters te letten
@@ -923,8 +954,9 @@ Een voorstel, nog niet vastgesteld:
    migratie, blokkades en `/follow`, `/door`, `/migration`, `/moves` (ronde 4,
    klaar); OAuth 2.0 en alle C2S-eindpunten (ronde 5, klaar).
 6. **Beheer en dashboard**: thumbnails, LiveSocket `/ws/views` en het
-   Guardian PWA (ronde 1, klaar); de Krant, `/account/*`, dashboard, post-CRUD,
-   uploads, audio en push (nog te doen).
+   Guardian PWA (ronde 1, klaar); `/account/*`, `/account/actor/*`,
+   `/account/delete*`, `/account/download/*` en PAP `/admin/*` (ronde 2, klaar);
+   dashboard/admin, de Krant, post-CRUD, uploads, audio en push (nog te doen).
 7. **Achtergrondwerk**: scheduler, door-watch, wake-watch.
 8. **Het schema naar Rust**: `initializeDatabase` en zijn migraties overzetten;
    `schema.sql` komt dan uit Rust in plaats van uit Node. PAP als eigen

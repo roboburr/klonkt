@@ -1,0 +1,70 @@
+{#
+  Een melding als kaart, zoals een post in de Krant (shaer-j0yy): wie meldde en
+  wanneer bovenaan, de reden, en dan de gemelde post zelf als postkaart met de
+  moderatieknoppen eronder. De post staat open: wie modereert moet hem lezen, en
+  een inhoudswaarschuwing houdt het beeld nog steeds achter een sluier.
+#}{% set reporter = report.actor_name|js_or(report.actor_handle)|js_or(report.actor_uri)|js_or('Unknown actor') %}{% set reporterHandle = report.actor_handle if ((report.actor_name is truthy) and (report.actor_handle is truthy)) else '' %}
+<li id="report-{{ report.id }}" class="pap-card pap-report-card">
+  <header class="pap-card-head">
+    <span class="pap-avatar pap-avatar-report" aria-hidden="true">{% if (report.actor_icon is truthy) %}<img src="{{ avatar(report.actor_icon, 96) }}" alt="" loading="lazy">{% else %}{{ (reporter|slice_from(1) if startsWith(reporter, '@') else reporter)|charAt(0)|toUpperCase }}{% endif %}</span>
+    <span class="pap-card-id">
+      <span><strong>{{ reporter }}</strong> reported <strong>@{{ report.slug }}</strong></span>
+      {% if (reporterHandle is truthy) %}<span class="pap-meta">{{ reporterHandle }}</span>{% endif %}
+    </span>
+    <span class="pap-card-side">
+      <span class="pap-badge{{ ('' if (report.seen is truthy) else ' is-open') }}">{{ ('Reviewed' if (report.seen is truthy) else 'Pending') }}</span>
+      <time class="pap-card-time" datetime="{{ report.created_at }}">{{ formatDateTime(report.created_at) }}</time>
+    </span>
+  </header>
+  {% if (report.content is truthy) %}<p class="pap-reason">{{ report.content }}</p>{% endif %}
+  {% if not report.targets|length %}<p class="pap-meta pap-card-note">This report has no local post available for review.</p>{% endif %}
+  {% for target in report.targets %}{% set id = target.id %}{% set uri = target.uri %}{% set post = target.post %}{% set actions = target.actions %}{% set preview = target.preview %}
+    <article class="pap-post{{ ' is-hidden' if ((post is truthy) and post.status == 'moderated') else '' }}{{ ('' if (post is truthy) else ' is-gone') }}">
+      <header class="pap-card-head">
+        <span class="pap-avatar" aria-hidden="true">{{ report.slug|charAt(0)|toUpperCase }}</span>
+        <span class="pap-card-id">
+          <strong>{{ post.title|js_or('Reported post' if (post is truthy) else 'Deleted post') if (post is truthy) else 'Deleted post' }}</strong>
+          <span class="pap-meta">@{{ report.slug }}{% if (post is truthy) and (post.published_at is truthy) %} · <time datetime="{{ post.published_at }}">{{ formatDateTime(post.published_at) }}</time>{% endif %}</span>
+        </span>
+        {% if (post is truthy) and post.status == 'moderated' %}<span class="pap-badge">Hidden</span>{% endif %}
+      </header>
+      {% if (post is truthy) %}
+        <div class="pap-post-body">{% with nb = target.nb, wrapTimelineImages = true %}{% include "partials/note-body.html" %}{% endwith %}</div>
+      {% endif %}
+      <code class="pap-post-uri">{{ uri }}</code>
+      {% if actions|length %}
+        <p class="pap-post-history">{{ 'Content warning applied' if actions[0].action == 'warning' else ('Post hidden' if actions[0].action == 'hide' else ('Post deleted' if actions[0].action == 'delete' else '')) }} by {{ actions[0].username|js_or('a former moderator') }} · {{ formatDateTime(actions[0].created_at) }}</p>
+      {% endif %}
+      {% if (post is truthy) %}
+        {% set actionUrl = '/admin/reports/' ~ report.id ~ '/posts/' ~ (id|encodeURIComponent) %}
+        <div class="pap-post-tools">
+          {% if post.status == 'published' %}
+            <form method="post" action="{{ actionUrl }}">
+              <input type="hidden" name="from" value="{{ returnView }}">
+              <input name="warning" value="{{ post.content_warning|js_or('') }}" maxlength="500" required aria-label="Content warning" placeholder="Content warning">
+              <button class="btn" type="submit" name="action" value="warning">Apply warning</button>
+            </form>
+            <form method="post" action="{{ actionUrl }}">
+              <input type="hidden" name="from" value="{{ returnView }}">
+              <button class="btn" type="submit" name="action" value="hide">Hide post</button>
+            </form>
+          {% endif %}
+          <details class="pap-delete">
+            <summary class="btn">Delete post</summary>
+            <form method="post" action="{{ actionUrl }}">
+              <input type="hidden" name="from" value="{{ returnView }}">
+              <label><input type="checkbox" name="confirm" value="1" required> Permanently delete this post</label>
+              <button class="btn pap-danger" type="submit" name="action" value="delete">Delete permanently</button>
+            </form>
+          </details>
+        </div>
+      {% endif %}
+    </article>
+  {% endfor %}
+  <footer class="pap-card-foot">
+    <form method="post" action="/admin/reports/{{ report.id }}/review">
+      <input type="hidden" name="from" value="{{ returnView }}">
+      <button type="submit" class="btn{{ ('' if (report.seen is truthy) else ' btn-primary') }}" name="seen" value="{{ 0 if (report.seen is truthy) else 1 }}">{{ ('Reopen' if (report.seen is truthy) else 'Mark reviewed') }}</button>
+    </form>
+  </footer>
+</li>

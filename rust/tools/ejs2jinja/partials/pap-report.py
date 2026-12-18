@@ -1,0 +1,15 @@
+MAP = {
+    '#a219685e0c58': "{% set reporter = report.actor_name|js_or(report.actor_handle)|js_or(report.actor_uri)|js_or('Unknown actor') %}{% set reporterHandle = report.actor_handle if ((report.actor_name is truthy) and (report.actor_handle is truthy)) else '' %}",
+    '#fba62fd6b8cb': "{{ (reporter|slice_from(1) if startsWith(reporter, '@') else reporter)|charAt(0)|toUpperCase }}",
+    '#00a533656a62': "{% for target in report.targets %}{% set id = target.id %}{% set uri = target.uri %}{% set post = target.post %}{% set actions = target.actions %}{% set preview = target.preview %}",
+    '#fa879c63d843': "{{ ' is-hidden' if ((post is truthy) and post.status == 'moderated') else '' }}",
+    '#ee7815b7d0d2': "{{ post.title|js_or('Reported post' if (post is truthy) else 'Deleted post') if (post is truthy) else 'Deleted post' }}",
+    '#f64151324ac7': "{% if (post is truthy) and (post.published_at is truthy) %}",
+    '#c62df7c623df': "{% if (post is truthy) and post.status == 'moderated' %}",
+    '#44c553a9eff7': "{% with nb = target.nb, wrapTimelineImages = true %}{% include \"partials/note-body.html\" %}{% endwith %}",
+    '#80b0d6d552b5': "{{ 'Content warning applied' if actions[0].action == 'warning' else ('Post hidden' if actions[0].action == 'hide' else ('Post deleted' if actions[0].action == 'delete' else '')) }}",
+    '#f61111f5aaed': "{{ actions[0].username|js_or('a former moderator') }}",
+    '#6010005ce51c': "{{ formatDateTime(actions[0].created_at) }}",
+    '#1745098028b9': "{% set actionUrl = '/admin/reports/' ~ report.id ~ '/posts/' ~ (id|encodeURIComponent) %}",
+    '#f6e12dd88b1d': "{{ 0 if (report.seen is truthy) else 1 }}",
+}

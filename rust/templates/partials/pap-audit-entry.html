@@ -1,0 +1,19 @@
+{# Een auditregel als kleine kaart (shaer-j0yy): wie, wat, op wie, en wanneer. #}
+{% set who = entry.actor_name|js_or(entry.actor_id) %}{% set kind = 'moderation' if startsWith(entry.action, 'moderation.') else 'account' %}
+<li class="pap-card pap-audit-card is-{{ kind }}">
+  <div class="pap-card-head">
+    <span class="pap-avatar" aria-hidden="true">{{ who|String|charAt(0)|toUpperCase }}</span>
+    <span class="pap-card-id">
+      <span><strong>{{ auditActionLabels[entry.action]|js_or(entry.action) }}</strong> <span class="pap-meta">· By {{ who }}</span></span>
+      <span class="pap-meta">
+        {% if (entry.report_id is truthy) %}
+          <a href="/admin/reports#report-{{ entry.report_id }}">Report #{{ entry.report_id }}</a> · @{{ entry.target_name }}
+          {% if startsWith(entry.action, 'moderation.post.') %} · Post <code>{{ entry.target_id }}</code>{% endif %}
+        {% else %}
+          @{{ entry.target_name }}
+        {% endif %}
+      </span>
+    </span>
+    <time class="pap-card-time" datetime="{{ entry.created_at }}">{{ formatDateTime(entry.created_at) }}</time>
+  </div>
+</li>

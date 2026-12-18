@@ -72,4 +72,13 @@ impl JsRow {
     pub fn set(&mut self, col: &str, value: Value) {
         self.0.insert(col.to_owned(), value);
     }
+
+    /// Naar JSON-map (met getal/tekst zoals `sql_json`).
+    pub fn to_map(&self) -> serde_json::Map<String, serde_json::Value> {
+        let mut out = serde_json::Map::new();
+        for (k, v) in &self.0 {
+            out.insert(k.clone(), crate::ap::music::sql_json(v));
+        }
+        out
+    }
 }

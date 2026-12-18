@@ -1,0 +1,23 @@
+<aside id="pap-accounts" class="pap-directory" aria-labelledby="pap-accounts-heading">
+  <h2 id="pap-accounts-heading">Accounts</h2>
+  <a href="{{ papViewUrl('activity', none, reportStatus, auditCategory, none) }}"{% if not (selected is truthy) %} aria-current="true"{% endif %}>All accounts</a>
+  <ul class="pap-list pap-user-list">
+    {% for account in accounts %}
+      <li><a class="pap-user-link" href="{{ papViewUrl('activity', account.id, reportStatus, auditCategory, none) }}"{% if (selected is truthy) and selected.id == account.id %} aria-current="true"{% endif %}>
+        <strong>{{ account.username }}</strong> <span>{{ 'Suspended' if (account.pap_suspended_at is truthy) else ('Closing' if (account.pap_closing_at is truthy) else ('Awaiting review' if account.pap_status == 'pending' else account.pap_status)) }}</span>
+        <time datetime="{{ account.last_action }}">{{ formatDateTime(account.last_action) }}</time>
+      </a></li>
+    {% endfor %}
+  </ul>
+  <details class="pap-create"{% if (error is truthy) %} open{% endif %}>
+    <summary>Create account</summary>
+    {% if (error is truthy) %}<p role="alert" class="pap-error">{{ error }}</p>{% endif %}
+    <form method="post" action="/admin/accounts" class="pap-form">
+      <input type="hidden" name="from" value="{{ returnView }}">
+      <label>Username <input name="username" required pattern="[a-zA-Z0-9_\-]{3,30}" maxlength="30" autocomplete="off"></label>
+      <label>Email <input name="email" type="email" required maxlength="254" autocomplete="off"></label>
+      <label>Initial password <input name="password" type="password" required minlength="8" maxlength="72" autocomplete="new-password"></label>
+      <button class="btn btn-primary" type="submit">Create account</button>
+    </form>
+  </details>
+</aside>

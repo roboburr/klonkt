@@ -21,6 +21,8 @@ use tokio::sync::Semaphore;
 use crate::ap::transport::safe_fetch_remote_media;
 use crate::config::Config;
 
+pub const THUMB_SIZES: [u32; 7] = [96, 128, 256, 320, 480, 640, 1280];
+
 const MAX_CONCURRENT: usize = 3;
 const FFMPEG_TIMEOUT: Duration = Duration::from_secs(20);
 const CWEBP_QUALITY: &str = "82";

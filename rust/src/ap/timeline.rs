@@ -1221,6 +1221,47 @@ pub fn conversation_history(
     ConvPage { rows: page, more, oldest }
 }
 
+/// `wholeConversations(slug)` uit `services/ap-timeline.js`: alle gesprekken van
+/// begin tot eind (oudste eerst), inclusief directe reacties onder eigen berichten.
+pub fn whole_conversations(conn: &Connection, pap: bool, slug: &str) -> Vec<(String, Vec<ConvHead>)> {
+    let u = conversation_union(pap);
+    let i_stamp = iso_sql("COALESCE(i.published, i.created_at)");
+    let i_vis = sites::pap_message_visible(pap, "i", "public");
+    let sql = format!(
+        "SELECT other, direction, ref, stamp FROM (
+           {u}
+           UNION ALL
+           SELECT i.actor_uri AS other, {i_stamp} AS stamp, 'in' AS direction, i.object_uri AS ref
+             FROM ap_interactions i
+             JOIN posts p ON p.id = i.post_id
+             JOIN sites s ON s.id = p.site_id
+            WHERE s.slug = :slug AND i.kind = 'reply' AND i.visibility = 'direct' AND {i_vis}
+         ) ORDER BY stamp, ref"
+    );
+    let Ok(mut st) = conn.prepare(&sql) else { return Vec::new() };
+    let Ok(rows) = st.query_map(&[(":slug", slug)], |r| {
+        Ok(ConvHead {
+            other: r.get(0)?,
+            direction: r.get(1)?,
+            ref_id: r.get(2)?,
+            stamp: r.get(3)?,
+        })
+    }) else {
+        return Vec::new();
+    };
+    let mut out: Vec<(String, Vec<ConvHead>)> = Vec::new();
+    let mut idx: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    for r in rows.filter_map(Result::ok) {
+        if let Some(&pos) = idx.get(&r.other) {
+            out[pos].1.push(r);
+        } else {
+            idx.insert(r.other.clone(), out.len());
+            out.push((r.other.clone(), vec![r]));
+        }
+    }
+    out
+}
+
 /// `markRead(slug, objectUri)`.
 pub fn mark_read(conn: &Connection, pap: bool, slug: &str, object_uri: &str) -> Option<(String, String)> {
     let u = conversation_union(pap);

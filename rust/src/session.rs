@@ -438,6 +438,15 @@ impl Session {
         }
     }
 
+    /// Veld in `req.session.user` bijwerken.
+    pub fn set_user_field(&self, key: &str, value: Value) {
+        if let Some(s) = self.lock().sess.as_mut()
+            && let Some(Value::Object(u)) = s.fields.get_mut("user")
+        {
+            u.insert(key.to_owned(), value);
+        }
+    }
+
     /// `delete req.session[key]`.
     pub fn remove(&self, key: &str) {
         if let Some(s) = self.lock().sess.as_mut() {
@@ -584,6 +593,18 @@ fn suspended(conn: &Connection, user: &Value) -> rusqlite::Result<bool> {
     conn.query_row("SELECT 1 FROM users WHERE id = ? AND pap_suspended_at IS NOT NULL", [id], |_| Ok(()))
         .optional()
         .map(|r| r.is_some())
+}
+
+/// `endSessionsOf(userId, { keepSid })` uit `services/AccountSessions.js`:
+/// wist alle sessies (behalve eventueel `keep_sid`), OAuth-tokens en OAuth-codes.
+pub fn end_sessions_of(conn: &Connection, user_id: &str, keep_sid: Option<&str>) -> rusqlite::Result<()> {
+    conn.execute(
+        "DELETE FROM sessions WHERE json_valid(data) AND json_extract(data, '$.user.id') = ? AND sid IS NOT ?",
+        rusqlite::params![user_id, keep_sid],
+    )?;
+    conn.execute("DELETE FROM oauth_tokens WHERE user_id = ?", [user_id])?;
+    conn.execute("DELETE FROM oauth_codes WHERE user_id = ?", [user_id])?;
+    Ok(())
 }
 
 /// De sessie-middleware van server.js, met daarna de PAP-schorsing. Hij hangt

@@ -5,6 +5,7 @@
 //! async-handler eromheen haalt alleen het verzoek uit elkaar en draait die
 //! functie via [`crate::db::Db::run`].
 
+pub mod account;
 pub mod actor;
 pub mod ap_extra;
 pub mod auth;
@@ -23,6 +24,9 @@ pub mod og;
 pub mod outbox;
 pub mod owa;
 pub mod pages;
+pub mod pap_actor;
+pub mod pap_admin;
+pub mod pap_departure;
 pub mod posts;
 pub mod premium;
 pub mod reset;

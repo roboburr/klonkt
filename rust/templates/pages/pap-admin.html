@@ -1,0 +1,65 @@
+<header class="pap-workspace-head" data-live-url="{{ returnView }}">
+  <h1>{{ ('Instance management' if (isAdmin is truthy) else 'Moderation') }}</h1>
+  {% if (isAdmin is truthy) %}
+    <a class="btn pap-directory-toggle" href="#pap-accounts">Accounts</a>
+    <details class="pap-tools">
+      <summary>Instance menu</summary>
+      <nav aria-label="Instance menu">
+        {% for key, label in toolsMenu|items %}
+          <a href="/admin/{{ key }}"{% if tab == key %} aria-current="page"{% endif %}>{{ label }}</a>
+        {% endfor %}
+      </nav>
+    </details>
+  {% endif %}
+</header>
+<div class="pap-workspace{{ (' has-accounts' if (isAdmin is truthy) else '') }}">
+  {% if (isAdmin is truthy) %}
+    <div class="pap-directory-slot">{% with error = (error if (openAccounts is truthy) else none) %}{% include "partials/pap-directory.html" %}{% endwith %}</div>
+    <dialog id="pap-account-drawer" aria-labelledby="pap-accounts-heading" data-open="{{ ('yes' if (openAccounts is truthy) else 'no') }}">
+      <form method="dialog"><button class="btn" autofocus>Close</button></form>
+    </dialog>
+  {% endif %}
+  <section class="pap-results" aria-label="{{ pageTitle }}">
+    {% if (selected is truthy) %}{% with account = selected %}{% include "partials/pap-account-header.html" %}{% endwith %}{% endif %}
+    {% if (isAdmin is truthy) %}
+      <nav class="pap-tabs" aria-label="Moderation results">
+        {% for key, label in [['activity', 'All activity'], ['reports', 'Flagged posts'], ['audit', 'Audit log']] %}
+          <a href="{{ papViewUrl(key, selected.id if selected is truthy else none, reportStatus, auditCategory, none) }}"{% if tab == key %} aria-current="page"{% endif %}>{{ label }}</a>
+        {% endfor %}
+      </nav>
+    {% endif %}
+    {% if not (isAdmin is truthy) or (toolsMenu[tab] is truthy) %}
+      <h2>{{ pageTitle }}</h2>
+    {% endif %}
+    {% if tab == 'activity' %}
+      {% if not entries|length %}<p class="pap-meta">No activity yet.</p>{% endif %}
+      <ol class="pap-cards pap-activity">
+        {% for entry in entries %}
+          {% if entry.kind == 0 %}{% with report = entry %}{% include "partials/pap-report.html" %}{% endwith %}
+          {% else %}{% include "partials/pap-audit-entry.html" %}{% endif %}
+        {% endfor %}
+      </ol>
+      <nav class="pap-actions" aria-label="Activity pages">
+        {% if (older is truthy) %}<a href="{{ papViewUrl('activity', selected.id if selected is truthy else none, reportStatus, auditCategory, none) }}">Latest activity</a>{% endif %}
+        {% if (next is truthy) %}<a href="{{ papViewUrl('activity', selected.id if selected is truthy else none, reportStatus, auditCategory, next) }}">Older activity</a>{% endif %}
+      </nav>
+    {% elif tab == 'reports' %}
+      <form method="get" action="/admin/reports" class="pap-actions">
+        {% if (selected is truthy) %}<input type="hidden" name="account" value="{{ selected.id }}">{% endif %}
+        <label for="report-status">Status</label>
+        <select id="report-status" name="status">
+          {% for key, label in [['', 'All reports'], ['pending', 'Pending'], ['reviewed', 'Reviewed']] %}
+            <option value="{{ key }}"{% if key == reportStatus %} selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+        <button type="submit" class="btn">Filter</button>
+      </form>
+      {% include "partials/pap-reports.html" %}
+    {% elif tab == 'audit' %}
+      {% include "partials/pap-audit.html" %}
+    {% else %}
+      {% if (error is truthy) %}<p role="alert" class="pap-error">{{ error }}</p>{% endif %}
+      {% include "partials/pap-management-tools.html" %}
+    {% endif %}
+  </section>
+</div>

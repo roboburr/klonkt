@@ -1,0 +1,6 @@
+{% if not reports|length %}<p class="pap-meta">No reports.</p>{% endif %}
+<ul class="pap-cards">
+  {% for report in reports %}
+    {% include "partials/pap-report.html" %}
+  {% endfor %}
+</ul>

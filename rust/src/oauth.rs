@@ -258,6 +258,25 @@ pub fn revoke_token(conn: &Connection, token: &str) {
     let _ = conn.execute("DELETE FROM oauth_tokens WHERE token_hash = ?", [hash]);
 }
 
+/// `listAuthorizations(userId)` uit `OAuthService.js`.
+pub fn list_authorizations(conn: &Connection, user_id: &str) -> rusqlite::Result<Vec<Value>> {
+    let mut st = conn.prepare(
+        "SELECT t.token_hash, t.site_slug, t.scope, t.created_at, t.last_used_at, c.client_name
+           FROM oauth_tokens t
+           LEFT JOIN oauth_clients c ON c.client_id = t.client_id
+          WHERE t.user_id = ?
+          ORDER BY t.created_at DESC",
+    )?;
+    let rows = st.query_map([user_id], crate::render::row_object)?;
+    rows.map(|r| r.map(Value::Object)).collect()
+}
+
+/// `revokeAuthorization(userId, tokenHash)` uit `OAuthService.js`.
+pub fn revoke_authorization(conn: &Connection, user_id: &str, token_hash: &str) -> bool {
+    conn.execute("DELETE FROM oauth_tokens WHERE token_hash = ? AND user_id = ?", rusqlite::params![token_hash, user_id])
+        .is_ok_and(|n| n > 0)
+}
+
 /// `scopeAllows(scope, need)`: dekt de scope van dit token alles wat gevraagd
 /// wordt? Een leeg scopeveld is een oud c2s-token.
 pub fn scope_allows(scope: Option<&str>, need: &[Need]) -> bool {

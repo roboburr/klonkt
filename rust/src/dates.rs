@@ -19,6 +19,10 @@ use serde_json::Value;
 
 const MONTHS: [&str; 12] =
     ["januari", "februari", "maart", "april", "mei", "juni", "juli", "augustus", "september", "oktober", "november", "december"];
+const MONTHS_EN: [&str; 12] =
+    ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const MONTHS_DE: [&str; 12] =
+    ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
 const SHORT: [&str; 12] = ["jan", "feb", "mrt", "apr", "mei", "jun", "jul", "aug", "sep", "okt", "nov", "dec"];
 
 /// De tijdzone van een pagina: de instelling, of die van de server. Een naam
@@ -62,6 +66,18 @@ pub fn format_date(v: &Value, tz: &TimeZone) -> String {
     let Some(ts) = parse_stamp(v) else { return String::new() };
     let d = ts.to_zoned(tz.clone());
     format!("{} {} {}", d.day(), MONTHS[d.month() as usize - 1], year(d.year()))
+}
+
+/// `new Date(iso).toLocaleDateString(lang === 'en' ? 'en-GB' : lang, { dateStyle: 'long', timeZone })`.
+pub fn format_date_locale(v: &Value, lang: &str, tz: &TimeZone) -> String {
+    let Some(ts) = parse_stamp(v) else { return String::new() };
+    let d = ts.to_zoned(tz.clone());
+    let m = d.month() as usize - 1;
+    match lang {
+        "en" | "en-GB" => format!("{} {} {}", d.day(), MONTHS_EN[m], year(d.year())),
+        "de" => format!("{}. {} {}", d.day(), MONTHS_DE[m], year(d.year())),
+        _ => format!("{} {} {}", d.day(), MONTHS[m], year(d.year())),
+    }
 }
 
 /// `formatDateTime(iso)`: `5 mrt 2026, 14:07`, of niets.

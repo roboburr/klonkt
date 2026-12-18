@@ -70,6 +70,34 @@ pub fn environment(dir: &Path, reload: bool) -> Environment<'static> {
     env.add_filter("ddmmyyyy", |v: Value| crate::cards::ddmmyyyy(&to_json(&v)));
     env.add_filter("toFixed", to_fixed);
     env.add_filter("toLocaleString", |v: Value| to_locale_string(&to_json(&v)));
+    env.add_filter("urlHost", |v: Value| {
+        url::Url::parse(&js_string(&v)).ok().map(|u| crate::http::request::url_host(&u)).unwrap_or_default()
+    });
+    env.add_function("toLocaleMiB", |bytes: Value, lang: Value| -> String {
+        let b = f64::try_from(bytes).unwrap_or(0.0);
+        format_mib_locale(b, &js_string(&lang))
+    });
+    env.add_function("papViewUrl", |view: Value, account: Value, status: Value, category: Value, before: Value| -> String {
+        let v = js_string(&view);
+        let mut ser = url::form_urlencoded::Serializer::new(String::new());
+        if truthy(&account) {
+            ser.append_pair("account", &js_string(&account));
+        }
+        if v == "reports" && truthy(&status) {
+            ser.append_pair("status", &js_string(&status));
+        }
+        if v == "audit" && truthy(&category) {
+            ser.append_pair("category", &js_string(&category));
+        }
+        if truthy(&before) {
+            ser.append_pair("before", &js_string(&before));
+        }
+        let qs = ser.finish();
+        if qs.is_empty() { format!("/admin/{v}") } else { format!("/admin/{v}?{qs}") }
+    });
+    env.add_filter("split_ws", |v: Value| -> Vec<String> {
+        js_string(&v).split(js::is_js_whitespace).filter(|s| !s.is_empty()).map(str::to_owned).collect()
+    });
     env.add_filter("String", |v: Value| js_string_strict(&v));
     env.add_filter("json_script", |v: Value| -> Result<Value, Error> {
         let text = json(v)?;
@@ -305,6 +333,31 @@ fn to_locale_string(v: &serde_json::Value) -> String {
         h => (h - 12, "PM"),
     };
     format!("{}/{}/{}, {}:{:02}:{:02} {}", d.month(), d.day(), d.year(), h, d.minute(), d.second(), ampm)
+}
+
+/// `(bytes / (1024 * 1024)).toLocaleString(lang, { maximumFractionDigits: 2 })`.
+fn format_mib_locale(bytes: f64, lang: &str) -> String {
+    let mb = if bytes.is_finite() { bytes / (1024.0 * 1024.0) } else { 0.0 };
+    let rounded = (mb * 100.0).round() / 100.0;
+    let formatted = format!("{rounded:.2}");
+    let (int_part, frac_part) = formatted.split_once('.').unwrap_or((&formatted, ""));
+    let frac = frac_part.trim_end_matches('0');
+    let en = lang.starts_with("en");
+    let thou = if en { ',' } else { '.' };
+    let dec = if en { '.' } else { ',' };
+    let mut grouped = String::new();
+    let digits: Vec<char> = int_part.chars().collect();
+    for (i, ch) in digits.iter().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            grouped.push(thou);
+        }
+        grouped.push(*ch);
+    }
+    if frac.is_empty() {
+        grouped
+    } else {
+        format!("{grouped}{dec}{frac}")
+    }
 }
 
 /// `s.charAt(i)`: één UTF-16-eenheid. Een halve surrogaat schrijft Node als

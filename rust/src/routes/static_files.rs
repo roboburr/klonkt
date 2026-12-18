@@ -221,47 +221,14 @@ async fn theme_file(state: &AppState, method: &Method, headers: &HeaderMap, path
     send_file(&mount, method, headers, &target, &meta).await
 }
 
-/// `papMediaSuspended(req.path)`: een upload van een geschorst account.
+/// `papMediaSuspended(req.path)`: een upload van een geschorst of vertrekkend account.
 async fn pap_media_suspended(state: &AppState, rest: &str) -> bool {
-    let Some(decoded) = js::decode_uri_component(rest) else { return false };
-    let relative = posix_normalize(&decoded);
-    let relative = relative.trim_start_matches('/').to_owned();
-    let mut file = relative.clone();
-    if let Some(caps) = regex::Regex::new(r"^thumb/\d+/").unwrap().find(&file) {
-        file = file[caps.end()..].to_owned();
+    let pap = state.cfg.pap;
+    if !pap {
+        return false;
     }
-    for ext in [".poster.jpg", ".poster.png"] {
-        if let Some(f) = file.strip_suffix(ext) {
-            file = f.to_owned();
-            break;
-        }
-    }
-    state
-        .db
-        .run(move |conn| {
-            let owner: bool = conn
-                .query_row(
-                    "SELECT 1 FROM pap_media_owners m JOIN users u ON u.id = m.user_id
-    WHERE m.path = ? AND u.pap_suspended_at IS NOT NULL",
-                    [&file],
-                    |_| Ok(()),
-                )
-                .is_ok();
-            if owner || !file.starts_with("avatars/") {
-                return Ok(owner);
-            }
-            let url = format!("/media/{file}");
-            Ok(conn
-                .query_row(
-                    "SELECT 1 FROM users u WHERE u.pap_suspended_at IS NOT NULL AND
-    (u.avatar_url = ? OR EXISTS (SELECT 1 FROM sites s WHERE s.owner_id = u.id AND s.profile_photo = ?))",
-                    [&url, &url],
-                    |_| Ok(()),
-                )
-                .is_ok())
-        })
-        .await
-        .unwrap_or(false)
+    let r = rest.to_owned();
+    state.db.run(move |conn| Ok(crate::pap::pap_media_suspended(conn, pap, &r))).await.unwrap_or(false)
 }
 
 /// `path.posix.normalize`.

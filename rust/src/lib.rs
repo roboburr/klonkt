@@ -9,6 +9,7 @@
 pub mod access;
 pub mod ap;
 pub mod app;
+pub mod archive_export;
 pub mod cards;
 pub mod config;
 pub mod dates;
@@ -28,6 +29,8 @@ pub mod music_meta;
 pub mod note_render;
 pub mod oauth;
 pub mod paid;
+pub mod pap;
+pub mod pap_departure;
 pub mod password;
 pub mod platforms;
 pub mod poll_view;
