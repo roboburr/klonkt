@@ -5,6 +5,206 @@ Versies volgen [SemVer](https://semver.org/lang/nl/) (`1.0.0-beta.N` tijdens de 
 
 ## [Unreleased]
 
+## [2.0.4] · 2026-12-17
+
+### Opgelost
+- **Een privébericht is te melden.** Dat mislukte vanuit Shaer altijd, omdat
+  Klonkt een bericht aan één persoon onleesbaar vond, ook voor die ene persoon.
+  Nu kan wie het kreeg het melden. Zit de afzender op dezelfde server, dan
+  krijgen de moderators de tekst van dat ene bericht en verder niets uit het
+  gesprek; anders gaat de melding naar de server van de afzender.
+
+## [2.0.3] · 2026-12-17
+
+### Toegevoegd
+- **Klonkt-PAP: leden kunnen hun eigen account opheffen.** Onder Account, of
+  vanuit Shaer. Het account gaat meteen dicht en wordt na 14 dagen gewist; tot
+  die tijd kun je alles downloaden, verhuizen, je bedenken of het meteen laten
+  wissen. Je gebruikersnaam blijft bezet, zodat niemand je adres overneemt. Een
+  kind vraagt het eerst aan zijn guardians, en die krijgen er een poort voor.
+- **Klonkt-PAP: neem alles mee.** Twee downloads voor elk lid: je berichten en
+  media, die een andere Klonkt kan inlezen, en je overige gegevens, met je
+  gesprekken van beide kanten als gewone tekst.
+
+### Gewijzigd
+- **Een gesprek blijft heel als iemand weggaat.** Het is van iedereen die erin
+  zit: je kunt ermee stoppen, maar het niet voor een ander ongedaan maken. Heft
+  iemand zijn account op, dan houd jij de privéberichten die hij je stuurde, met
+  de foto's erbij als hij op dezelfde server zat. Een server waar zo'n gesprek
+  ligt krijgt het verzoek om de rest te wissen, en het gesprek niet.
+
+### Opgelost
+- **Een account dat elders is opgeheven, verdwijnt nu ook hier.** Klonkt negeerde
+  dat bericht, dus de berichten, antwoorden en likes van wie weg was bleven
+  staan. De laatste guardian van een kind blijft genoemd, zodat de grenzen van
+  dat kind niet wegvallen.
+- **De activiteitenlijst voor beheerders toont weer namen** in plaats van interne
+  nummers.
+- **Een boost intrekken werkt nu ook bij Mastodon.** Mastodon haalt een boost
+  alleen weg als het intrekken hetzelfde id noemt, en Klonkt stuurde telkens een
+  nieuw. Boosts van voor deze versie blijven daar staan. Trekt iemand die je
+  volgt een boost in, dan verdwijnt het bericht nu ook uit je Krant.
+
+## [2.0.2] · 2026-12-16
+
+### Gewijzigd
+- **Een app kan bewerken wie een antwoord noemt.** In Shaer kun je nu mensen
+  toevoegen aan en weghalen uit de vermeldingen van een antwoord. Klonkt houdt
+  zich aan een lege lijst (niemand genoemd, ook de schrijver niet), linkt
+  iedereen naar zijn profielpagina en gebruikt de naam die hij voert in plaats
+  van het nummer in zijn adres. Noem je in een privé-antwoord iemand in de
+  tekst, dan wordt dat daar een link en staat hij niet nog eens vooraan.
+- **Je kunt na het versturen nog veranderen wie een antwoord noemt.** Bewerk je
+  een antwoord, dan zie je nu wie erin genoemd worden, in Klonkt en in Shaer, en
+  kun je mensen weghalen of toevoegen. Wie erbij komt krijgt het als een nieuw
+  antwoord; wie het al had, krijgt de bewerking. Een privébericht houdt zijn
+  ontvangers.
+- **Je eigen wijziging staat meteen in het draadje,** in plaats van na hooguit
+  twee minuten.
+
+### Opgelost
+- **Een antwoord verwijderen of bewerken bereikt iedereen die het kreeg.**
+  Noemde je meer mensen, dan hoorde alleen de eerste ervan: van een
+  privébericht aan drie mensen hielden er twee wat jij verwijderd had. Klonkt
+  onthoudt nu waar een antwoord heen ging. De verwijdering van een privébericht
+  gaat ook niet meer naar je volgers.
+- **Een ontvangen bericht volgt zijn afzender.** Bewerkt of verwijdert iemand
+  een bericht aan jou, dan verandert of verdwijnt het nu ook in jouw Berichten.
+  Een hulpvraag van een kind blijft bij de guardian staan, ook als hij gewist
+  wordt.
+- **Op een gedeelde server bereikt een antwoord de anderen daar.** Op een Klonkt
+  met meer mensen kwam een antwoord aan vrienden of openbaar nooit aan bij
+  iemand op dezelfde server, en een vermelding ook niet. Onder de post stond het
+  alsof de schrijver van de post het geschreven had. Allebei werkt nu zoals
+  tussen servers.
+
+### Beveiliging
+- **Een antwoord aan vrienden dat niemand noemt, blijft bij vrienden.** Haalde
+  je iedereen uit de balk met vermeldingen, dan ging het antwoord naar het
+  openbaar in plaats van naar je volgers.
+- **Ook binnen één server wordt ondertekend en gecontroleerd.** Tussen twee
+  accounts op dezelfde server geloofde Klonkt de afzender op zijn woord. Nu valt
+  alleen het netwerk weg: de ontvanger controleert de handtekening zoals altijd.
+- **Sites op één server zijn van elkaar afgesloten.** Met de nieuwe
+  systemd-unit ziet een site alleen zijn eigen gegevens, en niet de database of
+  `.env` van een andere. Nieuwe installaties geven de code een eigen gebruiker,
+  `klonkt-deploy`: een site kan zijn code lezen maar niet veranderen, en
+  `klonkt-update` draait git en npm als de eigenaar van de code in plaats van
+  als root. Zie `deploy/MULTI-INSTANCE.md`.
+
+## [2.0.1] · 2026-12-14
+
+### Toegevoegd
+- **Gerelateerde posts uit je Cirkel.** De drie gerelateerde posts onder een
+  post komen nu uit je eigen site en je Cirkel samen: wat een tag deelt staat
+  voorop, van wie het ook is, en wat qua datum dichtbij ligt vult aan, om en om
+  eigen en Cirkel, zodat elke post zijn eigen selectie krijgt. Er staat alleen wat ook op de openbare Cirkel-pagina mag. Een
+  Cirkel-kaart noemt zijn bron en opent de oorspronkelijke post; achter een
+  inhoudswaarschuwing staat de waarschuwing, niet de tekst.
+
+### Gewijzigd
+- **Berichten openen als chat.** Een gesprek in het dashboard opent als chat;
+  de losse pagina leest van oud naar nieuw en blijft open na een antwoord, en
+  de knoppen in de chatbalk hebben weer ruimte.
+- **Hub:** de kop van de mediaspeler en de titel van een bericht staan in het
+  midden.
+- **Krant:** een bewerkte post krijgt de kaart van zijn nieuwe link.
+- **De sleutel van een afzender wordt onthouden.** Klonkt haalde bij elke
+  binnenkomende activiteit de publieke sleutel van de afzender opnieuw op, vaak
+  als ondertekend verzoek. Nu bewaart het sleutels 12 uur (tot 2.000
+  afzenders) en haalt het alleen opnieuw op als een handtekening er niet meer
+  mee klopt, hooguit eens per minuut per afzender. Een afzender die zijn eigen
+  account bijwerkt, verwijdert of verhuist, wordt meteen vergeten.
+
+### Verwijderd
+- **De Ward-PWA (`/ward`).** Hij is uit main. De wardmodus en de Guardian-PWA
+  blijven.
+
+### Opgelost
+- **De volumeregeling is terug** in de speler.
+- **Thumbnails** starten geen ffmpeg meer voor een map of een SVG.
+- **`klonkt-update`** controleert de nieuw geïnstalleerde packages streng
+  voordat hij Klonkt herstart.
+- **"Weet je het zeker?" wordt weer gevraagd voor je een site verhuist.** De
+  vraag was een inline script, en dat houdt het content security policy
+  tegen, dus het formulier ging zonder vraag de deur uit. Het gebruikt nu
+  dezelfde bevestiging als de andere formulieren.
+- **Het stijlblad van de antwoord-editor draagt een versie,** zodat een
+  terugkerende bezoeker na een update het nieuwe krijgt in plaats van een kopie
+  die tot een jaar in de cache kan staan.
+
+### Beveiliging
+- **Een nieuw wachtwoord logt overal elders uit.** Je wachtwoord resetten, of
+  het wijzigen onder Account, liet alle bestaande sessies ingelogd. Terwijl je
+  meestal reset omdat je denkt dat een ander binnen is, en die bleef binnen. Nu
+  logt een reset alle sessies en gekoppelde apps uit, zoals Shaer; wijzigen
+  logt ze allemaal uit behalve de sessie waarmee je het doet. Het noodpad
+  `npm run reset-admin` doet hetzelfde. Apps vragen je opnieuw in te loggen.
+- **Onze handtekening gaat alleen waar erom gevraagd wordt.** Stuurt een
+  andere server een antwoord in een van je threads door, dan haalt Klonkt het
+  origineel op om het te controleren. Dat adres kiest een vreemde, en Klonkt
+  probeerde het na elke mislukking ondertekend opnieuw: zo kon iedereen het
+  met de naam van je site eronder bij elke server laten aankloppen. Nu tekent
+  het alleen als de andere server erom vraagt (401 of 403), controleert het
+  dat wat terugkomt echt een antwoord op jou is, en is er een grens aan
+  hoeveel van die ophaalacties één doorsturende server per doelserver kan
+  uitlokken. Dezelfde 401/403-regel geldt bij het ophalen van de sleutel van
+  een afzender. Een redirect naar een andere host neemt de handtekening niet
+  meer mee.
+- **Een wachtwoordreset verraadt niet meer wie een account heeft.** De pagina
+  zei al voor elk adres hetzelfde, maar bij een bekend adres wachtte hij eerst
+  op de mailserver, en dat verschil was aan de responstijd af te lezen. De mail
+  gaat nu na de pagina de deur uit. Het reset-formulier zelf staat nu tien
+  pogingen per 15 minuten toe.
+- **Bijgewerkte afhankelijkheden.** sanitize-html 2.18.2 (verschillende manieren
+  om HTML langs het filter te smokkelen), proxy-addr 2.0.8 (een vervalsbaar
+  clientadres achter een proxy), nodemailer 10.6.7, express 4.22.3,
+  body-parser 1.20.9 en qs 6.16.3 (denial of service), plus kleinere fixes
+  dieper in de boom. Nodemailer 10 vraagt Node.js 20 of nieuwer, en dat vroeg
+  Klonkt al. Nog open: uuid, waarvan de melding over v3, v5 en v6 gaat; Klonkt
+  gebruikt alleen v4.
+- **Twee ophaalacties komen niet meer binnen in de server.** Een boost van
+  iemand die je volgt, en een site volgen via alleen het domein, haalden hun
+  URL op zonder de controle die elke andere ophaalactie heeft. Wie je volgde
+  kon een intern adres boosten (of een publiek adres dat naar binnen omleidt)
+  en de server dat laten ophalen; op een gedeelde Klonkt kon elke account
+  interne adressen aftasten door een domein te volgen dat naar binnen wijst.
+  Beide weigeren nu interne adressen, op elke hop.
+- **Een gedeelde Klonkt tekent alleen namens de gebruiker om wie het gaat.**
+  Moet Klonkt een ophaalactie tekenen waar niemand om vroeg (de sleutel van
+  een afzender, een doorgestuurd antwoord, een boost, een herstel), dan tekende
+  een gedeelde Klonkt als zijn eerste site: de naam van één echte gebruiker, en
+  bij authorized fetch diens rechten, onder verzoeken die hij nooit deed. Nu
+  tekent hij als de gebruiker om wie het gaat: een lokale volger van de
+  afzender, de eigenaar van wat er gevraagd wordt, de gebruiker die een
+  activiteit noemt, de volger voor wie een boost is. Is die er niet, dan tekent
+  hij niet. Wat ondertekend terugkomt telt alleen als die gebruiker het mag
+  zien, en dan precies alsof het bij hem was afgeleverd, zodat een gemist
+  direct antwoord toch zijn tweede kans krijgt. Een Klonkt met één eigenaar
+  tekent als niemand anders past nog steeds als die eigenaar. Boosts van posts
+  achter authorized fetch komen nu ook binnen.
+- **Een bewaking op wiens naam onder een handtekening komt.** Elk webverzoek,
+  app-token, eigen inbox en elke achtergrondtaak legt nu vast namens welke
+  gebruiker hij handelt, en een ondertekende ophaalactie als iemand anders
+  wordt in het log gemeld (`[AP] bewaking: …`). Voorlopig alleen melden; met
+  `KLONKT_SIGNER_GUARD=enforce` wordt zo'n handtekening geweigerd (de
+  ophaalactie gaat dan onondertekend), met `off` staat de controle uit.
+- **Een archief kan niet meer groter uitpakken dan de server aankan.** Een
+  sitearchief importeren pakte elke ingang volledig uit, zonder grens. Een zip
+  van een paar honderd kilobyte kan uitgroeien tot gigabytes, dus één slecht
+  archief kon de server plat leggen. Uitgepakt mag een archief nu hooguit 1 GB
+  zijn, 512 MB per bestand, met hooguit 20.000 bestanden. Een archief dat
+  zegt kleiner te zijn dan het is, wordt tijdens het uitpakken gestopt.
+  Andere compressie dan "opgeslagen" en deflate wordt geweigerd in plaats van
+  als ruwe bytes ingelezen.
+- **Je privécollecties heten niet meer openbaar cachebaar.** ActivityPub-
+  antwoorden stonden standaard op "openbaar, mag twee minuten bewaard worden",
+  ook je inbox, berichten, likes en blokkades als een app zoals Shaer ze met
+  jouw token opvroeg. Een browser of de cache van de app kon je directe
+  berichten zo bewaren alsof ze openbaar waren. Een verzoek met token krijgt nu
+  een privé-antwoord dat niet bewaard wordt, en elk ActivityPub-antwoord zegt
+  erbij dat het van het token afhangt.
+
 ## [2.0.0] · 2026-12-09
 
 ### Toegevoegd

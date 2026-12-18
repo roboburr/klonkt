@@ -13,7 +13,7 @@
  * wireTimeline, hetzelfde injectiepatroon als guardianship en ap-c2s.
  */
 import db, { isoSql, NU_ISO } from '../config/database.js';
-import { papActorVisible } from './PapAccounts.js';
+import { papActorVisible, papMessageVisible } from './PapAccounts.js';
 
 // De helper woont sinds shaer-a937 in config/database.js: elke plek die
 // sorteert had hem nodig, en twee kopieen van dezelfde regel lopen uit elkaar.
@@ -218,7 +218,7 @@ export function replyRowsByUri(slug, uris) {
     return db.prepare(`SELECT ${REPLY_COLUMNS} FROM ap_interactions i
                         JOIN posts p ON p.id = i.post_id
                         JOIN sites s ON s.id = p.site_id
-                       WHERE s.slug = ? AND i.kind = 'reply' AND i.object_uri IN (${holes}) AND ${papActorVisible('i.actor_uri')}`)
+                       WHERE s.slug = ? AND i.kind = 'reply' AND i.object_uri IN (${holes}) AND ${papMessageVisible('i')}`)
       .all(slug, ...list);
   } catch { return []; }
 }
@@ -247,7 +247,7 @@ export function getReplyMessages(slug, limit) {
       FROM ap_interactions i
       JOIN posts p ON p.id = i.post_id
       JOIN sites s ON s.id = p.site_id
-      WHERE s.slug = ? AND i.kind = 'reply' AND ${papActorVisible('i.actor_uri')}
+      WHERE s.slug = ? AND i.kind = 'reply' AND ${papMessageVisible('i')}
       ORDER BY ${STEMPEL('COALESCE(i.published, i.created_at)')} DESC LIMIT ?`).all(slug, limit || 60);
   } catch { return []; }
 }
@@ -387,7 +387,7 @@ const CONVERSATION_UNION = `
          ${STEMPEL('COALESCE(m.published, m.created_at)')} AS stamp,
          'in' AS direction, m.object_uri AS ref
     FROM ap_mentions m
-   WHERE m.slug = @slug AND m.actor_uri IS NOT NULL AND m.actor_uri <> '' AND ${papActorVisible('m.actor_uri')}
+   WHERE m.slug = @slug AND m.actor_uri IS NOT NULL AND m.actor_uri <> '' AND ${papMessageVisible('m', 'direct')}
   UNION ALL
   SELECT o.conv AS other, ${STEMPEL('o.created_at')} AS stamp,
          'out' AS direction, o.id AS ref
@@ -476,6 +476,27 @@ export function conversationHistory(slug, other, { before = null, limit = 60 } =
 }
 
 /**
+ * Alle gesprekken van begin tot eind, oudste bericht eerst, voor de download van
+ * een lid (shaer-5k8g). Dezelfde unie als hierboven, aan beide kanten -- plus wat
+ * iemand je persoonlijk antwoordde onder een bericht van JOU. Dat ligt bij dat
+ * bericht (ap_interactions) en niet in de unie, en zonder die regel stond jouw
+ * helft van zo'n gesprek in de download en de zijne niet.
+ */
+export function wholeConversations(slug) {
+  const uit = new Map();
+  for (const r of db.prepare(`SELECT other, direction, ref, stamp FROM (${CONVERSATION_UNION}
+      UNION ALL
+      SELECT i.actor_uri, ${STEMPEL('COALESCE(i.published, i.created_at)')}, 'in', i.object_uri
+        FROM ap_interactions i JOIN posts p ON p.id = i.post_id JOIN sites s ON s.id = p.site_id
+       WHERE s.slug = @slug AND i.kind = 'reply' AND i.visibility = 'direct' AND ${papMessageVisible('i')}
+    ) ORDER BY stamp, ref`).all({ slug })) {
+    if (!uit.has(r.other)) uit.set(r.other, []);
+    uit.get(r.other).push(r);
+  }
+  return uit;
+}
+
+/**
  * Een pagina van de inbox, nieuwste eerst, met een cursor (shaer-ewrt).
  *
  * De inbox-lezing is vier poten van elk de nieuwste zestig, en daaronder hield
@@ -500,12 +521,12 @@ const INBOX_UNION = `
   UNION ALL
   SELECT 'message', m.object_uri, ${STEMPEL('COALESCE(m.published, m.created_at)')}
     FROM ap_mentions m
-   WHERE m.slug = @slug AND ${papActorVisible('m.actor_uri')}
+   WHERE m.slug = @slug AND ${papMessageVisible('m', 'direct')}
      AND NOT EXISTS (SELECT 1 FROM ap_timeline t WHERE t.slug = m.slug AND t.id = m.object_uri)
   UNION ALL
   SELECT 'reply', i.object_uri, ${STEMPEL('COALESCE(i.published, i.created_at)')}
     FROM ap_interactions i JOIN posts p ON p.id = i.post_id JOIN sites s ON s.id = p.site_id
-   WHERE s.slug = @slug AND i.kind = 'reply' AND ${papActorVisible('i.actor_uri')}
+   WHERE s.slug = @slug AND i.kind = 'reply' AND ${papMessageVisible('i')}
   UNION ALL
   SELECT 'sent', o.id, ${STEMPEL('o.created_at')}
     FROM ap_outbox o WHERE o.site_slug = @slug`;
@@ -567,7 +588,7 @@ export function messageRowsByUri(slug, uris) {
   try {
     const gaten = lijst.map(() => '?').join(',');
     return db.prepare(`SELECT ${MESSAGE_COLUMNS} FROM ap_mentions m
-                        WHERE m.slug = ? AND m.object_uri IN (${gaten}) AND ${papActorVisible('m.actor_uri')}`).all(slug, ...lijst);
+                        WHERE m.slug = ? AND m.object_uri IN (${gaten}) AND ${papMessageVisible('m', 'direct')}`).all(slug, ...lijst);
   } catch { return []; }
 }
 
@@ -646,7 +667,7 @@ export function getDirectMessages(slug, limit) {
     return db.prepare(`
       SELECT ${MESSAGE_COLUMNS}
       FROM ap_mentions m
-      WHERE m.slug = ? AND ${papActorVisible('m.actor_uri')}
+      WHERE m.slug = ? AND ${papMessageVisible('m', 'direct')}
         AND NOT EXISTS (SELECT 1 FROM ap_timeline t WHERE t.slug = m.slug AND t.id = m.object_uri)
       ORDER BY ${STEMPEL('COALESCE(m.published, m.created_at)')} DESC LIMIT ?`).all(slug, limit || 60);
   } catch { return []; }

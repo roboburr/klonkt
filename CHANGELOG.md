@@ -5,6 +5,193 @@ Versions follow [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.0.4] · 2026-12-17
+
+### Fixed
+- **You can report a private message.** Reporting one from Shaer always failed,
+  because Klonkt treated a message to one person as unreadable, even for that
+  person. Now whoever received it can report it. If the sender is on the same
+  server, the moderators get the text of that one message and nothing else from
+  the conversation; otherwise the report goes to the sender's server.
+
+## [2.0.3] · 2026-12-17
+
+### Added
+- **Klonkt-PAP: members can delete their own account.** Under Account, or from
+  Shaer. The account closes right away and is erased after 14 days; until then
+  you can download everything, move, change your mind, or have it erased at
+  once. Your username stays reserved, so nobody can take over your address. A
+  child asks their guardians first, and guardians get a permission for it.
+- **Klonkt-PAP: take everything with you.** Two downloads for every member: your
+  posts and media, which another Klonkt can import, and your other data,
+  including both sides of your conversations as readable text.
+
+### Changed
+- **A conversation stays whole when someone leaves.** It belongs to everyone in
+  it: you can end it, but not undo it for someone else. If someone deletes their
+  account, the private messages they sent you stay with you, with their photos
+  if they are on the same server. Servers holding such a conversation are asked
+  to delete the rest without the conversation.
+
+### Fixed
+- **An account deleted elsewhere is now deleted here too.** Klonkt ignored that
+  message, so the posts, replies and likes of someone who had left stayed. A
+  child's last guardian stays listed, so the child's limits do not vanish.
+- **The activity list for administrators shows names again** instead of internal
+  ids.
+- **Undoing a boost now works on Mastodon too.** Mastodon only removes a boost
+  when the undo names the same id, and Klonkt sent a new one each time. Boosts
+  from before this version stay there. If someone you follow undoes a boost, the
+  post now also leaves your feed.
+
+## [2.0.2] · 2026-12-16
+
+### Changed
+- **An app can edit who a reply mentions.** Shaer now lets you add and remove
+  the people a reply mentions. Klonkt honours an empty list (nobody is
+  mentioned, not even the author), links each person to their profile page, and
+  uses the name they go by instead of the number in their address. In a private
+  reply, someone you name in the text becomes a link there and is no longer
+  repeated at the start.
+- **You can change who a reply mentions after sending it.** Editing a reply now
+  shows the people it mentions, in Klonkt and in Shaer, and you can remove or
+  add them. Someone you add gets the reply as a new one; everyone who already
+  had it gets the edit. A private message keeps its recipients.
+- **Your own change shows up in a thread right away,** instead of after up to
+  two minutes.
+
+### Fixed
+- **Deleting or editing a reply reaches everyone who got it.** With several
+  people mentioned, only the first one heard about it: two out of three kept a
+  private message you had deleted. Klonkt now remembers where a reply went. The
+  deletion of a private message also no longer goes to your followers.
+- **A received message follows its sender.** If someone edits or deletes a
+  message they sent you, it now changes or disappears in your Messages too. A
+  child's call for help stays with the guardian, even when it is deleted.
+- **On a shared server, a reply reaches the others there.** On a Klonkt with
+  several people, a Friends or Public reply to someone on the same server never
+  arrived, and neither did a mention. Under the post it appeared as if the
+  author of the post had written it. Both now work as they do between servers.
+
+### Security
+- **A friends-only reply that mentions nobody stays friends-only.** If you
+  removed everyone from the mentions bar, the reply was addressed to the public
+  instead of to your followers.
+- **Delivery within one server is signed and checked too.** Between two accounts
+  on the same server, Klonkt used to take the sender's word. Now only the
+  network is skipped: the receiver verifies the signature as always.
+- **Sites on one server are closed off from each other.** With the new systemd
+  unit a site only sees its own data, not another site's database or `.env`.
+  New installs give the code its own user, `klonkt-deploy`, so a site can read
+  its code but not change it, and `klonkt-update` runs git and npm as the owner
+  of the code instead of as root. See `deploy/MULTI-INSTANCE.md`.
+
+## [2.0.1] · 2026-12-14
+
+### Added
+- **Related posts from your Cirkel.** The three related posts under a post now
+  come from your own site and your Cirkel together: posts that share a tag come
+  first, whoever wrote them, and posts from around the same date fill the rest,
+  taking turns between yours and the Cirkel's, so every post gets its own
+  selection. Only what the public Cirkel page may show appears
+  there. A Cirkel card names its source and opens the original post; behind a
+  content warning it shows the warning, not the text.
+
+### Changed
+- **Messages open as a chat.** A conversation in the dashboard opens as a chat;
+  the standalone page reads from old to new and stays open after you reply, and
+  the buttons in the chat bar have room again.
+- **Hub:** the media player's header and a post's title are centred.
+- **News:** an edited post gets the card of its new link.
+- **A sender's key is remembered.** Klonkt used to fetch the sender's public
+  key again for every incoming activity, often as a signed request. It now
+  keeps keys for 12 hours (up to 2,000 senders) and fetches again only when a
+  signature no longer matches, at most once a minute per sender. A sender that
+  updates, deletes or moves its own account is forgotten right away.
+
+### Removed
+- **The Ward PWA (`/ward`).** It is gone from main. The ward mode and the
+  Guardian PWA stay.
+
+### Fixed
+- **The volume control is back** in the player.
+- **Thumbnails** no longer start ffmpeg for a folder or an SVG.
+- **`klonkt-update`** checks the newly installed packages strictly before it
+  restarts Klonkt.
+- **"Are you sure?" is asked again before moving a site.** The question was an
+  inline script, which the content security policy blocks, so the form was
+  sent without asking. It now uses the same confirmation as the other forms.
+- **The reply editor's stylesheet carries a version,** so a returning visitor
+  gets the new one after an update instead of a copy cached for up to a year.
+
+### Security
+- **A new password signs out everywhere else.** Resetting your password, or
+  changing it under Account, used to leave every existing session signed in.
+  Yet you usually reset because you think someone else got in, and that person
+  stayed in. Now a reset signs out every session and every linked app, such as
+  Shaer; changing your password signs out all of them except the one you are
+  using. The emergency `npm run reset-admin` does the same. Apps ask you to
+  sign in again.
+- **Our signature only goes where it is asked for.** When another server
+  forwards a reply in one of your threads, Klonkt fetches the original to
+  check it. A stranger chooses that address, and Klonkt used to retry it
+  signed after any failure, so anyone could make it knock on any server with
+  your site's name on the request. Now it signs only when the other server
+  asks for it (401 or 403), checks that what comes back really is a reply to
+  you, and limits how many of these fetches one sending server can cause per
+  target server. The same 401/403 rule applies when fetching a sender's key.
+  A redirect to another host no longer carries the signature along.
+- **A password reset no longer gives away who has an account.** The page
+  already said the same thing for every address, but for a known address it
+  first waited for the mail server, so the response time told the difference.
+  The mail now goes out after the page. The reset form itself now allows ten
+  attempts per 15 minutes.
+- **Dependency updates.** sanitize-html 2.18.2 (several ways to sneak HTML past
+  the filter), proxy-addr 2.0.8 (a spoofable client address behind a proxy),
+  nodemailer 10.6.7, express 4.22.3, body-parser 1.20.9 and qs 6.16.3 (denial
+  of service), plus smaller fixes deeper in the tree. Nodemailer 10 needs
+  Node.js 20 or newer, which Klonkt already required. Still open: uuid, whose
+  advisory concerns v3, v5 and v6; Klonkt only uses v4.
+- **Two fetches no longer reach inside the server.** A boost from someone you
+  follow, and following a site by its bare domain, fetched their URL without
+  the check that every other fetch has. Someone you follow could boost an
+  internal address (or a public one that redirects inward) and make the
+  server fetch it; on a shared Klonkt, any account could probe internal
+  addresses by following a domain that points inward. Both now refuse
+  internal addresses on every hop.
+- **A shared Klonkt signs only on behalf of the user a request concerns.**
+  When Klonkt has to sign a fetch nobody asked for (checking a sender's key,
+  a forwarded reply, a boost, a re-check), a shared Klonkt used to sign as
+  its first site: one real user's name, and with authorized fetch their
+  access, under requests they never made. Now it signs as the user it
+  concerns: a local follower of the sender, the owner of what is asked for,
+  the user an activity names, the follower a boost is for. If there is no
+  such user, it does not sign. What comes back signed is only used if that
+  user may see it, and then exactly as if it had been delivered to them, so a
+  missed direct reply still gets its second chance. A single-owner Klonkt
+  keeps signing as its owner when nobody else fits. Boosts of posts behind
+  authorized fetch now arrive too.
+- **A guard on whose name goes under a signature.** Every web request, app
+  token, own inbox and background task now records which user it acts for,
+  and a signed fetch as anyone else is reported in the log
+  (`[AP] bewaking: …`). For now it only reports; set
+  `KLONKT_SIGNER_GUARD=enforce` to refuse such a signature instead (the fetch
+  then goes out unsigned), or `off` to disable the check.
+- **An archive can no longer unpack into more than the server holds.** Importing
+  a site archive unpacked every entry in full, with no limit. A zip of a few
+  hundred kilobytes can grow to gigabytes, so one bad archive could take the
+  server down. Unpacked, an archive may now be at most 1 GB in total and 512 MB
+  per file, with at most 20,000 files. An archive that claims to be smaller than
+  it is gets stopped while unpacking. Compression methods other than "stored"
+  and deflate are refused instead of being read as raw bytes.
+- **Your private collections are no longer marked as publicly cacheable.**
+  ActivityPub responses defaulted to "public, may be cached for two minutes",
+  including your inbox, messages, likes and blocks when an app such as Shaer
+  asked for them with your token. A browser or the app's own cache could keep
+  your direct messages as if they were public. A request with a token now gets
+  a private answer that is not stored, and every ActivityPub response says that
+  it depends on the token.
+
 ## [2.0.0] · 2026-12-09
 
 ### Added

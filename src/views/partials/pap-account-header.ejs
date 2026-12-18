@@ -1,17 +1,18 @@
 <header class="pap-account-head">
   <h2><%= account.username %></h2>
   <% if (account.slug) { %><p>@<%= account.slug %>@<%= new URL(ogOrigin).host %></p><% } %>
-  <p><%= account.email %> · <%= account.role === 'god' ? 'Administrator' : account.pap_moderator ? 'Post moderator' : 'Member' %> · <%= account.pap_suspended_at ? 'Suspended' : account.pap_status %></p>
+  <p><%= account.email %> · <%= account.role === 'god' ? 'Administrator' : account.pap_moderator ? 'Post moderator' : 'Member' %> · <%= account.pap_suspended_at ? 'Suspended' : account.pap_closing_at ? 'Closing' : account.pap_status %></p>
+  <% if (account.pap_closing_at) { %><p role="status">Deletion requested by the member. Everything is erased on <%= formatDateTime(account.pap_delete_at) %>, unless they cancel.</p><% } %>
   <p class="pap-meta">Joined <%= formatDateTime(account.created_at) %> · Last activity <%= formatDateTime(account.last_action) %></p>
   <div class="pap-account-actions">
-  <% if (account.pap_status === 'pending' && !account.pap_suspended_at) { %>
+  <% if (account.pap_status === 'pending' && !account.pap_suspended_at && !account.pap_closing_at) { %>
   <form method="post" action="/admin/accounts/<%= account.id %>/review" class="pap-actions">
     <input type="hidden" name="from" value="<%= returnView %>">
     <button type="submit" class="btn btn-primary" name="status" value="approved">Approve</button>
     <button type="submit" class="btn" name="status" value="rejected">Reject</button>
   </form>
   <% } %>
-  <% if (account.role === 'member' && account.pap_status === 'approved' && !account.pap_suspended_at && !account.readonly) { %>
+  <% if (account.role === 'member' && account.pap_status === 'approved' && !account.pap_suspended_at && !account.pap_closing_at && !account.readonly) { %>
     <form method="post" action="/admin/users/<%= account.id %>/moderator" class="pap-actions">
       <input type="hidden" name="from" value="<%= returnView %>">
       <button type="submit" class="btn" name="moderator" value="<%= account.pap_moderator ? 0 : 1 %>"><%= account.pap_moderator ? 'Remove moderator access' : 'Make post moderator' %></button>

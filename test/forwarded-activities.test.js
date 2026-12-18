@@ -65,7 +65,7 @@ const req = (body) => ({ body, headers: { signature: 'keyId="x",signature="y"' }
 const alsDoorstuurder = { id: DOORSTUURDER };
 
 test('doorgestuurde Create wordt geaccepteerd na ophalen bij de bron', async () => {
-  bron = { id: NOTE_ID, type: 'Note', attributedTo: AUTEUR, content: '<p>ECHTE versie</p>' };
+  bron = { id: NOTE_ID, type: 'Note', attributedTo: AUTEUR, inReplyTo: ONZE_NOTE, content: '<p>ECHTE versie</p>' };
   opgehaald = [];
   const act = doorgestuurd();
   const status = await AP.handleInbox(req(act), 'me', alsDoorstuurder);
@@ -79,7 +79,7 @@ test('doorgestuurde Create wordt geaccepteerd na ophalen bij de bron', async () 
 test('een doorstuurder die de inhoud verdraait wint daar niets mee', async () => {
   // Hetzelfde echte id, maar de bezorgde payload liegt over de inhoud. De bron
   // is de waarheid; de payload wordt weggegooid.
-  bron = { id: NOTE_ID, type: 'Note', attributedTo: AUTEUR, content: '<p>ECHTE versie</p>' };
+  bron = { id: NOTE_ID, type: 'Note', attributedTo: AUTEUR, inReplyTo: ONZE_NOTE, content: '<p>ECHTE versie</p>' };
   const act = doorgestuurd({ id: NOTE_ID, type: 'Note', attributedTo: AUTEUR, inReplyTo: ONZE_NOTE, content: '<p>KOOP MIJN MUNTEN</p>' });
   await AP.handleInbox(req(act), 'me', alsDoorstuurder);
   assert.doesNotMatch(act.object.content, /MUNTEN/);
@@ -168,7 +168,7 @@ test('de dereference haalt ONBETEKEND op als dat volstaat', async () => {
   globalThis.fetch = async (url, opts = {}) => {
     if (String(url) === VERS) {
       opgehaald.push({ url: VERS, ondertekend: !!(opts.headers && (opts.headers.Signature || opts.headers.signature)) });
-      return new Response(JSON.stringify({ id: VERS, type: 'Note', attributedTo: AUTEUR, content: '<p>x</p>' }),
+      return new Response(JSON.stringify({ id: VERS, type: 'Note', attributedTo: AUTEUR, inReplyTo: ONZE_NOTE, content: '<p>x</p>' }),
         { status: 200, headers: { 'content-type': 'application/activity+json' } });
     }
     return stubOrig(url, opts);
@@ -223,6 +223,94 @@ test('op de GEDEELDE inbox wordt de bron ook ondertekend opgehaald', async () =>
   globalThis.fetch = stub;
   assert.equal(status, 202, 'de doorgestuurde Create hoort geaccepteerd te worden');
   assert.deepEqual(pogingen, [false, true], 'eerst onbetekend, daarna pas ondertekend');
+});
+
+// ── shaer-hdyx: tekenen alleen op verzoek, en wat terugkomt telt ──────────
+
+/** Een eigen bron per test: buiten de negatieve cache van eerdere tests. */
+function bronMet(id, antwoord) {
+  const stub = globalThis.fetch;
+  const pogingen = [];
+  globalThis.fetch = async (url, opts = {}) => {
+    if (String(url) !== id) return stub(url, opts);
+    const ondertekend = !!(opts.headers && (opts.headers.Signature || opts.headers.signature));
+    pogingen.push(ondertekend);
+    return antwoord(ondertekend);
+  };
+  return { pogingen, herstel: () => { globalThis.fetch = stub; } };
+}
+const json = (o) => new Response(JSON.stringify(o), { status: 200, headers: { 'content-type': 'application/activity+json' } });
+
+test('een 404 wordt NIET ondertekend herhaald (shaer-hdyx)', async () => {
+  // Tekenen helpt alleen als de bron erom vraagt. Wie een niet-bestaande URL
+  // noemt, mag ons geen ondertekend verzoek laten sturen.
+  const ID = 'https://203.0.113.10/notes/bestaat-niet';
+  const b = bronMet(ID, () => new Response('not found', { status: 404 }));
+  const act = doorgestuurd({ id: ID, type: 'Note', attributedTo: AUTEUR, inReplyTo: ONZE_NOTE, content: '<p>x</p>' });
+  const status = await AP.handleInbox(req(act), null, alsDoorstuurder);
+  b.herstel();
+  assert.equal(status, 401);
+  assert.deepEqual(b.pogingen, [false], 'één onbetekende poging, geen ondertekende');
+});
+
+test('een document met een ander id wordt NIET ondertekend herhaald', async () => {
+  const ID = 'https://203.0.113.10/notes/ander-id';
+  const b = bronMet(ID, () => json({ id: 'https://203.0.113.10/notes/iets-anders', type: 'Note', attributedTo: AUTEUR, inReplyTo: ONZE_NOTE }));
+  const act = doorgestuurd({ id: ID, type: 'Note', attributedTo: AUTEUR, inReplyTo: ONZE_NOTE, content: '<p>x</p>' });
+  assert.equal(await AP.handleInbox(req(act), null, alsDoorstuurder), 401);
+  b.herstel();
+  assert.deepEqual(b.pogingen, [false]);
+});
+
+test('een 403 vraagt wel om een handtekening', async () => {
+  const ID = 'https://203.0.113.10/notes/verboden';
+  const note = { id: ID, type: 'Note', attributedTo: AUTEUR, inReplyTo: ONZE_NOTE, content: '<p>x</p>', to: ['https://www.w3.org/ns/activitystreams#Public'] };
+  const b = bronMet(ID, (ondertekend) => (ondertekend ? json(note) : new Response('forbidden', { status: 403 })));
+  const status = await AP.handleInbox(req(doorgestuurd(note)), null, alsDoorstuurder);
+  b.herstel();
+  assert.equal(status, 202);
+  assert.deepEqual(b.pogingen, [false, true]);
+});
+
+test('de bron die zegt dat het GEEN antwoord op ons is → geweigerd', async () => {
+  // De afzender beweert inReplyTo = een note van ons, en dat liet de poort door.
+  // De bron is de waarheid, ook daarover.
+  const ID = 'https://203.0.113.10/notes/elders-antwoord';
+  const b = bronMet(ID, () => json({ id: ID, type: 'Note', attributedTo: AUTEUR, inReplyTo: 'https://203.0.113.10/notes/iets-van-een-ander', content: '<p>x</p>' }));
+  const act = doorgestuurd({ id: ID, type: 'Note', attributedTo: AUTEUR, inReplyTo: ONZE_NOTE, content: '<p>x</p>' });
+  assert.equal(await AP.handleInbox(req(act), 'me', alsDoorstuurder), 401);
+  b.herstel();
+  // En zonder inReplyTo in de bron evenmin.
+  const ID2 = 'https://203.0.113.10/notes/geen-antwoord';
+  const b2 = bronMet(ID2, () => json({ id: ID2, type: 'Note', attributedTo: AUTEUR, content: '<p>x</p>' }));
+  const act2 = doorgestuurd({ id: ID2, type: 'Note', attributedTo: AUTEUR, inReplyTo: ONZE_NOTE, content: '<p>x</p>' });
+  assert.equal(await AP.handleInbox(req(act2), 'me', alsDoorstuurder), 401);
+  b2.herstel();
+});
+
+test('het budget geldt per rijstrook: een vloed maakt alleen zijn eigen strook op', async () => {
+  const { _derefBudgetForTests: budget } = await import('../src/services/ap-inbox.js');
+  budget.reset();
+  const BRON = 'https://203.0.113.40';
+  const auteur = `${BRON}/users/bea`;
+  const opgevraagd = [];
+  const stub = globalThis.fetch;
+  globalThis.fetch = async (url, opts = {}) => {
+    const u = String(url);
+    if (!u.startsWith(BRON + '/notes/')) return stub(url, opts);
+    opgevraagd.push(u);
+    return json({ id: u, type: 'Note', attributedTo: auteur, inReplyTo: ONZE_NOTE, content: '<p>x</p>', to: ['https://www.w3.org/ns/activitystreams#Public'] });
+  };
+  const act = (n) => ({ type: 'Create', actor: auteur, object: { id: `${BRON}/notes/${n}`, type: 'Note', attributedTo: auteur, inReplyTo: ONZE_NOTE, content: '<p>x</p>' } });
+  const vloed = { id: 'https://203.0.113.50/users/vloed' };
+  for (let n = 0; n < budget.max; n++) assert.equal(await AP.handleInbox(req(act(`v${n}`)), null, vloed), 202);
+  const voor = opgevraagd.length;
+  assert.equal(await AP.handleInbox(req(act('te-veel')), null, vloed), 429, 'over budget: probeer het later');
+  assert.equal(opgevraagd.length, voor, 'en er is niets opgehaald');
+  // Een andere doorstuurder naar dezelfde bron-host merkt er niets van.
+  assert.equal(await AP.handleInbox(req(act('ander')), null, { id: 'https://203.0.113.60/users/echt' }), 202);
+  globalThis.fetch = stub;
+  budget.reset();
 });
 
 test.after(() => { globalThis.fetch = echteFetch; });

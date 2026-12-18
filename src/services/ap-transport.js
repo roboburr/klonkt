@@ -20,8 +20,11 @@ import dns from 'dns';
 import net from 'net';
 import db from '../config/database.js';
 import { papEnabled } from '../config/features.js';
-import { papActorSuspended, papSiteSuspended, papSiteVisible } from './PapAccounts.js';
+import { papActorDeparted, papActorMuted, papActorSuspended, papSiteMaySend, papSiteMuted, papSiteSuspended, papSiteVisible } from './PapAccounts.js';
+import { getCachedActorKey, rememberActorKey, mayRefetchActorKey } from './ap-key-cache.js';
 import { actorId, canonicalLocalNoteId } from './ap-core.js';
+import { keyFetchSigners, MAX_SIGNERS } from './ap-signers.js';
+import { actingAs, mayActAs } from './acting-user.js';
 
 let actorOnInstance, deliverOnInstance;
 export function wireLocalTransport(actor, deliver) {
@@ -110,9 +113,37 @@ export async function safeFetch(url, opts = {}, maxRedirects = 3) {
       signal: opts.signal || AbortSignal.timeout(8000),
     });
     const loc = (r.status >= 300 && r.status < 400) ? r.headers.get('location') : null;
-    if (loc && hop < maxRedirects) { target = new URL(loc, target).toString(); continue; }
+    if (loc && hop < maxRedirects) {
+      const next = new URL(loc, target);
+      // Naar een andere host gaat onze handtekening niet mee (shaer-hdyx). Hij
+      // is gebonden aan host en pad, dus daar verifieert hij niet -- maar hij
+      // levert wel onze naam af bij een partij die we niet kozen. Browsers
+      // laten om dezelfde reden credentials vallen bij een cross-origin
+      // redirect. Verder dus onbetekend; wie daar een handtekening eist,
+      // antwoordt met 401 en dan is het mislukt, niet stilletjes gelukt.
+      if (next.origin !== new URL(target).origin) opts = { ...opts, headers: zonderHandtekening(opts.headers) };
+      target = next.toString();
+      continue;
+    }
     return r;
   }
+}
+
+const HANDTEKENING_HEADERS = new Set(['signature', 'date', 'digest', 'authorization']);
+function zonderHandtekening(headers) {
+  if (!headers) return headers;
+  return Object.fromEntries(Object.entries(headers).filter(([k]) => !HANDTEKENING_HEADERS.has(k.toLowerCase())));
+}
+
+/**
+ * Vraagt dit antwoord om een handtekening? Alleen dan tekenen we een tweede
+ * poging (shaer-hdyx). Authorized fetch weigert een onbetekend verzoek met 401
+ * (Mastodon, GoToSocial) of 403; een 404, een storing of een document met een
+ * ander id wordt door tekenen niet beter. Tekenden we toch, dan kon wie de URL
+ * koos ons met onze naam eronder naar elke host laten kloppen.
+ */
+export function asksForSignature(status) {
+  return status === 401 || status === 403;
 }
 
 // ── RSA keys per actor (lazy, cached in DB) ───────────────────────
@@ -143,9 +174,7 @@ export function getOrCreateKeys(slug) {
 // ── HTTP Signatures + delivery ────────────────────────────────────
 // Sign + POST an activity to a remote inbox (draft-cavage HTTP Signatures, RSA-SHA256).
 export async function deliver(inboxUrl, bodyObj, keyId, privatePem) {
-  if (papActorSuspended(keyId?.split('#')[0])) return 403;
-  const localStatus = deliverOnInstance?.(inboxUrl, bodyObj, keyId);
-  if (localStatus != null) return localStatus;
+  if (papActorMuted(keyId?.split('#')[0])) return 403;
   const body = JSON.stringify(bodyObj);
   const u = new URL(inboxUrl);
   const date = new Date().toUTCString();
@@ -153,16 +182,19 @@ export async function deliver(inboxUrl, bodyObj, keyId, privatePem) {
   const signingString = `(request-target): post ${u.pathname}\nhost: ${u.host}\ndate: ${date}\ndigest: ${digest}`;
   const signature = crypto.sign('sha256', Buffer.from(signingString), privatePem).toString('base64');
   const sig = `keyId="${keyId}",algorithm="rsa-sha256",headers="(request-target) host date digest",signature="${signature}"`;
-  const r = await safeFetch(inboxUrl, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/activity+json', Accept: 'application/activity+json', Date: date, Digest: digest, Signature: sig },
-    body,
-  });
+  const headers = { 'Content-Type': 'application/activity+json', Accept: 'application/activity+json', Date: date, Digest: digest, Signature: sig };
+  // Een inbox op DEZE machine krijgt precies wat er anders over het net ging,
+  // handtekening en al (Barts besluit, 16-12, shaer-3pa): alleen het net valt
+  // weg, de ontvanger controleert zoals altijd. Daarom pas hier, en niet vóór
+  // het ondertekenen.
+  const here = await deliverOnInstance?.(u, body, { ...headers, Host: u.host });
+  if (here != null) return here;
+  const r = await safeFetch(inboxUrl, { method: 'POST', headers, body });
   return r.status;
 }
 
 export async function fetchActor(url, opts = {}) {
-  if (papActorSuspended(url)) return null;
+  if (papActorMuted(url) || papActorDeparted(url)) return null;
   const local = actorOnInstance?.(url);
   if (local) return local;
   // Authorized fetch (Mastodons secure mode): zo'n instance serveert zijn
@@ -183,22 +215,53 @@ export async function fetchActor(url, opts = {}) {
   // sturen naar een adres van zijn keuze -- met onze identiteit eronder. Dat is
   // precies hoe een instance op een blocklist belandt. Ondertekenen doen we dus
   // pas als het onbetekend niet lukt, en dan alleen voor deze ene URL.
+  //
+  // En dan nog alleen als de andere kant er OM VRAAGT (shaer-hdyx): een 401 of
+  // 403, of een document zonder sleutel. Een 404 of een storing wordt door
+  // tekenen niet beter; tekenden we dan toch, dan bepaalde de keyId-header nog
+  // steeds waarheen ons ondertekende verzoek ging.
   let doc = null;
+  let status = 0;
   try {
     const r = await safeFetch(url, { headers: { Accept: 'application/activity+json' } });
+    status = r.status;
     if (r.ok) {
       const len = Number(r.headers.get('content-length') || 0);
       if (len > 2_000_000) return null; // refuse oversized actor docs
       doc = await r.json();
     }
-  } catch { /* val door naar de ondertekende poging */ }
+  } catch { /* storing of geen JSON: tekenen helpt daar niet */ }
   // Genoeg? Dan klaar. Sommige instances serveren onbetekend wel een document
   // maar zonder sleutel; voor een verificatie hebben we daar niets aan, dus die
-  // telt als mislukt.
-  if (doc && (!opts.asSlug || (doc.publicKey && doc.publicKey.publicKeyPem))) return doc;
-  if (!opts.asSlug) return doc;
-  const signed = await signedGetJson(opts.asSlug, url).catch(() => null);
-  return (signed && signed.id) ? signed : doc;
+  // telt als een vraag om een handtekening.
+  //
+  // asSlug mag een lijstje zijn (shaer-94pb): de eerste tekent, en geeft die
+  // een 401/403 -- de server van de afzender weigert juist deze gebruiker --
+  // dan nog één. Meer niet: elke poging is een ondertekend verzoek.
+  const signers = [].concat(opts.asSlug || []).filter(Boolean).slice(0, MAX_SIGNERS);
+  if (doc && (!signers.length || (doc.publicKey && doc.publicKey.publicKeyPem))) return doc;
+  if (!signers.length) return doc;
+  if (!doc && !asksForSignature(status)) return null;
+  for (const slug of signers) {
+    let st = 0;
+    logSigned(slug, opts.reason || 'actor', url);
+    const signed = await signedGetJson(slug, url, (x) => { st = x; }).catch(() => null);
+    if (signed && signed.id) return signed;
+    if (!asksForSignature(st)) break;
+  }
+  return doc;
+}
+
+/**
+ * Eén regel per ondertekend verzoek dat niet door een gebruiker zelf werd
+ * gedaan (shaer-94pb): wie, waarom, naar welke host. Zo is te tellen wat er
+ * namens wie de deur uitgaat, naast de telling van de afwijzingen. Alleen de
+ * host: het pad kan iets zeggen over wie we volgen.
+ */
+export function logSigned(slug, reden, url) {
+  let host = '?';
+  try { host = new URL(url).host; } catch { /* laat staan */ }
+  console.log(`[AP] ondertekend als ${slug} (${reden}) -> ${host}`);
 }
 
 // ── Delivery queue with retries ───────────────────────────────────
@@ -260,8 +323,8 @@ function deliveryStmts() {
     // waarin ze ontstonden.
     _dueDeliv = db.prepare(`SELECT d.* FROM ap_delivery d
       WHERE datetime(d.next_at) <= datetime('now')
-        AND ${papSiteVisible('d.slug')}
-        AND NOT EXISTS (SELECT 1 FROM ap_delivery o WHERE o.inbox = d.inbox AND o.id < d.id AND ${papSiteVisible('o.slug')})
+        AND ${papSiteMaySend('d.slug')}
+        AND NOT EXISTS (SELECT 1 FROM ap_delivery o WHERE o.inbox = d.inbox AND o.id < d.id AND ${papSiteMaySend('o.slug')})
       ORDER BY d.id LIMIT 30`);
     _delDeliv = db.prepare('DELETE FROM ap_delivery WHERE id = ?');
     _bumpDeliv = db.prepare('UPDATE ap_delivery SET attempts = ?, next_at = ? WHERE id = ?');
@@ -269,7 +332,7 @@ function deliveryStmts() {
     _hostDeliv = db.prepare('UPDATE ap_delivery SET next_at = ? WHERE host = ? AND datetime(next_at) < datetime(?)');
     // Wij offline: opschuiven, de telling ongemoeid.
     _offDeliv = db.prepare('UPDATE ap_delivery SET next_at = ? WHERE id = ?');
-    _pendInbox = db.prepare(`SELECT 1 FROM ap_delivery d WHERE inbox = ? AND ${papSiteVisible('d.slug')} LIMIT 1`);
+    _pendInbox = db.prepare(`SELECT 1 FROM ap_delivery d WHERE inbox = ? AND ${papSiteMaySend('d.slug')} LIMIT 1`);
     _hostWaits = db.prepare("SELECT 1 FROM ap_delivery WHERE host = ? AND datetime(next_at) > datetime('now') LIMIT 1");
   }
   return { ins: _insDeliv, due: _dueDeliv, del: _delDeliv, bump: _bumpDeliv, host: _hostDeliv, off: _offDeliv, pendInbox: _pendInbox, hostWaits: _hostWaits };
@@ -278,7 +341,7 @@ function deliveryStmts() {
 // dit aan: na een mislukte deliver(). Alleen wie in de rij zet zonder te
 // proberen (deliverNowOrQueue bij een wachtende inbox of server) zegt nee.
 export function enqueueDelivery(slug, inbox, activity, { tried = true } = {}) {
-  if (!slug || !inbox || !activity || papSiteSuspended(slug)) return;
+  if (!slug || !inbox || !activity || papSiteMuted(slug)) return;
   try {
     if (withdrawnPost(slug, activity)) return;
     deliveryStmts().ins.run(slug, inbox, inboxHost(inbox), JSON.stringify(activity), tried ? 1 : 0);
@@ -355,7 +418,7 @@ function markFollowerDelivery(slug, inbox, ok) {
 // 'cancelled': een Delete van iets dat deze inbox nooit kreeg; er gaat niets
 // heen (zie cancelUndelivered).
 export async function deliverNowOrQueue(slug, inbox, activity, keyId, privPem) {
-  if (papSiteSuspended(slug)) return 'cancelled';
+  if (papSiteMuted(slug)) return 'cancelled';
   if (!inbox) return 'queued';
   if (withdrawnPost(slug, activity)) return 'cancelled';
   if (activity && activity.type === 'Delete') {
@@ -390,7 +453,7 @@ export async function processDeliveryQueue() {
     const skipped = [];         // rijen van zo'n server, niet meer geprobeerd
     let answered = false;       // kwam er ergens een HTTP-antwoord?
     for (const row of rows) {
-      if (papSiteSuspended(row.slug)) continue;
+      if (papSiteMuted(row.slug)) continue;
       const host = row.host || inboxHost(row.inbox);
       if (host && down.has(host)) { skipped.push(row); continue; }
       let ok = false, network = false;
@@ -461,49 +524,34 @@ export async function verifyRequest(req, asSlug = null) {
   const p = Object.fromEntries([...sigH.matchAll(/([a-zA-Z]+)="([^"]*)"/g)].map((m) => [m[1], m[2]]));
   if (!p.keyId || !p.signature) return null;
   // Onderteken de sleutel-ophaal, anders faalt elke instance met authorized
-  // fetch (shaer-afq). Zonder aangewezen site -- de gedeelde inbox -- tekenen we
-  // als een willekeurige lokale actor: elke Klonkt-actor is een geldige
-  // ondertekenaar, het gaat de andere kant er alleen om DAT er ondertekend is.
-  const actor = await fetchActor(p.keyId.split('#')[0], { asSlug: asSlug || anySigningSlug() });
-  const pem = actor && actor.publicKey && actor.publicKey.publicKeyPem;
-  if (!pem) return null;
-  // Bind the key to the actor it speaks for. Without this we hand back whatever
-  // `id` the fetched document claims, so anyone could host a document carrying a
-  // VICTIM's id next to their OWN public key, sign with their own private half,
-  // and be believed: the victim's server is never contacted. The caller decides on
-  // `verified.id`, so the identity has to come from where the key was FETCHED,
-  // never from what the document says about itself.
-  // Adds conditions only, and there is no exemption list on purpose: an
-  // "unless it's a known peer" escape hatch is exactly the door this closes.
-  // Note this does not narrow what we accept in practice, since the line above
-  // already requires the embedded publicKey object (an array or a bare URI
-  // reference never worked here).
-  const key = actor.publicKey;
-  try {
-    if (new URL(p.keyId).host !== new URL(actor.id).host) return null;   // same origin as the key
-    if (key.id && key.id !== p.keyId) return null;                       // this key, not a neighbour's
-    if (key.owner && key.owner !== actor.id) return null;                // and it belongs to this actor
-  } catch { return null; }                                               // unparseable id or keyId
+  // fetch (shaer-afq). Maar namens WIE (shaer-94pb): de gebruiker om wie het
+  // gaat -- de eigen inbox, de eigenaar van wat er gevraagd wordt, een lokale
+  // volger van de afzender, of de gebruiker die de activiteit noemt. Is er
+  // niemand, dan tekent op PAP niemand; op een gewone Klonkt nog de eerste
+  // site, want daar is dat de eigenaar (Barts besluit, 14-12).
+  const keyActor = p.keyId.split('#')[0];
+  // Een geschorste (lokale) actor spreekt niet, ook niet via de cache: dezelfde
+  // weigering als vooraan fetchActor.
+  if (papActorMuted(keyActor)) return null;
+  const haal = async () => {
+    let signers = keyFetchSigners(req, asSlug, keyActor);
+    if (!signers.length && !papEnabled()) signers = [anySigningSlug()].filter(Boolean);
+    const doc = await actingAs(signers, 'sleutel van afzender', () => fetchActor(keyActor, { asSlug: signers, reason: 'sleutel' }));
+    // Een lokale actor niet: die kost niets om op te halen en verandert hier.
+    if (doc && keyBinds(doc, p.keyId) && !actorOnInstance?.(keyActor)) rememberActorKey(keyActor, doc);
+    return doc;
+  };
   const hs = (p.headers || '(request-target) host date').split(/\s+/);
-  // Behind a reverse proxy the raw Host header is the backend bind (e.g. localhost:3000, when
-  // the proxy doesn't preserve it — Apache .htaccess [P] proxying), but the sender signed the
-  // HTTP-Signature over the PUBLIC host. Try each candidate host (the configured PUBLIC_BASE_URL
-  // host, the proxy's X-Forwarded-Host, and the raw Host) and accept if the signature verifies
-  // against any. An attacker can't forge a match (no private key), so this only rescues the
-  // legitimate proxied case. Also normalise a leading double-slash in the request-target.
-  let _pubHost = null;
-  if (process.env.PUBLIC_BASE_URL) { try { _pubHost = new URL(process.env.PUBLIC_BASE_URL).host; } catch { /* ignore */ } }
-  const _hosts = [...new Set([_pubHost, req.headers['x-forwarded-host'], req.headers['host']].filter(Boolean))];
-  const _target = `${req.method.toLowerCase()} ${String(req.originalUrl || '').replace(/^\/{2,}/, '/')}`;
-  const _sig = Buffer.from(p.signature, 'base64');
-  let ok = false;
-  for (const _h of _hosts) {
-    const line = hs.map((x) => x === '(request-target)'
-      ? `(request-target): ${_target}`
-      : x === 'host' ? `host: ${_h}`
-      : `${x}: ${req.headers[x] || ''}`).join('\n');
-    try { if (crypto.verify('sha256', Buffer.from(line), pem, _sig)) { ok = true; break; } } catch { /* try next host */ }
+  // De sleutelcache (shaer-94pb): eerst wat we al hebben. Klopt de handtekening
+  // daar niet mee, dan kan de afzender een nieuwe sleutel hebben -- één keer
+  // opnieuw ophalen, en dat hooguit eens per minuut per actor (ap-key-cache.js).
+  let actor = getCachedActorKey(keyActor);
+  let ok = !!actor && keyBinds(actor, p.keyId) && signatureMatches(req, p, hs, actor.publicKey.publicKeyPem);
+  if (!ok && (!actor || mayRefetchActorKey(keyActor))) {
+    actor = await haal();
+    ok = !!actor && keyBinds(actor, p.keyId) && signatureMatches(req, p, hs, actor.publicKey.publicKeyPem);
   }
+  if (!ok) return null;
   // Replay defence: the Date header must be signed and recent. A captured signed request
   // replayed later (or with a swapped body) is rejected.
   if (ok) {
@@ -525,6 +573,54 @@ export async function verifyRequest(req, asSlug = null) {
   return ok ? actor : null;
 }
 
+/**
+ * Hoort deze sleutel bij deze actor? Zonder dit geven we terug wat het
+ * opgehaalde document over zijn eigen `id` beweert, en kan iedereen een
+ * document hosten met het id van een SLACHTOFFER naast zijn EIGEN sleutel,
+ * ondertekenen met zijn eigen privésleutel, en geloofd worden: de server van
+ * het slachtoffer wordt nooit gevraagd. De aanroeper beslist op `verified.id`,
+ * dus de identiteit moet komen van waar de sleutel werd OPGEHAALD, nooit van wat
+ * het document over zichzelf zegt.
+ * Alleen extra voorwaarden, en met opzet geen uitzonderingslijst: een "tenzij
+ * het een bekende peer is" is precies de deur die dit dichtdoet. Een array of
+ * een kale URI als publicKey werkte hier nooit, dus dat vernauwt niets.
+ */
+function keyBinds(actor, keyId) {
+  const key = actor && actor.publicKey;
+  if (!key || !key.publicKeyPem) return false;
+  try {
+    if (new URL(keyId).host !== new URL(actor.id).host) return false;   // same origin as the key
+    if (key.id && key.id !== keyId) return false;                       // this key, not a neighbour's
+    if (key.owner && key.owner !== actor.id) return false;              // and it belongs to this actor
+  } catch { return false; }                                             // unparseable id or keyId
+  return true;
+}
+
+/**
+ * Klopt de handtekening met deze sleutel? Achter een reverse proxy is de kale
+ * Host-header de backend (localhost:3000, als de proxy hem niet doorgeeft), maar
+ * de afzender tekende over de PUBLIEKE host. Probeer elke kandidaat (de
+ * PUBLIC_BASE_URL-host, X-Forwarded-Host, de kale Host) en accepteer als er een
+ * klopt. Vervalsen kan niet (geen privésleutel), dus dit redt alleen het
+ * legitieme proxy-geval. Een dubbele slash vooraan het request-target wordt
+ * genormaliseerd.
+ */
+function signatureMatches(req, p, hs, pem) {
+  let pubHost = null;
+  if (process.env.PUBLIC_BASE_URL) { try { pubHost = new URL(process.env.PUBLIC_BASE_URL).host; } catch { /* ignore */ } }
+  const hosts = [...new Set([pubHost, req.headers['x-forwarded-host'], req.headers['host']].filter(Boolean))];
+  const target = `${req.method.toLowerCase()} ${String(req.originalUrl || '').replace(/^\/{2,}/, '/')}`;
+  const sig = Buffer.from(p.signature, 'base64');
+  for (const h of hosts) {
+    const line = hs.map((x) => x === '(request-target)'
+      ? `(request-target): ${target}`
+      : x === 'host' ? `host: ${h}`
+      : `${x}: ${req.headers[x] || ''}`).join('\n');
+    try { if (crypto.verify('sha256', Buffer.from(line), pem, sig)) return true; } catch { /* try next host */ }
+  }
+  return false;
+}
+
 // A generic SSRF-safe AP GET (collections / pages).
 /**
  * A signed GET as one of our local actors (friends-history, 30-7): the remote
@@ -540,7 +636,11 @@ export async function verifyRequest(req, asSlug = null) {
  */
 export function signedGetHeaders(slug, url, accept = 'application/activity+json') {
   const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
-  if (!base || !slug || papSiteSuspended(slug)) return null;
+  if (!base || !slug || papSiteMuted(slug)) return null;
+  // Alleen als de handelende gebruiker (shaer-94pb, deel B). In de stand
+  // 'log' tekenen we nog wel en melden we de afwijking; in 'enforce' niet,
+  // en dan gaat het verzoek onbetekend.
+  if (!mayActAs(slug, url)) return null;
   const me = actorId(base, slug);
   const keys = getOrCreateKeys(slug);
   const u = new URL(url);
@@ -556,7 +656,7 @@ export function signedGetHeaders(slug, url, accept = 'application/activity+json'
 }
 
 export async function signedGetJson(slug, url, onStatus) {
-  if (papActorSuspended(url) || papSiteSuspended(slug)) {
+  if (papActorSuspended(url) || papSiteMuted(slug)) {
     onStatus?.(404);
     return null;
   }
@@ -567,7 +667,7 @@ export async function signedGetJson(slug, url, onStatus) {
   }
   try {
     const headers = signedGetHeaders(slug, url);
-    if (!headers) return apGetJson(url);
+    if (!headers) return apGetJson(url, onStatus);
     const r = await safeFetch(url, { headers });
     // De status doorgeven aan wie erom vroeg: null alleen zegt "het lukte
     // niet", en dat is te weinig om een WEIGERING van een STORING te
@@ -580,9 +680,12 @@ export async function signedGetJson(slug, url, onStatus) {
   } catch { return null; }
 }
 
-export async function apGetJson(url) {
+export async function apGetJson(url, onStatus) {
   try {
     const r = await safeFetch(url, { headers: { Accept: 'application/activity+json' } });
+    // Zoals bij signedGetJson: wie wil weten OF er om een handtekening werd
+    // gevraagd, heeft de status nodig, niet alleen een null.
+    if (typeof onStatus === 'function') onStatus(r.status);
     if (!r.ok) return null;
     const len = Number(r.headers.get('content-length') || 0);
     if (len > 3_000_000) return null;

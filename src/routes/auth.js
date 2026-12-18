@@ -5,13 +5,14 @@ import { v4 as uuid } from 'uuid';
 import db from '../config/database.js';
 import { papEnabled } from '../config/features.js';
 import { renderPage } from '../middleware/render.js';
-import { loginLimiter, registerLimiter } from '../middleware/rate-limit.js';
+import { loginLimiter, registerLimiter, resetLimiter } from '../middleware/rate-limit.js';
 import { safeNext, requireAuth, hasExpectedOAuthActor } from '../middleware/auth.js';
 import { mailerConfigured, sendMail } from '../config/mailer.js';
 import { resolveLang, t } from '../services/i18n.js';
 import { setSetting } from '../services/SettingsService.js';
-import { createPendingAccount, enrollmentEnabled } from '../services/PapAccounts.js';
+import { createPendingAccount, enrollmentEnabled, papDeparted } from '../services/PapAccounts.js';
 import { getPapCommunity } from '../services/PapCommunity.js';
+import { endSessionsOf } from '../services/AccountSessions.js';
 
 const router = express.Router();
 
@@ -105,6 +106,8 @@ router.post('/login', loginLimiter, (req, res, handleError) => {
   // so response time reveals nothing about whether the account exists.
   const usable = !!(user && user.password_hash && user.password_hash !== '!google-oauth');
   const ok = bcrypt.compareSync(password, usable ? user.password_hash : DUMMY_HASH);
+  // Een opgeheven account (shaer-5k8g): zijn adres geeft 410, dus dit is geen geheim.
+  if (!user && papDeparted(username)) return renderErr(t(resolveLang(req), 'del.login_gone'), 410);
   if (!usable || !ok) return renderErr('Ongeldige inloggegevens', 401);
   if (papEnabled() && user.pap_suspended_at) return renderErr('This account is suspended.', 403);
 
@@ -223,16 +226,16 @@ router.post('/reset-request', registerLimiter, async (req, res) => {
       const url = `${publicBaseUrl(req)}/auth/reset/${token}`;
 
       if (mailerConfigured()) {
-        try {
-          await sendMail({
-            to: user.email,
-            subject: 'Wachtwoord resetten',
-            text: `Reset je wachtwoord via deze link (30 min geldig):\n\n${url}\n\nNiet aangevraagd? Negeer deze mail.`,
-            html: `<p>Reset je wachtwoord via deze link (30 min geldig):</p><p><a href="${url}">${url}</a></p><p>Niet aangevraagd? Negeer deze mail.</p>`,
-          });
-        } catch (e) {
-          console.error('[reset-request] mail faalde:', e.message);
-        }
+        // NIET awaiten (shaer-brtc). Het antwoord is met opzet hetzelfde of het
+        // adres bestaat of niet, maar een SMTP-ronde duurt honderden
+        // milliseconden: wie de responstijd mat, las er alsnog uit of iemand
+        // een account heeft. De mail gaat nu na het antwoord de deur uit.
+        sendMail({
+          to: user.email,
+          subject: 'Wachtwoord resetten',
+          text: `Reset je wachtwoord via deze link (30 min geldig):\n\n${url}\n\nNiet aangevraagd? Negeer deze mail.`,
+          html: `<p>Reset je wachtwoord via deze link (30 min geldig):</p><p><a href="${url}">${url}</a></p><p>Niet aangevraagd? Negeer deze mail.</p>`,
+        }).catch((e) => console.error('[reset-request] mail faalde:', e.message));
       } else if (process.env.NODE_ENV !== 'production') {
         // Dev without SMTP: show the link in the log + on the page.
         console.log(`[password-reset] ${user.email} -> ${url}`);
@@ -265,7 +268,7 @@ router.get('/reset/:token', (req, res) => {
   });
 });
 
-router.post('/reset/:token', (req, res) => {
+router.post('/reset/:token', resetLimiter, (req, res) => {
   const { new_password, confirm } = req.body;
   const row = db.prepare(`
     SELECT id, username FROM users
@@ -286,6 +289,9 @@ router.post('/reset/:token', (req, res) => {
     UPDATE users SET password_hash = ?, reset_token = NULL, reset_token_expires = NULL,
       updated_at = CURRENT_TIMESTAMP WHERE id = ?
   `).run(hash, row.id);
+  // Wie reset, denkt vaak dat een ander binnen is: die gaat er nu ook uit,
+  // met zijn cookie en met de apps die hij koppelde (shaer-az0y).
+  endSessionsOf(row.id);
   res.redirect('/auth/admin?success=' + encodeURIComponent('Wachtwoord gereset — log nu in.'));
 });
 

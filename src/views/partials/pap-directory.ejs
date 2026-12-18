@@ -4,7 +4,7 @@
   <ul class="pap-list pap-user-list">
     <% for (const account of accounts) { %>
       <li><a class="pap-user-link" href="<%= viewUrl('activity', account.id) %>"<% if (selected?.id === account.id) { %> aria-current="true"<% } %>>
-        <strong><%= account.username %></strong> <span><%= account.pap_suspended_at ? 'Suspended' : account.pap_status === 'pending' ? 'Awaiting review' : account.pap_status %></span>
+        <strong><%= account.username %></strong> <span><%= account.pap_suspended_at ? 'Suspended' : account.pap_closing_at ? 'Closing' : account.pap_status === 'pending' ? 'Awaiting review' : account.pap_status %></span>
         <time datetime="<%= account.last_action %>"><%= formatDateTime(account.last_action) %></time>
       </a></li>
     <% } %>

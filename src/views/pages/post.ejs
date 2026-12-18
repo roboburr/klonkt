@@ -153,25 +153,26 @@ const _base = (typeof siteUrlBase !== 'undefined' && siteUrlBase) ? siteUrlBase 
 
   <%# ── Related posts (3-card grid) ─────────────────────────────
       Always shown if at least one related post exists. Selection logic
-      lives server-side: same-tag posts ranked by overlap, falling back
-      to most-recent if there's no tag overlap. %>
+      lives server-side (services/related-posts.js): own posts and the
+      Cirkel together, shared tags first, then the most recent. A Cirkel
+      card names its source and opens the post where it lives. %>
   <% if (relatedPosts && relatedPosts.length > 0) { %>
     <section class="post-related" aria-labelledby="related-heading">
       <h2 class="post-related-heading" id="related-heading"><%= t('related.title') %></h2>
       <ul class="post-related-grid">
         <% relatedPosts.forEach(function(rp) { %>
           <li class="post-related-card">
-            <a href="<%= rp._urlBase || '' %>/<%= rp.slug %>"<% if (!rp._urlBase) { %>
+            <a href="<%= rp.external_url || ((rp._urlBase || '') + '/' + rp.slug) %>"<% if (rp.external_url) { %> target="_blank" rel="noopener"<% } else if (!rp._urlBase) { %>
                hx-get="/<%= rp.slug %>?partial=1" hx-target="#pcms-main"
                hx-push-url="/<%= rp.slug %>" hx-indicator="#pcms-loading"<% } %>>
               <% if (rp.cover_image_url) { %>
-                <span class="post-related-cover<%= rp.nsfw ? ' nsfw-media' : '' %>" aria-hidden="true"><img class="post-related-img" src="<%= rp.cover_image_url %>" alt="" loading="lazy" decoding="async"<% if (rp.cover_video_url) { %> data-ios-mp4="<%= rp.cover_video_url %>"<% } %>><% if (rp.nsfw) { %><span class="nsfw-veil"><%- include('../partials/nsfw-veil', { cw: rp.content_warning }) %></span><% } %></span>
+                <span class="post-related-cover<%= rp.nsfw ? ' nsfw-media' : '' %>" aria-hidden="true"><img class="post-related-img" src="<%= rp.external_url ? thumb(rp.cover_image_url, 480) : rp.cover_image_url %>" alt="" loading="lazy" decoding="async"<% if (rp.cover_video_url && !rp.external_url) { %> data-ios-mp4="<%= rp.cover_video_url %>"<% } %>><% if (rp.nsfw) { %><span class="nsfw-veil"><%- include('../partials/nsfw-veil', { cw: rp.content_warning }) %></span><% } %></span>
               <% } else { %>
                 <span class="post-related-cover post-related-cover--empty<%= rp.nsfw ? ' nsfw-media' : '' %>" aria-hidden="true"><% if (rp.nsfw) { %><span class="nsfw-veil"><%- include('../partials/nsfw-veil', { cw: rp.content_warning }) %></span><% } %></span>
               <% } %>
               <span class="post-related-meta">
-                <span class="post-related-date"><%= formatDate(rp.published_at) %></span>
-                <span class="post-related-title"><%= rp.title %></span>
+                <span class="post-related-date"><%= [rp.published_at && formatDate(rp.published_at), rp.source_name].filter(Boolean).join(' · ') %></span>
+                <span class="post-related-title"><%= rp.title || ((rp.fan_only || rp.ap_visibility === 'friends') ? '🔒 ' + t('fgate.title') : '') %></span>
               </span>
             </a>
           </li>

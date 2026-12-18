@@ -67,6 +67,19 @@ export function initializeDatabase() {
   ensureColumn('users', 'pap_status', "TEXT NOT NULL DEFAULT 'approved'");
   ensureColumn('users', 'pap_moderator', 'INTEGER NOT NULL DEFAULT 0');
   ensureColumn('users', 'pap_suspended_at', 'TEXT');
+  // Opheffen op eigen verzoek (shaer-5k8g): sinds wanneer dicht, en wanneer het
+  // echt weg gaat. Los van pap_suspended_at: dat is een besluit van een beheerder.
+  ensureColumn('users', 'pap_closing_at', 'TEXT');
+  ensureColumn('users', 'pap_delete_at', 'TEXT');
+  // Wie hier woonde. De naam blijft bezet, anders neemt een ander het
+  // fediverse-adres over; `files` is wat er nog van schijf moet. `held`: een andere
+  // server bewaart nog een privégesprek met hem (zie farewell in PapDeparture.js).
+  db.exec(`CREATE TABLE IF NOT EXISTS pap_departed (
+    slug TEXT PRIMARY KEY,
+    deleted_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    files TEXT,
+    held INTEGER NOT NULL DEFAULT 0
+  )`);
   db.exec(`CREATE TABLE IF NOT EXISTS pap_media_owners (
     path TEXT PRIMARY KEY,
     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE
@@ -283,6 +296,7 @@ export function initializeDatabase() {
   ensureColumn('sites', 'gate_quote_cards', 'INTEGER');   // ingebedde quote-kaarten (shaer-mls)
   ensureColumn('sites', 'gate_custom_emoji', 'INTEGER');  // FEP-9098 emoji-plaatjes (shaer-ytw)
   ensureColumn('sites', 'gate_account_move', 'INTEGER');  // FEP-7628 Move (shaer-tge)
+  ensureColumn('sites', 'gate_account_delete', 'INTEGER');  // je account opheffen (shaer-5k8g)
   // Wie de ward ZELF mag volgen (shaer-p729): de tegenhanger van shaer:follows,
   // dat over de andere richting gaat. §5.3 schrijft alleen het doorsturen voor
   // van een Follow NAAR een ward; wat je verder gated is een keuze van de
@@ -673,6 +687,18 @@ export function initializeDatabase() {
       UNIQUE(site_slug, target_uri, kind)
     );
   `);
+  // Onder welk id een like of boost van jou de deur uit ging (shaer-ql9n). Mastodon
+  // vindt een boost alleen op dat id terug; met een vers id in de Undo bleef hij
+  // daar staan. Een eigen tabel en geen kolom hierboven: die rij schrijven de
+  // aanroepers, soms voor en soms na het versturen.
+  db.exec(`CREATE TABLE IF NOT EXISTS ap_sent_reactions (
+    site_slug TEXT NOT NULL,
+    target_uri TEXT NOT NULL,
+    kind TEXT NOT NULL,               -- 'like' | 'boost'
+    activity_id TEXT NOT NULL,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (site_slug, target_uri, kind)
+  )`);
   ensureColumn('ap_interactions', 'parent_uri', 'TEXT'); // nesting (existing DBs)
   ensureColumn('ap_interactions', 'acted_boost', 'INTEGER DEFAULT 0'); // owner boosted this comment (🔁) → can undo
   ensureColumn('ap_interactions', 'acted_like', 'INTEGER DEFAULT 0'); // owner liked this comment (⭐) → can undo
@@ -1055,6 +1081,7 @@ export function initializeDatabase() {
   ensureColumn('paid_patreon', 'patreon_url', 'TEXT');       // owner's public Patreon page → "Word supporter" link (klonkt-demo-aki)
   ensureColumn('ap_outbox', 'visibility', 'TEXT');  // 'direct' = private mention, never Public (shaer-tqc)
   ensureColumn('ap_outbox', 'to_actors', 'TEXT');   // JSON array of recipient actor URIs for direct notes
+  ensureColumn('ap_outbox', 'reached', 'TEXT');     // JSON: de inboxen waar dit heen ging, zonder de volgers (shaer-gr8l)
   ensureColumn('ap_outbox', 'help_request', 'INTEGER'); // FEP-633c shaer:helpRequest (ward's call for help)
   // Wie er op een hulpvraag af is, en wanneer hij is afgesloten (shaer-lgo).
   // Los van ap_mentions, want dit is GEDEELDE staat: elke guardian van dit kind

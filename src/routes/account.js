@@ -23,6 +23,7 @@ import db from '../config/database.js';
 import { getPrimarySite } from '../middleware/site.js';
 import { renderPage } from '../middleware/render.js';
 import OAuth from '../services/OAuthService.js';
+import { endSessionsOf } from '../services/AccountSessions.js';
 import { t } from '../services/i18n.js';
 import { requireAuth } from '../middleware/auth.js';
 import { toWebp } from '../services/ImageWebpService.js';
@@ -33,6 +34,7 @@ import { decideOwnerFollowRequest, deliverActorUpdate, listOwnerFollowRequests, 
 import { canFederate, papAccountSuspended } from '../services/PapAccounts.js';
 import { recordPapMediaOwner } from '../services/PapStorage.js';
 import papActorRoutes, { actorSettings } from './pap-actor.js';
+import papDepartureRoutes from './pap-departure.js';
 
 const AVATAR_DIR = mediaDir('AVATAR_PATH', 'avatars');
 fs.mkdirSync(AVATAR_DIR, { recursive: true });
@@ -61,9 +63,10 @@ const avatarUpload = multer({
 
 const router = express.Router();
 if (papEnabled()) router.use('/actor', papActorRoutes);
+if (papEnabled()) router.use(papDepartureRoutes);
 
 function announceActor(site) {
-  const user = db.prepare('SELECT pap_status, pap_suspended_at FROM users WHERE id = ?').get(site.owner_id);
+  const user = db.prepare('SELECT pap_status, pap_suspended_at, pap_closing_at FROM users WHERE id = ?').get(site.owner_id);
   if (canFederate(user)) deliverActorUpdate(db.prepare('SELECT * FROM sites WHERE id = ?').get(site.id)).catch(() => {});
 }
 
@@ -105,7 +108,7 @@ router.get('/', requireAuth, (req, res) => {
 
 if (papEnabled()) router.post('/follow-requests', requireAuth, async (req, res, next) => {
   const site = ownedSite(req.session.user);
-  if (!canFederate(db.prepare('SELECT pap_status, pap_suspended_at FROM users WHERE id = ?').get(req.session.user.id))) return res.sendStatus(403);
+  if (!canFederate(db.prepare('SELECT pap_status, pap_suspended_at, pap_closing_at FROM users WHERE id = ?').get(req.session.user.id))) return res.sendStatus(403);
   if (site?.owner_id !== req.session.user.id) return res.sendStatus(403);
   try {
     const result = await decideOwnerFollowRequest(site, req.body.id, req.body.decision);
@@ -271,8 +274,10 @@ router.post('/password', requireAuth, (req, res) => {
   const newHash = bcrypt.hashSync(new_password, 10);
   db.prepare('UPDATE users SET password_hash = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?')
     .run(newHash, req.session.user.id);
+  // Alle ANDERE sessies en de gekoppelde apps eruit; deze blijft (shaer-az0y).
+  endSessionsOf(req.session.user.id, { keepSid: req.sessionID });
 
-  res.redirect('/account?success=' + encodeURIComponent('Wachtwoord gewijzigd'));
+  res.redirect('/account?success=' + encodeURIComponent('Wachtwoord gewijzigd. Je andere sessies en gekoppelde apps zijn uitgelogd.'));
 });
 
 // ==================== UPLOAD AVATAR ====================

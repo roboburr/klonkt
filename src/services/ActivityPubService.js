@@ -16,12 +16,13 @@
  *   note    = <base>/ap/notes/<postId>
  */
 import { deliverStored, initialDelivery } from './OutboxDelivery.js';
+import { linkInlineRecipients } from './guardianship/delivery.js';
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import db, { NU_ISO, isoSql } from '../config/database.js';
 import { papEnabled } from '../config/features.js';
-import { papActorSuspended, papActorVisible, papFeedVisibilityChanged, papNoteSuspended, papSiteSuspended, papSiteVisible } from './PapAccounts.js';
+import { papActorSuspended, papActorVisible, papFeedVisibilityChanged, papNoteSuspended, papSiteMuted, papSiteSuspended, papSiteVisible } from './PapAccounts.js';
 import ThemeService from './ThemeService.js';
 import HtmlSanitizerService from './HtmlSanitizerService.js';
 import AudioEmbedService from './AudioEmbedService.js';
@@ -39,7 +40,10 @@ import {
   safeFetch, getOrCreateKeys, deliver, fetchActor,
   enqueueDelivery, deliverWithRetry, deliverNowOrQueue, cancelUndelivered, processDeliveryQueue, startDeliveryWorker,
   anySigningSlug, verifyRequest, signedGetHeaders, signedGetJson, apGetJson, wireLocalTransport,
+  asksForSignature, logSigned,
 } from './ap-transport.js';
+import { MAX_SIGNERS, signerInAudience } from './ap-signers.js';
+import { actingAs } from './acting-user.js';
 export {
   safeFetch, getOrCreateKeys, deliver, fetchActor,
   enqueueDelivery, deliverWithRetry, deliverNowOrQueue, cancelUndelivered, processDeliveryQueue, startDeliveryWorker,
@@ -82,6 +86,7 @@ import {
   markBoosted, unmarkBoosted, markLiked, unmarkLiked,
   migrateReactions, canonicalReactionUri, getReaction, getReactionsFor,
   setReaction, getTimelineReaction, upsertBoostedNote, boostedCount,
+  rememberSentReaction, takeSentReaction,
 } from './ap-reactions.js';
 export {
   setMyReaction, getMyReactions,
@@ -121,8 +126,8 @@ import { normalizeEmojiStory, parseEmojiStory } from './emoji-story.js';
 export { handleInbox };
 // Stap 10 (shaer-drc): de Cirkel woont in ap-cirkel.js. Geen wire: hij leest
 // alleen db.
-import { autoBoostCount, getCirkelPosts, getCirkelMembers, herkeurCirkel } from './ap-cirkel.js';
-export { autoBoostCount, getCirkelPosts, getCirkelMembers };
+import { autoBoostCount, getCirkelPosts, getCirkelNear, getCirkelMembers, herkeurCirkel } from './ap-cirkel.js';
+export { autoBoostCount, getCirkelPosts, getCirkelNear, getCirkelMembers };
 
 // De herkeuring van oude Cirkel-rijen (shaer-7jkp), één keer per site per
 // proces: wie de Cirkel opvraagt zet hem in gang, niemand wacht erop.
@@ -130,7 +135,8 @@ const _herkeurd = new Set();
 export function recheckCirkelOnce(slug) {
   if (!slug || _herkeurd.has(slug)) return null;
   _herkeurd.add(slug);
-  return herkeurCirkel(slug, { get: signedGetJson, zicht: noteVisibility })
+  // Namens de site wiens Cirkel het is, ook als een anonieme bezoeker hem opvroeg.
+  return actingAs([slug], 'cirkel-herkeuring', () => herkeurCirkel(slug, { get: signedGetJson, zicht: noteVisibility }))
     .catch((e) => { console.warn('[AP] Cirkel-herkeuring mislukt:', e && e.message); return null; });
 }
 // Doorgeven wat hier altijd vandaan kwam, zodat elke bestaande aanroep blijft werken.
@@ -220,7 +226,19 @@ export function sendMaybe304(req, res, obj, { cacheControl, contentType } = {}) 
 export function sendAP(res, obj, cacheControl) {
   res.type(AP_CONTENT_TYPE);
   // A per-caller (e.g. guardian-widened) view must not be publicly cached.
-  res.set('Cache-Control', cacheControl || (papEnabled() ? 'public, no-cache' : 'public, max-age=120'));
+  //
+  // Kwam het verzoek met een app-token, dan hoort het antwoord bij DIE gebruiker
+  // (shaer-gwl9): de inbox, berichten, likes en blokkades van de eigenaar lopen
+  // allemaal hierlangs, en een tiental aanroepen gaf geen cacheControl mee. Dan
+  // werd het 'public, max-age=120', en bewaarde de browser of de URLCache van
+  // de app iemands DM's als iets openbaars. Dus hier, op de ene plek, en niet bij
+  // elke aanroep apart: een nieuwe route kan het dan niet meer vergeten. Vary
+  // altijd, zodat een cache ook het openbare antwoord niet hergebruikt voor een
+  // verzoek met token.
+  res.vary('Authorization');
+  const metToken = !!(res.req && res.req.headers && res.req.headers.authorization);
+  res.set('Cache-Control', cacheControl
+    || (metToken ? 'private, no-store' : papEnabled() ? 'public, no-cache' : 'public, max-age=120'));
   res.send(JSON.stringify(obj));
 }
 
@@ -515,7 +533,29 @@ export function buildActor(base, site) {
       actor.attachment = [...(actor.attachment || []), ...bewijzen.filter((b) => b && b.type === 'VerifiableIdentityStatement')];
     }
   } catch { /* skip malformed identity_proofs */ }
-  return actor;
+  // Wie vertrekt (shaer-5k8g) houdt alleen een adres over: genoeg om zijn Move
+  // en zijn Delete te controleren, en niets dat nog iets over hem zegt.
+  return papSiteSuspended(site.slug) ? bareActor(actor) : actor;
+}
+
+const BARE_ACTOR = ['@context', 'id', 'type', 'preferredUsername', 'manuallyApprovesFollowers',
+  'inbox', 'outbox', 'followers', 'following', 'endpoints', 'publicKey', 'alsoKnownAs', 'movedTo'];
+const bareActor = (actor) => Object.fromEntries(BARE_ACTOR.filter((k) => actor[k] !== undefined).map((k) => [k, actor[k]]));
+
+/**
+ * Een opgeheven account, zolang zijn Delete nog onderweg is. Een server die dan
+ * pas naar de sleutel vraagt moet hem krijgen, anders wijst hij de Delete af en
+ * houdt hij alles. Null als dat voorbij is: dan is het adres gewoon weg (410).
+ */
+export function buildDepartedActor(base, slug) {
+  const key = db.prepare('SELECT public_pem FROM ap_keys WHERE slug = ?').get(slug);
+  if (!key) return null;
+  const id = actorId(base, slug);
+  return {
+    '@context': AP_CONTEXT, id, type: 'Person', preferredUsername: slug,
+    inbox: `${id}/inbox`, outbox: `${id}/outbox`,
+    publicKey: { id: `${id}#main-key`, owner: id, publicKeyPem: key.public_pem },
+  };
 }
 
 // Does a post's audio shortcodes reference at least one PLAYABLE (file-backed)
@@ -642,7 +682,11 @@ export function buildNote(base, site, post, opts = {}) {
       // shows in public timelines (the Mastodon DM model).
       to: post.visibility === 'direct'
         ? (JSON.parse(post.to_actors || '[]'))
-        : (post.to_actor ? [post.to_actor] : [PUBLIC]),
+        // Besloten en niemand genoemd (alle chips uit de balk gehaald, of een
+        // antwoord op jezelf): dan aan de volgers, en NOOIT aan Public. Dat
+        // deed het wel -- de terugval hieronder gold voor elke zichtbaarheid,
+        // en maakte van een friends-antwoord een openbaar (shaer-asso).
+        : (post.to_actor ? [post.to_actor] : [post.visibility === 'friends' ? `${meR}/followers` : PUBLIC]),
       // Followers-only reply ('friends', shaer detail-view Reply): the parent
       // author (in `to`) + our followers, but NO Public — it does not federate
       // into open discovery. Default reply stays quiet-public (Public in cc).
@@ -1017,7 +1061,8 @@ export function getReplyUris(base, postId, { viewer = null } = {}) {
       out.push(noteId(base, r.id));
     }
   } catch { /* non-fatal */ }
-  return out;
+  // Een antwoord van een mede-gebruiker staat in allebei de tabellen.
+  return [...new Set(out)];
 }
 
 // Notifications "seen" tracking → a real bell badge. Stored per site in app_settings.
@@ -1127,7 +1172,7 @@ export function getMessages(slug, limit, offset) {
         type: 'sent', outboxId: m.id, to_handle: m.to_handle, to_actor: m.to_actor, to_actors: m.to_actors,
         visibility: m.visibility,
         in_reply_to: m.in_reply_to, post_slug: m.post_slug, content: m.content,
-        editable: m.editable, language: m.language, created_at: m.created_at,
+        editable: m.editable, mentions: m.mentions, language: m.language, created_at: m.created_at,
         // Je eigen bericht hoort er hetzelfde uit te zien als dat van een ander:
         // note-body rendert Berichten, de Krant en de Guardian-PWA, maar leest
         // media uit media_json met een `type`, terwijl ap_outbox ze als
@@ -1656,7 +1701,7 @@ export function refreshStaleDisplaysSoon(slug) {
   const nu = Date.now();
   if (!slug || nu - (_laatsteVerversing.get(slug) || 0) < 3600_000) return null;
   _laatsteVerversing.set(slug, nu);
-  return refreshStaleDisplays(slug).catch((e) => { console.warn('[AP] avatars verversen mislukt:', e && e.message); return null; });
+  return actingAs([slug], 'avatars verversen', () => refreshStaleDisplays(slug)).catch((e) => { console.warn('[AP] avatars verversen mislukt:', e && e.message); return null; });
 }
 
 export function actorDisplay(slug, uri) {
@@ -1874,6 +1919,22 @@ function suspendedNoteUri(uri) {
   const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
   return papNoteSuspended(canonicalLocalNoteId(base, uri));
 }
+/**
+ * De mensen die een C2S-client in zijn Mention-tags noemt, zoals deliverReply ze
+ * wil hebben (shaer-asso). Een tag draagt alleen de actor; voor de link in de
+ * tekst hoort daar de profielpagina bij, en de naam die de actor zelf voert --
+ * een Mastodon-actor kan `/ap/users/1157` heten, en dan stond er "@1157".
+ * Lukt het ophalen niet, dan blijft het bij wat de client stuurde.
+ */
+export async function mentionedPeople(list, asSlug) {
+  return Promise.all(list.slice(0, 8).map(async (m) => {
+    const doc = localActor(m.uri) || await fetchActor(m.uri, { asSlug }).catch(() => null);
+    if (!doc) return m;
+    const info = actorInfo(doc, m.uri);
+    return { uri: m.uri, url: info.url || m.url, handle: doc.preferredUsername ? info.handle : (m.handle || info.handle) };
+  }));
+}
+
 export function deriveHandle(actorUri) {
   try { const u = new URL(actorUri); const seg = u.pathname.split('/').filter(Boolean).pop() || ''; return `@${seg}@${u.host}`; } catch { return String(actorUri || ''); }
 }
@@ -2014,10 +2075,18 @@ export function getInteractions(postId, base, site) {
   // vriendenantwoord of een DM in dit draadje stond hier voor iedereen, en
   // vertelde zo ook met wie we spraken. Dezelfde regel als hierboven voor de
   // antwoorden van een ander.
+  const binnen = new Set(nodes.map((n) => n.noteId));
   for (const o of s.listO.all(postId).filter((r) => r.visibility !== 'friends' && r.visibility !== 'direct')) {
+    // Op een gedeelde server kan dit een antwoord van een MEDE-GEBRUIKER zijn
+    // (shaer-wy1c). Dat stond hier op naam van de schrijver van de post. Meestal
+    // is het al binnen, als elk ander antwoord; zo niet, dan onder zijn eigen naam.
+    const noteUri = baseClean ? `${baseClean}/ap/notes/${o.id}` : o.id;
+    const ander = site && site.slug && o.site_slug !== site.slug
+      ? (db.prepare('SELECT slug, title, profile_photo FROM sites WHERE slug = ?').get(o.site_slug) || { slug: o.site_slug }) : null;
+    if (ander && binnen.has(noteUri)) continue;
     nodes.push({
-      noteId: baseClean ? `${baseClean}/ap/notes/${o.id}` : o.id, parent: o.in_reply_to || null,
-      mine: true, outboxId: o.id, content: stripLeadingMentions(o.content), created_at: o.created_at,
+      noteId: noteUri, parent: o.in_reply_to || null,
+      mine: !ander, outboxId: ander ? undefined : o.id, ...(ander ? { actor_uri: actorId(baseClean, ander.slug) } : {}), content: stripLeadingMentions(o.content), created_at: o.created_at,
       // De PNG van een Emoji Story blijft van de webpagina af (shaer-v3pc):
       // daar staat de tabel al, net als op een post.
       media: (() => {
@@ -2026,7 +2095,9 @@ export function getInteractions(postId, base, site) {
         const st = parseEmojiStory(o.emoji_story_json);
         return st && st.render ? m.filter((a) => a && a.url !== st.render) : m;
       })(),
-      actor_name: siteName, actor_handle: siteHandle, actor_url: siteUrl, actor_icon: siteIcon,
+      ...(ander ? {
+        actor_name: ander.title || ander.slug, actor_handle: `@${ander.slug}@${host}`, actor_url: actorId(baseClean, ander.slug), actor_icon: ander.profile_photo || null,
+      } : { actor_name: siteName, actor_handle: siteHandle, actor_url: siteUrl, actor_icon: siteIcon }),
       children: [],
     });
   }
@@ -2734,6 +2805,38 @@ export function proposeGate(site, wardUri, feature, allow) {
   return { status: 200, ok: true, allow, state: 'open', offerId, ...(progress || { federated: true }) };
 }
 
+/**
+ * De genoemden uit een balk of uit de tags van een client, nagekeken: echte
+ * adressen, hooguit acht, en nooit wijzelf. Null als er geen lijst meekwam --
+ * dat is iets anders dan een lege.
+ */
+function keptPeople(mentions, me) {
+  if (!Array.isArray(mentions)) return null;
+  return mentions
+    .filter((m) => m && typeof m.uri === 'string' && /^https?:\/\//i.test(m.uri) && m.uri !== me)
+    .slice(0, 8)
+    .map((m) => ({
+      uri: m.uri,
+      url: (typeof m.url === 'string' && /^https?:\/\//i.test(m.url)) ? m.url : m.uri,
+      handle: String(m.handle || deriveHandle(m.uri)).slice(0, 120),
+    }));
+}
+
+const mentionAnchor = (uri, url, h) => {
+  const disp = h && h[0] === '@' ? h : '@' + (h || '');
+  return `<a href="${escHtml(url || uri)}" class="u-url mention" data-actor="${escHtml(uri)}">${escHtml(disp)}</a> `;
+};
+
+// De mention-ankers waarmee een antwoord begint: de balk zoals hij verstuurd is.
+const LEADING_ANCHORS = /^\s*(?:<p[^>]*>)?\s*((?:<a\b[^>]*class="u-url mention"[^>]*>\s*@[^<]+<\/a>[\s\u00a0]*)+)/i;
+const anchorPeople = (html) => [...String(html || '').matchAll(/<a href="([^"]*)" class="u-url mention" data-actor="([^"]+)">(@[^<]+)<\/a>/gi)]
+  .map((m) => ({ uri: m[2], url: m[1], handle: m[3] }));
+
+/** Wie er vooraan een antwoord genoemd staat, voor de balk bij het bewerken. */
+export function leadingMentions(content) {
+  return anchorPeople((String(content || '').match(LEADING_ANCHORS) || [])[1]);
+}
+
 export async function deliverReply(site, { postId, postSlug, parent, text, html, language, attachments, mentions, visibility, emojiStory, onStored }) {
   const _mv = movedRefusal(site, 'reply'); if (_mv) return _mv;
   const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
@@ -2770,20 +2873,7 @@ export async function deliverReply(site, { postId, postSlug, parent, text, html,
   // Nooit onszelf noemen (shaer-shjv): een antwoord op je EIGEN post begon
   // met je eigen handle, en een video-antwoord was zo niets dan
   // "@boiert@boiert.eu" plus de video (boiert.eu/n-ab850cb7, 4-12).
-  const kept = Array.isArray(mentions)
-    ? mentions
-      .filter((m) => m && typeof m.uri === 'string' && /^https?:\/\//i.test(m.uri) && m.uri !== me)
-      .slice(0, 8)
-      .map((m) => ({
-        uri: m.uri,
-        url: (typeof m.url === 'string' && /^https?:\/\//i.test(m.url)) ? m.url : m.uri,
-        handle: String(m.handle || deriveHandle(m.uri)).slice(0, 120),
-      }))
-    : null;
-  const mentionAnchor = (uri, url, h) => {
-    const disp = h && h[0] === '@' ? h : '@' + (h || '');
-    return `<a href="${escHtml(url || uri)}" class="u-url mention" data-actor="${escHtml(uri)}">${escHtml(disp)}</a> `;
-  };
+  const kept = keptPeople(mentions, me);
   const handle = parent.actor_handle || deriveHandle(parent.actor_uri);
   const mention = kept
     ? kept.map((k) => mentionAnchor(k.uri, k.url, k.handle)).join('')
@@ -2835,6 +2925,7 @@ export async function deliverReply(site, { postId, postSlug, parent, text, html,
   const story = normalizeEmojiStory(emojiStory);
   if (story && story.render && !media.some((a) => a.url === story.render)) delete story.render;
   if (story) { try { db.prepare('UPDATE ap_outbox SET emoji_story_json = ? WHERE id = ?').run(JSON.stringify(story), id); } catch { /* column via ensureColumn */ } }
+  forgetThread(site.slug, parent.object_uri);
   const row = iStmts().getO.get(id);
   const note = buildReplyNote(base, site, row);
   const create = {
@@ -2847,17 +2938,18 @@ export async function deliverReply(site, { postId, postSlug, parent, text, html,
   return deliverStored(id, onStored, async () => {
     const inboxes = new Set();
     // Everyone the mentions bar kept gets pinged; legacy path = the parent only.
-    const mentionTargets = kept ? kept.map((k) => k.uri) : (parent.actor_uri ? [parent.actor_uri] : []);
+    const mentionTargets = kept ? kept.map((k) => k.uri) : (parent.actor_uri && parent.actor_uri !== me ? [parent.actor_uri] : []);
     for (const uri of mentionTargets) {
       const a = await fetchActor(uri).catch(() => null);
       if (a) inboxes.add((a.endpoints && a.endpoints.sharedInbox) || a.inbox);
     }
     if (parent.threadInbox) inboxes.add(parent.threadInbox); // back-compat (single)
     (parent.threadInboxes || []).forEach((i) => inboxes.add(i)); // whole ancestor chain
-    for (const f of fStmts().list.all(site.slug)) inboxes.add(f.shared_inbox || f.inbox);
     mres.inboxes.forEach((i) => inboxes.add(i)); // people @mentioned inline in the reply
-    inboxes.delete(`${me}/inbox`);       // never deliver to ourselves (already in ap_outbox)
-    inboxes.delete(`${base}/ap/inbox`);  // (our own shared inbox) → avoids a self-duplicate
+    dropOwnInboxes(inboxes, site, base); // never deliver to ourselves (already in ap_outbox)
+    rememberReached(id, inboxes);        // vóór de volgers: die kennen we straks nog wel
+    for (const f of fStmts().list.all(site.slug)) inboxes.add(f.shared_inbox || f.inbox);
+    dropOwnInboxes(inboxes, site, base);
     let delivered = 0;
     for (const inbox of [...inboxes].filter(Boolean)) {
       // Langs de volgorde per inbox (shaer-xzab.3); wat niet meteen kan, gaat
@@ -2945,6 +3037,14 @@ const THREAD_VIEW_TTL_MS = 120_000;
 const THREAD_VIEW_CACHE_MAX = 200;
 const threadViewCache = new Map();   // `${slug}|${uri}` -> { at, out } -- geheugen, weg bij herstart
 
+/**
+ * Wij veranderden zelf iets in dit draadje: de volgende keer kijken we opnieuw.
+ * Zonder dit stond je eigen bewerking er pas na twee minuten (shaer-4mo).
+ */
+function forgetThread(slug, parentUri) {
+  if (parentUri) threadViewCache.delete(`${slug}|${parentUri}`);
+}
+
 /** Eén pagina items uit een AS2-collectie, welke spelling hij ook koos. */
 function collectionItems(coll) {
   if (!coll || typeof coll !== 'object') return [];
@@ -2999,13 +3099,18 @@ function readerNote(o, actorUri, authorDoc, parentFallback = null) {
     // Zonder deze tags rendert een reply van een Mastodon-account zijn emoji
     // als kale tekst (Barts punt, 8-8). Alleen naam + geschoond icoon-adres
     // gaan door; de rest van de vreemde tag-array blijft achter.
+    // En wie hij noemt (shaer-4mo): alleen actor en handle. Wie antwoordt neemt
+    // die mensen mee, en wie zijn eigen antwoord bewerkt ziet ze in de balk.
     tag: (() => {
-      const j = extractEmojiTags(o.tag);
-      if (!j) return undefined;
-      const out = JSON.parse(j)
+      const emoji = JSON.parse(extractEmojiTags(o.tag) || '[]')
         .map((t) => ({ type: 'Emoji', name: t.name, icon: { type: 'Image', url: safeUrl(t.icon && (t.icon.url || (Array.isArray(t.icon) && t.icon[0] && t.icon[0].url))) } }))
         .filter((t) => t.icon.url)
         .slice(0, 30);
+      const people = (Array.isArray(o.tag) ? o.tag : (o.tag ? [o.tag] : []))
+        .filter((t) => t && t.type === 'Mention' && typeof t.href === 'string' && safeUrl(t.href))
+        .slice(0, 20)
+        .map((t) => ({ type: 'Mention', href: safeUrl(t.href), name: typeof t.name === 'string' ? t.name.slice(0, 200) : undefined }));
+      const out = [...emoji, ...people];
       return out.length ? out : undefined;
     })(),
   };
@@ -3328,10 +3433,79 @@ export function listOutbox(siteSlug) {
   // gaat staan (zie threadKey). Zonder die kolom viel een uitwisseling uit
   // elkaar in "Verzonden" en "Gesprekken".
   return db.prepare('SELECT id, content, to_handle, to_actor, to_actors, post_slug, in_reply_to, attachments, language, visibility, created_at FROM ap_outbox WHERE site_slug = ? ORDER BY created_at DESC')
-    .all(siteSlug).map((r) => { const c = stripLeadingMentions(r.content); return { ...r, content: c, editable: outboxEditableText(c) }; });
+    .all(siteSlug).map((r) => {
+      const c = stripLeadingMentions(r.content);
+      // De balk bij het bewerken (shaer-4mo). Niet bij een direct bericht: wie
+      // het kreeg, kreeg het.
+      return { ...r, content: c, editable: outboxEditableText(c), mentions: r.visibility === 'direct' ? null : leadingMentions(r.content) };
+    });
 }
 
-// Delete one of our outbound replies: send Delete(Tombstone) to recipients + remove it.
+const jsonList = (v) => { try { const l = JSON.parse(v || '[]'); return Array.isArray(l) ? l : []; } catch { return []; } };
+
+/** Wie een direct bericht kreeg. */
+const directRecipients = (row) => {
+  const list = jsonList(row.to_actors).filter((u) => typeof u === 'string');
+  return list.length ? list : (row.to_actor ? [row.to_actor] : []);
+};
+
+/**
+ * Onthoud in welke inboxen een antwoord terechtkwam, buiten de volgers
+ * (shaer-gr8l). Een bewerking of verwijdering moet daar later ook heen, en dan
+ * is het niet meer af te leiden: iemand kan uit de vermeldingen gehaald zijn,
+ * de keten erboven staat nergens, en een profiel kan net onbereikbaar zijn.
+ * Alleen aanvullen, nooit weghalen: wie het ooit kreeg, heeft het.
+ */
+function rememberReached(id, inboxes) {
+  try {
+    const oud = jsonList(db.prepare('SELECT reached FROM ap_outbox WHERE id = ?').get(id)?.reached);
+    const nu = [...new Set([...oud, ...inboxes])].filter((i) => /^https?:\/\//i.test(String(i || '')));
+    db.prepare('UPDATE ap_outbox SET reached = ? WHERE id = ?').run(JSON.stringify(nu), id);
+  } catch { /* column via ensureColumn */ }
+}
+
+/**
+ * Een bewerking of verwijdering van een verzonden antwoord naar IEDEREEN die het
+ * kreeg (shaer-gr8l). Beide gingen alleen naar `to_actor`, de eerste: van een
+ * bericht aan drie mensen hielden er twee wat jij verwijderd had.
+ *
+ * Een direct bericht gaat alleen naar zijn ontvangers, en een ontvanger op deze
+ * machine krijgt het over de lus (deliverToActor). De rest gaat ook naar de
+ * volgers. Een rij van voor de kolom `reached` heeft zijn mensen nog in de
+ * mention-ankers van de tekst staan.
+ */
+async function deliverToReached(site, row, activity, extra = []) {
+  const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
+  const me = actorId(base, site.slug);
+  const keys = getOrCreateKeys(site.slug);
+  const direct = row.visibility === 'direct';
+  const known = jsonList(row.reached);
+  const inboxes = new Set([...known, ...extra]);
+  const people = direct ? directRecipients(row)
+    : [row.to_actor, ...mentionTags(row.content).map((t) => t.href)];
+  let delivered = 0;
+  for (const uri of new Set(people)) {
+    if (!uri || uri === me) continue;
+    if (direct && localActor(uri)) {
+      if ((await deliverToActor(site, uri, activity)).delivered) delivered++;
+      continue;
+    }
+    if (known.length) continue;
+    const a = await fetchActor(uri, { asSlug: site.slug }).catch(() => null);
+    if (a) inboxes.add((a.endpoints && a.endpoints.sharedInbox) || a.inbox);
+  }
+  if (!direct) for (const f of fStmts().list.all(site.slug)) inboxes.add(f.shared_inbox || f.inbox);
+  dropOwnInboxes(inboxes, site, base);
+  // Langs de volgorde per inbox (shaer-xzab.3): een bewerking of verwijdering
+  // die vóór de nog wachtende Create aankomt, wordt genegeerd, en daarna brengt
+  // de Create de oude tekst.
+  for (const inbox of [...inboxes].filter(Boolean)) {
+    if ((await deliverNowOrQueue(site.slug, inbox, activity, `${me}#main-key`, keys.private_pem)) === 'sent') delivered++;
+  }
+  return delivered;
+}
+
+// Delete one of our outbound replies: send Delete(Tombstone) to everyone who got it + remove it.
 export async function deliverOutboxDelete(site, outboxId) {
   const pending = initialDelivery(outboxId);
   if (pending) await pending;
@@ -3341,17 +3515,13 @@ export async function deliverOutboxDelete(site, outboxId) {
   if (base) {
     const me = actorId(base, site.slug);
     const nid = noteId(base, row.id);
-    const del = { '@context': AP_CONTEXT, id: `${nid}#delete-${Date.now()}-${rid()}`, type: 'Delete', actor: me, to: [PUBLIC], object: { id: nid, type: 'Tombstone' } };
-    const keys = getOrCreateKeys(site.slug);
-    const inboxes = new Set();
-    if (row.to_actor) { const a = await fetchActor(row.to_actor).catch(() => null); if (a) inboxes.add((a.endpoints && a.endpoints.sharedInbox) || a.inbox); }
-    for (const f of fStmts().list.all(site.slug)) inboxes.add(f.shared_inbox || f.inbox);
-    // Langs de volgorde per inbox (shaer-xzab.3): deze Delete mag niet vóór
-    // de Create van dezelfde reactie aankomen als die nog in de rij wacht --
-    // dan stond de reactie daarna weer op die server.
-    for (const inbox of [...inboxes].filter(Boolean)) await deliverNowOrQueue(site.slug, inbox, del, `${me}#main-key`, keys.private_pem);
+    // Van een direct bericht hoeft niemand anders te weten dat het bestond.
+    const to = row.visibility === 'direct' ? directRecipients(row) : [PUBLIC];
+    const del = { '@context': AP_CONTEXT, id: `${nid}#delete-${Date.now()}-${rid()}`, type: 'Delete', actor: me, to, object: { id: nid, type: 'Tombstone' } };
+    await deliverToReached(site, row, del);
   }
   db.prepare('DELETE FROM ap_outbox WHERE id = ?').run(outboxId);
+  forgetThread(site.slug, row.in_reply_to);
   return true;
 }
 
@@ -3370,29 +3540,48 @@ export async function deliverOutboxUpdate(site, outboxId, newText, opts = {}) {
   const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
   if (!base) return false;
   const me = actorId(base, site.slug);
-  const toActor = row.to_actor ? await fetchActor(row.to_actor, { asSlug: site.slug }).catch(() => null) : null;
-  const toProfile = row.to_actor ? (actorInfo(toActor, row.to_actor).url || row.to_actor) : '';
-  const _h = row.to_handle || deriveHandle(row.to_actor);
-  const toHandle = _h && _h[0] === '@' ? _h : '@' + (_h || '');
-  // An edit must not drop co-mentions (u02): reuse the OLD content's leading
-  // mention anchors (the bar's kept list at send time) when present; only fall
-  // back to rebuilding the single to_actor mention for legacy rows.
-  const oldPrefix = (String(row.content || '')
-    .match(/^\s*(?:<p[^>]*>)?\s*((?:<a\b[^>]*class="u-url mention"[^>]*>\s*@[^<]+<\/a>[\s ]*)+)/i) || [])[1] || '';
-  const mention = oldPrefix || (row.to_actor
-    ? `<a href="${escHtml(toProfile)}" class="u-url mention" data-actor="${escHtml(row.to_actor)}">${escHtml(toHandle)}</a> ` : '');
-  let content;
+  const direct = row.visibility === 'direct';
+  // Wie de client noemt (shaer-4mo). Null: niets meegestuurd, dan blijft het
+  // zoals het was. Van een direct bericht liggen de ontvangers vast: wie het
+  // kreeg, kreeg het, en iemand toevoegen zou een oud bericht doorsturen zijn.
+  const given = direct ? null : keptPeople(opts.mentions, me);
+  // Een client stuurt terug wat hij las, en daar zijn vermeldingen en hashtags
+  // al links. Eerst weer tekst, anders zetten we er een link in een link.
+  const source = (rich || escHtml(text).replace(/\r?\n/g, '<br>'))
+    .replace(/<a\b[^>]*>\s*(@[^<\s@]+@[^<\s@]+|#[^<\s]+)\s*<\/a>/gi, '$1');
   let mres;
-  if (rich) {
-    mres = await resolveMentionsInText(base, rich);
-    const processed = linkUrls(linkHashtags(base, mres.html));
-    if (processed.startsWith('<p>')) content = processed.replace('<p>', `<p>${mention}`);
-    else if (/^<(blockquote|ul|ol|pre|h[1-6]|div|hr)\b/i.test(processed)) content = `<p>${mention}</p>${processed}`;
-    else content = `<p>${mention}${processed}</p>`;
+  let mention;
+  if (direct) {
+    const oud = new Map(anchorPeople(row.content).map((p) => [p.uri, p]));
+    const people = directRecipients(row).map((uri) => {
+      const p = oud.get(uri) || { uri, url: uri, handle: (uri === row.to_actor && row.to_handle) || deriveHandle(uri) };
+      return { ...p, handles: [p.handle, deriveHandle(uri)] };
+    });
+    const { html, genoemd } = linkInlineRecipients(source, people, (p) => mentionAnchor(p.uri, p.url, p.handle).trimEnd());
+    mres = { html, inboxes: [] };
+    mention = people.filter((p) => !genoemd.has(p.uri)).map((p) => mentionAnchor(p.uri, p.url, p.handle)).join('');
   } else {
-    mres = await resolveMentionsInText(base, escHtml(text).replace(/\r?\n/g, '<br>'));
-    content = `<p>${mention}${linkUrls(linkHashtags(base, mres.html))}</p>`;
+    mres = await resolveMentionsInText(base, source);
+    if (given) {
+      const inline = new Set(anchorPeople(mres.html).map((p) => p.uri));
+      mention = given.filter((k) => !inline.has(k.uri)).map((k) => mentionAnchor(k.uri, k.url, k.handle)).join('');
+    } else {
+      // An edit must not drop co-mentions (u02): reuse the OLD content's leading
+      // mention anchors (the bar's kept list at send time) when present; only fall
+      // back to rebuilding the single to_actor mention for legacy rows.
+      mention = (String(row.content || '').match(LEADING_ANCHORS) || [])[1] || '';
+      if (!mention && row.to_actor) {
+        const doc = await fetchActor(row.to_actor, { asSlug: site.slug }).catch(() => null);
+        mention = mentionAnchor(row.to_actor, actorInfo(doc, row.to_actor).url, row.to_handle || deriveHandle(row.to_actor));
+      }
+    }
   }
+  const processed = linkUrls(linkHashtags(base, mres.html));
+  let content;
+  if (!rich) content = `<p>${mention}${processed}</p>`;
+  else if (processed.startsWith('<p>')) content = processed.replace('<p>', () => `<p>${mention}`);
+  else if (/^<(blockquote|ul|ol|pre|h[1-6]|div|hr)\b/i.test(processed)) content = `${mention ? `<p>${mention}</p>` : ''}${processed}`;
+  else content = `<p>${mention}${processed}</p>`;
   // Language may be updated with the edit. Attachments survive untouched,
   // unless the edit brings its own (shaer-v3pc: a re-drawn Emoji Story has a
   // new PNG): then the same rule as deliverReply, own /media only, max 4.
@@ -3400,6 +3589,13 @@ export async function deliverOutboxUpdate(site, outboxId, newText, opts = {}) {
   let saved = db.prepare('UPDATE ap_outbox SET content = ?, language = COALESCE(?, language) WHERE id = ? AND site_slug = ? RETURNING *')
     .get(content, newLang, outboxId, site.slug);
   if (!saved) return false;
+  if (given) {
+    // Aan wie het gericht is, met dezelfde regel als bij een nieuw antwoord: de
+    // schrijver van de ouder zolang die genoemd blijft, anders de eerste.
+    const aan = given.find((k) => k.uri === row.to_actor) || given[0] || null;
+    saved = db.prepare('UPDATE ap_outbox SET to_actor = ?, to_handle = ? WHERE id = ? RETURNING *')
+      .get(aan && aan.uri, aan && aan.handle, outboxId) || saved;
+  }
   if (Array.isArray(opts.attachments)) {
     const media = opts.attachments
       .filter((a) => a && typeof a.url === 'string' && /^\/media\/[\w./-]+$/.test(a.url)
@@ -3418,8 +3614,8 @@ export async function deliverOutboxUpdate(site, outboxId, newText, opts = {}) {
     saved = db.prepare('UPDATE ap_outbox SET emoji_story_json = ? WHERE id = ? RETURNING *')
       .get(story ? JSON.stringify(story) : null, outboxId) || saved;
   }
+  forgetThread(site.slug, saved.in_reply_to);
   const note = buildReplyNote(base, site, saved);
-  const direct = saved.visibility === 'direct';
   if (direct && (!Array.isArray(note.to) || !note.to.length)) note.to = row.to_actor ? [row.to_actor] : [];
   note.updated = new Date().toISOString();
   const update = {
@@ -3427,29 +3623,29 @@ export async function deliverOutboxUpdate(site, outboxId, newText, opts = {}) {
     id: `${note.id}#update-${Date.now()}-${rid()}`, type: 'Update', actor: me,
     published: note.published, updated: note.updated, to: note.to, cc: note.cc, object: note,
   };
-  const keys = getOrCreateKeys(site.slug);
-  const inboxes = new Set();
+  // WIE ERBIJ KOMT kent deze note nog niet, en een Update van iets onbekends doet
+  // op de meeste servers niets. Die krijgt het antwoord dus als nieuw; wie het al
+  // had, krijgt de bewerking -- ook wie er nu uit gehaald is, want die heeft het.
   let delivered = 0;
-  // Een bewerkt privébericht gaat alleen naar de oorspronkelijke ontvangers.
-  for (const uri of new Set(direct ? note.to : [row.to_actor])) {
-    if (!uri || uri === me) continue;
-    if (direct && localActor(uri)) {
-      if ((await deliverToActor(site, uri, update)).delivered) delivered++;
-      continue;
-    }
-    const target = uri === row.to_actor ? toActor : await fetchActor(uri, { asSlug: site.slug }).catch(() => null);
-    if (target) inboxes.add(target.endpoints?.sharedInbox || target.inbox);
-  }
   if (!direct) {
-    for (const f of fStmts().list.all(site.slug)) inboxes.add(f.shared_inbox || f.inbox);
-    mres.inboxes.forEach((i) => inboxes.add(i));
-  }
-  inboxes.delete(`${me}/inbox`); inboxes.delete(`${base}/ap/inbox`);
-  // Langs de volgorde per inbox (shaer-xzab.3): een bewerking die vóór de nog
-  // wachtende Create aankomt, wordt genegeerd, en daarna brengt de Create de
-  // oude tekst.
-  for (const inbox of [...inboxes].filter(Boolean)) {
-    if ((await deliverNowOrQueue(site.slug, inbox, update, `${me}#main-key`, keys.private_pem)) === 'sent') delivered++;
+    const had = new Set([row.to_actor, me, ...anchorPeople(row.content).map((p) => p.uri)]);
+    const fresh = new Set();
+    for (const { uri } of anchorPeople(content)) {
+      if (had.has(uri)) continue;
+      const a = await fetchActor(uri, { asSlug: site.slug }).catch(() => null);
+      const inbox = a && ((a.endpoints && a.endpoints.sharedInbox) || a.inbox);
+      if (inbox) fresh.add(inbox);
+    }
+    dropOwnInboxes(fresh, site, base);
+    const keys = getOrCreateKeys(site.slug);
+    const create = { ...update, id: `${note.id}#create`, type: 'Create', updated: undefined };
+    for (const inbox of fresh) {
+      if ((await deliverNowOrQueue(site.slug, inbox, create, `${me}#main-key`, keys.private_pem)) === 'sent') delivered++;
+    }
+    delivered += await deliverToReached(site, { ...saved, content: row.content, to_actor: row.to_actor }, update);
+    rememberReached(outboxId, fresh);
+  } else {
+    delivered = await deliverToReached(site, saved, update);
   }
   console.log('[AP] outreply edit', site.slug, 'delivered', delivered);
   return { ok: true, content, delivered };
@@ -3476,12 +3672,45 @@ function emojiJsonOf(map) { return (map && Object.keys(map).length) ? JSON.strin
 // during a flux window, e.g. a fleet-wide update), and drops notes that are gone
 // (404/410). Bump SELFHEAL_VERSION only on a release that warrants a re-sync.
 const SELFHEAL_VERSION = 23; // v23: een bandje blijft een bandje, ook in rijen van voor 5-12 (shaer-iwcx)
-async function fetchNoteAP(url) {
+async function fetchNoteAP(url, { signers = [], reden = 'note', eigenRij = false } = {}) {
+  // Via safeFetch (shaer-yawk). Dit stond op de kale fetch(), en de URL komt
+  // uit een boost van iemand die een lokale gebruiker volgt: zo'n account kon
+  // de server laten ophalen wat het wilde, ook 127.0.0.1 of het metadata-adres
+  // van de cloud, en via een redirect ook vanaf een gewone publieke URL.
+  // safeFetch weigert interne adressen op elke hop; dan gooit hij, en dat is
+  // hier hetzelfde als onbereikbaar.
+  let status = 0;
   try {
-    const r = await fetch(url, { headers: { Accept: 'application/activity+json' } });
+    const r = await safeFetch(url, { headers: { Accept: 'application/activity+json' } });
+    status = r.status;
     if (r.status === 404 || r.status === 410) return 404;
-    if (r.ok) return await r.json();
-  } catch { /* unreachable */ }
+    if (r.ok) {
+      const len = Number(r.headers.get('content-length') || 0);
+      if (len > 3_000_000) return null;
+      return await r.json();
+    }
+  } catch { /* onbereikbaar, of een intern adres */ }
+  // Vraagt de bron om een handtekening (authorized fetch), dan tekent de
+  // gebruiker om wie het gaat (shaer-94pb): bij een boost de lokale volger van
+  // de booster -- het komt in zijn feed -- bij het zelfherstel de eigenaar van
+  // de rij. Nooit "iemand". Wat zo binnenkomt telt alleen als de ondertekenaar
+  // volgens het object zelf bij het publiek hoort; het zelfherstel werkt een
+  // rij bij die al in zijn eigen feed stond (eigenRij).
+  if (!asksForSignature(status)) return null;
+  for (const slug of [...new Set(signers.filter(Boolean))].slice(0, MAX_SIGNERS)) {
+    let st = 0;
+    logSigned(slug, reden, url);
+    const doc = await actingAs([slug], reden, () => signedGetJson(slug, url, (x) => { st = x; })).catch(() => null);
+    if (st === 404 || st === 410) return 404;
+    if (doc) {
+      if (!eigenRij && !signerInAudience(doc, slug)) {
+        console.log(`[AP] ondertekend opgehaald, maar ${slug} hoort niet bij het publiek (${noteVisibility(doc)}); niet bewaard:`, url);
+        return null;
+      }
+      return doc;
+    }
+    if (!asksForSignature(st)) break;
+  }
   return null;
 }
 function noteMedia(note) {
@@ -3805,7 +4034,12 @@ async function resolveCard(o) {
 // inhalen na een afwezigheid (shaer-xzab.4): dan hoort niet de hele eerste
 // pagina erbij, alleen wat er sinds het wegvallen bij kwam. Een post zonder
 // datum telt dan niet mee -- van die weet je niet of hij gemist is.
-export async function backfillFromOutbox(slug, actorUri, limit = 20, { since = null } = {}) {
+export function backfillFromOutbox(slug, actorUri, limit = 20, { since = null } = {}) {
+  // Namens de volger: hij volgt, het komt in zijn feed (shaer-94pb, deel B).
+  // Ook als dit afgaat op een binnenkomende Accept, waar niemand handelt.
+  return actingAs([slug], 'backfill', () => backfillFromOutboxInner(slug, actorUri, limit, { since }));
+}
+async function backfillFromOutboxInner(slug, actorUri, limit, { since }) {
   try {
     if (!slug || !actorUri) return 0;
     const actor = await fetchActor(actorUri);
@@ -4006,7 +4240,7 @@ export async function selfHealTimeline() {
         } catch { /* best-effort, never blocks the heal */ }
       }
       try {
-        const note = await fetchNoteAP(r.id);
+        const note = await fetchNoteAP(r.id, { signers: [r.slug], reden: 'zelfherstel', eigenRij: true });
         if (note === 404) { db.prepare('DELETE FROM ap_timeline WHERE id = ?').run(r.id); healed++; continue; }
         if (!note || typeof note !== 'object') { failed++; continue; } // origin unreachable right now
         // Door DEZELFDE bouwer als de innamekant (v22). Hij bouwde de inhoud
@@ -4385,7 +4619,8 @@ export async function gateOutgoingFollow(site, targetUri) {
 export async function performApprovedFollow(pending) {
   const site = db.prepare('SELECT * FROM sites WHERE slug = ?').get(pending.ward_slug);
   if (!site) return { error: 'no_such_ward' };
-  const r = await followActor(site, pending.target_uri, false, { approved: true });
+  // Een guardian keurde goed; de follow zelf is van de ward, en die tekent.
+  const r = await actingAs([site.slug], 'goedgekeurde follow', () => followActor(site, pending.target_uri, false, { approved: true }));
   if (r && r.error) return { error: r.error };
   console.log('[AP] outgoing Follow approved', pending.ward_slug, '→', pending.target_uri);
   return { ok: true };
@@ -4555,8 +4790,7 @@ export async function sendInteraction(site, kind, targetNoteId, authorUri) {
   if (!base || !site || !site.slug || !targetNoteId) return { error: 'config' };
   const me = actorId(base, site.slug);
   const keys = getOrCreateKeys(site.slug);
-  // 'unboost' = Undo(Announce): retracts a boost so followers' servers remove the
-  // reblog (matched on actor+object — no record of the original Announce needed).
+  // 'unboost' = Undo(Announce): retracts a boost so followers' servers remove the reblog.
   const fanout = (kind === 'boost' || kind === 'unboost'); // also goes to our followers
   const followersCol = `${me}/followers`;
   // Address the original author in cc so their server (Mastodon, WordPress/ActivityPub, …)
@@ -4566,20 +4800,23 @@ export async function sendInteraction(site, kind, targetNoteId, authorUri) {
   const audience = authorUri ? [followersCol, authorUri] : [followersCol];
   let act;
   if (kind === 'unboost' || kind === 'unlike') {
-    // Undo(Announce) retracts a boost; Undo(Like) un-favourites (matched on actor+object,
-    // no record of the original activity needed — Mastodon honours both).
+    // MET HET ID WAARONDER HIJ VERTROK (shaer-ql9n). Hier stond een vers id, met de
+    // uitleg dat Mastodon op actor+object zoekt. Dat doet het voor een like; een
+    // boost zoekt het op zijn id, en die bleef er dus staan. Van voor 17-12 weten
+    // we het id niet, en dan kan het niet beter dan het was.
     const inner = kind === 'unboost' ? 'Announce' : 'Like';
+    const sentAs = takeSentReaction(site.slug, targetNoteId, kind.slice(2)) || `${me}/${inner.toLowerCase()}/${Date.now()}-${rid()}`;
     act = {
       '@context': AP_CONTEXT,
       id: `${me}/undo/${Date.now()}-${rid()}`, type: 'Undo', actor: me,
-      object: { id: `${me}/${inner.toLowerCase()}/${Date.now()}-${rid()}`, type: inner, actor: me, object: targetNoteId },
+      object: { id: sentAs, type: inner, actor: me, object: targetNoteId },
     };
     if (kind === 'unboost') { act.to = [PUBLIC]; act.cc = audience; }
   } else {
     const type = kind === 'boost' ? 'Announce' : 'Like';
     act = {
       '@context': AP_CONTEXT,
-      id: `${me}/${type.toLowerCase()}/${Date.now()}-${rid()}`,
+      id: rememberSentReaction(site.slug, targetNoteId, kind, `${me}/${type.toLowerCase()}/${Date.now()}-${rid()}`),
       type, actor: me, object: targetNoteId,
     };
     if (type === 'Announce') { act.published = new Date().toISOString(); act.to = [PUBLIC]; act.cc = audience; }
@@ -4797,6 +5034,24 @@ async function reportPost(site, uri, content) {
   const ownPost = { status: 403, error: 'cannot_report_own_post' };
   if (!asciiOrigin(uri)) return { status: 400, error: 'invalid_report' };
 
+  // Een privébericht aan jou (shaer-22li). Dat werd altijd geweigerd, terwijl juist
+  // daar iemand kan zitten die een ander lastigvalt. Niet ophalen of hij het mag
+  // lezen, maar kijken of het bij hem LIGT: alleen wie het kreeg kan het melden.
+  const received = db.prepare(`SELECT actor_uri, content FROM ap_mentions WHERE slug = @slug AND object_uri = @uri AND visibility = 'direct'
+    UNION ALL SELECT i.actor_uri, i.content FROM ap_interactions i JOIN posts p ON p.id = i.post_id
+      WHERE p.site_id = @site AND i.object_uri = @uri AND i.kind = 'reply' AND i.visibility = 'direct' LIMIT 1`)
+    .get({ slug: site.slug, site: site.id, uri });
+  if (received && received.actor_uri !== reporter) {
+    const slug = localSlugOf(received.actor_uri);
+    if (!slug) return federateReport(site, base, received.actor_uri, uri, escHtml(plainModerationReason(reason)));
+    // Een moderator kan niet in andermans gesprekken, dus zonder de tekst erbij
+    // valt er niets te beoordelen. De melder geeft hem zelf, en alleen deze ene.
+    const quoted = HtmlSanitizerService.toPlainText(received.content).slice(0, 2000);
+    storeModerationReport(slug, reporter, { preferredUsername: site.slug, name: site.title },
+      `${escHtml(plainModerationReason(reason).slice(0, 900))} [Private message: “${quoted}”]`, [received.actor_uri, uri]);
+    return { status: 202 };
+  }
+
   // Lokale posts komen meteen in dezelfde wachtrij als een gefedereerde Flag.
   // Gebruik de auteur uit het bericht zelf en controleer eerst de leesrechten.
   if (isOwnUrl(uri)) {
@@ -4874,11 +5129,9 @@ export async function deliverToActor(site, actorUri, activity) {
   // one.
   const localSlug = localSlugOf(actorUri);
   if (localSlug && db.prepare('SELECT 1 FROM sites WHERE slug = ?').get(localSlug)) {
-    const host = (() => { try { return new URL(selfActorId(site.slug)).host; } catch { return ''; } })();
-    const req = { body: payload, ip: 'loopback', protocol: 'https', get: () => host, headers: {} };
-    // The signer is us, and we say so: the actor-versus-signer check runs
-    // exactly as it does over the wire, so a mismatch fails here too.
-    const status = await handleInbox(req, localSlug, { id: me }).catch(() => 500);
+    // Ondertekend, en aan de andere kant nagekeken (shaer-3pa): `deliver` ziet
+    // dat deze inbox hier woont en slaat alleen het net over.
+    const status = await deliver(`${selfActorId(localSlug)}/inbox`, payload, `${me}#main-key`, keys.private_pem).catch(() => 500);
     const ok = status >= 200 && status < 300;
     console.log('[AP]', activity.type, ok ? 'delivered (loopback) →' : `got ${status} (loopback) from`, actorUri);
     return { delivered: ok, inbox: `${actorUri}/inbox`, loopback: true, status };
@@ -4912,7 +5165,7 @@ Guardianship.wireDelivery({
  */
 function localActor(actorUri) {
   const slug = localSlugOf(actorUri);
-  if (!slug || papSiteSuspended(slug)) return null;
+  if (!slug || papSiteMuted(slug)) return null;
   const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
   const site = db.prepare('SELECT * FROM sites WHERE slug = ?').get(slug);
   if (!site) return null;
@@ -4922,9 +5175,9 @@ function localActor(actorUri) {
   try { return { ...buildActor(base, { ...site, primary_slug: p && p.slug }), local: true }; } catch { return null; }
 }
 
-// PAP bedient meerdere actors op één origin. Een lokale inbox gebruikt
-// dezelfde intake als federatieverkeer, met de eigen Actor als ondertekenaar.
-function papLocalActor(uri) {
+// Een actor die hier woont: zijn document komt uit de eigen database, ook als
+// een handtekening gecontroleerd wordt.
+function hostedActor(uri) {
   const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
   const prefix = `${base}/ap/users/`;
   if (!base || typeof uri !== 'string' || !uri.startsWith(prefix)) return null;
@@ -4933,22 +5186,47 @@ function papLocalActor(uri) {
   return localActor(uri);
 }
 
-function deliverPapLocal(inbox, body, keyId) {
+/**
+ * Een aflevering aan een inbox op deze machine: dezelfde intake als een POST van
+ * buiten, met dezelfde koppen, dezelfde bytes en dezelfde controle. Null als die
+ * inbox niet van ons is; dan gaat hij het net op.
+ *
+ * Tot 16-12 gaf de lus de afzender als "al gecontroleerd" mee en liep er een
+ * tweede naast voor PAP. Nu is er één, en die slaat niets over.
+ */
+async function deliverHere(url, raw, headers) {
   const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
+  const inbox = String(url);
+  if (!base || !inbox.startsWith(`${base}/`)) return null;
   const shared = inbox === `${base}/ap/inbox`;
-  const targetUri = !shared && typeof inbox === 'string' && inbox.endsWith('/inbox') ? inbox.slice(0, -'/inbox'.length) : null;
-  if (papActorSuspended(targetUri)) return 404;
-  const target = targetUri ? papLocalActor(targetUri) : null;
-  if (!shared && !target) return null;
-  const sender = typeof keyId === 'string' ? papLocalActor(keyId.split('#')[0]) : null;
-  if (!sender || sender.publicKey.id !== keyId) return 401;
-  const origin = new URL(base);
-  return handleInbox({
-    body, headers: {}, ip: 'loopback', protocol: origin.protocol.slice(0, -1), get: () => origin.host,
-  }, target?.preferredUsername || null, sender);
+  const target = !shared && inbox.endsWith('/inbox') ? inbox.slice(0, -'/inbox'.length) : null;
+  if (papActorSuspended(target)) return 404;
+  if (!shared && !(target && hostedActor(target))) return null;
+  const lower = Object.fromEntries(Object.entries(headers).map(([k, v]) => [k.toLowerCase(), v]));
+  const req = {
+    method: 'POST', originalUrl: url.pathname, headers: lower, get: (h) => lower[String(h).toLowerCase()],
+    body: JSON.parse(raw), rawBody: Buffer.from(raw), ip: 'loopback', protocol: url.protocol.slice(0, -1),
+  };
+  return (await handleInbox(req, shared ? null : localSlugOf(target))) || 202;
 }
 
-if (papEnabled()) wireLocalTransport(papLocalActor, deliverPapLocal);
+/** Wonen er nog anderen op deze server? Dan is de gedeelde inbox ook van hen. */
+function hasNeighbours(slug) {
+  try { return !!db.prepare('SELECT 1 FROM sites WHERE slug <> ? LIMIT 1').get(slug); } catch { return false; }
+}
+
+/**
+ * De eigen inboxen uit een verzendlijst. Je eigen inbox altijd: wat je stuurt
+ * staat al in ap_outbox. De gedeelde alleen als er niemand anders woont -- die
+ * ging er altijd uit, en daarmee kreeg een mede-gebruiker nooit een antwoord
+ * (shaer-wy1c). Wat van jezelf is slaat de intake zelf over.
+ */
+function dropOwnInboxes(inboxes, site, base) {
+  inboxes.delete(`${actorId(base, site.slug)}/inbox`);
+  if (!hasNeighbours(site.slug)) inboxes.delete(`${base}/ap/inbox`);
+}
+
+wireLocalTransport(hostedActor, deliverHere);
 // Which local site (if any) hosts this actor URI — used by the handshake to
 // apply the local side of a commit and to derive a ward's existing guardians.
 export function localSlugOf(actorUri) {
@@ -5115,7 +5393,7 @@ wireC2S({
   followActor, unfollowActor, blockTarget, unblock, deliverDelete,
   deliverOutboxDelete, bakePostContent, bakePostContentWithMentions,
   deliverCreate, decideOwnerFollowRequest, retractFollowRequest, reportPost,
-  deliverUpdate, deliverOutboxUpdate,
+  deliverUpdate, deliverOutboxUpdate, mentionedPeople,
 });
 // En de tijdlijn-leeskant zijn ene werktuig (stap 5): liked/boosted komen
 // sinds stap 6 uit ap-reactions, maar de koppeling blijft HIER lopen -- twee
@@ -5152,7 +5430,7 @@ export default {
   isMoveTarget, signedGetJson, signedGetHeaders,
   AP_CONTEXT, getOrCreateKeys, apWants, sendAP, actorId, noteId, stripLeadingMentions, pagedCollection,
   deriveHandle, localSlugOf, outboxSlice, PAGINA_GROOTTE,
-  buildActor, buildNote, buildCreate, buildOutbox, buildFollowers, buildFollowing, buildFeatured,
+  buildActor, buildDepartedActor, buildNote, buildCreate, buildOutbox, buildFollowers, buildFollowing, buildFeatured,
   channelUrls, channelCategory, timelineFields, guessMediaType,
   siteOpenTracks, openTrack, buildTrackAudio, buildTrackCollection, buildTrackCreate, trackHostPosts,
   buildPlaylistCollection, playlistOpenTracks, listPlaylistsAP, playlistLinkTags,
@@ -5166,7 +5444,7 @@ export default {
   acceptGatedFollow, rejectGatedFollow, isWardGuardian, outboxAudience, sendFollowDecision,
   gateOutgoingFollow, performApprovedFollow, recordGuardianEvent, listGuardianEvents, GUARDIAN_EVENT_KEEP,
   parseOwnPoll, pollTally, ownPollView, deliverPollUpdate, maybeCrawlThread, sendReport, localMentionSlugs, previewCard,
-  autoBoostCount, boostedCount, setReaction, getReaction, getReactionsFor, canonicalReactionUri, migrateReactions, upsertBoostedNote, getCirkelPosts, getCirkelMembers, recheckCirkelOnce, selfHealTimeline,
+  autoBoostCount, boostedCount, setReaction, getReaction, getReactionsFor, canonicalReactionUri, migrateReactions, upsertBoostedNote, getCirkelPosts, getCirkelNear, getCirkelMembers, recheckCirkelOnce, selfHealTimeline,
   getNotifications, getBellNotifications, listBlocks, isBlockedAny, blockTarget, unblock,
   deliverWithRetry, enqueueDelivery, processDeliveryQueue, startDeliveryWorker,
   sendMaybe304, etagFor, onGuardian, wakeGuardian, onGuardianshipEvent, proposeGate, getReplyUris, getThread, getObject, getChain, likedPage, likedLocalNote, filterThreadToCircle, gateAttachments, stripEmojiTags, actorObject, previewObject, quoteObject, markNotificationsSeen, countUnseenNotifications, hasPlayableAudio,

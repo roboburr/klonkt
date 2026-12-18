@@ -51,22 +51,43 @@ export function readArchiveDir(dir) {
 }
 
 /**
+ * Wat een zip uitgepakt mag worden (shaer-rcd6). Een zip-bom is een kleine
+ * upload die uitgepakt het geheugen opeet: in de review werd 200 kB deflate
+ * 200 MB (1029:1), dus een ingang van 1 MB is een allocatie van een GB. De
+ * upload zelf is op 512 MB begrensd en onze eigen export ook; uitgepakt mag het
+ * hooguit het dubbele worden, en geen enkele ingang groter dan zo'n export.
+ */
+export const ZIP_LIMIETEN = Object.freeze({
+  totaal: 1024 * 1024 * 1024,
+  perIngang: 512 * 1024 * 1024,
+  ingangen: 20000,
+});
+
+/**
  * Lees een zip in. Onze eigen export is store-only, maar een archief dat elders
  * gemaakt is mag deflate gebruiken -- anders is het geen uitwisselformaat.
+ *
+ * Wat de zip over zichzelf zegt (de uitgepakte grootte) is een belofte en geen
+ * grens: die gebruiken we om vroeg te weigeren, maar de echte grens is de
+ * maxOutputLength van het uitpakken zelf. Zo valt ook een zip die liegt.
  */
-export function readArchiveZip(buf) {
+export function readArchiveZip(buf, limieten = ZIP_LIMIETEN) {
   const files = new Map();
+  const teGroot = (naam) => new Error(`zip-ingang ${naam} wordt uitgepakt te groot (alles samen hooguit ${Math.round(limieten.totaal / 1048576)} MB, één ingang hooguit ${Math.round(limieten.perIngang / 1048576)} MB)`);
   const eocd = (() => {
     for (let i = buf.length - 22; i >= 0 && i > buf.length - 66000; i--) if (buf.readUInt32LE(i) === 0x06054b50) return i;
     return -1;
   })();
   if (eocd < 0) throw new Error('geen zip: het eind-record ontbreekt');
   const aantal = buf.readUInt16LE(eocd + 10);
+  if (aantal > limieten.ingangen) throw new Error(`te veel ingangen in de zip (${aantal}, hooguit ${limieten.ingangen})`);
+  let over = limieten.totaal;
   let p = buf.readUInt32LE(eocd + 16);
   for (let n = 0; n < aantal; n++) {
     if (buf.readUInt32LE(p) !== 0x02014b50) throw new Error('beschadigde zip: centrale ingang klopt niet');
     const methode = buf.readUInt16LE(p + 10);
     const gecomp = buf.readUInt32LE(p + 20);
+    const belooft = buf.readUInt32LE(p + 24);
     const naamLen = buf.readUInt16LE(p + 28);
     const extraLen = buf.readUInt16LE(p + 30);
     const commentLen = buf.readUInt16LE(p + 32);
@@ -75,9 +96,26 @@ export function readArchiveZip(buf) {
     const lNaam = buf.readUInt16LE(lokaalOffset + 26);
     const lExtra = buf.readUInt16LE(lokaalOffset + 28);
     const start = lokaalOffset + 30 + lNaam + lExtra;
+    if (start + gecomp > buf.length) throw new Error(`beschadigde zip: ${naam} loopt voorbij het eind`);
     const rauw = buf.subarray(start, start + gecomp);
     if (!naam.endsWith('/')) {
-      files.set(naam, methode === 8 ? zlib.inflateRawSync(rauw) : Buffer.from(rauw));
+      if (methode !== 0 && methode !== 8) throw new Error(`zip-ingang ${naam}: onbekende compressie (methode ${methode})`);
+      const mag = Math.min(limieten.perIngang, over);
+      if (belooft > mag) throw teGroot(naam);
+      let inhoud;
+      if (methode === 8) {
+        try {
+          inhoud = zlib.inflateRawSync(rauw, { maxOutputLength: Math.max(1, mag) });
+        } catch (e) {
+          if (e instanceof RangeError || (e && e.code === 'ERR_BUFFER_TOO_LARGE')) throw teGroot(naam);
+          throw e;
+        }
+      } else {
+        inhoud = Buffer.from(rauw);
+      }
+      if (inhoud.length > mag) throw teGroot(naam);
+      over -= inhoud.length;
+      files.set(naam, inhoud);
     }
     p += 46 + naamLen + extraLen + commentLen;
   }

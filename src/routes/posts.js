@@ -10,7 +10,7 @@ import { POST_TYPES, KEUZE_TYPES } from '../config/post-types.js';
 import { requireAuth, requireSiteManager, isViewer } from '../middleware/auth.js';
 import { dashboardTimeline } from '../services/ap-timeline.js';
 import { dashboardRevision, dashboardRevisions } from '../services/LiveState.js';
-import { getSetting } from '../services/SettingsService.js';
+import { apEnabled, getSetting } from '../services/SettingsService.js';
 import { renderPage } from '../middleware/render.js';
 import { recordPageview, recordPostView } from '../services/StatsService.js';
 import PermissionsService from '../services/PermissionsService.js';
@@ -38,6 +38,8 @@ import { postEntry, listingRow, nietDirectSql } from '../services/PostAccessServ
 import * as OWA from '../services/OpenWebAuthService.js';
 import MusicMeta from '../services/MusicMeta.js';
 import { mediaDir } from '../config/paths.js';
+import { cirkelKandidaten, eigenTags, eigenTitel, kiesVerwant } from '../services/related-posts.js';
+import { papActorSuspended } from '../services/PapAccounts.js';
 
 const POST_IMAGES_DIR = mediaDir('POST_IMAGES_PATH', 'post-images');
 fs.mkdirSync(POST_IMAGES_DIR, { recursive: true });
@@ -1354,11 +1356,13 @@ router.post('/fediverse/:id/edit', requireSiteManager, async (req, res) => {
   const site = res.locals.site;
   const text = String(req.body.text || '');
   const html = String(req.body.content || '');   // rich reply editor HTML (sanitized in deliverOutboxUpdate)
+  let mentions;   // undefined = geen balk meegestuurd: de genoemden blijven (shaer-4mo)
+  try { if (req.body.mentions !== undefined) mentions = JSON.parse(req.body.mentions || '[]'); } catch { mentions = undefined; }
   let saved = false;
   if (site && (text.trim() || html.trim())) {
     try {
       const update = await ActivityPubService.deliverOutboxUpdate(site, req.params.id, text, {
-        html, language: String(req.body.language || ''),
+        html, language: String(req.body.language || ''), mentions,
       });
       saved = !!update?.ok;
     } catch (e) { console.warn('[AP] outbox edit failed:', e.message); }
@@ -2928,51 +2932,40 @@ router.get('/:slug', (req, res, next) => {
   // Newer/Older across ALL posts (shared helper — also used by the fan gate).
   const { newerPost, olderPost } = postNeighbors(site, post);
 
-  // ── Related posts: same-tag matching with recency fallback ─────
-  // Fetch ~50 candidates, score by tag overlap, take top 3.
-  // Excluding self via `id != ?`.
-  const candidates = db.prepare(`
-    SELECT id, slug, title, cover_image_url, cover_video_url, published_at, tags, nsfw, content_warning
+  // ── Related posts: gedeelde tags, en anders wat in de tijd dichtbij ligt ──
+  // Uit de eigen posts EN de Cirkel (shaer-69g2); het kiezen zelf staat in
+  // services/related-posts.js. Kandidaten: de nieuwste en die rond de datum van
+  // deze post (shaer-m9ba), zonder de buren die post-nav hierboven al toont.
+  const rond = post.published_at || post.created_at;
+  const buren = new Set([post.id, newerPost?.id, olderPost?.id].filter(Boolean));
+  const eigenSql = (volgorde) => `
+    SELECT id, slug, title, content, cover_image_url, cover_video_url, published_at, tags, nsfw, content_warning, fan_only, ap_visibility
     FROM posts
-    WHERE site_id = ? AND status = 'published' AND id != ? AND ${nietDirectSql()}
-    ORDER BY published_at DESC LIMIT 50
-  `).all(site.id, post.id);
+    WHERE site_id = ? AND status = 'published' AND ${nietDirectSql()}
+    ORDER BY ${volgorde} LIMIT 50`;
+  const eigenRijen = new Map();
+  for (const p of [
+    ...db.prepare(eigenSql('published_at DESC')).all(site.id),
+    ...(rond ? db.prepare(eigenSql('ABS(julianday(published_at) - julianday(?)) ASC')).all(site.id, rond) : []),
+  ]) if (!buren.has(p.id)) eigenRijen.set(p.id, p);
+  const eigen = [...eigenRijen.values()].map(({ tags, content, ...p }) => ({
+    ...p, title: eigenTitel({ ...p, content }), _urlBase: urlBaseFor(p), _tags: eigenTags(tags),
+  }));
 
-  // Parse tags JSON safely; missing/malformed → empty array.
-  const parseTags = (raw) => {
-    if (!raw) return [];
-    try {
-      const v = JSON.parse(raw);
-      return Array.isArray(v) ? v.map(String) : [];
-    } catch { return []; }
-  };
-
-  const myTags = new Set(parseTags(post.tags));
-  let relatedPosts;
-  if (myTags.size > 0) {
-    // Score = number of overlapping tags. Posts with zero overlap are
-    // included only if we don't have 3 with-overlap candidates.
-    const scored = candidates.map(p => {
-      const theirTags = parseTags(p.tags);
-      const overlap = theirTags.reduce((n, t) => n + (myTags.has(t) ? 1 : 0), 0);
-      return { ...p, _overlap: overlap };
-    });
-    const withOverlap = scored.filter(p => p._overlap > 0)
-      .sort((a, b) => b._overlap - a._overlap || new Date(b.published_at) - new Date(a.published_at));
-    if (withOverlap.length >= 3) {
-      relatedPosts = withOverlap.slice(0, 3);
-    } else {
-      // Pad with most-recent non-overlap posts so the section is never empty
-      const overlapIds = new Set(withOverlap.map(p => p.id));
-      const filler = candidates.filter(p => !overlapIds.has(p.id));
-      relatedPosts = [...withOverlap, ...filler].slice(0, 3);
-    }
-  } else {
-    // No tags on current post → just show 3 most-recent
-    relatedPosts = candidates.slice(0, 3);
+  // Dezelfde deur als /cirkel: staat ActivityPub uit, dan is er geen Cirkel.
+  let cirkel = [];
+  if (apEnabled()) {
+    const ik = ActivityPubService.actorId((process.env.PUBLIC_BASE_URL || `${req.protocol}://${req.get('host')}`).replace(/\/+$/, ''), site.slug);
+    const rijen = new Map();
+    for (const r of [
+      ...ActivityPubService.getCirkelPosts(site.slug, 50, 0),
+      ...(rond ? ActivityPubService.getCirkelNear(site.slug, rond, 50) : []),
+    ]) rijen.set(r.id, r);
+    // Een eigen post die je zelf boostte staat al bij `eigen`.
+    cirkel = cirkelKandidaten([...rijen.values()],
+      (r) => r.author_uri === ik || papActorSuspended(r.author_uri));
   }
-  // Strip the internal _overlap field before sending to view
-  relatedPosts = relatedPosts.map(({ _overlap, tags, ...rest }) => ({ ...rest, _urlBase: urlBaseFor(rest) }));
+  const relatedPosts = kiesVerwant({ tags: eigenTags(post.tags), eigen, cirkel, rond });
 
   // Inbound fediverse activity (threaded) for this post.
   let fediverse = { thread: [], likeCount: 0, announceCount: 0, total: 0 };

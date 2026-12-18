@@ -19,7 +19,7 @@ import { renderPage } from '../middleware/render.js';
 import PermissionsService from '../services/PermissionsService.js';
 import { apEnabled } from '../services/SettingsService.js';
 import { papEnabled } from '../config/features.js';
-import { enrollmentEnabled, papSiteSuspended } from '../services/PapAccounts.js';
+import { enrollmentEnabled, papSiteMuted } from '../services/PapAccounts.js';
 import { actorId } from '../services/ap-core.js';
 
 const router = express.Router();
@@ -110,6 +110,9 @@ router.get('/.well-known/oauth-authorization-server', (req, res) => {
     token_endpoint_auth_methods_supported: ['none'],
     scopes_supported: OAuth.SCOPES_SUPPORTED,
     ...(enrollmentEnabled() ? { account_enrollment_endpoint: `${base}/auth/enroll` } : {}),
+    // Waar een lid zijn account opheft (shaer-5k8g). Een app wijst erheen; het
+    // opheffen doet de server.
+    ...(papEnabled() ? { account_deletion_endpoint: `${base}/account/delete` } : {}),
   });
 });
 
@@ -146,7 +149,7 @@ router.get('/oauth/authorize', requireAuth, (req, res) => {
       try { slug = decodeURIComponent(expectedActor.slice(prefix.length)); } catch { /* Ongeldige actor-URL. */ }
     }
     const known = slug && db.prepare('SELECT 1 FROM sites WHERE slug = ? AND (COALESCE(is_public, 1) = 1 OR owner_id = ?)').get(slug, req.session.user.id);
-    if (!known || !returnTo || expectedActor !== actorId(base, slug) || papSiteSuspended(slug)) {
+    if (!known || !returnTo || expectedActor !== actorId(base, slug) || papSiteMuted(slug)) {
       return authError(res, redirect_uri, state, 'invalid_request', 'unknown account');
     }
     sites = sites.filter((site) => site.slug === slug);

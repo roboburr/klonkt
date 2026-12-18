@@ -18,23 +18,35 @@ set -euo pipefail
 KLONKT_DIR="${KLONKT_DIR:-/opt/klonkt}"
 KLONKT_USER="${KLONKT_USER:-klonkt}"
 DATA_ROOT="${KLONKT_DATA_ROOT:-/var/lib/klonkt}"
+# Wie de code bezit, doet git en npm. Sinds 14-12-2026 is dat een eigen
+# gebruiker (klonkt-deploy), zodat de draaiende app zijn eigen code niet kan
+# schrijven; een oudere installatie heeft hier nog de app-gebruiker zelf.
+CODE_USER="${KLONKT_DEPLOY_USER:-$(stat -c %U "$KLONKT_DIR" 2>/dev/null || stat -f %Su "$KLONKT_DIR" 2>/dev/null || echo "$KLONKT_USER")}"
+as_code_now() {
+  if [ "$(id -u)" = 0 ]; then runuser -u "$CODE_USER" -- "$@"; else "$@"; fi
+}
 # Lees de branch als eigenaar van de checkout, ook bij een aanroep met sudo.
 BRANCH="${KLONKT_BRANCH:-}"
-if [ -z "$BRANCH" ]; then
-  if [ "$(id -u)" = 0 ]; then
-    BRANCH=$(runuser -u "$KLONKT_USER" -- git -C "$KLONKT_DIR" symbolic-ref --quiet --short HEAD 2>/dev/null || echo stable)
-  else
-    BRANCH=$(git -C "$KLONKT_DIR" symbolic-ref --quiet --short HEAD 2>/dev/null || echo stable)
-  fi
+[ -n "$BRANCH" ] || BRANCH=$(as_code_now git -C "$KLONKT_DIR" symbolic-ref --quiet --short HEAD 2>/dev/null || echo stable)
+# Haal op waar de branch zelf vandaan komt (git branch -u pruts/main), anders origin.
+REMOTE="${KLONKT_REMOTE:-}"
+if [ -z "$REMOTE" ]; then
+  REMOTE=$(as_code_now git -C "$KLONKT_DIR" rev-parse --abbrev-ref "$BRANCH@{upstream}" 2>/dev/null || true)
+  REMOTE=${REMOTE%%/*}
+  [ -n "$REMOTE" ] || REMOTE=origin
 fi
 
 write_updater() {
   printf '#!/usr/bin/env bash\nset -euo pipefail\n'
-  printf 'D=%q\nAPP_USER=%q\nBRANCH=%q\nDATA_ROOT=%q\n' "$KLONKT_DIR" "$KLONKT_USER" "$BRANCH" "$DATA_ROOT"
+  printf 'D=%q\nCODE_USER=%q\nBRANCH=%q\nREMOTE=%q\nDATA_ROOT=%q\n' "$KLONKT_DIR" "$CODE_USER" "$BRANCH" "$REMOTE" "$DATA_ROOT"
   cat <<'EOF'
 
-as_app() { runuser -u "$APP_USER" -- "$@"; }
+# Alles in de checkout gebeurt als zijn eigenaar, nooit als root: npm draait
+# install-scripts van packages, en git weigert een map van een ander.
+as_app() { runuser -u "$CODE_USER" -- "$@"; }
 git_app() { as_app git -C "$D" "$@"; }
+CODE_HOME=$(getent passwd "$CODE_USER" 2>/dev/null | cut -d: -f6 || true)
+[ -n "$CODE_HOME" ] || CODE_HOME=$D
 
 # Hetzelfde slot voor alle processen die deze checkout bijwerken, ook na een
 # vervanging van het gegenereerde script.
@@ -45,9 +57,9 @@ previous=$(git_app rev-parse HEAD)
 git_dir=$(git_app rev-parse --absolute-git-dir)
 if [ "$(git_app rev-parse --is-shallow-repository)" = true ]; then
   echo "Deepening the checkout once so updates can be rolled back..."
-  git_app fetch --unshallow origin "$BRANCH" || true
+  git_app fetch --unshallow "$REMOTE" "$BRANCH" || true
 fi
-git_app fetch origin "$BRANCH"
+git_app fetch "$REMOTE" "$BRANCH"
 target=$(git_app rev-parse FETCH_HEAD)
 
 # De lockfile op schijf zegt niets over de geïnstalleerde packages als iemand
@@ -106,7 +118,7 @@ if [ "$(as_app cat "$dependency_stamp" 2>/dev/null || true)" != "$dependency_id"
   echo "Installing Klonkt dependencies before switching versions..."
   stage=$(as_app mktemp -d "$D/.klonkt-deps.XXXXXX")
   git_app archive "$target" | as_app tar -x -C "$stage"
-  if ! as_app env HOME="$D" npm --prefix "$stage" ci --omit=dev || ! check_deps "$stage"; then
+  if ! as_app env HOME="$CODE_HOME" npm --prefix "$stage" ci --omit=dev || ! check_deps "$stage"; then
     echo "Dependency installation failed. Retry klonkt-update after fixing the error above." >&2
     exit 1
   fi
@@ -151,8 +163,8 @@ fi
 # Print ook bij een mislukte restart hoe je met passende dependencies teruggaat.
 if [ "$previous" != "$target" ]; then
   printf '\nPrevious version: %s\nTo go back:\n' "$previous"
-  printf '  runuser -u %q -- git -C %q checkout -qf -B %q %q\n' "$APP_USER" "$D" "$BRANCH" "$previous"
-  printf '  runuser -u %q -- env HOME=%q npm --prefix %q ci --omit=dev\n' "$APP_USER" "$D" "$D"
+  printf '  runuser -u %q -- git -C %q checkout -qf -B %q %q\n' "$CODE_USER" "$D" "$BRANCH" "$previous"
+  printf '  runuser -u %q -- env HOME=%q npm --prefix %q ci --omit=dev\n' "$CODE_USER" "$CODE_HOME" "$D"
   printf '  systemctl restart'; printf ' %q' "${services[@]}"; printf '\n\n'
 fi
 as_app rm -f -- "$restart_stamp"
@@ -175,7 +187,7 @@ write_updater > "$tmp"
 bash -n "$tmp"
 chmod 0755 "$tmp"
 mv -f -- "$tmp" /usr/local/bin/klonkt-update
-echo "klonkt-update rewritten: branch ${BRANCH}, code ${KLONKT_DIR}, instances under ${DATA_ROOT}"
+echo "klonkt-update rewritten: ${REMOTE}/${BRANCH} as ${CODE_USER}, code ${KLONKT_DIR}, instances under ${DATA_ROOT}"
 
 # On a split install the old single unit must not be startable at all.
 # `disable` is not enough (restart starts a disabled unit anyway) and `mask`

@@ -83,8 +83,14 @@ export function setAutoBoost(slug, actorUri, on) {
 // for some operators at scale). The dead circle_links table stays as harmless dead
 // data; an operator restores an old cirkel by re-following in /following (their click).
 async function resolveApActor(siteUrl) {
+  // Via safeFetch (shaer-yawk). Het domein typt een ingelogde gebruiker, en op
+  // PAP is dat elke account: met de kale fetch() kon die de server een naam
+  // laten opvragen die naar binnen wijst, en aan de status en de Location-
+  // header aflezen wat daar draait. Nul redirects: we willen de Location van
+  // de eerste hop zelf, niet waar hij heen leidt -- en dat adres gaat daarna
+  // ook weer door safeFetch.
   try {
-    const r = await fetch(siteUrl, { headers: { Accept: 'application/activity+json' }, redirect: 'manual' });
+    const r = await safeFetch(siteUrl, { headers: { Accept: 'application/activity+json' } }, 0);
     if (r.status >= 300 && r.status < 400) { const loc = r.headers.get('location'); if (loc) return new URL(loc, siteUrl).href; }
     if (r.ok) return siteUrl;
   } catch { /* unreachable */ }

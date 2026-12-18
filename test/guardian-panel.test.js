@@ -77,3 +77,34 @@ test('the labels the panel renders are all served to it', () => {
   const missing = used.filter((k) => !served.has(k));
   assert.deepEqual(missing, [], `uiStrings() does not serve: ${missing.join(', ')}`);
 });
+
+test('every gate in GATE_CATALOGUE has a title and plain-language description in nl, en, and de, and is served to the client', async () => {
+  const { t, SUPPORTED } = await import('../src/services/i18n.js');
+  const gatedSrc = read('../src/services/guardianship/gated.js');
+  const catalogueBlock = (gatedSrc.match(/export const GATE_CATALOGUE = \[([\s\S]*?)\];/) || [])[1] || '';
+  const features = [...catalogueBlock.matchAll(/feature:\s*'shaer:([A-Za-z0-9_]+)'/g)].map((m) => m[1]);
+  assert.ok(features.length >= 15, 'catalogue features extracted');
+
+  const served = new Set([...route.matchAll(/'([A-Za-z0-9_]+)'/g)].map((m) => m[1]));
+  for (const feat of features) {
+    assert.ok(served.has(`gate_${feat}`), `uiStrings() must serve gate_${feat}`);
+    assert.ok(served.has(`desc_${feat}`), `uiStrings() must serve desc_${feat}`);
+    for (const lang of SUPPORTED) {
+      const label = t(lang, `guardian.gate_${feat}`);
+      const desc = t(lang, `guardian.desc_${feat}`);
+      assert.notEqual(label, `guardian.gate_${feat}`, `missing guardian.gate_${feat} in ${lang}`);
+      assert.notEqual(desc, `guardian.desc_${feat}`, `missing guardian.desc_${feat} in ${lang}`);
+      assert.ok(desc.length >= 20, `guardian.desc_${feat} in ${lang} should be a clear explanation`);
+    }
+  }
+});
+
+test('Material 3 multi-ward layout supports overview, per-person workspace tabs, mobile switcher, and light/dark themes', () => {
+  const css = read('../src/assets/css/guardian.css');
+  for (const id of ['nav-drawer', 'nav-wards-list', 'mobile-ward-strip', 'view-overview', 'view-ward', 'ward-tabs', 'ward-tab-body', 'theme-toggle']) {
+    assert.ok(page.includes(`id="${id}"`), `guardian.ejs must include #${id}`);
+  }
+  assert.match(css, /:root\[data-theme="dark"\]/, 'explicit dark theme rules present');
+  assert.match(css, /@media\s*\(prefers-color-scheme:\s*dark\)/, 'system dark theme rules present');
+  assert.match(client, /role',\s*'switch'/, 'access controls render accessible Material 3 switches');
+});

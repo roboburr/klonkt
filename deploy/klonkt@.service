@@ -27,6 +27,10 @@ WorkingDirectory=/opt/klonkt
 # live here, which is what keeps instances apart.
 EnvironmentFile=/var/lib/klonkt/%i/.env
 Environment=NODE_ENV=production
+# The code belongs to klonkt-deploy, not to this user, and git refuses to read
+# another user's checkout. The app only reads its own revision (asset URLs,
+# the update page), so it may, for this one directory.
+Environment=GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0=/opt/klonkt
 
 ExecStart=/usr/bin/node src/server.js
 Restart=always
@@ -40,6 +44,37 @@ ProtectSystem=strict
 ProtectHome=true
 PrivateTmp=true
 ReadWritePaths=/var/lib/klonkt/%i
+
+# Nor can it READ another instance: all instances run as the same user, so
+# file permissions alone would let one site open the next one's database and
+# .env. The data root is an empty, read-only tmpfs here, with only this
+# instance's own directory mounted into it.
+TemporaryFileSystem=/var/lib/klonkt:ro
+BindPaths=/var/lib/klonkt/%i
+
+# Everything a web app has no business touching. Not MemoryDenyWriteExecute:
+# V8 compiles JavaScript into memory it then executes.
+CapabilityBoundingSet=
+PrivateDevices=true
+ProtectClock=true
+ProtectControlGroups=true
+ProtectHostname=true
+ProtectKernelLogs=true
+ProtectKernelModules=true
+ProtectKernelTunables=true
+ProtectProc=invisible
+ProcSubset=pid
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RemoveIPC=true
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged
+SystemCallErrorNumber=EPERM
+UMask=0027
 
 [Install]
 WantedBy=multi-user.target

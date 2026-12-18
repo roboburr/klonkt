@@ -31,7 +31,7 @@ import fs from 'fs';
 import { randomUUID } from 'crypto';
 import { mediaDir } from '../config/paths.js';
 import { papEnabled } from '../config/features.js';
-import { enrollmentEnabled, papActorSuspended, papActorVisible, papFeedVisibilityChanged, papNoteSuspended, papSiteSuspended, papSiteVisible } from '../services/PapAccounts.js';
+import { enrollmentEnabled, papActorMuted, papActorVisible, papDeparted, papDepartedStatus, papFeedVisibilityChanged, papNoteSuspended, papSiteMaySend, papSiteMuted, papSiteSuspended, papSiteVisible } from '../services/PapAccounts.js';
 import { starterFeed, starterCursor } from '../services/PapStarterFeed.js';
 import { recordPapMediaOwner } from '../services/PapStorage.js';
 
@@ -80,8 +80,20 @@ router.use('/ap/users/:slug', (req, res, next) => {
   const authorization = req.headers.authorization;
   const t = OAuth.inspectBearer(authorization);
   if (t?.pap_suspended_at) return res.set('Cache-Control', 'no-store').status(403).json({ error: 'account_suspended' });
-  if (papSiteSuspended(req.params.slug)) return res.set('Cache-Control', 'no-store').sendStatus(404);
-  if (!t) return /^Bearer(?:\s|$)/i.test(authorization || '') ? invalidBearer(res) : next();
+  // Een token dat we niet (meer) kennen krijgt dat te horen, ook als het account
+  // zelf al dicht of weg is (shaer-5k8g): een app moet weten dat hij eruit ligt,
+  // en niet dat de server het adres niet kan vinden.
+  if (!t && /^Bearer(?:\s|$)/i.test(authorization || '')) return invalidBearer(res);
+  const reading = req.method === 'GET' || req.method === 'HEAD';
+  // Een opgeheven account (shaer-5k8g) is weg en komt niet terug.
+  if (papDeparted(req.params.slug)) {
+    const last = reading && req.path === '/' ? AP.buildDepartedActor(baseUrl(req), req.params.slug) : null;
+    return last ? AP.sendAP(res, last, 'no-store') : res.set('Cache-Control', 'no-store').sendStatus(papDepartedStatus(req.params.slug));
+  }
+  // Wie vertrekt houdt alleen zijn adres over; al het andere is weg van het net.
+  const address = reading && req.path === '/' && !papSiteMuted(req.params.slug);
+  if (!address && papSiteSuspended(req.params.slug)) return res.set('Cache-Control', 'no-store').sendStatus(404);
+  if (!t) return next();
   const need = OAuth.needFor(req);
   const pendingOutbox = req.method === 'POST' && /^\/outbox\/?$/i.test(req.path);
   if (papEnabled() && (t.pap_status === 'rejected' || (!pendingOutbox && need?.startsWith('write') && t.pap_status !== 'approved'))) {
@@ -96,6 +108,10 @@ try { _ver = JSON.parse(readFileSync(new URL('../../package.json', import.meta.u
 const baseUrl = (req) => (process.env.PUBLIC_BASE_URL || `${req.protocol}://${req.get('host')}`).replace(/\/+$/, '');
 const hostOf = (req) => { try { return new URL(baseUrl(req)).host; } catch { return req.get('host'); } };
 const publicSite = (slug) => db.prepare(`SELECT * FROM sites s WHERE slug = ? AND (is_public IS NULL OR is_public = 1) AND ${papSiteVisible('s.slug')}`).get(slug);
+// Ook wie aan het vertrekken is (shaer-5k8g): zijn nieuwe account moet dit adres
+// nog kunnen opzoeken om te zeggen "dat was ik". Alleen voor WebFinger en de
+// actor zelf, die dan kaal is (buildActor).
+const addressOf = (slug) => db.prepare(`SELECT * FROM sites s WHERE slug = ? AND (is_public IS NULL OR is_public = 1) AND ${papSiteMaySend('s.slug')}`).get(slug);
 // The primary site, via the one source of truth in middleware/site.js — which
 // falls back to the oldest site when nothing carries the is_primary flag. This
 // route used to keep its own is_primary-only copy, so a fresh instance whose
@@ -233,7 +249,7 @@ router.get('/.well-known/webfinger', (req, res) => {
   }
   const user = webfingerGebruiker(req.query.resource);
   if (!user) return res.status(400).type('text/plain').send('bad resource');
-  let site = publicSite(user);
+  let site = addressOf(user);
   // `acct:<host>@<host>` asks for this server's primary actor — the convention
   // Shaer's Handle relies on so a Ward is reachable without knowing anyone's
   // slug. Typing `🩵.is.wildenvrij.nl`, pasting `https://🩵.is.wildenvrij.nl`
@@ -244,7 +260,7 @@ router.get('/.well-known/webfinger', (req, res) => {
     const slug = primarySlug();
     if (slug) site = publicSite(slug);
   }
-  if (!site) return res.status(404).end();
+  if (!site) return res.status(papDeparted(user) ? papDepartedStatus(user) : 404).end();
   res.type('application/jrd+json; charset=utf-8');
   res.set('Cache-Control', papEnabled() ? 'public, no-cache' : 'public, max-age=300');
   const actorUri = AP.actorId(baseUrl(req), site.slug);
@@ -265,7 +281,7 @@ router.get('/.well-known/webfinger', (req, res) => {
 
 // ── Actor ─────────────────────────────────────────────────────────
 router.get('/ap/users/:slug', (req, res) => {
-  const site = publicSite(req.params.slug);
+  const site = addressOf(req.params.slug);
   if (!site) return res.status(404).end();
   if (!papEnabled() && !AP.apWants(req)) {
     // A browser hit the AP actor URL → send them to the human profile.
@@ -553,6 +569,7 @@ function capabilitiesOf(p, gate) {
       // poort in zijn paneel en de app van het kind heeft er nooit van gehoord.
       // Gevonden door de pariteitstest, niet door iemand die het toevallig zag.
       'shaer:accountMove': gate('gate_account_move'),
+      'shaer:accountDelete': gate('gate_account_delete'),
     };
 }
 
@@ -729,7 +746,7 @@ function conversationItems(req, auth, refs) {
 router.get('/ap/users/:slug/conversations', (req, res) => {
   const auth = OAuth.verifyBearer(req.headers.authorization, OAuth.needFor(req));
   if (!auth || auth.site.slug !== req.params.slug) return res.status(403).end();
-  const heads = AP.conversationHeads(auth.site.slug).filter(({ other }) => !papActorSuspended(other));
+  const heads = AP.conversationHeads(auth.site.slug).filter(({ other }) => !papActorMuted(other));
   const pairs = conversationItems(req, auth, heads);
   const items = pairs.map((x) => x.item);
   // Ongelezen per gesprek (shaer-frontend-3tx): een COUNT, geen bijgehouden
@@ -842,7 +859,7 @@ router.get('/ap/users/:slug/messages', (req, res) => {
   }
   const other = ConversationKey.conversationKey(withs);
   if (!other) return res.status(400).json({ error: 'with must be one or more actor URIs' });
-  if (papActorSuspended(other)) return res.set('Cache-Control', 'no-store').sendStatus(404);
+  if (papActorMuted(other)) return res.set('Cache-Control', 'no-store').sendStatus(404);
   const page = AP.conversationHistory(auth.site.slug, other, {
     before: req.query.before ? String(req.query.before) : null,
     limit: req.query.limit,

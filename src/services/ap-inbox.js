@@ -21,11 +21,16 @@ import HtmlSanitizerService from './HtmlSanitizerService.js';
 import * as Guardianship from './guardianship/index.js';
 import { t as i18nT } from './i18n.js';
 import { safeUrl, actorId, AP_CONTEXT } from './ap-core.js';
-import { papActorSuspended, papSiteSuspended, papSiteVisible } from './PapAccounts.js';
+import { papActorMuted, papActorSuspended, papSiteSuspended, papSiteVisible } from './PapAccounts.js';
+import { dropBoosts, forgetActor } from './ap-forget.js';
 import {
   verifyRequest, fetchActor, deliver, deliverWithRetry, signedGetJson,
-  apGetJson, anySigningSlug, getOrCreateKeys,
+  apGetJson, anySigningSlug, getOrCreateKeys, asksForSignature, logSigned,
 } from './ap-transport.js';
+import { actingAs } from './acting-user.js';
+import { forgetActorKey } from './ap-key-cache.js';
+import { noteOwners, signerInAudience, MAX_SIGNERS } from './ap-signers.js';
+import { papEnabled } from '../config/features.js';
 import { tlStmts, extractEmojiTags, extractLinkJson, quoteHrefOf } from './ap-timeline.js';
 import { parsePoll, recordPollBallot } from './ap-polls.js';
 import { fwStmts } from './ap-following.js';
@@ -300,7 +305,40 @@ function noteDerefFailure(uri, claimedActor) {
 // dienstlaag exporteert ze niet, dus het uitvoeroppervlak blijft gelijk.
 export const _derefCacheForTests = { derefRecentlyFailed, noteDerefFailure };
 
-async function dereferenceForwarded(act, claimedActor, type, slugParam) {
+// Een BUDGET voor dereferences die een vreemde kan uitlokken (shaer-hdyx).
+// Elke ondertekende actor kan ons een doorgestuurde Create sturen, en dan halen
+// wij de bron op -- zonder rem een scanner die een ander op afstand bedient.
+//
+// Per RIJSTROOK, niet per host: (host van de doorstuurder) naar (host van de
+// bron). Om dezelfde reden als hierboven geen rem per host staat: een budget
+// per bron-host kan een aanvaller opmaken, en dan zwijgen de echte
+// doorgestuurde antwoorden van die hele host mee. Zo maakt een vloed alleen
+// zijn eigen strook op; mastodon.social -> X merkt niets van evil.example -> X.
+// Wie over zijn budget gaat krijgt een 429, en een nette server probeert het
+// later opnieuw.
+const DEREF_BUDGET = { perMs: 10 * 60 * 1000, max: 30 };
+const DEREF_OVER_BUDGET = Symbol('deref-over-budget');
+const _derefLanes = new Map();
+function derefBudgetLeft(signerId, objId) {
+  let lane;
+  try { lane = `${new URL(signerId).host.toLowerCase()}>${new URL(objId).host.toLowerCase()}`; }
+  catch { return false; }
+  const nu = Date.now();
+  let b = _derefLanes.get(lane);
+  if (!b || nu - b.start > DEREF_BUDGET.perMs) {
+    if (_derefLanes.size > 1000) {
+      for (const [k, v] of _derefLanes) if (nu - v.start > DEREF_BUDGET.perMs) _derefLanes.delete(k);
+    }
+    b = { start: nu, n: 0 };
+    _derefLanes.set(lane, b);
+  }
+  if (b.n >= DEREF_BUDGET.max) return false;
+  b.n++;
+  return true;
+}
+export const _derefBudgetForTests = { reset: () => _derefLanes.clear(), max: DEREF_BUDGET.max };
+
+async function dereferenceForwarded(act, claimedActor, type, slugParam, signerId) {
   // Every exit states its reason. Five of the six used to return silently, so a
   // rejection count could not be told apart from a narrowing that closed too far
   // — and that is exactly the measurement shaer-drf is waiting for. Bounded by
@@ -327,18 +365,35 @@ async function dereferenceForwarded(act, claimedActor, type, slugParam) {
     : null;
   if (!knownNoteUri(parent)) return skipped('unknown inReplyTo', parent || '(none)');
   if (derefRecentlyFailed(objId, claimedActor)) return skipped('recent failure', objId);
+  if (!derefBudgetLeft(signerId, objId)) {
+    console.log('[AP] inbox forwarded, over budget:', signerId, '->', objId);
+    return DEREF_OVER_BUDGET;
+  }
   // Onbetekend eerst; tekenen alleen als terugval. Anders kan een ander ons een
   // ONDERTEKEND verzoek naar een adres van zijn keuze laten sturen -- dezelfde
-  // reden als bij fetchActor sinds efe5633.
-  let fetched = await apGetJson(objId).catch(() => null);
-  if (!fetched || fetched.id !== objId) {
-    // The signer used to be slugParam, which is null on the shared inbox — and
-    // that is where forwarded traffic lands, because we advertise a sharedInbox.
-    // signedGetJson falls back to an unsigned GET for a null slug, so a source in
-    // secure mode could never be dereferenced at all. Same fix verifyRequest got
-    // in shaer-afq: any local actor is a valid signer.
-    const asSlug = slugParam || anySigningSlug();
-    if (asSlug) fetched = await signedGetJson(asSlug, objId).catch(() => null);
+  // reden als bij fetchActor sinds efe5633. En die terugval alleen als de bron
+  // erom VRAAGT met een 401 of 403 (shaer-hdyx): een 404 of een document met een
+  // ander id wordt door tekenen niet beter, en tekenden we dan toch, dan koos
+  // de afzender nog steeds waarheen ons ondertekende verzoek ging.
+  let status = 0;
+  let fetched = await apGetJson(objId, (st) => { status = st; }).catch(() => null);
+  let viaSigned = null;
+  if (!fetched && asksForSignature(status)) {
+    // NAMENS WIE (shaer-94pb). Eerst was dat slugParam, en die is null op de
+    // gedeelde inbox -- precies waar doorgestuurd verkeer landt. Daarna "elke
+    // lokale actor", en op PAP is dat een willekeurige gebruiker die zijn naam
+    // zet onder iets wat hij niet deed. Nu: de eigen inbox, anders de eigenaar
+    // van de ouderpost -- het is zijn thread -- of wie hem in zijn feed heeft.
+    // Niemand? Dan op PAP niet tekenen; op een gewone Klonkt de eigenaar.
+    let signers = [...new Set([slugParam, ...noteOwners(parent)].filter(Boolean))].slice(0, MAX_SIGNERS);
+    if (!signers.length && !papEnabled()) signers = [anySigningSlug()].filter(Boolean);
+    for (const slug of signers) {
+      let st = 0;
+      logSigned(slug, 'doorgestuurd antwoord', objId);
+      fetched = await actingAs([slug], 'doorgestuurd antwoord', () => signedGetJson(slug, objId, (x) => { st = x; })).catch(() => null);
+      if (fetched) { viaSigned = slug; break; }
+      if (!asksForSignature(st)) break;
+    }
   }
   const attributed = fetched && (typeof fetched.attributedTo === 'string'
     ? fetched.attributedTo
@@ -355,6 +410,25 @@ async function dereferenceForwarded(act, claimedActor, type, slugParam) {
     noteDerefFailure(objId, claimedActor);
     return skipped('attributedTo mismatch', `${objId} claims ${attributed || '(none)'}`);
   }
+  // De poort hierboven keurde de BEWERING van de afzender goed: een antwoord op
+  // iets van ons. Wat de bron teruggeeft moet dat ook zijn (shaer-hdyx), anders
+  // verwerken we als doorgestuurd antwoord iets dat nooit een antwoord op ons
+  // was. Per (note, beweerde actor), net als hierboven: dit zegt iets over deze
+  // doorstuurder, niet over de note.
+  const echteOuder = typeof fetched.inReplyTo === 'string'
+    ? fetched.inReplyTo
+    : (fetched.inReplyTo && fetched.inReplyTo.id);
+  if (echteOuder !== parent) {
+    noteDerefFailure(objId, claimedActor);
+    return skipped('inReplyTo mismatch', `${objId} replies to ${echteOuder || '(none)'}, claimed ${parent}`);
+  }
+  // Wat we ONDERTEKEND ophaalden, verwerken we alleen als de ondertekenaar
+  // volgens het object zelf bij het publiek hoort (shaer-94pb) -- en dan net
+  // als een aflevering: de adressering bepaalt wie het ziet. Een gemist direct
+  // bericht of een antwoord voor volgers krijgt zo alsnog zijn kans.
+  if (viaSigned && !signerInAudience(fetched, viaSigned)) {
+    return skipped('signer not in audience', `${objId} (${noteVisibility(fetched)}, as ${viaSigned})`);
+  }
   return fetched;
 }
 
@@ -364,6 +438,9 @@ async function dereferenceForwarded(act, claimedActor, type, slugParam) {
 const CARD_ROWS = {
   ap_timeline: 'id = ? AND author_uri = ?',
   ap_interactions: 'object_uri = ? AND actor_uri = ?',
+  // Berichten en vermeldingen (shaer-gr8l). Geen hulpvraag: die blijft bij de
+  // guardian staan zoals hij gesteld is.
+  ap_mentions: 'object_uri = ? AND actor_uri = ? AND IFNULL(help_request, 0) = 0',
 };
 
 /**
@@ -399,25 +476,30 @@ function refreshCardAfterEdit(o, author, html, tables) {
   }).catch(() => { /* best-effort: de tekst is al bijgewerkt */ });
 }
 
-export async function handleInbox(req, slugParam, preVerified = null) {
+// De eigen inbox van een gebruiker: om hem gaat het (shaer-94pb, deel B). De
+// gedeelde inbox heeft niemand; daar zet elke afleiding zijn eigen grant.
+export function handleInbox(req, slugParam, preVerified = null) {
+  return actingAs(slugParam ? [slugParam] : [], slugParam ? 'eigen inbox' : 'gedeelde inbox',
+    () => handleInboxInner(req, slugParam, preVerified));
+}
+async function handleInboxInner(req, slugParam, preVerified = null) {
   const act = req.body || {};
   const type = act.type;
   // Real client IP (behind the proxy via `trust proxy`) — logged on dropped/rejected/
   // ignored inbox hits so an operator can see who is probing their fediverse inbox.
   const ip = req.ip || (req.connection && req.connection.remoteAddress) || '?';
   const base = (process.env.PUBLIC_BASE_URL || `${req.protocol}://${req.get('host')}`).replace(/\/+$/, '');
-  // preVerified is the loopback (see deliverToActor): a delivery between two
-  // actors on THIS instance never crosses a socket, so there is no signature to
-  // check — but we do know who signed, because we signed it. Handing that in
-  // keeps everything below identical, including the actor-versus-signer check,
-  // which is exactly the check that must not be skipped for being local.
+  // preVerified is ALLEEN NOG VOOR TOETSEN. De interne lus gebruikte het: tussen
+  // twee actors op deze machine was er geen handtekening. Sinds 16-12 tekent de
+  // lus ook (shaer-3pa), dus productie komt hier altijd met een echte.
   const verified = preVerified || await verifyRequest(req, slugParam).catch(() => null);
 
   // ENFORCE HTTP signatures: a data-affecting activity must be signed by the very
   // actor it claims to be. No valid signature, or signer ≠ actor → reject (no
   // forged replies/likes/follows/timeline posts). GET/discovery stays open.
   const claimedActor = typeof act.actor === 'string' ? act.actor : (act.actor && act.actor.id);
-  if (papSiteSuspended(slugParam) || papActorSuspended(claimedActor)) return 404;
+  // Wie vertrekt ontvangt niets meer, maar zijn Move en zijn Delete tellen nog.
+  if (papSiteSuspended(slugParam) || papActorMuted(claimedActor)) return 404;
   // Blocked actor/domain → silently drop (202, don't reveal the block).
   if (claimedActor && isBlockedAny(claimedActor)) { console.log('[AP] inbox dropped (blocked)', claimedActor, 'from', ip); return 202; }
   const GATED = ['Create', 'Like', 'Announce', 'Follow', 'Delete', 'Undo', 'Accept', 'Reject', 'Add', 'Remove', 'Update', 'Flag', 'Offer', 'Move'];
@@ -427,7 +509,8 @@ export async function handleInbox(req, slugParam, preVerified = null) {
     // te wijzen; lukt dat niet, dan valt het door naar de weigering hieronder.
     let forwarded = null;
     if (verified && claimedActor && verified.id !== claimedActor) {
-      forwarded = await dereferenceForwarded(act, claimedActor, type, slugParam).catch(() => null);
+      forwarded = await dereferenceForwarded(act, claimedActor, type, slugParam, verified.id).catch(() => null);
+      if (forwarded === DEREF_OVER_BUDGET) return 429;
       if (forwarded) {
         act.object = forwarded;   // de OPGEHAALDE inhoud, niet de bezorgde
         console.log('[AP] inbox forwarded, verified at the source:', type, claimedActor, 'via', verified.id);
@@ -454,6 +537,14 @@ export async function handleInbox(req, slugParam, preVerified = null) {
       if (ev.restored.length) console.log('[AP] guardian restored (one answer, 3.6):', claimedActor, '→', ev.restored.join(', '));
       for (const c of ev.cancelledLapses) console.log('[AP] lapse cancelled by an answer from its target:', c.id);
     } catch { /* availability is never load-bearing for delivery */ }
+  }
+
+  // De sleutelcache (shaer-94pb) vergeet een actor die over ZICHZELF een nieuw
+  // profiel stuurt, verdwijnt of verhuist: daar kan een nieuwe sleutel bij
+  // horen. Vergeten kost hooguit één ophaalactie, dus hier geen fijnere toets.
+  if ((type === 'Update' || type === 'Delete' || type === 'Move') && claimedActor) {
+    const oid = typeof act.object === 'string' ? act.object : (act.object && act.object.id);
+    if (oid === claimedActor) forgetActorKey(claimedActor);
   }
 
   // De deuren die WIJ volgen (shaer-3dwr). Vóór alle andere Accept/Reject-takken:
@@ -763,8 +854,19 @@ export async function handleInbox(req, slugParam, preVerified = null) {
     }
     if (ot === 'Like' || ot === 'Announce') {
       const tgt = act.object.object;
-      const pid = postIdFromNoteUrl(typeof tgt === 'string' ? tgt : (tgt && tgt.id), base);
+      const tgtId = typeof tgt === 'string' ? tgt : (tgt && tgt.id);
+      const pid = postIdFromNoteUrl(tgtId, base);
       if (who && pid) { iStmts().delLA.run(ot.toLowerCase(), pid, who); console.log('[AP] Undo', ot, who, '→', pid); }
+      // Een boost van iemand die we volgen, van een bericht van elders (shaer-ql9n):
+      // die bleef in de Krant staan nadat hij hem had ingetrokken.
+      if (who && ot === 'Announce' && tgtId) {
+        // Zijn naam zoals we die bij het opslaan van de boost ook bepaalden, en
+        // zoals hij in de volglijst staat; meestal zijn die gelijk.
+        const handles = new Set([actorInfo(verified, who).handle,
+          ...db.prepare('SELECT handle FROM ap_following WHERE actor_uri = ? AND handle IS NOT NULL').pluck().all(who)]);
+        const n = [...handles].reduce((sum, handle) => sum + dropBoosts(handle, tgtId), 0);
+        if (n) console.log('[AP] boost ingetrokken', who, '→', tgtId);
+      }
       return 202;
     }
     return 202;
@@ -795,7 +897,12 @@ export async function handleInbox(req, slugParam, preVerified = null) {
       }
     }
     const tgt = findThreadTarget(o.inReplyTo, base);
-    if (tgt && actorUri && !isLocalActor) {
+    // Van wie de post is. Op een server met meer mensen is "een antwoord bij ons"
+    // niet hetzelfde als "een antwoord aan jou" (shaer-wy1c): wie er verder in
+    // genoemd wordt hoort het hieronder ook nog.
+    const postOwner = tgt ? db.prepare('SELECT s.slug FROM posts p JOIN sites s ON s.id = p.site_id WHERE p.id = ?').get(tgt.post_id)?.slug : null;
+    const ownPost = !!postOwner && postOwner === localSlugOf(actorUri);   // staat al in ap_outbox
+    if (tgt && actorUri && !isLocalActor && !ownPost) {
       const ai = actorInfo(await resolveActor(actorUri), actorUri);
       const html = HtmlSanitizerService.sanitize(o.content || '');
       if (isRejectedObject(o.id)) { console.log('[AP] reply skipped (tombstoned)', o.id); return 202; }
@@ -828,10 +935,9 @@ export async function handleInbox(req, slugParam, preVerified = null) {
           else pushEvent(ctx.site, { type: 'reply', title: i18nT(L, 'push.n_reply_t', { title: ctx.title }), body: `${who}: ${HtmlSanitizerService.toPlainText(html).slice(0, 90)}`, url: ctx.url });
         }
       }
-      return 202;
     }
     // Home timeline (client): a top-level post from an account we follow.
-    if (actorUri && !isLocalActor && belongsInTimeline(o)) {
+    if (!tgt && actorUri && !isLocalActor && belongsInTimeline(o)) {
       let subs = []; try { subs = db.prepare(`SELECT slug, auto_boost FROM ap_following f WHERE actor_uri = ? AND ${papSiteVisible('f.slug')}`).all(actorUri); } catch { /* table may not exist yet */ }
       if (subs.length) {
         const ai = actorInfo(await resolveActor(actorUri), actorUri);
@@ -883,11 +989,11 @@ export async function handleInbox(req, slugParam, preVerified = null) {
     // ouder niet en wezen we het af -- terwijl we hem wel degelijk hadden gehad.
     // Er verandert niets aan wat we tonen of van vreemden aannemen: de schrijver
     // moet iemand zijn die je zelf bent gaan volgen.
-    if (actorUri && !isLocalActor && o.id && o.inReplyTo && noteVisibility(o) !== 'direct' && isFollowedActor(actorUri)) {
+    if (!tgt && actorUri && !isLocalActor && o.id && o.inReplyTo && noteVisibility(o) !== 'direct' && isFollowedActor(actorUri)) {
       rememberNoteUri(o.id);
     }
-    // Mentioned in a post that is NOT a reply to our content (a reply to us already returned
-    // above): store a mention notification for each of our actors named in the Mention tags.
+    // Mentioned: store a mention notification for each of our actors named in the Mention
+    // tags, except the owner of the post this replies to -- they got it above, as a reply.
     // Requires our own base prefix on the tag href — /ap/users/<slug> on a REMOTE host is
     // someone else's actor, not ours.
     // Een markering op een hulpvraag (shaer-lgo): een mede-guardian laat weten
@@ -895,7 +1001,7 @@ export async function handleInbox(req, slugParam, preVerified = null) {
     // een shaer:-markering, net als de zwaai -- dus die komt hier langs. VOOR de
     // mention-opslag, want dit is staat en geen bericht om te bewaren; de ward
     // krijgt hem wel als bericht te lezen, en dat gebeurt hieronder.
-    if (actorUri && !isLocalActor) {
+    if (!tgt && actorUri && !isLocalActor) {
       const mark = Guardianship.help.parseMarker(o);
       if (mark) {
         // WIE MAG DIT (shaer-gt70). Hier stond alleen "de actor is niet lokaal",
@@ -934,7 +1040,7 @@ export async function handleInbox(req, slugParam, preVerified = null) {
       }
     }
     if (actorUri && !isLocalActor && o.id) {
-      const slugs = localMentionSlugs(o.tag, base);
+      const slugs = localMentionSlugs(o.tag, base).filter((s) => s !== postOwner && s !== localSlugOf(actorUri));
       if (slugs.length) {
         const ai = actorInfo(await resolveActor(actorUri), actorUri);
         const html = HtmlSanitizerService.sanitize(o.content || '');
@@ -1072,6 +1178,12 @@ export async function handleInbox(req, slugParam, preVerified = null) {
       } catch { /* ignore */ }
       // If this note is a cached fediverse reply on one of our posts, refresh its text too.
       try { db.prepare('UPDATE ap_interactions SET content = ? WHERE object_uri = ? AND actor_uri = ?').run(html, o.id, claimedActor); } catch { /* ignore */ }
+      // En een bericht of vermelding aan ons (shaer-gr8l): die bleef de oude
+      // tekst houden, dus een bewerkt bericht was alleen bij de schrijver bewerkt.
+      try {
+        db.prepare(`UPDATE ap_mentions SET content = ?, media_json = ?, emoji_json = ? WHERE ${CARD_ROWS.ap_mentions}`)
+          .run(html, media, extractEmojiTags(o.tag), o.id, claimedActor);
+      } catch { /* ignore */ }
       const edited = Object.keys(CARD_ROWS).filter((table) => before[table] !== undefined && before[table] !== html);
       if (edited.length) refreshCardAfterEdit(o, claimedActor, html, edited);
     }
@@ -1107,14 +1219,19 @@ export async function handleInbox(req, slugParam, preVerified = null) {
       // re-announcing an incoming Announce would cascade boosts across the network).
       let subs = []; try { subs = db.prepare(`SELECT slug FROM ap_following f WHERE actor_uri = ? AND ${papSiteVisible('f.slug')}`).all(actorUri); } catch { /* table may not exist */ }
       if (subs.length) {
-        const bn = await fetchNoteAP(objUrl);
+        const volgers = subs.map((x) => x.slug);
+        const bn = await fetchNoteAP(objUrl, { signers: volgers, reden: 'boost' });
         if (bn && bn !== 404 && (bn.type === 'Note' || bn.type === 'Article') && bn.id) {
           const origUri = actorUriOf(bn.attributedTo);
           if (papActorSuspended(origUri)) return 202;
           // Block completeness: even if you follow the booster, drop a boost whose ORIGINAL
           // author is blocked — otherwise a block is bypassed via someone else's boost.
           if (origUri && isBlockedAny(origUri)) { console.log('[AP] timeline boost dropped (blocked origin)', origUri, 'via', actorUri); return 202; }
-          const oai = actorInfo(await resolveActor(origUri), origUri);
+          // De auteur van de geboostte post kennen we vaak niet; ook die haalt
+          // de volger op als zijn server om een handtekening vraagt (shaer-94pb).
+          const oai = actorInfo((verified && verified.id === origUri)
+            ? verified
+            : await actingAs(volgers, 'boost-auteur', () => fetchActor(origUri, { asSlug: volgers, reason: 'boost-auteur' })).catch(() => null), origUri);
           const html = HtmlSanitizerService.sanitize(bn.content || '');
           const media = mediaFromNote(bn);
           const booster = actorInfo(await resolveActor(actorUri), actorUri);
@@ -1152,9 +1269,19 @@ export async function handleInbox(req, slugParam, preVerified = null) {
     // Scope to the SIGNING actor so actor B can't delete actor A's content (the
     // signature gate guarantees claimedActor == the verified signer here).
     const oid = typeof act.object === 'string' ? act.object : (act.object && act.object.id);
+    // Niet één bericht maar het hele account (shaer-5k8g). Hier stond niets voor:
+    // wie elders zijn account ophief, bleef hier met alles staan.
+    if (oid && oid === claimedActor) {
+      console.log('[AP] actor opgeheven:', claimedActor, forgetActor(claimedActor), 'rijen weg');
+      return 202;
+    }
     if (oid && claimedActor) {
       try { db.prepare('DELETE FROM ap_interactions WHERE object_uri = ? AND actor_uri = ?').run(oid, claimedActor); } catch { /* ignore */ }
       try { db.prepare('DELETE FROM ap_timeline WHERE id = ? AND author_uri = ?').run(oid, claimedActor); } catch { /* ignore */ }
+      // Een verwijderd bericht is ook uit Berichten weg (shaer-gr8l). Een
+      // hulpvraag niet: wie een kind onder druk zet kan hem laten wissen, en dan
+      // zou juist de guardian hem niet meer zien.
+      try { db.prepare(`DELETE FROM ap_mentions WHERE ${CARD_ROWS.ap_mentions}`).run(oid, claimedActor); } catch { /* ignore */ }
       // Also clear a boost/like YOU made of this now-deleted remote post (the interact-page
       // ap_my_reactions state), so it can't stay stuck as "boosted" on a post that's gone.
       // Guard: only when the deleter owns the note's domain (B mustn't clear your reactions

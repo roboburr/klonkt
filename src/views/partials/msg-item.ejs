@@ -297,7 +297,7 @@
               %>
                 <% if (locals.dashboard && !locals.movedTo) { %>
                   <button type="button" class="msg-icon-action" data-msg-edit="<%= base + '/edit' + dashboardQuery %>" id="msg-edit-<%= encodeURIComponent(n.outboxId) %>"
-                          data-edit-html="<%= n.content %>" data-edit-language="<%= n.language || '' %>"
+                          data-edit-html="<%= n.content %>" data-edit-language="<%= n.language || '' %>"<% if (n.mentions && n.mentions.length) { %> data-edit-mentions="<%= JSON.stringify(n.mentions) %>"<% } %>
                           aria-haspopup="dialog" aria-label="<%= t('fedi.edit') %>" title="<%= t('fedi.edit') %>" hidden><%- pencil %></button>
                 <% } else { %>
                   <details class="msg-edit">
@@ -312,6 +312,7 @@
                         initialText: n.editable,
                         defaultLang: n.language,
                         noAttach: true,
+                        participants: n.mentions,
                       }) %>
                     </div>
                   </details>

@@ -8,6 +8,10 @@ import assert from 'node:assert/strict';
 
 process.env.DATABASE_PATH = ':memory:';
 process.env.PUBLIC_BASE_URL = 'https://test.example';
+// Het zelfherstel haalt via safeFetch op (shaer-yawk), en die vraagt eerst de
+// DNS of een naam niet naar binnen wijst. tape.example bestaat niet; deze
+// precieze host is voor de toets toegestaan, de fetch zelf is gestubd.
+process.env.AP_ALLOW_HOSTS = 'tape.example';
 
 const dbMod = await import('../src/config/database.js');
 const db = dbMod.default;

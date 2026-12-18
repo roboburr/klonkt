@@ -79,8 +79,25 @@ function uiStrings(L) {
     'ev_coguardian_left', 'ev_gated_outcome', 'ev_lapse_opened',
     'gate_propose_open', 'gate_propose_close', 'gate_default_off',
     'gate_images', 'gate_messages', 'gate_compose', 'gate_replies', 'gate_music', 'gate_video', 'gate_quoteCards', 'gate_asked',
-    'gate_customEmoji', 'gate_publicProfile', 'gate_accountMove', 'gate_independence',
-    'gate_unavailable', 'gate_planned_note', 'gates_summary', 'gates_show', 'gates_hide'];
+    'gate_customEmoji', 'gate_publicProfile', 'gate_accountMove', 'gate_accountDelete', 'gate_independence',
+    'gate_unavailable', 'gate_planned_note', 'gates_summary', 'gates_show', 'gates_hide',
+    'nav_overview', 'nav_care', 'nav_connect', 'nav_prefs', 'nav_menu', 'nav_close',
+    'theme_toggle', 'theme_light', 'theme_dark',
+    'ov_sub', 'ov_attention', 'ov_card_access', 'ov_card_open', 'ov_all_protected',
+    'ov_stat_care', 'ov_stat_help', 'ov_stat_waiting',
+    'tab_action', 'tab_access', 'tab_feed', 'tab_team',
+    'action_calm_title', 'action_calm_sub', 'access_intro', 'feed_readonly_note',
+    'follow_in_line', 'follow_for_ward', 'gated_prop_on', 'gated_prop_off',
+    'status_on', 'status_off', 'status_default_off', 'status_waiting', 'status_always_guarded', 'status_planned', 'asked_badge',
+    'cat_media', 'cat_media_sub', 'cat_social', 'cat_social_sub', 'cat_network', 'cat_network_sub',
+    'cat_account', 'cat_account_sub', 'cat_planned', 'cat_planned_sub',
+    'desc_images', 'desc_music', 'desc_video', 'desc_externalEmbeds', 'desc_externalPlayback',
+    'desc_compose', 'desc_replies', 'desc_messages', 'desc_externalThreads', 'desc_quoteCards',
+    'desc_customEmoji', 'desc_follows', 'desc_following', 'desc_accountMove', 'desc_accountDelete',
+    'desc_publicProfile', 'desc_independence',
+    'wards_title', 'wards_empty', 'adopt_title', 'adopt_sub', 'adopt_label', 'adopt_btn',
+    'pending_title', 'pending_sub', 'push_title', 'push_sub', 'push_on', 'push_off',
+    'help_title', 'help_sub'];
   const s = Object.fromEntries(keys.map((k) => [k, i18nT(L, `guardian.${k}`)]));
   s.wave = i18nT(L, 'guardian.wave');
   s.waved = i18nT(L, 'guardian.waved');
@@ -106,6 +123,12 @@ function dashboardState(site, L) {
     // PWA used to slice the raw UTC string, so a 20:20 call for help read 18:20.
     when_text: formatDateTime(h.published || h.created_at),
   }));
+  const profileByUri = new Map();
+  try {
+    for (const f of db.prepare('SELECT actor_uri, name, icon FROM ap_following WHERE slug = ?').all(site.slug)) {
+      profileByUri.set(f.actor_uri, { display_name: f.name || null, avatar_url: f.icon || null });
+    }
+  } catch { /* ap_following optional in minimal test harnesses */ }
   return {
     site: site.slug,
     me,
@@ -114,24 +137,29 @@ function dashboardState(site, L) {
     // ward's own server, so we show it as not-adjustable rather than lying.
     // `guardians` (FEP-633c 3.6): the fellow guardians of a LOCAL ward with
     // their availability; null for a remote ward, whose server tracks it.
-    wards: Guardianship.listWards(site.slug).map((w) => ({
-      ...w,
-      embeds: wardEmbedSetting(w.other_uri),
-      playback: wardPlaybackSetting(w.other_uri),
-      guardians: Guardianship.queues.wardGuardianStatuses(w.other_uri),
-      // What THIS guardian proposed for this ward and how it stands (5.6):
-      // open, accepted, rejected, or expired when the window ran out and the
-      // ward's server had nothing to write home. The answer is a real
-      // Accept/Reject from the ward's server, not a guess from here.
-      proposals: Guardianship.gated.listSent(site.slug, w.other_uri).map((p) => ({
-        feature: p.feature, value: !!p.value, created: p.created_at,
-        status: Guardianship.gated.sentStatus(p, Date.now()),
-      })),
-      // Alles wat voor dit kind gated is op EEN plek, met per gate het soort en
-      // de drempel (shaer-ahy.1). Losse knoppen lieten een guardian zelf
-      // uitzoeken wat er allemaal geldt; wat niet verstelbaar is stond nergens.
-      gates: Guardianship.queues.wardGates(site.slug, w.other_uri),
-    })),
+    wards: Guardianship.listWards(site.slug).map((w) => {
+      const prof = profileByUri.get(w.other_uri) || { display_name: null, avatar_url: null };
+      return {
+        ...w,
+        display_name: prof.display_name,
+        avatar_url: prof.avatar_url,
+        embeds: wardEmbedSetting(w.other_uri),
+        playback: wardPlaybackSetting(w.other_uri),
+        guardians: Guardianship.queues.wardGuardianStatuses(w.other_uri),
+        // What THIS guardian proposed for this ward and how it stands (5.6):
+        // open, accepted, rejected, or expired when the window ran out and the
+        // ward's server had nothing to write home. The answer is a real
+        // Accept/Reject from the ward's server, not a guess from here.
+        proposals: Guardianship.gated.listSent(site.slug, w.other_uri).map((p) => ({
+          feature: p.feature, value: !!p.value, created: p.created_at,
+          status: Guardianship.gated.sentStatus(p, Date.now()),
+        })),
+        // Alles wat voor dit kind gated is op EEN plek, met per gate het soort en
+        // de drempel (shaer-ahy.1). Losse knoppen lieten een guardian zelf
+        // uitzoeken wat er allemaal geldt; wat niet verstelbaar is stond nergens.
+        gates: Guardianship.queues.wardGates(site.slug, w.other_uri),
+      };
+    }),
     offers: Guardianship.offersCollection(`${me}/queues/offers`, site.slug, me).orderedItems,
     // Running lapses (3.6.3) this guardian or its local wards are party to.
     lapses: Guardianship.availability.lapseQueueItems(site.slug, me, Date.now()),
@@ -729,8 +757,8 @@ router.get('/manifest.webmanifest', (req, res) => {
     display: 'standalone',
     display_override: ['standalone', 'minimal-ui'],
     orientation: 'any',
-    background_color: '#141a24',
-    theme_color: '#ff6b35',
+    background_color: '#faf7f4',
+    theme_color: '#c54b1c',
     lang: site?.language || 'nl',
     icons: [
       { src: '/guardian/icon.svg', sizes: 'any', type: 'image/svg+xml' },

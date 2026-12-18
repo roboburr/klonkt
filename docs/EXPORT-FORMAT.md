@@ -14,7 +14,7 @@ its own assumptions, and then there are two sources of truth instead of one.
 | | |
 |---|---|
 | **Storage backup** (`shaer-190t`) | A byte-level zip of the storage directory, including password hashes, sessions and the per-actor private RSA keys. A backup for Klonkt-to-Klonkt restore. Never hand it to anyone. |
-| **GDPR data export** (`shaer-0j2`) | Personal data for inspection. Different scope, different audience. |
+| **GDPR data export** (`shaer-0j2`) | Personal data for inspection. Different scope, different audience. Klonkt-PAP offers it as a second download, "account data" (`buildPersonalData`, `shaer-5k8g`): account and profile, replies, whole conversations (both sides), following, followers, blocks and reactions. Nothing imports it. *This* format leaves private messages out because it is made to be passed on, with one exception: a private reply under one of your own posts is in `replies/`, marked with its `shaer:visibility`, so that an import does not make it public. That download is the member's own copy of everything they could already read. |
 | **This format** | Your content, portable, importable, reproducible, and free of every credential. |
 
 They may share serialisation code. They do not share a purpose, and they must
@@ -30,7 +30,8 @@ media/<sha256>.<ext>       the bytes, content-addressed
 readable/<slug>.md         rendered for humans — derived, NEVER read on import
 ```
 
-Delivered as a zip. `<post-id>` is Klonkt's own post id, which is also the tail
+Delivered as a zip. Above 65,535 files or 4 GB it uses the zip64 records; every
+current unzip tool reads those. `<post-id>` is Klonkt's own post id, which is also the tail
 of the ActivityPub object id (`<origin>/ap/notes/<post-id>`). Using it as the
 filename means the identity is visible in the tree and no character escaping is
 needed. The slug lives inside the file, where it can change without renaming

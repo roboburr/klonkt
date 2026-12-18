@@ -36,14 +36,14 @@ let proposeGate, deriveHandle, resolveRemoteNote, deliverReply, markRead,
   followActor, unfollowActor, blockTarget, unblock, deliverDelete,
   deliverOutboxDelete, bakePostContent, bakePostContentWithMentions,
   deliverCreate, decideOwnerFollowRequest, retractFollowRequest, reportPost,
-  deliverUpdate, deliverOutboxUpdate;
+  deliverUpdate, deliverOutboxUpdate, mentionedPeople;
 export function wireC2S(deps) {
   ({ proposeGate, deriveHandle, resolveRemoteNote, deliverReply, markRead,
     postIdFromNoteUrl, sendInteraction, setReaction, gateOutgoingFollow,
     followActor, unfollowActor, blockTarget, unblock, deliverDelete,
     deliverOutboxDelete, bakePostContent, bakePostContentWithMentions,
     deliverCreate, decideOwnerFollowRequest, retractFollowRequest, reportPost,
-    deliverUpdate, deliverOutboxUpdate } = deps);
+    deliverUpdate, deliverOutboxUpdate, mentionedPeople } = deps);
 }
 
 // ── ActivityPub Client-to-Server: ingest an activity POSTed to the outbox ──
@@ -271,14 +271,11 @@ export async function ingestOutboxActivity(site, user, activity) {
           // Ontdubbeld op actor, want de ouder-auteur zit meestal ook in de
           // tags en zou anders twee keer vooraan komen te staan.
           //
-          // GEEN tags meegestuurd blijft undefined en dus het oude gedrag. Een
-          // LEGE lijst kan niet: dat betekent in deliverReply "niemand noemen",
-          // en dat is een keuze die een client die geen tags kent nooit maakte.
-          const gezien = new Set();
-          const mentions = (Array.isArray(object.tag) ? object.tag : (object.tag ? [object.tag] : []))
-            .filter((t) => t && t.type === 'Mention' && typeof t.href === 'string' && /^https?:\/\//i.test(t.href))
-            .filter((t) => !gezien.has(t.href) && gezien.add(t.href))
-            .map((t) => ({ uri: t.href, url: t.href, handle: typeof t.name === 'string' ? t.name : undefined }));
+          // GEEN tag-veld meegestuurd blijft undefined en dus het oude gedrag:
+          // een client die geen tags kent, koos niets. Een uitdrukkelijk LEGE
+          // lijst is wel een keuze (shaer-asso): in Shaer haal je iedereen uit
+          // de balk, en dan noemen we niemand, ook de auteur van de ouder niet.
+          const genoemd = await mentionsFrom(object, site.slug);
           // Honour the client's visibility for the reply: 'friends' (followers-
           // only, the Shaer detail-view Reply) drops Public; anything else stays
           // quiet-public. 'direct' was already handled above.
@@ -286,7 +283,7 @@ export async function ingestOutboxActivity(site, user, activity) {
             postId: parent.localPostId || '', postSlug: null, parent, text: plain,
             html: object.content || null, attachments: atts,
             language: object.language || null, visibility: c2sVisibility(object),
-            mentions: mentions.length ? mentions : undefined,
+            mentions: genoemd,
             // Een Emoji Story als antwoord (shaer-v3pc): de bron reist mee.
             emojiStory: storyFrom(base, object),
           });
@@ -449,6 +446,7 @@ export async function ingestOutboxActivity(site, user, activity) {
         }
         const plain = (object.source && object.source.content) || HtmlSanitizerService.toPlainText(object.content || '');
         const ok = await deliverOutboxUpdate(site, pid, plain, {
+          mentions: await mentionsFrom(object, site.slug),   // de genoemden bewerken (shaer-4mo)
           html: object.content || null,
           language: object.language || null,
           attachments: Array.isArray(object.attachment) ? localMedia(base, object.attachment) : undefined,
@@ -463,6 +461,19 @@ export async function ingestOutboxActivity(site, user, activity) {
     console.warn('[AP] C2S ingest failed:', e && e.message);
     return { status: 500, error: 'ingest_error' };
   }
+}
+
+// Wie een client noemt, uit zijn Mention-tags. Geen tag-veld, of alleen andere
+// tags: undefined, en dan blijft het bij het oude. Een uitdrukkelijk lege lijst
+// is niemand. Zo bij een nieuw antwoord en bij een bewerking.
+async function mentionsFrom(object, slug) {
+  const gezien = new Set();
+  const people = (Array.isArray(object.tag) ? object.tag : (object.tag ? [object.tag] : []))
+    .filter((t) => t && t.type === 'Mention' && typeof t.href === 'string' && /^https?:\/\//i.test(t.href))
+    .filter((t) => !gezien.has(t.href) && gezien.add(t.href))
+    .map((t) => ({ uri: t.href, url: t.href, handle: typeof t.name === 'string' ? t.name : undefined }));
+  if (people.length) return mentionedPeople(people, slug);
+  return Array.isArray(object.tag) && object.tag.length === 0 ? [] : undefined;
 }
 
 // Wat een client als bijlage meestuurt, als eigen /media-paden: onze eigen

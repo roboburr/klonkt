@@ -5,6 +5,216 @@ Versionen folgen [SemVer](https://semver.org/lang/de/) (`1.0.0-beta.N` während 
 
 ## [Unreleased]
 
+## [2.0.4] · 2026-12-17
+
+### Behoben
+- **Eine private Nachricht lässt sich melden.** Aus Shaer heraus schlug das
+  immer fehl, weil Klonkt eine Nachricht an eine einzelne Person für unlesbar
+  hielt, auch für diese Person. Jetzt kann sie melden, wer sie bekommen hat. Ist
+  der Absender auf demselben Server, bekommen die Moderatoren den Text dieser
+  einen Nachricht und sonst nichts aus der Unterhaltung; andernfalls geht die
+  Meldung an den Server des Absenders.
+
+## [2.0.3] · 2026-12-17
+
+### Hinzugefügt
+- **Klonkt-PAP: Mitglieder können ihr eigenes Konto löschen.** Unter Konto oder
+  aus Shaer heraus. Das Konto wird sofort geschlossen und nach 14 Tagen
+  gelöscht; bis dahin kannst du alles herunterladen, umziehen, es dir anders
+  überlegen oder es sofort löschen lassen. Dein Benutzername bleibt reserviert,
+  damit niemand deine Adresse übernimmt. Ein Kind fragt zuerst seine Guardians,
+  und die bekommen dafür eine eigene Freigabe.
+- **Klonkt-PAP: Nimm alles mit.** Zwei Downloads für jedes Mitglied: deine
+  Beiträge und Medien, die ein anderes Klonkt importieren kann, und deine
+  übrigen Daten, mit deinen Unterhaltungen von beiden Seiten als lesbarer Text.
+
+### Geändert
+- **Eine Unterhaltung bleibt ganz, wenn jemand geht.** Sie gehört allen, die
+  daran teilnehmen: Du kannst sie beenden, aber nicht für andere ungeschehen
+  machen. Löscht jemand sein Konto, behältst du die privaten Nachrichten an
+  dich, mit den Fotos, wenn die Person auf demselben Server war. Ein Server mit
+  so einer Unterhaltung wird gebeten, den Rest zu löschen, nicht aber die
+  Unterhaltung.
+
+### Behoben
+- **Ein anderswo gelöschtes Konto verschwindet jetzt auch hier.** Klonkt
+  ignorierte diese Nachricht, sodass Beiträge, Antworten und Likes stehen
+  blieben. Der letzte Guardian eines Kindes bleibt eingetragen, damit die
+  Grenzen des Kindes nicht wegfallen.
+- **Die Aktivitätsliste für Administratoren zeigt wieder Namen** statt interner
+  Nummern.
+- **Einen Boost zurücknehmen funktioniert jetzt auch bei Mastodon.** Mastodon
+  entfernt einen Boost nur, wenn die Rücknahme dieselbe ID nennt, und Klonkt
+  schickte jedes Mal eine neue. Boosts von vor dieser Version bleiben dort
+  stehen. Nimmt jemand, dem du folgst, einen Boost zurück, verschwindet der
+  Beitrag jetzt auch aus deinem Feed.
+
+## [2.0.2] · 2026-12-16
+
+### Geändert
+- **Eine App kann bearbeiten, wen eine Antwort erwähnt.** In Shaer kannst du
+  jetzt Personen zu den Erwähnungen einer Antwort hinzufügen und daraus
+  entfernen. Klonkt beachtet eine leere Liste (niemand wird erwähnt, auch nicht
+  der Autor), verlinkt jeden mit seiner Profilseite und verwendet den Namen, den
+  er führt, statt der Nummer in seiner Adresse. Nennst du in einer privaten
+  Antwort jemanden im Text, wird das dort ein Link und steht nicht noch einmal
+  am Anfang.
+- **Du kannst nach dem Senden noch ändern, wen eine Antwort erwähnt.** Wenn du
+  eine Antwort bearbeitest, siehst du jetzt, wer darin erwähnt wird, in Klonkt
+  und in Shaer, und kannst Personen entfernen oder hinzufügen. Wer dazukommt,
+  bekommt sie als neue Antwort; wer sie schon hatte, bekommt die Bearbeitung.
+  Eine private Nachricht behält ihre Empfänger.
+- **Deine eigene Änderung steht sofort im Thread,** statt erst nach bis zu zwei
+  Minuten.
+
+### Behoben
+- **Eine Antwort löschen oder bearbeiten erreicht alle, die sie bekamen.**
+  Waren mehrere Personen erwähnt, erfuhr es nur die erste: Von einer privaten
+  Nachricht an drei Personen behielten zwei, was du gelöscht hattest. Klonkt
+  merkt sich jetzt, wohin eine Antwort ging. Die Löschung einer privaten
+  Nachricht geht auch nicht mehr an deine Follower.
+- **Eine empfangene Nachricht folgt ihrem Absender.** Bearbeitet oder löscht
+  jemand eine Nachricht an dich, ändert sie sich oder verschwindet sie jetzt
+  auch in deinen Nachrichten. Der Hilferuf eines Kindes bleibt beim Guardian,
+  auch wenn er gelöscht wird.
+- **Auf einem gemeinsamen Server erreicht eine Antwort die anderen dort.** Auf
+  einem Klonkt mit mehreren Personen kam eine Antwort an Freunde oder
+  öffentlich nie bei jemandem auf demselben Server an, eine Erwähnung auch
+  nicht. Unter dem Beitrag stand sie, als hätte der Autor des Beitrags sie
+  geschrieben. Beides funktioniert jetzt wie zwischen Servern.
+
+### Sicherheit
+- **Eine Antwort an Freunde, die niemanden erwähnt, bleibt bei Freunden.**
+  Hattest du alle aus der Leiste mit Erwähnungen entfernt, ging die Antwort an
+  die Öffentlichkeit statt an deine Follower.
+- **Auch innerhalb eines Servers wird signiert und geprüft.** Zwischen zwei
+  Konten auf demselben Server glaubte Klonkt dem Absender aufs Wort. Jetzt
+  entfällt nur das Netzwerk: Der Empfänger prüft die Signatur wie immer.
+- **Seiten auf einem Server sind voneinander abgeschlossen.** Mit der neuen
+  systemd-Unit sieht eine Seite nur ihre eigenen Daten, nicht die Datenbank oder
+  `.env` einer anderen. Neue Installationen geben dem Code einen eigenen
+  Benutzer, `klonkt-deploy`: Eine Seite kann ihren Code lesen, aber nicht
+  ändern, und `klonkt-update` führt git und npm als Eigentümer des Codes aus
+  statt als root. Siehe `deploy/MULTI-INSTANCE.md`.
+
+## [2.0.1] · 2026-12-14
+
+### Hinzugefügt
+- **Ähnliche Beiträge aus deinem Cirkel.** Die drei ähnlichen Beiträge unter
+  einem Beitrag kommen jetzt aus deiner eigenen Seite und deinem Cirkel
+  zusammen: was ein Tag teilt, steht vorne, egal von wem, und was zeitlich nah
+  liegt, füllt auf, abwechselnd eigene und aus dem Cirkel, sodass jeder Beitrag
+  seine eigene Auswahl bekommt. Es erscheint nur, was auch auf der
+  öffentlichen Cirkel-Seite stehen darf. Eine Cirkel-Karte nennt ihre Quelle und
+  öffnet den ursprünglichen Beitrag; hinter einer Inhaltswarnung steht die
+  Warnung, nicht der Text.
+
+### Geändert
+- **Nachrichten öffnen sich als Chat.** Ein Gespräch im Dashboard öffnet sich
+  als Chat; die eigene Seite liest von alt nach neu und bleibt nach einer
+  Antwort offen, und die Knöpfe in der Chatleiste haben wieder Platz.
+- **Hub:** Der Kopf des Mediaplayers und der Titel eines Beitrags stehen in der
+  Mitte.
+- **Zeitung:** Ein bearbeiteter Beitrag bekommt die Karte seines neuen Links.
+- **Der Schlüssel eines Absenders wird gemerkt.** Klonkt holte bei jeder
+  eingehenden Aktivität den öffentlichen Schlüssel des Absenders erneut, oft
+  als signierte Anfrage. Jetzt behält es Schlüssel 12 Stunden (bis zu 2.000
+  Absender) und holt sie nur neu, wenn eine Signatur nicht mehr passt,
+  höchstens einmal pro Minute und Absender. Ein Absender, der sein eigenes
+  Konto aktualisiert, löscht oder umzieht, wird sofort vergessen.
+
+### Entfernt
+- **Die Ward-PWA (`/ward`).** Sie ist aus main entfernt. Der Ward-Modus und die
+  Guardian-PWA bleiben.
+
+### Behoben
+- **Die Lautstärkeregelung ist zurück** im Player.
+- **Vorschaubilder** starten kein ffmpeg mehr für einen Ordner oder ein SVG.
+- **`klonkt-update`** prüft die neu installierten Pakete streng, bevor es
+  Klonkt neu startet.
+- **„Bist du sicher?" wird vor dem Umzug einer Seite wieder gefragt.** Die
+  Frage war ein Inline-Skript, das die Content Security Policy blockiert, also
+  ging das Formular ohne Nachfrage ab. Es nutzt jetzt dieselbe Bestätigung wie
+  die anderen Formulare.
+- **Das Stylesheet des Antwort-Editors trägt eine Version,** sodass ein
+  wiederkehrender Besucher nach einem Update das neue bekommt statt einer
+  Kopie, die bis zu einem Jahr im Cache liegen kann.
+
+### Sicherheit
+- **Ein neues Passwort meldet überall sonst ab.** Wer sein Passwort
+  zurücksetzte oder unter Konto änderte, blieb in allen bestehenden Sitzungen
+  angemeldet. Dabei setzt man es meist zurück, weil man glaubt, dass jemand
+  anderes drin ist, und der blieb drin. Jetzt meldet ein Zurücksetzen alle
+  Sitzungen und verknüpften Apps wie Shaer ab; eine Änderung meldet alle ab
+  außer der, mit der du sie vornimmst. Der Notfallweg `npm run reset-admin`
+  macht dasselbe. Apps bitten dich, dich neu anzumelden.
+- **Unsere Signatur geht nur dorthin, wo sie verlangt wird.** Leitet ein
+  anderer Server eine Antwort in einem deiner Threads weiter, holt Klonkt das
+  Original, um es zu prüfen. Diese Adresse wählt ein Fremder, und Klonkt
+  versuchte es nach jedem Fehlschlag signiert erneut: So konnte jeder es mit
+  dem Namen deiner Seite bei jedem Server anklopfen lassen. Jetzt signiert es
+  nur, wenn der andere Server danach fragt (401 oder 403), prüft, dass das
+  Zurückgegebene wirklich eine Antwort an dich ist, und begrenzt, wie viele
+  solcher Abrufe ein weiterleitender Server pro Zielserver auslösen kann.
+  Dieselbe 401/403-Regel gilt beim Abrufen des Schlüssels eines Absenders.
+  Eine Weiterleitung zu einem anderen Host nimmt die Signatur nicht mehr mit.
+- **Ein Passwort-Reset verrät nicht mehr, wer ein Konto hat.** Die Seite
+  sagte schon für jede Adresse dasselbe, wartete bei einer bekannten Adresse
+  aber erst auf den Mailserver, und das war an der Antwortzeit abzulesen. Die
+  Mail geht jetzt nach der Seite hinaus. Das Reset-Formular selbst erlaubt
+  jetzt zehn Versuche pro 15 Minuten.
+- **Aktualisierte Abhängigkeiten.** sanitize-html 2.18.2 (mehrere Wege, HTML am
+  Filter vorbeizuschmuggeln), proxy-addr 2.0.8 (eine fälschbare Client-Adresse
+  hinter einem Proxy), nodemailer 10.6.7, express 4.22.3, body-parser 1.20.9
+  und qs 6.16.3 (Denial of Service), plus kleinere Korrekturen tiefer im Baum.
+  Nodemailer 10 braucht Node.js 20 oder neuer, was Klonkt ohnehin verlangte.
+  Noch offen: uuid, dessen Meldung v3, v5 und v6 betrifft; Klonkt nutzt nur v4.
+- **Zwei Abrufe gelangen nicht mehr ins Innere des Servers.** Ein Boost von
+  jemandem, dem du folgst, und das Folgen einer Seite nur über ihre Domain
+  riefen ihre URL ohne die Prüfung ab, die jeder andere Abruf hat. Wem du
+  folgtest, konnte eine interne Adresse boosten (oder eine öffentliche, die
+  nach innen weiterleitet) und den Server sie abrufen lassen; auf einem
+  gemeinsamen Klonkt konnte jedes Konto interne Adressen abtasten, indem es
+  einer Domain folgte, die nach innen zeigt. Beide verweigern jetzt interne
+  Adressen, bei jedem Schritt.
+- **Ein gemeinsames Klonkt signiert nur im Namen des Nutzers, um den es
+  geht.** Muss Klonkt einen Abruf signieren, um den niemand gebeten hat (den
+  Schlüssel eines Absenders, eine weitergeleitete Antwort, einen Boost, eine
+  Wiederherstellung), signierte ein gemeinsames Klonkt als seine erste Seite:
+  der Name eines echten Nutzers, und bei Authorized Fetch dessen Rechte, unter
+  Anfragen, die er nie gestellt hat. Jetzt signiert es als der Nutzer, um den
+  es geht: ein lokaler Follower des Absenders, der Eigentümer des Angefragten,
+  der Nutzer, den eine Aktivität nennt, der Follower, für den ein Boost ist.
+  Gibt es keinen, signiert es nicht. Was signiert zurückkommt, zählt nur, wenn
+  dieser Nutzer es sehen darf, und dann genau so, als wäre es ihm zugestellt
+  worden; so bekommt eine verpasste direkte Antwort doch ihre zweite Chance.
+  Ein Klonkt mit einem Eigentümer signiert, wenn sonst niemand passt, weiterhin
+  als dieser Eigentümer. Boosts von Beiträgen hinter Authorized Fetch kommen
+  jetzt auch an.
+- **Eine Wache darüber, wessen Name unter einer Signatur steht.** Jede
+  Web-Anfrage, jedes App-Token, jeder eigene Posteingang und jede
+  Hintergrundaufgabe hält jetzt fest, für welchen Nutzer sie handelt, und ein
+  signierter Abruf als jemand anderes wird im Log gemeldet
+  (`[AP] bewaking: …`). Vorerst nur melden; mit `KLONKT_SIGNER_GUARD=enforce`
+  wird eine solche Signatur verweigert (der Abruf geht dann unsigniert), mit
+  `off` ist die Prüfung aus.
+- **Ein Archiv kann nicht mehr größer entpacken, als der Server verkraftet.**
+  Der Import eines Seitenarchivs entpackte jeden Eintrag vollständig, ohne
+  Grenze. Ein Zip von ein paar hundert Kilobyte kann zu Gigabytes anwachsen,
+  ein schlechtes Archiv konnte den Server also lahmlegen. Entpackt darf ein
+  Archiv jetzt höchstens 1 GB groß sein, 512 MB pro Datei, mit höchstens
+  20.000 Dateien. Ein Archiv, das behauptet, kleiner zu sein, als es ist, wird
+  beim Entpacken gestoppt. Andere Kompression als „gespeichert" und Deflate
+  wird abgelehnt, statt als rohe Bytes gelesen zu werden.
+- **Deine privaten Sammlungen gelten nicht mehr als öffentlich cachebar.**
+  ActivityPub-Antworten standen standardmäßig auf „öffentlich, darf zwei
+  Minuten gespeichert werden", auch dein Posteingang, deine Nachrichten, Likes
+  und Blockierungen, wenn eine App wie Shaer sie mit deinem Token abfragte. Ein
+  Browser oder der Cache der App konnte deine Direktnachrichten so speichern,
+  als wären sie öffentlich. Eine Anfrage mit Token bekommt jetzt eine private
+  Antwort, die nicht gespeichert wird, und jede ActivityPub-Antwort sagt dazu,
+  dass sie vom Token abhängt.
+
 ## [2.0.0] · 2026-12-09
 
 ### Hinzugefügt

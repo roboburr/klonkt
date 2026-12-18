@@ -40,7 +40,7 @@ function fixture(t, { split = false } = {}) {
   function stub(name, script) {
     fs.writeFileSync(path.join(bin, name), '#!/usr/bin/env bash\nset -euo pipefail\n' + script, { mode: 0o755 });
   }
-  stub('runuser', 'test "$1" = -u && test "$3" = --\nshift 3\nexec "$@"\n');
+  stub('runuser', 'test "$1" = -u && test "$3" = --\necho "$2" >> "$KLONKT_TEST_LOG.users"\nshift 3\nexec "$@"\n');
   stub('systemctl', 'printf "%s\n" "$*" >> "$KLONKT_TEST_LOG"\n[ "${KLONKT_TEST_FAIL_RESTART:-0}" = 0 ]\n');
   stub('npm', `
 test "$1" = --prefix && test "$3" = ci && test "$4" = --omit=dev
@@ -77,7 +77,13 @@ echo 'module.exports = class { prepare() { return { get() {} }; } close() {} };'
   git(root, 'clone', '-q', source, app);
   fs.writeFileSync(updater, execFileSync('bash', [generator, '--print'], { env }));
   return {
-    release, modules,
+    release, modules, source, app,
+    git: (cwd, ...args) => git(cwd, ...args),
+    regenerate(options = {}) {
+      fs.writeFileSync(updater, execFileSync('bash', [generator, '--print'], { env: { ...env, ...options } }));
+      return fs.readFileSync(updater, 'utf8');
+    },
+    users() { return [...new Set(fs.readFileSync(log + '.users', 'utf8').trim().split('\n'))]; },
     run(options = {}) {
       return spawnSync('bash', [updater], { env: { ...env, ...options }, encoding: 'utf8', timeout: 15000 });
     },
@@ -168,4 +174,31 @@ test('repareert een onbruikbare SQLite-module ook bij een passende lockfile', t 
   assert.deepEqual(f.calls(), [
     'npm 11.10.0', 'restart klonkt', 'npm 11.10.0', 'restart klonkt', 'restart klonkt',
   ]);
+});
+
+// Op de VPS komt main van pruts, niet van GitHub-origin. Een updater die
+// origin haalde, zette pruts-commits die nog niet op GitHub staan terug.
+test('haalt op bij de remote waar de branch zelf naar kijkt', t => {
+  const f = fixture(t);
+  const mirror = path.join(path.dirname(f.source), 'mirror');
+  f.git(path.dirname(f.source), 'clone', '-q', f.source, mirror);
+  f.git(f.app, 'remote', 'add', 'pruts', mirror);
+  f.git(f.app, 'fetch', '-q', 'pruts');
+  f.git(f.app, 'branch', '-q', '-u', 'pruts/main', 'main');
+  fs.appendFileSync(path.join(mirror, 'server.js'), '// alleen op pruts\n');
+  f.git(mirror, '-c', 'user.name=Klonkt Test', '-c', 'user.email=test@example.test', 'commit', '-qam', 'Pruts');
+  const pruts = f.git(mirror, 'rev-parse', 'HEAD');
+  f.release();   // origin beweegt ook, en mag NIET winnen
+  assert.match(f.regenerate(), /^REMOTE=pruts$/m);
+  succeeded(f.run());
+  assert.equal(f.head(), pruts);
+});
+
+// De app-gebruiker mag zijn eigen code niet schrijven; git en npm draaien als
+// de eigenaar van de checkout.
+test('draait git en npm als de eigenaar van de code, niet als de app', t => {
+  const f = fixture(t);
+  assert.match(f.regenerate({ KLONKT_DEPLOY_USER: 'klonkt-deploy' }), /^CODE_USER=klonkt-deploy$/m);
+  succeeded(f.run());
+  assert.deepEqual(f.users(), ['klonkt-deploy']);
 });

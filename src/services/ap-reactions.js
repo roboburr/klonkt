@@ -34,6 +34,25 @@ export function getMyReactions(slug, uri) {
   return { liked: rows.some((r) => r.kind === 'like'), boosted: rows.some((r) => r.kind === 'boost') };
 }
 
+/**
+ * Het id waaronder jouw like of boost de deur uit gaat (shaer-ql9n).
+ *
+ * Nog eens boosten zonder in te trekken geeft hetzelfde id: een server die de
+ * eerste al heeft houdt die, en wie hem miste krijgt hem zo onder de naam die
+ * een latere Undo noemt.
+ */
+export function rememberSentReaction(slug, uri, kind, newId) {
+  const key = canonicalReactionUri(slug, uri);
+  db.prepare('INSERT OR IGNORE INTO ap_sent_reactions (site_slug, target_uri, kind, activity_id) VALUES (?,?,?,?)').run(slug, key, kind, newId);
+  return db.prepare('SELECT activity_id FROM ap_sent_reactions WHERE site_slug = ? AND target_uri = ? AND kind = ?').pluck().get(slug, key, kind);
+}
+
+/** Datzelfde id voor de Undo, en meteen vergeten: een volgende boost is een nieuwe. Null van voor 17-12. */
+export function takeSentReaction(slug, uri, kind) {
+  return db.prepare('DELETE FROM ap_sent_reactions WHERE site_slug = ? AND target_uri = ? AND kind = ? RETURNING activity_id')
+    .pluck().get(slug, canonicalReactionUri(slug, uri), kind) || null;
+}
+
 // AFGELEIDE, GEEN BRON (shaer-9e9). De waarheid over "heb ik hierop gereageerd"
 // staat in ap_my_reactions; deze vlaggen worden daaruit bijgehouden door
 // setReaction en door niets anders. Roep ze niet los aan -- dan schrijf je de

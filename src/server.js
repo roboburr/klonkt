@@ -16,6 +16,8 @@ import crypto from 'crypto';
 import { fileURLToPath } from 'url';
 import http from 'http';
 import db, { initializeDatabase } from './config/database.js';
+import { bearerSiteSlug } from './services/OAuthService.js';
+import { actingUserMiddleware } from './services/acting-user.js';
 import ThemeService from './services/ThemeService.js';
 import { startScheduler } from './services/Scheduler.js';
 import { attachLiveSocket } from './services/LiveSocket.js';
@@ -36,7 +38,8 @@ import adminListenersRoutes from './routes/admin-listeners.js';
 import adminSitesRoutes from './routes/admin-sites.js';
 import adminUsersRoutes from './routes/admin-users.js';
 import papAdminRoutes from './routes/pap-admin.js';
-import { papAccountSuspended, papManagementRoleFor } from './services/PapAccounts.js';
+import { papAccountClosing, papAccountSuspended, papManagementRoleFor } from './services/PapAccounts.js';
+import { startDepartures } from './services/PapDeparture.js';
 import { papMediaSuspended } from './services/PapStorage.js';
 import adminSettingsRoutes from './routes/admin-settings.js';
 import adminSeoRoutes from './routes/admin-seo.js';
@@ -56,7 +59,6 @@ import adminPaidRoutes from './routes/admin-paid.js';
 import adminPushRoutes from './routes/admin-push.js';
 import pushRoutes from './routes/push.js';
 import guardianRoutes from './routes/guardian.js';
-import wardRoutes from './routes/ward.js';
 import adminMediaRoutes from './routes/admin-media.js';
 import adminMigrateRoutes from './routes/admin-migrate.js';
 import circleRoutes from './routes/circle.js';
@@ -217,6 +219,7 @@ app.use((req, res, next) => {
 // queries the `sessions` table on construction, so on a fresh install the tables
 // must exist first (otherwise: "no such table: sessions" → crash loop on first boot).
 initializeDatabase();
+startDepartures(); // PAP: opgeheven accounts wissen als hun termijn om is
 if (!isPap) startScheduler(); // release planning: publish scheduled posts when publish_at is reached
 startDeliveryWorker(); // retry failed fediverse deliveries with backoff
 startDoorWorker(); // shaer-3dwr: de deuren in de lucht volgen, en na een herstart navragen
@@ -267,7 +270,23 @@ if (isPap) app.use((req, res, next) => {
   req.session.regenerate(next);
 });
 
+// Wie zijn account opheft (shaer-5k8g) kan nog inloggen, maar komt alleen op de
+// pagina waar hij kan downloaden, verhuizen of zich bedenken. Ook een app die
+// opnieuw om toegang vraagt komt daar uit. Wat hieronder niet genoemd staat is dicht.
+const whileClosing = /^\/(account\/(delete|download)|auth|lang|assets|media|themes|ap|\.well-known|nodeinfo)(\/|$)/;
+if (isPap) app.use((req, res, next) => {
+  if (!req.session.user || whileClosing.test(req.path) || !papAccountClosing(req.session.user.id)) return next();
+  res.redirect(303, '/account/delete');
+});
+
 app.use('/assets', express.static(path.join(__dirname, 'assets'), { maxAge: isDev ? 0 : '1y' }));
+
+// De handelende gebruiker (shaer-94pb, deel B), na de statische bestanden
+// zodat die er niets van merken.
+app.use(actingUserMiddleware({
+  sitesOfUser: (uid) => db.prepare('SELECT slug FROM sites WHERE owner_id = ?').all(uid).map((r) => r.slug),
+  siteOfBearer: bearerSiteSlug,
+}));
 // Lay-outthema's (experimental/theme). De versie staat in het pad, dus een
 // nieuwe versie is een nieuwe URL en deze cache van een jaar klopt altijd --
 // geen ?v= om bij te houden. Alleen wat het pakket zelf noemt wordt geserveerd
@@ -508,7 +527,6 @@ if (isPap) {
   app.use('/paid', paidRoutes);   // paid-posts patron/passkey flow (before the /:slug catch-all)
   app.use('/push', pushRoutes);   // web-push subscribe/test (before the /:slug catch-all)
   app.use('/guardian', guardianRoutes);   // the Guardian PWA (FEP-633c): losse guardians, meekijken, follow-gating, wave, invite (was guardian2, v1 verwijderd)
-  app.use('/ward', wardRoutes);          // de Ward PWA (FEP-633c): de ward-kant van hetzelfde vangnet, in de browser
   app.use('/', postsRoutes);
 
   app.get('/manifest.webmanifest', (req, res) => {
