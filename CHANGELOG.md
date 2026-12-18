@@ -6,6 +6,13 @@ Versions follow [SemVer](https://semver.org/).
 ## [Unreleased]
 
 ### Fixed
+- **Approve and Reject work in the app.** Answering a follow request from Shaer
+  always failed: the server only knew adoptions there, so the request stayed
+  open. Only the web page worked. The app, the web and a guardian's answer from
+  another server now go through the same code, in both directions.
+- **A guardian sees who their child wants to follow.** If they live on the same
+  server, that request never reached the guardian's app, and the child kept
+  waiting. A yes from a guardian on another server was received but not read.
 - **A guardian sees where a follow request stands.** When a child and its
   guardians live on the same server, the app said "0 of 0 guardians approved",
   and offered the buttons again to someone who had already answered. It now

@@ -4689,6 +4689,64 @@ export async function decideOwnerFollowRequest(site, id, decision) {
   return { status: 202 };
 }
 
+/**
+ * Het antwoord van een guardian tellen bij de ward die HIER woont, en doen wat
+ * eruit volgt (§5.3, beide richtingen). Null: dit is geen verzoek van een ward.
+ *
+ * EEN PLEK, want dit stond er vier keer en maar een was compleet (shaer-hyak).
+ * De web-PWA telde zelf; de app kreeg op elke Approve een 404 "no_such_offer",
+ * want de outbox kende alleen adopties; en een ja van een guardian elders op
+ * wat een kind wilde volgen kwam aan en werd door niemand gelezen. Een kind dat
+ * iets vroeg wachtte dan op een antwoord dat al gegeven was.
+ */
+async function tallyFollowAnswer(id, guardianUri, decision) {
+  const inkomend = Guardianship.follows.getPending(id);
+  const verzoek = inkomend || Guardianship.outgoing.getPending(id);
+  if (!verzoek) return null;
+  const alle = Guardianship.listGuardians(verzoek.ward_slug).map((g) => g.other_uri);
+  if (!alle.length) return null;              // een gewone eigenaarspoort, geen ward
+  if (!alle.includes(guardianUri)) return { error: 'not_a_guardian' };
+  // Antwoorden is wat een guardian terugtelt (3.6), en de meerderheid loopt over
+  // wie beschikbaar is (3.5). In die volgorde, anders telt hij zelf niet mee.
+  Guardianship.availability.oneAnswer(guardianUri, Date.now());
+  const set = Guardianship.availability.availableSet(verzoek.ward_slug, alle, Date.now());
+  const r = (inkomend ? Guardianship.follows : Guardianship.outgoing).decide(id, guardianUri, decision, set);
+  try {
+    if (inkomend) {
+      if (r.outcome === 'approved') await acceptGatedFollow(r.follow);
+      else if (r.outcome === 'rejected') await rejectGatedFollow(r.follow);
+      if (r.outcome === 'approved' || r.outcome === 'rejected') Guardianship.follows.remove(id);
+    } else if (r.outcome === 'approved') {
+      // Alleen een ja gaat de deur uit. Een nee blijft hier: de follow is nooit
+      // verstuurd, dus er valt niets terug te draaien en niemand te melden dat
+      // een kind naar hem vroeg. De rij blijft staan als het besluit zelf.
+      await performApprovedFollow(r.follow);
+    }
+  } catch (e) {
+    console.warn('[AP] volgbesluit uitvoeren:', id, e.message);
+    return { error: 'delivery', outcome: r.outcome };
+  }
+  return { outcome: r.outcome };
+}
+
+/**
+ * Een guardian HIER antwoordt op een volgverzoek: uit de app (C2S) of uit de
+ * web-PWA. Woont de ward elders, dan gaat het antwoord naar diens server en telt
+ * die; woont hij hier, dan tellen we zelf. Null als we het verzoek niet kennen.
+ */
+export async function answerFollowRequest(guardianSite, id, decision) {
+  if (!guardianSite || typeof id !== 'string' || !id) return null;
+  const review = Guardianship.follows.getReview(guardianSite.slug, id);
+  if (review) {
+    try { await sendFollowDecision(guardianSite, review, decision); }
+    catch (e) { console.warn('[AP] volgbesluit versturen:', id, e.message); return { error: 'delivery' }; }
+    Guardianship.follows.removeReview(guardianSite.slug, id);
+    return { outcome: decision === 'reject' ? 'rejected' : 'sent' };
+  }
+  const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
+  return tallyFollowAnswer(id, actorId(base, guardianSite.slug), decision);
+}
+
 // ── Cross-instance follow-approval (FEP-633c §5.3, modelled on the guardian
 //    offer). Inbound: an Offer(Follow) forwarded by a ward to a guardian (leg
 //    2), or a guardian's Accept/Reject coming back to the ward (leg 4). ──────
@@ -4754,21 +4812,8 @@ async function handleFollowApprovalInbox(act, slugParam) {
   const fo = act.object;
   const followId = typeof fo === 'string' ? fo : (fo && fo.id);
   if (!followId) return false;
-  const pending = Guardianship.follows.getPending(followId);
-  if (!pending) return false;
-  const allGuardians = Guardianship.listGuardians(pending.ward_slug).map((g) => g.other_uri);
-  if (!allGuardians.includes(actorUri)) return false;   // only a real guardian of this ward decides
-  const decision = type === 'Reject' ? 'reject' : 'approve';
-  // §3.5: the quorum runs over the AVAILABLE set. The voter itself was
-  // restored by the one-answer rule when its activity arrived, so answering
-  // is exactly what counts a guardian back in.
-  const guardians = Guardianship.availability.availableSet(pending.ward_slug, allGuardians, Date.now());
-  const r = Guardianship.follows.decide(followId, actorUri, decision, guardians);
-  try {
-    if (r.outcome === 'approved') { await acceptGatedFollow(r.follow); Guardianship.follows.remove(followId); }
-    else if (r.outcome === 'rejected') { await rejectGatedFollow(r.follow); Guardianship.follows.remove(followId); }
-  } catch { /* delivery is retried */ }
-  return true;
+  const r = await tallyFollowAnswer(followId, actorUri, type === 'Reject' ? 'reject' : 'approve');
+  return !!r && r.error !== 'not_a_guardian';           // only a real guardian of this ward decides
 }
 
 // Leg 3: a guardian in /guardian decides on a forwarded follow; send the
@@ -5392,7 +5437,7 @@ wireC2S({
   postIdFromNoteUrl, sendInteraction, setReaction, gateOutgoingFollow,
   followActor, unfollowActor, blockTarget, unblock, deliverDelete,
   deliverOutboxDelete, bakePostContent, bakePostContentWithMentions,
-  deliverCreate, decideOwnerFollowRequest, retractFollowRequest, reportPost,
+  deliverCreate, decideOwnerFollowRequest, answerFollowRequest, retractFollowRequest, reportPost,
   deliverUpdate, deliverOutboxUpdate, mentionedPeople,
 });
 // En de tijdlijn-leeskant zijn ene werktuig (stap 5): liked/boosted komen
@@ -5441,7 +5486,7 @@ export default {
   getInteractions, getInteractionById, setInteractionBoosted, setInteractionLiked, buildReplyNote, getOutboxNote, getSentNotes, deliverReply, resolveRemoteNote, noteAudience, mayReadNote, mayReadSentNote, getSentRow, buildSentCreate,
   listOutbox, deliverOutboxDelete, deliverOutboxUpdate, deliverDirectNote,
   webfingerResolve, followActor, resolveRemoteActor, unfollowActor, handleMoveInbox, moveAccount, listFollowing, setAutoBoost, backfillFromOutbox, getTimeline, timelineRowsByIds, contentWarning, getDirectMessages, readMarkers, markRead, unreadPerConversation, messageRowsByUri, replyRowsByUri, conversationHeads, conversationHistory, inboxPage, inboxRandomPage, isoStamp, timelineAttachments, timelineEmojis, timelineObjectLinks, timelineQuote, timelineEmbed, applyQuoteProps, deliverToActor, sendInteraction, voteOnPoll, voteOnRemotePoll,
-  acceptGatedFollow, rejectGatedFollow, isWardGuardian, outboxAudience, sendFollowDecision,
+  acceptGatedFollow, rejectGatedFollow, isWardGuardian, outboxAudience, sendFollowDecision, answerFollowRequest,
   gateOutgoingFollow, performApprovedFollow, recordGuardianEvent, listGuardianEvents, GUARDIAN_EVENT_KEEP,
   parseOwnPoll, pollTally, ownPollView, deliverPollUpdate, maybeCrawlThread, sendReport, localMentionSlugs, previewCard,
   autoBoostCount, boostedCount, setReaction, getReaction, getReactionsFor, canonicalReactionUri, migrateReactions, upsertBoostedNote, getCirkelPosts, getCirkelNear, getCirkelMembers, recheckCirkelOnce, selfHealTimeline,

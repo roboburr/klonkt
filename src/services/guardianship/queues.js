@@ -124,6 +124,21 @@ function slugOf(uri) {
  */
 export function outgoingFollowsCollection(id, slug, me) {
   const items = outgoing.listForWard(slug).map((o) => outgoing.queueItem(o, me));
+  // Een ward op DEZE server (shaer-hyak). Ontbrak, terwijl de PWA hem wel toont:
+  // op een Klonkt-PAP wonen kind en guardian altijd naast elkaar, en daar wachtte
+  // een kind dus op iemand die het verzoek nooit te zien kreeg.
+  for (const w of relations.listWards(slug)) {
+    const wardSlug = slugOf(w.other_uri);
+    if (!wardSlug) continue;
+    const regel = followRule(wardSlug, me);
+    for (const o of outgoing.listForWard(wardSlug)) {
+      items.push({
+        ...outgoing.queueItem(o, me, w.other_uri),
+        'shaer:ward': w.other_uri, 'shaer:wardHandle': w.other_handle || undefined,
+        'shaer:guardianCount': regel.guardianCount, 'shaer:threshold': regel.threshold,
+      });
+    }
+  }
   for (const r of follows.listReviewsByDirection(slug, 'outgoing')) {
     items.push(follows.reviewQueueItem(r, me));
   }

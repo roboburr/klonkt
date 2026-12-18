@@ -6,6 +6,14 @@ Versies volgen [SemVer](https://semver.org/lang/nl/) (`1.0.0-beta.N` tijdens de 
 ## [Unreleased]
 
 ### Opgelost
+- **Goedkeuren en weigeren werkt in de app.** Een volgverzoek beantwoorden vanuit
+  Shaer mislukte altijd: de server kende daar alleen adopties, dus het verzoek
+  bleef openstaan. Alleen de webpagina werkte. De app, het web en het antwoord
+  van een guardian op een andere server gaan nu door dezelfde code, in beide
+  richtingen.
+- **Een guardian ziet wie zijn kind wil volgen.** Wonen ze op dezelfde server, dan
+  kwam dat verzoek nooit in de app van de guardian, en bleef het kind wachten.
+  Een ja van een guardian op een andere server kwam aan maar werd niet gelezen.
 - **Een guardian ziet hoe een volgverzoek ervoor staat.** Wonen een kind en zijn
   guardians op dezelfde server, dan zei de app "0 of 0 guardians approved", en
   kreeg wie al geantwoord had de knoppen opnieuw. Nu krijgt hij de echte

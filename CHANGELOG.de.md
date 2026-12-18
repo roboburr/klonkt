@@ -6,6 +6,15 @@ Versionen folgen [SemVer](https://semver.org/lang/de/) (`1.0.0-beta.N` während 
 ## [Unreleased]
 
 ### Behoben
+- **Annehmen und Ablehnen funktioniert in der App.** Eine Folgeanfrage aus Shaer zu
+  beantworten schlug immer fehl: der Server kannte dort nur Adoptionen, also
+  blieb die Anfrage offen. Nur die Webseite funktionierte. Die App, das Web und
+  die Antwort eines Guardians von einem anderen Server laufen jetzt durch
+  denselben Code, in beide Richtungen.
+- **Ein Guardian sieht, wem sein Kind folgen möchte.** Lebten beide auf demselben
+  Server, erreichte diese Anfrage die App des Guardians nie, und das Kind wartete
+  weiter. Ein Ja von einem Guardian auf einem anderen Server kam an, wurde aber
+  nicht gelesen.
 - **Ein Guardian sieht, wie es um eine Folgeanfrage steht.** Leben ein Kind und
   seine Guardians auf demselben Server, zeigte die App "0 of 0 guardians
   approved" und bot die Knöpfe auch dem an, der schon geantwortet hatte. Jetzt
