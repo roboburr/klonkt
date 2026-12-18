@@ -81,3 +81,16 @@ test('alle client-JS-bestanden zijn geldige JavaScript-syntax', () => {
     }
   }
 });
+
+// Een handnummer alleen is niet genoeg: wie het vergeet op te hogen, laat de
+// oude versie een jaar staan. Zo draaide op 18-12 de oude audio-player.js
+// (?v=68) naast nieuwe modules: de cassette zei 41:01, de teller telde per
+// nummer. Elk script en elke stylesheet in de shell draagt daarom ook de
+// build-revisie, zoals de modules al deden.
+test('elk script en elke stylesheet in de shell draagt de build-revisie', () => {
+  const kaal = [];
+  for (const m of SHELL.matchAll(/\/assets\/(?:js|css)\/[^"'?\s]+\?v=([^"']*)/g)) {
+    if (!/assetSuffix|assetVersion|fediverseCssVersion/.test(m[1])) kaal.push(m[0]);
+  }
+  assert.deepEqual(kaal, [], 'deze dragen alleen een handnummer');
+});

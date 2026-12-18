@@ -132,6 +132,11 @@ if (typeof post !== 'undefined' && post && post.slug) {
 // ontwikkeling een jaar gecachet, dus zonder bump bereikt een reparatie
 // iedereen behalve wie de fout al heeft.
 const MOD_V = 118;
+// De build-revisie hangt ook aan de klassieke scripts en stylesheets hieronder
+// (audio-player.js, style.css, ...). Die hadden alleen een handnummer, en een
+// vergeten bump liet op 18-12 de oude speler een jaar in de cache staan terwijl
+// de modules er al nieuw naast draaiden: de cassette zei 41:01, de teller telde
+// per nummer. Het handnummer blijft voor een installatie zonder revisie.
 const assetSuffix = locals.assetVersion ? '-' + locals.assetVersion : '';
 const fediAssets = !inPapManagement && (locals.canManageFedi || locals.isViewer || locals.dashboard);
 %><!DOCTYPE html>
@@ -240,7 +245,7 @@ const _embedUrl = _postAudio
 <link rel="preload" href="/assets/fonts/fraunces-latin-full-normal.woff2" as="font" type="font/woff2" crossorigin>
 
 <!-- v9 stylesheet (full palette system) -->
-<link rel="stylesheet" href="/assets/css/style.css?v=123">
+<link rel="stylesheet" href="/assets/css/style.css?v=124<%= assetSuffix %>">
 <% if (fediAssets) { %>
 <link rel="stylesheet" href="/assets/css/fediverse-dashboard.css?v=<%= locals.fediverseCssVersion %>">
 <link rel="modulepreload" href="/assets/js/mod/fediverse-dashboard.js?v=<%= MOD_V %><%= assetSuffix %>">
@@ -303,15 +308,15 @@ const _embedUrl = _postAudio
 <!-- Audio player styles: loaded on every page so the mini-player works
      anywhere (admin previews, post embeds, etc). The player itself is
      a singleton — see the script tag near </body>. -->
-<link rel="stylesheet" href="/assets/css/audio.css?v=30">
+<link rel="stylesheet" href="/assets/css/audio.css?v=30<%= assetSuffix %>">
 <!-- Eigen custom media-embeds (YouTube/SoundCloud/Spotify) in huisstijl. -->
-<link rel="stylesheet" href="/assets/css/embed.css?v=9">
+<link rel="stylesheet" href="/assets/css/embed.css?v=9<%= assetSuffix %>">
 
 <%- include('partials/shared-styles') %>
 <%- include('partials/form-styles') %>
 <% if (inPapManagement) { %>
-  <link rel="stylesheet" href="/assets/css/pap.css?v=9">
-  <% if (locals.isAdmin) { %><script defer src="/assets/js/pap-dashboard.js?v=1"></script><% } %>
+  <link rel="stylesheet" href="/assets/css/pap.css?v=9<%= assetSuffix %>">
+  <% if (locals.isAdmin) { %><script defer src="/assets/js/pap-dashboard.js?v=1<%= assetSuffix %>"></script><% } %>
 <% } %>
 
 <!-- v1 P55 — Inline the saved site accent. The base stylesheet only sets a
@@ -468,16 +473,16 @@ const _embedUrl = _postAudio
 
      ?v=N — cache-buster: bump bij elke audio-player.js wijziging zodat
      Cloudflare (max-age=1y) niet de oude versie blijft serveren. -->
-<script src="/assets/js/audio-player.js?v=68"></script>
+<script src="/assets/js/audio-player.js?v=69<%= assetSuffix %>"></script>
 <!-- Eigen custom media-embeds (YouTube/SoundCloud/Spotify) via de echte
      player-API's + gedeelde mutual-exclusion registry met de site-speler. -->
-<script src="/assets/js/embed-player.js?v=21" defer></script>
+<script src="/assets/js/embed-player.js?v=21<%= assetSuffix %>" defer></script>
 <% if (site && site.enable_audio_player && audioTracks && audioTracks.length > 0) { %>
   <script>window.PCMS_SITE_TRACKS = <%- JSON.stringify(audioTracks) %>;</script>
 <% } %>
 
 <!-- Install-app button: detects platform + shows install instructions modal -->
-<script src="/assets/js/install-app.js?v=2" defer></script>
+<script src="/assets/js/install-app.js?v=2<%= assetSuffix %>" defer></script>
 
 <!-- Service Worker registration -->
 <script>

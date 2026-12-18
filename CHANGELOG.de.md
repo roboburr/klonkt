@@ -5,6 +5,13 @@ Versionen folgen [SemVer](https://semver.org/lang/de/) (`1.0.0-beta.N` während 
 
 ## [Unreleased]
 
+### Behoben
+- **Ein Update erreicht auch den Player.** Der Audioplayer und die Stylesheets
+  wurden unter einer handgepflegten Versionsnummer ein Jahr lang zwischengespeichert,
+  daher lief nach 2.0.5 bei wiederkehrenden Besuchern noch der alte Player: die
+  Kassette zeigte 41:01, der Zähler zählte pro Titel. Sie tragen jetzt die
+  Build-Revision, wie die Module.
+
 ## [2.0.5] · 2026-12-18
 
 ### Geändert
