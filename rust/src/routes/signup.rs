@@ -330,7 +330,11 @@ fn create_account(
     let taken = tx
         .query_row("SELECT 1 FROM users WHERE lower(username) = ? OR lower(email) = ?", [username, email], |_| Ok(()))
         .optional()?
-        .is_some();
+        .is_some()
+        || tx
+            .query_row("SELECT 1 FROM pap_departed WHERE lower(slug) = ?", [username], |_| Ok(()))
+            .optional()?
+            .is_some();
     if taken {
         tx.commit()?;
         return Ok(Err((StatusCode::CONFLICT, "That username or email is already in use.")));

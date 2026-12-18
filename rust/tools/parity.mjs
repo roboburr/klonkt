@@ -952,6 +952,12 @@ function herstelCases() {
     stuur('/auth/login', 'username=u1&password=geheim'),
     // Twee gelijke getallen komen langs elke controle; bcrypt gooit.
     { ...stuur('/auth/reset/geldig', '{"new_password":12345678,"confirm":12345678}', json), statusOnly: true },
+    // Nog drie pogingen tot de tien van resetLimiter op zijn (shaer-brtc); elfde 429, htmx 200.
+    stuur('/auth/reset/nep', 'new_password=nieuwgeheim&confirm=nieuwgeheim'),
+    stuur('/auth/reset/nep', 'new_password=nieuwgeheim&confirm=nieuwgeheim'),
+    stuur('/auth/reset/nep', 'new_password=nieuwgeheim&confirm=nieuwgeheim'),
+    stuur('/auth/reset/nep', 'new_password=nieuwgeheim&confirm=nieuwgeheim'),
+    { ...stuur('/auth/reset/nep', 'new_password=nieuwgeheim&confirm=nieuwgeheim'), headers: { ...FORMULIER, 'hx-request': 'true' } },
     { path: '/auth/reset-request', koek: 'nieuw:eigen' },
     { ...stuur('/auth/reset-request', 'email=kijk%40t'), haal: 'kijk' },
     { ...stuur('/auth/reset-request', 'email=demo%40t'), haal: 'demo' },
@@ -1595,9 +1601,59 @@ const profielen = [
       const zet = db.prepare('UPDATE users SET reset_token = ?, reset_token_expires = ? WHERE id = ?');
       zet.run(crypto.createHash('sha256').update('verlopen').digest('hex'), '2026-01-01T00:00:00.000Z', 'u4');
       zet.run(crypto.createHash('sha256').update('geldig').digest('hex'), '2999-01-01T00:00:00.000Z', 'u3');
+      // Een ingelogde websessie en een OAuth-code van u1 moeten bij resetten weg (shaer-az0y).
+      db.prepare('INSERT INTO sessions (sid, expiresAt, data) VALUES (?, ?, ?)')
+        .run('sessie-indringer-u1', '2999-01-01T00:00:00.000Z', JSON.stringify({ user: { id: 'u1', username: 'u1' } }));
+      db.prepare('INSERT INTO oauth_codes (code, client_id, user_id, site_slug, redirect_uri, expires_at) VALUES (?, ?, ?, ?, ?, ?)')
+        .run('code-indringer-u1', 'c1', 'u1', 'kid', 'http://localhost/cb', '2999-01-01T00:00:00Z');
     },
-    tabellen: ['users', 'sessions'],
+    tabellen: ['users', 'sessions', 'oauth_tokens', 'oauth_codes'],
     cases: herstelCases(),
+  },
+  {
+    naam: 'PAP, vertrek en opgeheven',
+    env: { KLONKT_MODE: 'pap', PUBLIC_BASE_URL: 'https://pap.example' },
+    host: 'pap.example',
+    base: 'https://pap.example',
+    extra: (db) => {
+      db.prepare('INSERT INTO users (id, username, email, password_hash, role, pap_closing_at) VALUES (?,?,?,?,?,?)')
+        .run('u-sluit', 'sluit', 'sluit@t', WACHTWOORD, 'member', '2026-12-10T00:00:00Z');
+      db.prepare('INSERT INTO sites (id, slug, title, description, owner_id) VALUES (?,?,?,?,?)')
+        .run('s-sluit', 'sluit', 'Vertrekt', 'Geheime omschrijving', 'u-sluit');
+      db.prepare('INSERT INTO pap_departed (slug, held) VALUES (?, ?), (?, ?)')
+        .run('opgeheven', 0, 'bewaard', 1);
+      db.prepare('INSERT INTO ap_keys (slug, public_pem, private_pem) VALUES (?, ?, ?)')
+        .run('opgeheven', 'PUBLIC-KEY-PEM', 'PRIVATE-KEY-PEM');
+    },
+    cases: [
+      { path: '/.well-known/webfinger?resource=acct:sluit@pap.example' },
+      { path: '/.well-known/webfinger?resource=acct:opgeheven@pap.example' },
+      { path: '/.well-known/webfinger?resource=acct:bewaard@pap.example' },
+      { path: '/ap/users/sluit', headers: AP_JSON },
+      { path: '/ap/users/sluit/followers' },
+      { path: '/ap/users/sluit', headers: { authorization: 'Bearer onbekend-token-van-twintig' } },
+      { path: '/ap/users/opgeheven', headers: AP_JSON },
+      { path: '/ap/users/opgeheven/outbox' },
+      { path: '/ap/users/bewaard', headers: AP_JSON },
+      { ...stuur('/auth/login', 'username=opgeheven&password=geheim') },
+      { ...stuur('/auth/login', 'username=sluit&password=geheim'), bewaar: 'sluitend' },
+      { path: '/', koek: 'sluitend:eigen' },
+      { path: '/account', koek: 'sluitend:eigen' },
+      { path: '/lang/en', koek: 'sluitend:eigen' },
+    ],
+  },
+  {
+    naam: 'gerelateerde posts en cirkel',
+    env: {},
+    host: 'klonkt.test',
+    base: 'http://klonkt.test',
+    extra: (db) => cirkelSeed(db, { veel: false }),
+    cases: [
+      { path: '/een' },
+      { path: '/tags' },
+      { path: '/gewoon' },
+      { path: '/album' },
+    ],
   },
   {
     naam: 'PAP, aanmelden',
@@ -1981,6 +2037,7 @@ const basisEnv = {
   TZ: 'UTC',
   PATH: process.env.PATH,
   HOME: process.env.HOME,
+  ...(process.env.NODE_OPTIONS ? { NODE_OPTIONS: process.env.NODE_OPTIONS } : {}),
   HOST: '127.0.0.1',
   SESSION_SECRET: 'p'.repeat(64),
   MEDIA_PATH: path.join(work, 'media'),

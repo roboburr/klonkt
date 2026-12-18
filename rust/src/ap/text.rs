@@ -248,6 +248,30 @@ pub fn tag_parts(raw: &Value) -> Option<TagParts> {
     Some(TagParts { label, slug })
 }
 
+/// `tagKey(raw)`: genormaliseerde slug-sleutel van een tag zonder `#`.
+pub fn tag_key(raw: &Value) -> String {
+    let s = if crate::ap::is_truthy(raw) { js::to_js_string(raw) } else { String::new() };
+    let trimmed = s.trim_start_matches('#');
+    tag_parts(&Value::String(trimmed.to_owned())).map_or(String::new(), |p| p.slug)
+}
+
+/// `hashtagsIn(text)`: de #hashtags in een tekst zoals geschreven, ontdubbeld
+/// op hun `tag_key`.
+pub fn hashtags_in(text: &str) -> Vec<String> {
+    static RE: LazyLock<Regex> = LazyLock::new(|| re(r"(^|[JS_SPACE>(\[{])#([\p{L}\p{M}\p{N}_]+)"));
+    let mut out = Vec::new();
+    let mut seen = HashSet::new();
+    for c in RE.captures_iter(text) {
+        let raw = &c[2];
+        let k = tag_key(&Value::String(raw.to_owned()));
+        if k.is_empty() || !seen.insert(k) {
+            continue;
+        }
+        out.push(raw.to_owned());
+    }
+    out
+}
+
 /// `hashtagTagsRuw(base, content)`: de hashtags in een lijf dat nog niet door
 /// de renderer is geweest, als kale tekst. Een tag begint met een letter:
 /// `#12` in "issue #12" is een nummer.

@@ -117,8 +117,9 @@ pub async fn playlists(
     let ask = Ask::of(&state, slug, &method, &headers, &uri, query.as_deref());
     let enriched = prefers_enriched(headers.get("prefer").and_then(|v| v.to_str().ok()));
     on_site(state, method, headers, ask, move |conn, ask, site| {
+        let has_auth = ask.authorization.as_deref().is_some_and(|a| !a.is_empty());
         let body = list_playlists(conn, &ask.base, &site, enriched, ask.page)?;
-        let reply = ap::send_ap(&body, None, ask.pap).set(VARY, "Prefer");
+        let reply = ap::send_ap(&body, None, ask.pap, has_auth).set(VARY, "Prefer").vary("Authorization");
         Ok(if enriched { reply.set(HeaderName::from_static("preference-applied"), "return=representation") } else { reply })
     })
     .await
@@ -136,9 +137,10 @@ pub async fn tracks(
 ) -> Response {
     let ask = Ask::of(&state, slug, &method, &headers, &uri, query.as_deref());
     on_site(state, method, headers, ask, |conn, ask, site| {
+        let has_auth = ask.authorization.as_deref().is_some_and(|a| !a.is_empty());
         let all = may_have_all(conn, ask)?;
         let rows = site_open_tracks(conn, site.value("id"), all)?;
-        Ok(ap::send_ap(&build_track_collection(conn, &ask.base, &site, &rows, ask.page)?, None, ask.pap))
+        Ok(ap::send_ap(&build_track_collection(conn, &ask.base, &site, &rows, ask.page)?, None, ask.pap, has_auth))
     })
     .await
 }
@@ -155,8 +157,9 @@ pub async fn library(
 ) -> Response {
     let ask = Ask::of(&state, slug, &method, &headers, &uri, query.as_deref());
     on_site(state, method, headers, ask, |conn, ask, site| {
+        let has_auth = ask.authorization.as_deref().is_some_and(|a| !a.is_empty());
         let rows = site_open_tracks(conn, site.value("id"), false)?;
-        Ok(ap::send_ap(&build_library(conn, &ask.base, &site, &rows, ask.page)?, None, ask.pap))
+        Ok(ap::send_ap(&build_library(conn, &ask.base, &site, &rows, ask.page)?, None, ask.pap, has_auth))
     })
     .await
 }
@@ -173,9 +176,10 @@ pub async fn library_followers(
 ) -> Response {
     let ask = Ask::of(&state, slug, &method, &headers, &uri, query.as_deref());
     on_site(state, method, headers, ask, |_, ask, site| {
+        let has_auth = ask.authorization.as_deref().is_some_and(|a| !a.is_empty());
         let id = format!("{}/followers", library_id(&ask.base, &site));
         let body = paged_collection(&id, Vec::new(), Paging { page: ask.page, ..Default::default() });
-        Ok(ap::send_ap(&body, None, ask.pap))
+        Ok(ap::send_ap(&body, None, ask.pap, has_auth))
     })
     .await
 }
@@ -196,9 +200,10 @@ pub async fn track(
     };
     let ask = Ask { id, ..Ask::of(&state, slug, &method, &headers, &uri, None) };
     on_site(state, method, headers, ask, |conn, ask, site| {
+        let has_auth = ask.authorization.as_deref().is_some_and(|a| !a.is_empty());
         let Some(row) = open_track(conn, site.value("id"), &ask.id)? else { return Ok(not_found()) };
         let audio = build_track_audio(conn, &ask.base, &site, &row, &TrackOpts { standalone: true, ..Default::default() })?;
-        Ok(ap::send_ap(&audio, None, ask.pap))
+        Ok(ap::send_ap(&audio, None, ask.pap, has_auth))
     })
     .await
 }
@@ -220,6 +225,7 @@ pub async fn post_tracks(
     };
     let ask = Ask { id, ..Ask::of(&state, slug, &method, &headers, &uri, None) };
     on_site(state, method, headers, ask, |conn, ask, site| {
+        let has_auth = ask.authorization.as_deref().is_some_and(|a| !a.is_empty());
         let post = conn
             .query_row(
                 "SELECT id, slug, title, excerpt, content, cover_image_url, tags, paid, fan_only, ap_visibility FROM posts WHERE id = ? AND site_id = ? AND status = 'published'",
@@ -229,7 +235,7 @@ pub async fn post_tracks(
             .optional()?;
         let Some(post) = post else { return Ok(not_found()) };
         match build_post_track_collection(conn, &ask.base, &site, &post)? {
-            Some(col) => Ok(ap::send_ap(&col, None, ask.pap)),
+            Some(col) => Ok(ap::send_ap(&col, None, ask.pap, has_auth)),
             None => Ok(not_found()),
         }
     })
@@ -251,6 +257,7 @@ pub async fn playlist(
     };
     let ask = Ask { id, ..Ask::of(&state, slug, &method, &headers, &uri, None) };
     on_site(state, method, headers, ask, |conn, ask, site| {
+        let has_auth = ask.authorization.as_deref().is_some_and(|a| !a.is_empty());
         let pl = conn
             .query_row(
                 "SELECT id, title, artist, year, cover_url, kind, release_date, mb_release_id, created_at FROM playlists WHERE id = ? AND site_id = ?",
@@ -261,7 +268,7 @@ pub async fn playlist(
         let Some(pl) = pl else { return Ok(not_found()) };
         let all = may_have_all(conn, ask)?;
         let rows = playlist_open_tracks(conn, pl.value("id"), all)?;
-        Ok(ap::send_ap(&build_playlist_collection(conn, &ask.base, &site, &pl, &rows)?, None, ask.pap))
+        Ok(ap::send_ap(&build_playlist_collection(conn, &ask.base, &site, &pl, &rows)?, None, ask.pap, has_auth))
     })
     .await
 }

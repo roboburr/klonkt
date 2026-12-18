@@ -344,3 +344,21 @@ async fn een_post_en_een_antwoord_uit_dezelfde_seconde_vallen_samen() {
     assert_eq!(note(&t, "p-tijd").await["published"], "2026-03-01T10:00:00.000Z");
     assert_eq!(note(&t, "r-tijd").await["published"], "2026-03-01T10:00:00.000Z");
 }
+
+#[tokio::test]
+async fn een_besloten_antwoord_zonder_ontvanger_wordt_nooit_public() {
+    let t = klonkt(&[]);
+    post(&t, "p1", &[]);
+    t.exec(
+        "INSERT INTO ap_outbox (id, site_slug, post_id, in_reply_to, content, visibility, to_actor) VALUES ('r-priv', 'band', 'p1', 'https://test.example/ap/notes/p1', '<p>Alleen vrienden</p>', 'friends', NULL)",
+        [],
+    );
+    token(&t, "token-band-vrienden-0001", "band", None);
+    let r = t.get_with("/ap/notes/r-priv", &[AP, ("authorization", "Bearer token-band-vrienden-0001")]).await;
+    assert_eq!(r.status, 200);
+    let doc = r.json();
+    assert_eq!(doc["to"], json!(["https://test.example/ap/users/band/followers"]));
+    assert_eq!(doc["cc"], json!(["https://test.example/ap/users/band/followers"]));
+    assert_eq!(r.header("cache-control"), Some("private, no-store"));
+    assert_eq!(r.header("vary"), Some("Authorization"));
+}

@@ -17,7 +17,7 @@
       editor (owner-only) may not render, so make sure the stylesheet is on the
       page either way. #}
   {% if (n.media is truthy) and n.media|length %}
-    {% if not fn_reIn %}<link rel="stylesheet" href="/assets/css/reply-editor.css">{% endif %}
+    {% if not fn_reIn %}<link rel="stylesheet" href="/assets/css/reply-editor.css?v={{ assetVersion|js_or('1') }}">{% endif %}
     <div class="re-reply-media">
       {% for m in n.media %}
         {% if m.mediaType|js_or('')|js_string is startingwith('image/') %}

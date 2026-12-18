@@ -306,6 +306,8 @@ pub fn build_reply_note(conn: &Connection, env: &NoteEnv<'_>, site: &JsRow, row:
             .map_err(|e| rusqlite::Error::UserFunctionError(format!("SyntaxError: {e}").into()))?
     } else if row.truthy("to_actor") {
         json!([sql_json(row.value("to_actor"))])
+    } else if vis.as_deref() == Some("friends") {
+        json!([format!("{me}/followers")])
     } else {
         json!([PUBLIC])
     };

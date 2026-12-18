@@ -337,6 +337,8 @@ pub fn get_interactions(conn: &Connection, post_id: &Value, base: &str, site: &V
     }
 
     // Ook ONZE antwoorden alleen als ze openbaar waren (shaer-7jkp).
+    let binnen: HashSet<String> = nodes.iter().filter_map(|n| n.note_id.clone()).collect();
+    let site_slug_str = site_field(site, "slug").filter(|s| is_truthy(s)).map(js::to_js_string);
     let own: Vec<JsRow> = {
         let mut stmt = conn.prepare("SELECT * FROM ap_outbox WHERE post_id = ? ORDER BY created_at ASC")?;
         let all = stmt.query_map([&pid], JsRow::from_row)?.collect::<rusqlite::Result<Vec<_>>>()?;
@@ -348,27 +350,79 @@ pub fn get_interactions(conn: &Connection, post_id: &Value, base: &str, site: &V
         } else {
             json!(format!("{base_clean}/ap/notes/{}", js::to_js_string(&sql_json(o.value("id")))))
         };
+        // Op een gedeelde server kan dit een antwoord van een MEDE-GEBRUIKER zijn
+        // (shaer-wy1c): eigen site-afzender als zijn antwoord niet al in `binnen` staat.
+        let o_site_slug = sql_json(o.value("site_slug"));
+        let ander = match site_slug_str.as_deref() {
+            Some(s) if o_site_slug.as_str() != Some(s) => Some(
+                conn.query_row(
+                    "SELECT slug, title, profile_photo FROM sites WHERE slug = ?",
+                    [o.value("site_slug")],
+                    JsRow::from_row,
+                )
+                .optional()?,
+            ),
+            _ => None,
+        };
+        let note_id_str = match &note_id {
+            Value::String(s) => Some(s.as_str()),
+            _ => None,
+        };
+        if ander.is_some() && note_id_str.is_some_and(|u| binnen.contains(u)) {
+            continue;
+        }
         let parent = o.or("in_reply_to");
         let created_at = sql_json(o.value("created_at"));
         let mut f = Map::new();
         f.insert("noteId".into(), note_id.clone());
         f.insert("parent".into(), parent.clone().map_or(Value::Null, Value::from));
-        f.insert("mine".into(), json!(true));
-        f.insert("outboxId".into(), sql_json(o.value("id")));
+        f.insert("mine".into(), json!(ander.is_none()));
+        let (a_uri, a_name, a_handle, a_url, a_icon) = if let Some(row_opt) = ander {
+            let a_slug_val = row_opt.as_ref().map(|r| sql_json(r.value("slug"))).unwrap_or_else(|| o_site_slug.clone());
+            let a_slug = js::to_js_string(&a_slug_val);
+            let a_title = row_opt
+                .as_ref()
+                .map(|r| sql_json(r.value("title")))
+                .filter(is_truthy)
+                .unwrap_or_else(|| a_slug_val.clone());
+            let a_photo = row_opt
+                .as_ref()
+                .map(|r| sql_json(r.value("profile_photo")))
+                .filter(is_truthy)
+                .unwrap_or(Value::Null);
+            let uri = crate::ap::actor_id(base_clean, &a_slug);
+            f.insert("actor_uri".into(), json!(uri));
+            (
+                json!(uri),
+                a_title,
+                json!(format!("@{a_slug}@{host}")),
+                json!(uri),
+                a_photo,
+            )
+        } else {
+            f.insert("outboxId".into(), sql_json(o.value("id")));
+            (
+                Value::Null,
+                site_name.clone(),
+                json!(site_handle),
+                json!(site_url),
+                site_icon.clone(),
+            )
+        };
         f.insert("content".into(), strip_value(o.value("content")));
         f.insert("created_at".into(), created_at.clone());
         f.insert("media".into(), own_media(o)?);
-        f.insert("actor_name".into(), site_name.clone());
-        f.insert("actor_handle".into(), json!(site_handle));
-        f.insert("actor_url".into(), json!(site_url));
-        f.insert("actor_icon".into(), site_icon.clone());
+        f.insert("actor_name".into(), a_name);
+        f.insert("actor_handle".into(), a_handle.clone());
+        f.insert("actor_url".into(), a_url.clone());
+        f.insert("actor_icon".into(), a_icon);
         nodes.push(Node {
             note_id: note_id.as_str().map(str::to_owned),
             parent,
-            mine: true,
-            actor_uri: Value::Null,
-            actor_url: json!(site_url),
-            actor_handle: json!(site_handle),
+            mine: a_uri.is_null(),
+            actor_uri: a_uri,
+            actor_url: a_url,
+            actor_handle: a_handle,
             created_at,
             fields: f,
             children: Vec::new(),

@@ -49,11 +49,18 @@ pub fn ap_wants(headers: &HeaderMap) -> bool {
     a.contains("application/activity+json") || (a.contains("application/ld+json") && a.contains("activitystreams"))
 }
 
-/// `sendAP(res, obj, cacheControl)`: buiten PAP twee minuten openbaar te
-/// cachen, in PAP elke keer navragen.
-pub fn send_ap(obj: &Value, cache_control: Option<&str>, pap: bool) -> Reply {
-    let cc = cache_control.unwrap_or(if pap { "public, no-cache" } else { "public, max-age=120" });
-    Reply::new().content_type(CONTENT_TYPE).cache_control(cc).send(js::stringify(obj))
+/// `sendAP(res, obj, cacheControl)`: altijd `Vary: Authorization`; met een
+/// bearer-token mag niets in een gedeelde cache (`private, no-store`),
+/// daarbuiten in PAP `no-cache` en anders twee minuten.
+pub fn send_ap(obj: &Value, cache_control: Option<&str>, pap: bool, has_auth: bool) -> Reply {
+    let cc = cache_control.unwrap_or(if has_auth {
+        "private, no-store"
+    } else if pap {
+        "public, no-cache"
+    } else {
+        "public, max-age=120"
+    });
+    Reply::new().content_type(CONTENT_TYPE).vary("Authorization").cache_control(cc).send(js::stringify(obj))
 }
 
 /// `paginaNr(req)`: welke pagina de lezer vraagt. `None` zonder `?page`, en een

@@ -229,15 +229,6 @@ pub fn slug_segment(path: &str) -> Option<&str> {
     (!seg.is_empty() && !seg.contains('/')).then_some(seg)
 }
 
-/// `new Date(v) - 0`: milliseconden, of NaN. `null` is 0.
-fn js_date_ms(v: &Value) -> f64 {
-    match v {
-        Value::Null => 0.0,
-        Value::Bool(b) => f64::from(u8::from(*b)),
-        other => js_date(other).map_or(f64::NAN, |t| t.as_millisecond() as f64),
-    }
-}
-
 /// `postNeighbors(site, post)`: het nieuwere en het oudere bericht, in de
 /// volgorde van de voorpagina (vastgepind eerst).
 pub fn post_neighbors(conn: &Connection, site: &Value, post: &Value) -> rusqlite::Result<(Value, Value)> {
@@ -261,69 +252,225 @@ pub fn post_neighbors(conn: &Connection, site: &Value, post: &Value) -> rusqlite
     Ok((newer, older))
 }
 
-/// `parseTags(raw)` van de verwante berichten: `JSON.parse` van de tekst,
-/// en alleen een lijst telt. Node gaf hier de al geparste tags van de post
-/// mee, dus die gaan eerst door `String()`, zoals `JSON.parse` dat deed.
-fn parse_tags(raw: &Value) -> Vec<String> {
-    if !is_truthy(raw) {
-        return Vec::new();
-    }
-    match serde_json::from_str::<Value>(&js::to_js_string(raw)) {
-        Ok(Value::Array(list)) => list.iter().map(|t| match t {
-            Value::Null => "null".to_owned(),
-            t => js::to_js_string(t),
-        }).collect(),
-        _ => Vec::new(),
+/// `parseTags(raw)` / `eigenTags(raw)`: sleutels zonder pure nummers (`#12`).
+fn sleutels(tags: impl IntoIterator<Item = Value>) -> std::collections::HashSet<String> {
+    tags.into_iter()
+        .map(|t| crate::ap::text::tag_key(&t))
+        .filter(|k| !k.is_empty() && !k.bytes().all(|b| b.is_ascii_digit()))
+        .collect()
+}
+
+fn eigen_tags(raw: &Value) -> std::collections::HashSet<String> {
+    match raw {
+        Value::Array(list) => sleutels(list.iter().cloned()),
+        Value::String(s) => sleutels(crate::ap::text::normalize_tags(Some(s))),
+        _ => std::collections::HashSet::new(),
     }
 }
 
-/// De drie verwante berichten: zelfde tags eerst, anders de nieuwste.
-fn related_posts(conn: &Connection, site: &Value, post: &Value) -> rusqlite::Result<Value> {
-    let sql = format!(
-        "SELECT id, slug, title, cover_image_url, cover_video_url, published_at, tags, nsfw, content_warning
-         FROM posts
-         WHERE site_id = ? AND status = 'published' AND id != ? AND {}
-         ORDER BY published_at DESC LIMIT 50",
-        niet_direct_sql("")
-    );
-    let mut stmt = conn.prepare(&sql)?;
-    let candidates = stmt
-        .query_map([sql_param(site.get("id")), sql_param(post.get("id"))], row_object)?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    let mine: std::collections::HashSet<String> = parse_tags(post.get("tags").unwrap_or(&Value::Null)).into_iter().collect();
-    let picked: Vec<Map<String, Value>> = if mine.is_empty() {
-        candidates.into_iter().take(3).collect()
+/// `noteTags(html)` uit `services/related-posts.js`.
+fn note_tags(html: &str) -> std::collections::HashSet<String> {
+    static BLOCK: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?i)</?(?:br|p|div|li|ul|ol|blockquote|h[1-6])(?-u:\b)[^>]*>").unwrap());
+    static TAG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"<[^>]+>").unwrap());
+    let s = BLOCK.replace_all(html, " ");
+    let s = TAG.replace_all(&s, "");
+    let list = crate::ap::text::hashtags_in(&s).into_iter().map(Value::String);
+    sleutels(list)
+}
+
+/// `eigenTitel(p)` uit `services/related-posts.js`: voor posts zonder titel
+/// alleen als ze openbaar zijn (`shaer-8zew`).
+fn eigen_titel(p: &Map<String, Value>) -> Value {
+    static LAST_WORD: LazyLock<Regex> = LazyLock::new(|| crate::ap::text::js_re(r"[JS_SPACE]+[^JS_SPACE]*$"));
+    if let Some(title) = p.get("title").filter(|t| is_truthy(t)) {
+        return title.clone();
+    }
+    let vis = p.get("ap_visibility").filter(|v| is_truthy(v)).map(js::to_js_string);
+    let openbaar = !p.get("fan_only").is_some_and(is_truthy) && vis.as_deref().unwrap_or("public") == "public";
+    if !openbaar {
+        return json!("");
+    }
+    let content = p.get("content").filter(|c| is_truthy(c)).map(js::to_js_string).unwrap_or_default();
+    let tekst = super::circle::tidy_snippet(&super::circle::html_to_text(&content));
+    if js::utf16_len(&tekst) > 64 {
+        let cut = js::slice_utf16(&tekst, 63);
+        json!(format!("{}…", LAST_WORD.replace(cut, "")))
     } else {
-        let overlap = |p: &Map<String, Value>| {
-            parse_tags(p.get("tags").unwrap_or(&Value::Null)).iter().filter(|t| mine.contains(*t)).count() as f64
-        };
-        let mut with: Vec<(f64, Map<String, Value>)> =
-            candidates.iter().map(|p| (overlap(p), p.clone())).filter(|(n, _)| *n > 0.0).collect();
-        js::v8_sort(&mut with, |(na, a), (nb, b)| {
-            let d = nb - na;
-            if d != 0.0 {
-                return d;
+        json!(tekst)
+    }
+}
+
+/// De drie verwante berichten: uit eigen posts én de Cirkel (`shaer-69g2`),
+/// gedeelde tags eerst en anders dichtstbij `rond` (`shaer-m9ba`).
+fn related_posts(
+    conn: &Connection,
+    state: &AppState,
+    req: &PageRequest,
+    site: &Value,
+    post: &Value,
+    newer: &Value,
+    older: &Value,
+) -> rusqlite::Result<Value> {
+    let rond = post
+        .get("published_at")
+        .filter(|v| is_truthy(v))
+        .or_else(|| post.get("created_at").filter(|v| is_truthy(v)));
+    let buren: std::collections::HashSet<Value> = [post.get("id"), newer.get("id"), older.get("id")]
+        .into_iter()
+        .flatten()
+        .filter(|v| is_truthy(v))
+        .cloned()
+        .collect();
+    let eigen_sql = |volgorde: &str| {
+        format!(
+            "SELECT id, slug, title, content, cover_image_url, cover_video_url, published_at, tags, nsfw, content_warning, fan_only, ap_visibility
+             FROM posts
+             WHERE site_id = ? AND status = 'published' AND {}
+             ORDER BY {volgorde} LIMIT 50",
+            niet_direct_sql("")
+        )
+    };
+    let mut eigen_rijen: Vec<Map<String, Value>> = Vec::new();
+    let mut eigen_seen: std::collections::HashSet<Value> = std::collections::HashSet::new();
+    let mut push_eigen = |rows: Vec<Map<String, Value>>| {
+        for r in rows {
+            let Some(id) = r.get("id") else { continue };
+            if buren.contains(id) || !eigen_seen.insert(id.clone()) {
+                continue;
             }
-            js_date_ms(b.get("published_at").unwrap_or(&Value::Null)) - js_date_ms(a.get("published_at").unwrap_or(&Value::Null))
-        });
-        if with.len() >= 3 {
-            with.into_iter().take(3).map(|(_, p)| p).collect()
-        } else {
-            let ids: Vec<Option<Value>> = with.iter().map(|(_, p)| p.get("id").cloned()).collect();
-            let filler = candidates.into_iter().filter(|p| !ids.contains(&p.get("id").cloned()));
-            with.into_iter().map(|(_, p)| p).chain(filler).take(3).collect()
+            eigen_rijen.push(r);
         }
     };
-    Ok(Value::Array(
-        picked
-            .into_iter()
-            .map(|mut p| {
-                p.shift_remove("tags");
-                p.insert("_urlBase".into(), json!(""));
-                Value::Object(p)
-            })
-            .collect(),
-    ))
+    {
+        let mut stmt = conn.prepare(&eigen_sql("published_at DESC"))?;
+        let rows = stmt.query_map([sql_param(site.get("id"))], row_object)?.collect::<rusqlite::Result<Vec<_>>>()?;
+        push_eigen(rows);
+    }
+    if let Some(rond_v) = rond {
+        let mut stmt = conn.prepare(&eigen_sql("ABS(julianday(published_at) - julianday(?)) ASC"))?;
+        let rows = stmt
+            .query_map(rusqlite::params![sql_param(site.get("id")), sql_param(Some(rond_v))], row_object)?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        push_eigen(rows);
+    }
+    let eigen: Vec<(Map<String, Value>, std::collections::HashSet<String>)> = eigen_rijen
+        .into_iter()
+        .map(|mut p| {
+            let title = eigen_titel(&p);
+            let tags = p.shift_remove("tags").unwrap_or(Value::Null);
+            p.shift_remove("content");
+            p.insert("title".into(), title);
+            p.insert("_urlBase".into(), json!(""));
+            (p, eigen_tags(&tags))
+        })
+        .collect();
+
+    let mut cirkel: Vec<(Map<String, Value>, std::collections::HashSet<String>)> = Vec::new();
+    if crate::sites::ap_enabled(conn)? {
+        let site_slug = site.get("slug").filter(|s| is_truthy(s)).map(js::to_js_string).unwrap_or_default();
+        let base = crate::http::request::Origin::of(&state.cfg, &req.headers).base_url;
+        let ik = crate::ap::actor_id(base.trim_end_matches('/'), &site_slug);
+        let mut c_rijen: Vec<Map<String, Value>> = Vec::new();
+        let mut c_seen: std::collections::HashSet<Value> = std::collections::HashSet::new();
+        let mut push_c = |rows: Vec<Map<String, Value>>| {
+            for r in rows {
+                let Some(id) = r.get("id") else { continue };
+                if c_seen.insert(id.clone()) {
+                    c_rijen.push(r);
+                }
+            }
+        };
+        push_c(super::circle::cirkel_posts(conn, &site_slug, 50.0, 0.0));
+        if let Some(rond_v) = rond {
+            let moment = js::to_js_string(rond_v);
+            push_c(super::circle::cirkel_near(conn, &site_slug, &moment, 50.0));
+        }
+        for r in c_rijen {
+            let author_uri = r.get("author_uri").filter(|v| is_truthy(v)).map(js::to_js_string).unwrap_or_default();
+            if author_uri == ik
+                || crate::sites::pap_actor_suspended(conn, state.cfg.pap, state.cfg.public_base_url.as_deref(), &author_uri)?
+            {
+                continue;
+            }
+            let mut kaart = super::circle::cirkel_card(&r);
+            if !kaart.get("external_url").is_some_and(is_truthy) {
+                continue;
+            }
+            if kaart.get("nsfw").is_some_and(is_truthy)
+                && let Some(cw) = kaart.get("content_warning").filter(|v| is_truthy(v)).cloned()
+            {
+                kaart.insert("title".into(), cw);
+            }
+            let tags = note_tags(&r.get("content").filter(|v| is_truthy(v)).map(js::to_js_string).unwrap_or_default());
+            cirkel.push((kaart, tags));
+        }
+    }
+
+    let mine = eigen_tags(post.get("tags").unwrap_or(&Value::Null));
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum Van {
+        Eigen,
+        Cirkel,
+    }
+    struct Cand {
+        p: Map<String, Value>,
+        van: Van,
+        raak: f64,
+        tijd: f64,
+    }
+    let tijd = |v: Option<&Value>| -> f64 {
+        match v.filter(|v| is_truthy(v)) {
+            None => 0.0,
+            Some(v) => js::db_date_parse(&js::to_js_string(v)).map_or(0.0, |t| t.as_millisecond() as f64),
+        }
+    };
+    let mut alles: Vec<Cand> = Vec::with_capacity(eigen.len() + cirkel.len());
+    for (p, tags) in eigen {
+        let raak = tags.iter().filter(|k| mine.contains(*k)).count() as f64;
+        let t = tijd(p.get("published_at"));
+        alles.push(Cand { p, van: Van::Eigen, raak, tijd: t });
+    }
+    for (p, tags) in cirkel {
+        let raak = tags.iter().filter(|k| mine.contains(*k)).count() as f64;
+        let t = tijd(p.get("published_at"));
+        alles.push(Cand { p, van: Van::Cirkel, raak, tijd: t });
+    }
+    js::v8_sort(&mut alles, |a, b| {
+        let d = b.raak - a.raak;
+        if d != 0.0 { d } else { b.tijd - a.tijd }
+    });
+
+    let mut uit: Vec<Cand> = Vec::new();
+    let mut rest: Vec<Cand> = Vec::new();
+    for item in alles {
+        if item.raak > 0.0 && uit.len() < 3 {
+            uit.push(item);
+        } else if item.raak == 0.0 {
+            rest.push(item);
+        }
+    }
+    let anker = rond.and_then(|v| js::db_date_parse(&js::to_js_string(v)).map(|t| t.as_millisecond() as f64));
+    if let Some(ank) = anker {
+        js::v8_sort(&mut rest, |a, b| {
+            let d = (a.tijd - ank).abs() - (b.tijd - ank).abs();
+            if d != 0.0 { d } else { b.tijd - a.tijd }
+        });
+    }
+    while uit.len() < 3 && !rest.is_empty() {
+        let ne = uit.iter().filter(|x| x.van == Van::Eigen).count();
+        let nc = uit.iter().filter(|x| x.van == Van::Cirkel).count();
+        let minst = if ne == nc {
+            None
+        } else if ne < nc {
+            Some(Van::Eigen)
+        } else {
+            Some(Van::Cirkel)
+        };
+        let i = minst.and_then(|m| rest.iter().position(|x| x.van == m)).unwrap_or(0);
+        uit.push(rest.remove(i));
+    }
+    Ok(Value::Array(uit.into_iter().map(|c| Value::Object(c.p)).collect()))
 }
 
 /// `?u=` van /paid/unlock: een kort geldig, ondertekend bewijs dat deze
@@ -424,7 +571,7 @@ pub fn post_page(conn: &Connection, state: &AppState, req: &PageRequest, slug: &
     let post_value = Value::Object(post.clone());
 
     let (newer, older) = post_neighbors(conn, &site, &post_value)?;
-    let related = related_posts(conn, &site, &post_value)?;
+    let related = related_posts(conn, state, req, &site, &post_value, &newer, &older)?;
 
     let base = crate::http::request::Origin::of(&state.cfg, &req.headers).base_url;
     // Een fout bij de reacties breekt de pagina niet, zoals in Node.

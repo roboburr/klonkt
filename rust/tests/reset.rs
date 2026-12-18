@@ -199,3 +199,47 @@ async fn met_smtp_gaat_de_link_per_mail() {
     assert!(body.contains("text/html"), "ook als HTML: {body}");
     assert_eq!(t.one::<String>("SELECT reset_token FROM users", []), hash_token(&token));
 }
+
+#[tokio::test]
+async fn resetten_logt_overal_uit_en_reset_limiter_remt_pogingen() {
+    let t = klonkt(&[]);
+    t.site("s1", "band", true, "2026-01-01T00:00:00Z");
+    t.exec(
+        "INSERT INTO users (id, username, email, password_hash, role) VALUES ('u2', 'ander', 'ander@klonkt.test', ?, 'member')",
+        params![HASH],
+    );
+    t.exec(
+        "INSERT INTO sessions (sid, expiresAt, data) VALUES ('s-u1', '2999-01-01T00:00:00Z', '{\"user\":{\"id\":\"u1\"}}'), ('s-u2', '2999-01-01T00:00:00Z', '{\"user\":{\"id\":\"u2\"}}')",
+        [],
+    );
+    t.exec(
+        "INSERT INTO oauth_tokens (token_hash, client_id, user_id, site_slug, scope) VALUES ('h-u1', 'c1', 'u1', 'band', 'c2s'), ('h-u2', 'c1', 'u2', 'band', 'c2s')",
+        [],
+    );
+    t.exec(
+        "INSERT INTO oauth_codes (code, client_id, user_id, site_slug, redirect_uri, code_challenge, expires_at) VALUES ('c-u1', 'c1', 'u1', 'band', 'http://localhost', 'ch', '2999-01-01T00:00:00Z')",
+        [],
+    );
+    t.exec("UPDATE users SET reset_token = ?, reset_token_expires = '2999-01-01T00:00:00.000Z' WHERE id = 'u1'", params![hash_token("een-echte")]);
+
+    let r = apply(&t, "een-echte", "new_password=nieuwgeheim&confirm=nieuwgeheim").await;
+    assert_eq!(r.status, 302);
+    assert_eq!(t.one::<i64>("SELECT COUNT(*) FROM sessions WHERE sid = 's-u1'", []), 0);
+    assert_eq!(t.one::<i64>("SELECT COUNT(*) FROM sessions WHERE sid = 's-u2'", []), 1);
+    assert_eq!(t.one::<i64>("SELECT COUNT(*) FROM oauth_tokens WHERE user_id = 'u1'", []), 0);
+    assert_eq!(t.one::<i64>("SELECT COUNT(*) FROM oauth_tokens WHERE user_id = 'u2'", []), 1);
+    assert_eq!(t.one::<i64>("SELECT COUNT(*) FROM oauth_codes WHERE user_id = 'u1'", []), 0);
+
+    // 10 toegestaan in het kwartier (1 al gedaan), daarna 429 op gewoon verzoek en 200 op htmx.
+    for _ in 0..9 {
+        assert_ne!(apply(&t, "nep", "new_password=nieuwgeheim&confirm=nieuwgeheim").await.status, 429);
+    }
+    let blocked = apply(&t, "nep", "new_password=nieuwgeheim&confirm=nieuwgeheim").await;
+    assert_eq!(blocked.status, 429);
+    assert!(blocked.body.contains("Te veel pogingen"), "{}", blocked.body);
+    let htmx = t
+        .send("POST", "/auth/reset/nep", &[FORM, ("hx-request", "true")], "new_password=nieuwgeheim&confirm=nieuwgeheim")
+        .await;
+    assert_eq!(htmx.status, 200);
+    assert!(htmx.body.contains("Te veel pogingen"), "{}", htmx.body);
+}

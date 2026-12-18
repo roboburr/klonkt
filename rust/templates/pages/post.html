@@ -148,25 +148,26 @@
 
   {# ── Related posts (3-card grid) ─────────────────────────────
       Always shown if at least one related post exists. Selection logic
-      lives server-side: same-tag posts ranked by overlap, falling back
-      to most-recent if there's no tag overlap. #}
+      lives server-side (services/related-posts.js): own posts and the
+      Cirkel together, shared tags first, then the most recent. A Cirkel
+      card names its source and opens the post where it lives. #}
   {% if (relatedPosts is truthy) and relatedPosts|length > 0 %}
     <section class="post-related" aria-labelledby="related-heading">
       <h2 class="post-related-heading" id="related-heading">{{ t('related.title') }}</h2>
       <ul class="post-related-grid">
         {% for rp in relatedPosts %}
           <li class="post-related-card">
-            <a href="{{ rp._urlBase|js_or('') }}/{{ rp.slug }}"{% if not (rp._urlBase is truthy) %}
+            <a href="{{ rp.external_url|js_or((rp._urlBase|js_or('')) ~ '/' ~ (rp.slug|String)) }}"{% if (rp.external_url is truthy) %} target="_blank" rel="noopener"{% elif not (rp._urlBase is truthy) %}
                hx-get="/{{ rp.slug }}?partial=1" hx-target="#pcms-main"
                hx-push-url="/{{ rp.slug }}" hx-indicator="#pcms-loading"{% endif %}>
               {% if (rp.cover_image_url is truthy) %}
-                <span class="post-related-cover{{ (' nsfw-media' if (rp.nsfw is truthy) else '') }}" aria-hidden="true"><img class="post-related-img" src="{{ rp.cover_image_url }}" alt="" loading="lazy" decoding="async"{% if (rp.cover_video_url is truthy) %} data-ios-mp4="{{ rp.cover_video_url }}"{% endif %}>{% if (rp.nsfw is truthy) %}<span class="nsfw-veil">{% with cw = rp.content_warning %}{% include "partials/nsfw-veil.html" %}{% endwith %}</span>{% endif %}</span>
+                <span class="post-related-cover{{ (' nsfw-media' if (rp.nsfw is truthy) else '') }}" aria-hidden="true"><img class="post-related-img" src="{{ thumb(rp.cover_image_url, 480) if (rp.external_url is truthy) else rp.cover_image_url }}" alt="" loading="lazy" decoding="async"{% if (rp.cover_video_url is truthy) and not (rp.external_url is truthy) %} data-ios-mp4="{{ rp.cover_video_url }}"{% endif %}>{% if (rp.nsfw is truthy) %}<span class="nsfw-veil">{% with cw = rp.content_warning %}{% include "partials/nsfw-veil.html" %}{% endwith %}</span>{% endif %}</span>
               {% else %}
                 <span class="post-related-cover post-related-cover--empty{{ (' nsfw-media' if (rp.nsfw is truthy) else '') }}" aria-hidden="true">{% if (rp.nsfw is truthy) %}<span class="nsfw-veil">{% with cw = rp.content_warning %}{% include "partials/nsfw-veil.html" %}{% endwith %}</span>{% endif %}</span>
               {% endif %}
               <span class="post-related-meta">
-                <span class="post-related-date">{{ formatDate(rp.published_at) }}</span>
-                <span class="post-related-title">{{ rp.title }}</span>
+                <span class="post-related-date">{{ [formatDate(rp.published_at) if (rp.published_at is truthy) else none, rp.source_name]|select('truthy')|join(' · ') }}</span>
+                <span class="post-related-title">{{ rp.title|js_or(('🔒 ' ~ t('fgate.title')) if ((rp.fan_only is truthy) or rp.ap_visibility == 'friends') else '') }}</span>
               </span>
             </a>
           </li>

@@ -288,15 +288,15 @@ enum Outcome {
     /// Ingelogd: de gebruiker voor de sessie, en waarheen.
     In(Value, String),
     /// Mislukt, met status en melding (de pagina komt in stap 4).
-    Fail(StatusCode, &'static str),
+    Fail(StatusCode, String),
 }
 
-fn attempt(conn: &Connection, pap: bool, body: &Map<String, Value>) -> rusqlite::Result<Result<Outcome, String>> {
+fn attempt(conn: &Connection, pap: bool, lang: &str, body: &Map<String, Value>) -> rusqlite::Result<Result<Outcome, String>> {
     let username = body.get("username").cloned().unwrap_or(Value::Null);
     let password = body.get("password").cloned().unwrap_or(Value::Null);
     let next = safe_next(body.get("next").and_then(Value::as_str), pap).unwrap_or_default();
     if !is_truthy(&username) || !is_truthy(&password) {
-        return Ok(Ok(Outcome::Fail(StatusCode::BAD_REQUEST, "Gebruikersnaam en wachtwoord vereist")));
+        return Ok(Ok(Outcome::Fail(StatusCode::BAD_REQUEST, "Gebruikersnaam en wachtwoord vereist".into())));
     }
     let who = match bind_js(&username) {
         Ok(v) => v,
@@ -319,11 +319,18 @@ fn attempt(conn: &Connection, pap: bool, body: &Map<String, Value>) -> rusqlite:
         Ok(ok) => ok,
         Err(e) => return Ok(Err(e)),
     };
+    let missing_user = user.is_none();
     let Some(user) = user.filter(|_| usable && ok) else {
-        return Ok(Ok(Outcome::Fail(StatusCode::UNAUTHORIZED, "Ongeldige inloggegevens")));
+        if missing_user
+            && let rusqlite::types::Value::Text(name) = &who
+            && crate::sites::pap_departed(conn, pap, name)?
+        {
+            return Ok(Ok(Outcome::Fail(StatusCode::GONE, crate::i18n::t(lang, "del.login_gone", &[]))));
+        }
+        return Ok(Ok(Outcome::Fail(StatusCode::UNAUTHORIZED, "Ongeldige inloggegevens".into())));
     };
     if pap && user.truthy("pap_suspended_at") {
-        return Ok(Ok(Outcome::Fail(StatusCode::FORBIDDEN, "This account is suspended.")));
+        return Ok(Ok(Outcome::Fail(StatusCode::FORBIDDEN, "This account is suspended.".into())));
     }
     let mut me = Map::new();
     for col in ["id", "username", "email", "role", "avatar_url", "palette", "theme"] {
@@ -412,12 +419,13 @@ pub async fn login(State(state): State<AppState>, Extension(session): Extension<
     let key = client_key(&state.cfg, &headers, peer);
     let limiter = state.login_limiter.clone();
     let seen = body.clone();
+    let lang = crate::i18n::resolve_lang(page.session.as_ref(), &state.cfg.default_lang, &page.headers).to_owned();
     behind(&state, &limiter, &key, page.clone(), LOGIN_LIMIT, &seen, async {
         let (cfg, st) = (state.cfg.clone(), state.clone());
         let result = state
             .db
             .run(move |conn| {
-                let outcome = attempt(conn, cfg.pap, &body)?;
+                let outcome = attempt(conn, cfg.pap, &lang, &body)?;
                 let Ok(Outcome::Fail(status, error)) = outcome else { return Ok(outcome.map(Ok)) };
                 // `renderErr(error, status)`: het formulier met de melding.
                 let next = safe_next(body.get("next").and_then(Value::as_str), cfg.pap).unwrap_or_default();

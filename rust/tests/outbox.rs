@@ -74,7 +74,7 @@ async fn een_vreemde_ziet_het_openbare_de_eigen_app_ook_de_rest() {
 
     let (c, cache) = outbox(&t, "", Some("eigen-app-van-oma-00000001")).await;
     assert_eq!(ids(&c), ["open"], "de app van een andere site is een vreemde");
-    assert_eq!(cache.as_deref(), Some("public, max-age=120"));
+    assert_eq!(cache.as_deref(), Some("private, no-store"));
 
     let (c, cache) = outbox(&t, "", Some(OWNER)).await;
     assert_eq!(ids(&c), ["direct", "vrienden", "fans", "open"], "de eigen app krijgt alles, nieuwste eerst");

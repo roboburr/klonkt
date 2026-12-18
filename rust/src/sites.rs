@@ -1,22 +1,33 @@
 //! Sites, instellingen en de PAP-zichtbaarheid: de queries die de eerste routes
 //! nodig hebben, letterlijk uit de Node-code.
 
+use axum::http::StatusCode;
 use rusqlite::types::ValueRef;
 use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::row::JsRow;
 
-/// `papSiteVisible(slugColumn)` uit services/PapAccounts.js: in PAP verdwijnt een
-/// site waarvan de eigenaar geschorst is. Buiten PAP is elke site zichtbaar.
-pub fn pap_site_visible(pap: bool, slug_column: &str) -> String {
+fn no_owner_with(pap: bool, slug_column: &str, condition: &str) -> String {
     if pap {
         format!(
             "NOT EXISTS (SELECT 1 FROM sites pap_site JOIN users pap_user ON pap_user.id = pap_site.owner_id
-    WHERE pap_site.slug = {slug_column} AND pap_user.pap_suspended_at IS NOT NULL)"
+    WHERE pap_site.slug = {slug_column} AND {condition})"
         )
     } else {
         "1".into()
     }
+}
+
+/// `papSiteVisible(slugColumn)` uit services/PapAccounts.js: in PAP verdwijnt een
+/// site waarvan de eigenaar geschorst is of zijn account opheft (`shaer-5k8g`).
+pub fn pap_site_visible(pap: bool, slug_column: &str) -> String {
+    no_owner_with(pap, slug_column, "(pap_user.pap_suspended_at IS NOT NULL OR pap_user.pap_closing_at IS NOT NULL)")
+}
+
+/// `papSiteMaySend(slugColumn)`: alleen een schorsing legt het adres stil; wie
+/// vertrekt kan zijn Move en Delete nog bewijzen.
+pub fn pap_site_may_send(pap: bool, slug_column: &str) -> String {
+    no_owner_with(pap, slug_column, "pap_user.pap_suspended_at IS NOT NULL")
 }
 
 /// `localActorSlug(uri)` uit services/PapAccounts.js: de slug achter een
@@ -33,7 +44,7 @@ pub fn local_actor_slug(public_base_url: Option<&str>, uri: &str) -> Option<Stri
 }
 
 /// `papNoteSuspended(id)`: in PAP is een note weg als de eigenaar van zijn site
-/// geschorst is, of het nu een post is of een van onze verzonden antwoorden.
+/// geschorst is of vertrekt, of het nu een post is of een van onze verzonden antwoorden.
 pub fn pap_note_suspended(conn: &Connection, pap: bool, id: &str) -> rusqlite::Result<bool> {
     if !pap || id.is_empty() {
         return Ok(false);
@@ -41,7 +52,7 @@ pub fn pap_note_suspended(conn: &Connection, pap: bool, id: &str) -> rusqlite::R
     Ok(conn
         .query_row(
             "SELECT 1 FROM sites s JOIN users u ON u.id = s.owner_id
-    WHERE u.pap_suspended_at IS NOT NULL AND (
+    WHERE (u.pap_suspended_at IS NOT NULL OR u.pap_closing_at IS NOT NULL) AND (
       s.id = (SELECT site_id FROM posts WHERE id = ?) OR s.slug = (SELECT site_slug FROM ap_outbox WHERE id = ?)
     ) LIMIT 1",
             params![id, id],
@@ -51,7 +62,8 @@ pub fn pap_note_suspended(conn: &Connection, pap: bool, id: &str) -> rusqlite::R
         .is_some())
 }
 
-/// `papSiteSuspended(slug)`: in PAP is de site van een geschorste eigenaar weg.
+/// `papSiteSuspended(slug)`: in PAP is de site van een geschorste of vertrekkende
+/// eigenaar weg van het net.
 pub fn pap_site_suspended(conn: &Connection, pap: bool, slug: &str) -> rusqlite::Result<bool> {
     if !pap || slug.is_empty() {
         return Ok(false);
@@ -60,9 +72,69 @@ pub fn pap_site_suspended(conn: &Connection, pap: bool, slug: &str) -> rusqlite:
     Ok(visible == 0)
 }
 
+/// `papActorSuspended(uri)`: in PAP is de lokale actor geschorst of vertrekkend.
+pub fn pap_actor_suspended(conn: &Connection, pap: bool, public_base_url: Option<&str>, uri: &str) -> rusqlite::Result<bool> {
+    let Some(slug) = pap.then(|| local_actor_slug(public_base_url, uri)).flatten() else {
+        return Ok(false);
+    };
+    pap_site_suspended(conn, pap, &slug)
+}
+
+/// `papSiteMuted(slug)`: alleen door een beheerder geschorst.
+pub fn pap_site_muted(conn: &Connection, pap: bool, slug: &str) -> rusqlite::Result<bool> {
+    if !pap || slug.is_empty() {
+        return Ok(false);
+    }
+    let may: i64 = conn.query_row(&format!("SELECT {} AS may", pap_site_may_send(pap, "?")), params![slug], |r| r.get(0))?;
+    Ok(may == 0)
+}
+
+/// `papDeparted(slug)`: woonde hier iemand die zijn account heeft opgeheven?
+pub fn pap_departed(conn: &Connection, pap: bool, slug: &str) -> rusqlite::Result<bool> {
+    if !pap || slug.is_empty() {
+        return Ok(false);
+    }
+    Ok(conn
+        .query_row("SELECT 1 FROM pap_departed WHERE lower(slug) = lower(?)", params![slug], |_| Ok(()))
+        .optional()?
+        .is_some())
+}
+
+/// `papDepartedStatus(slug)`: 404 als een andere server nog een gesprek bewaart
+/// (`held`), anders 410.
+pub fn pap_departed_status(conn: &Connection, slug: &str) -> rusqlite::Result<StatusCode> {
+    let held: Option<i64> = conn
+        .query_row("SELECT held FROM pap_departed WHERE lower(slug) = lower(?)", params![slug], |r| r.get(0))
+        .optional()?
+        .flatten();
+    Ok(if held.unwrap_or(0) != 0 { StatusCode::NOT_FOUND } else { StatusCode::GONE })
+}
+
+/// `papAccountClosing(userId)`.
+pub fn pap_account_closing(conn: &Connection, pap: bool, user_id: Option<&str>) -> rusqlite::Result<bool> {
+    let Some(uid) = user_id.filter(|u| pap && !u.is_empty()) else { return Ok(false) };
+    Ok(conn
+        .query_row("SELECT 1 FROM users WHERE id = ? AND pap_closing_at IS NOT NULL", params![uid], |_| Ok(()))
+        .optional()?
+        .is_some())
+}
+
 /// `papActorVisible(uriColumn)`: dezelfde zichtbaarheid voor een actor-uri.
 pub fn pap_actor_visible(pap: bool, uri_column: &str) -> String {
     pap_site_visible(pap, &format!("pap_local_actor_slug({uri_column})"))
+}
+
+/// `papMessageVisible(alias, missing)`: directe berichten van een vertrekkende
+/// schrijver blijven staan voor de ontvanger (`shaer-5k8g`).
+pub fn pap_message_visible(pap: bool, alias: &str, missing: &str) -> String {
+    if !pap {
+        return "1".into();
+    }
+    format!(
+        "({} OR (COALESCE({alias}.visibility, '{missing}') = 'direct' AND {}))",
+        pap_actor_visible(pap, &format!("{alias}.actor_uri")),
+        pap_site_may_send(pap, &format!("pap_local_actor_slug({alias}.actor_uri)")),
+    )
 }
 
 /// `getPrimarySite()` uit middleware/site.js, alleen de slug: de site met
@@ -104,12 +176,31 @@ pub fn public_site(conn: &Connection, pap: bool, slug: &str) -> rusqlite::Result
     conn.query_row(&sql, params![slug], public_site_fields).optional()
 }
 
+/// `addressOf(slug)` uit routes/activitypub.js: ook wie aan het vertrekken
+/// is (`shaer-5k8g`), voor WebFinger en een kale actor.
+pub fn address_of(conn: &Connection, pap: bool, slug: &str) -> rusqlite::Result<Option<PublicSite>> {
+    let sql = format!(
+        "SELECT slug, identity_proofs FROM sites s WHERE slug = ? AND (is_public IS NULL OR is_public = 1) AND {}",
+        pap_site_may_send(pap, "s.slug")
+    );
+    conn.query_row(&sql, params![slug], public_site_fields).optional()
+}
+
 /// `publicSite(slug)` als hele rij (`SELECT *`), voor wie meer nodig heeft dan
 /// de slug: de actor en de collecties.
 pub fn public_site_row(conn: &Connection, pap: bool, slug: &str) -> rusqlite::Result<Option<JsRow>> {
     let sql = format!(
         "SELECT * FROM sites s WHERE slug = ? AND (is_public IS NULL OR is_public = 1) AND {}",
         pap_site_visible(pap, "s.slug")
+    );
+    conn.query_row(&sql, params![slug], JsRow::from_row).optional()
+}
+
+/// `addressOf(slug)` als hele rij (`SELECT *`).
+pub fn address_of_row(conn: &Connection, pap: bool, slug: &str) -> rusqlite::Result<Option<JsRow>> {
+    let sql = format!(
+        "SELECT * FROM sites s WHERE slug = ? AND (is_public IS NULL OR is_public = 1) AND {}",
+        pap_site_may_send(pap, "s.slug")
     );
     conn.query_row(&sql, params![slug], JsRow::from_row).optional()
 }

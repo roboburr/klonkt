@@ -93,7 +93,8 @@ fn note_reply(conn: &Connection, cfg: &Config, base: &str, id: &str, headers: &H
         let to = note.get("url").filter(|u| ap::is_truthy(u)).map(js::to_js_string).unwrap_or_else(|| format!("{base}/"));
         return Ok(Reply::redirect(StatusCode::FOUND, &to, headers));
     }
-    Ok(ap::send_ap(&with_context(note), None, pap))
+    let has_auth = headers.get(AUTHORIZATION).and_then(|v| v.to_str().ok()).is_some_and(|a| !a.is_empty());
+    Ok(ap::send_ap(&with_context(note), None, pap, has_auth))
 }
 
 /// Geen post: misschien een van onze verzonden antwoorden.
@@ -141,7 +142,8 @@ fn sent_note(
         };
         return Ok(Reply::redirect(StatusCode::FOUND, &to, headers));
     }
-    Ok(ap::send_ap(&with_context(note), None, pap))
+    let has_auth = headers.get(AUTHORIZATION).and_then(|v| v.to_str().ok()).is_some_and(|a| !a.is_empty());
+    Ok(ap::send_ap(&with_context(note), None, pap, has_auth))
 }
 
 static HTTP: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^https?://").unwrap());
@@ -154,6 +156,7 @@ pub async fn replies(State(state): State<AppState>, method: Method, headers: Hea
     };
     let origin = Origin::of(&state.cfg, &headers);
     let pap = state.cfg.pap;
+    let has_auth = headers.get(AUTHORIZATION).and_then(|v| v.to_str().ok()).is_some_and(|a| !a.is_empty());
     let result = state
         .db
         .run(move |conn| -> rusqlite::Result<Reply> {
@@ -164,7 +167,7 @@ pub async fn replies(State(state): State<AppState>, method: Method, headers: Hea
             let items = reply_uris(conn, pap, &base, &id);
             // Het id met het GEDECODEERDE id erin, zoals Node het schreef.
             let body = paged_collection(&format!("{base}/ap/notes/{id}/replies"), items, Paging::default());
-            Ok(ap::send_ap(&body, None, pap))
+            Ok(ap::send_ap(&body, None, pap, has_auth))
         })
         .await;
     respond(&state, result, &method, &headers)
@@ -181,6 +184,7 @@ pub async fn featured(
 ) -> Response {
     let origin = Origin::of(&state.cfg, &headers);
     let pap = state.cfg.pap;
+    let has_auth = headers.get(AUTHORIZATION).and_then(|v| v.to_str().ok()).is_some_and(|a| !a.is_empty());
     let page = ap::page_number(query.as_deref());
     let result = state
         .db
@@ -205,7 +209,7 @@ pub async fn featured(
             let env = NoteEnv { base: &base, pap };
             let items = posts.iter().map(|p| build_note(conn, &env, &site, p)).collect::<rusqlite::Result<Vec<_>>>()?;
             let id = format!("{}/featured", ap::actor_id(&base, &site.str("slug").unwrap_or_default()));
-            Ok(ap::send_ap(&paged_collection(&id, items, Paging { page, ..Default::default() }), None, pap))
+            Ok(ap::send_ap(&paged_collection(&id, items, Paging { page, ..Default::default() }), None, pap, has_auth))
         })
         .await;
     respond(&state, result, &method, &headers)

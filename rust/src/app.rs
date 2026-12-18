@@ -25,6 +25,7 @@ pub struct AppState {
     pub ap_read_limiter: Arc<RateLimiter>,
     pub login_limiter: Arc<RateLimiter>,
     pub register_limiter: Arc<RateLimiter>,
+    pub reset_limiter: Arc<RateLimiter>,
     pub themes: Arc<Themes>,
     /// De templates (view.rs); in ontwikkeling ziet een render een gewijzigd
     /// bestand meteen.
@@ -41,6 +42,7 @@ impl AppState {
             ap_read_limiter: Arc::new(RateLimiter::ap_read()),
             login_limiter: Arc::new(RateLimiter::login()),
             register_limiter: Arc::new(RateLimiter::register()),
+            reset_limiter: Arc::new(RateLimiter::reset()),
             themes,
             views,
         }

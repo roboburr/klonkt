@@ -153,7 +153,7 @@ pub fn webfinger_reply(conn: &Connection, pap: bool, origin: &Origin, resource: 
         return Ok(reply.status(StatusCode::BAD_REQUEST).content_type("text/plain").send("bad resource"));
     };
     let primary = sites::primary_slug(conn)?;
-    let mut site = sites::public_site(conn, pap, user)?;
+    let mut site = sites::address_of(conn, pap, user)?;
     // `acct:<host>@<host>` vraagt de hoofdactor van deze server: zo is een Ward
     // te vinden zonder iemands slug te kennen. Getypt met emoji, geplakt als URL
     // (die de client stil punycodeert) of met de hand als xn--: drie spellingen
@@ -164,7 +164,12 @@ pub fn webfinger_reply(conn: &Connection, pap: bool, origin: &Origin, resource: 
         }
     }
     let Some(site) = site else {
-        return Ok(reply.status(StatusCode::NOT_FOUND).end());
+        let status = if sites::pap_departed(conn, pap, user)? {
+            sites::pap_departed_status(conn, user)?
+        } else {
+            StatusCode::NOT_FOUND
+        };
+        return Ok(reply.status(status).end());
     };
 
     let actor_uri = actor_id(base, &site.slug);

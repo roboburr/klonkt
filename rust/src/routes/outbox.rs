@@ -76,5 +76,6 @@ fn outbox_reply(conn: &Connection, ask: &Ask) -> rusqlite::Result<Reply> {
         let quote_env = QuoteEnv { pap: ask.pap, public_base: &ask.public_base };
         decorate_for_owner(conn, &env, &quote_env, &site, &owner.site, &slice.posts, &mut ob)?;
     }
-    Ok(ap::send_ap(&ob, friend.then_some("private, no-store"), ask.pap))
+    let has_auth = ask.authorization.as_deref().is_some_and(|a| !a.is_empty());
+    Ok(ap::send_ap(&ob, friend.then_some("private, no-store"), ask.pap, has_auth))
 }

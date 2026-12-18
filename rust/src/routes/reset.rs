@@ -131,17 +131,19 @@ async fn send_link(state: &AppState, headers: &HeaderMap, body: &Map<String, Val
         let url = format!("{}/auth/reset/{}", public_base_url(state, headers), r.token);
         let address = r.email.unwrap_or_default();
         if r.mail.configured() {
-            let mail = Mail {
-                to: &address,
-                subject: "Wachtwoord resetten",
-                text: &format!("Reset je wachtwoord via deze link (30 min geldig):\n\n{url}\n\nNiet aangevraagd? Negeer deze mail."),
-                html: &format!(
+            // Niet awaiten (shaer-brtc): anders verraadt de SMTP-responstijd wie
+            // een account heeft.
+            let mail_cfg = r.mail;
+            tokio::spawn(async move {
+                let text = format!("Reset je wachtwoord via deze link (30 min geldig):\n\n{url}\n\nNiet aangevraagd? Negeer deze mail.");
+                let html = format!(
                     "<p>Reset je wachtwoord via deze link (30 min geldig):</p><p><a href=\"{url}\">{url}</a></p><p>Niet aangevraagd? Negeer deze mail.</p>"
-                ),
-            };
-            if let Err(e) = mail::send(&r.mail, mail).await {
-                tracing::error!("[reset-request] mail faalde: {e}");
-            }
+                );
+                let mail = Mail { to: &address, subject: "Wachtwoord resetten", text: &text, html: &html };
+                if let Err(e) = mail::send(&mail_cfg, mail).await {
+                    tracing::error!("[reset-request] mail faalde: {e}");
+                }
+            });
         } else if state.cfg.is_dev {
             // Zonder SMTP in ontwikkeling: de link in het log en op de pagina.
             println!("[password-reset] {address} -> {url}");
@@ -200,11 +202,12 @@ pub async fn page(State(state): State<AppState>, page: PageRequest, uri: Uri) ->
     .await
 }
 
-/// `POST /auth/reset/:token`. Zonder limiter, zoals in Node: de token zelf is
-/// het geheim, 256 bits.
+/// `POST /auth/reset/:token`: achter `resetLimiter` (`shaer-brtc`), en na
+/// succes gaan alle sessies en tokens van de gebruiker eruit (`shaer-az0y`).
 pub async fn apply(State(state): State<AppState>, req: Request) -> Response {
     let (method, headers, uri) = (req.method().clone(), req.headers().clone(), req.uri().clone());
     let page = PageRequest::from_parts(&method, &headers, &uri, req.extensions());
+    let peer = req.extensions().get::<ConnectInfo<SocketAddr>>().map(|c| c.0);
     let body = match read_body(&state, &method, &headers, req.into_body()).await {
         Ok(b) => b,
         Err(res) => return res,
@@ -212,32 +215,56 @@ pub async fn apply(State(state): State<AppState>, req: Request) -> Response {
     if let Some(r) = guard::rest_of_app(&state, &page).await {
         return r;
     }
-    let token = match token_param(&state, &uri) {
-        Ok(t) => t,
-        Err(r) => return r.finish(&method, &headers),
-    };
-    let st = state.clone();
-    let result = state
-        .db
-        .run(move |conn| match new_password(conn, &token, &body)? {
-            Ok(Ok(())) => {
-                let to = format!("/auth/admin?success={}", js::encode_uri_component("Wachtwoord gereset — log nu in."));
-                Ok(Ok(Reply::redirect(StatusCode::FOUND, &to, &page.headers)))
+    let key = client_key(&state.cfg, &headers, peer);
+    let hit = state.reset_limiter.hit(&key);
+    let mut res = if hit.limited {
+        let status = if page.header("hx-request").as_deref() == Some("true") {
+            StatusCode::OK
+        } else {
+            StatusCode::TOO_MANY_REQUESTS
+        };
+        let data = page_data! {
+            "pageTitle": "Wachtwoord resetten",
+            "bodyClass": "on-special",
+            "error": "Te veel pogingen. Probeer het over een paar minuten opnieuw.",
+            "token": Value::Null,
+            "username": Value::Null,
+        };
+        page_response(&state, page, status, "pages/auth-reset", data).await
+    } else {
+        let token = match token_param(&state, &uri) {
+            Ok(t) => t,
+            Err(r) => {
+                let mut res = r.finish(&method, &headers);
+                hit.apply(res.headers_mut());
+                return res;
             }
-            // `renderError(msg)`: het formulier met de melding.
-            Ok(Err((msg, owner))) => {
-                let data = reset_data(Some(msg), &token, owner.as_ref());
-                Ok(Ok(render_page(conn, &st, &page, StatusCode::OK, "pages/auth-reset", data)?))
-            }
-            Err(js) => Ok(Err(js)),
-        })
-        .await;
-    let reply = match result {
-        Ok(Ok(reply)) => Ok(reply),
-        Ok(Err(js)) => Err(DbError::Js(js)),
-        Err(e) => Err(e),
+        };
+        let st = state.clone();
+        let result = state
+            .db
+            .run(move |conn| match new_password(conn, &token, &body)? {
+                Ok(Ok(())) => {
+                    let to = format!("/auth/admin?success={}", js::encode_uri_component("Wachtwoord gereset — log nu in."));
+                    Ok(Ok(Reply::redirect(StatusCode::FOUND, &to, &page.headers)))
+                }
+                // `renderError(msg)`: het formulier met de melding.
+                Ok(Err((msg, owner))) => {
+                    let data = reset_data(Some(msg), &token, owner.as_ref());
+                    Ok(Ok(render_page(conn, &st, &page, StatusCode::OK, "pages/auth-reset", data)?))
+                }
+                Err(js) => Ok(Err(js)),
+            })
+            .await;
+        let reply = match result {
+            Ok(Ok(reply)) => Ok(reply),
+            Ok(Err(js)) => Err(DbError::Js(js)),
+            Err(e) => Err(e),
+        };
+        respond(&state, reply, &method, &headers)
     };
-    respond(&state, reply, &method, &headers)
+    hit.apply(res.headers_mut());
+    res
 }
 
 /// Een melding voor het formulier, met de gebruikersnaam als de token nog geldt.
@@ -258,11 +285,17 @@ fn new_password(conn: &Connection, token: &str, body: &Map<String, Value>) -> ru
         Ok(h) => h,
         Err(e) => return Ok(Err(e)),
     };
-    conn.execute(
+    let tx = rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)?;
+    tx.execute(
         "UPDATE users SET password_hash = ?, reset_token = NULL, reset_token_expires = NULL,
            updated_at = CURRENT_TIMESTAMP WHERE id = ?",
         rusqlite::params![hash, id],
     )?;
+    // Alle websessies, OAuth-tokens en -codes eruit (`AccountSessions.endSessionsOf`, shaer-az0y).
+    tx.execute("DELETE FROM sessions WHERE json_valid(data) AND json_extract(data, '$.user.id') = ?", rusqlite::params![id])?;
+    tx.execute("DELETE FROM oauth_tokens WHERE user_id = ?", rusqlite::params![id])?;
+    tx.execute("DELETE FROM oauth_codes WHERE user_id = ?", rusqlite::params![id])?;
+    tx.commit()?;
     Ok(Ok(Ok(())))
 }
 

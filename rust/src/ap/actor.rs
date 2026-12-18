@@ -276,7 +276,47 @@ pub fn build_actor(conn: &Connection, env: &ActorEnv<'_>, site: &JsRow) -> rusql
             a.insert("attachment".into(), Value::Array(all));
         }
     }
+    // Wie vertrekt (shaer-5k8g) houdt alleen een adres over: genoeg om zijn
+    // Move en Delete te controleren, en niets dat nog iets over hem zegt.
+    if crate::sites::pap_site_suspended(conn, env.pap, &slug)? {
+        return Ok(bare_actor(a));
+    }
     Ok(Value::Object(a))
+}
+
+const BARE_ACTOR_KEYS: &[&str] = &[
+    "@context", "id", "type", "preferredUsername", "manuallyApprovesFollowers",
+    "inbox", "outbox", "followers", "following", "endpoints", "publicKey",
+    "alsoKnownAs", "movedTo",
+];
+
+fn bare_actor(mut actor: Map<String, Value>) -> Value {
+    let mut out = Map::new();
+    for k in BARE_ACTOR_KEYS {
+        if let Some(v) = actor.shift_remove(*k) {
+            out.insert((*k).to_owned(), v);
+        }
+    }
+    Value::Object(out)
+}
+
+/// `buildDepartedActor(base, slug)`: kaal adres zolang Delete onderweg kan
+/// zijn (`ap_keys` nog aanwezig), anders `None` (`404`/`410`).
+pub fn build_departed_actor(conn: &Connection, base: &str, slug: &str) -> rusqlite::Result<Option<Value>> {
+    let key = conn
+        .query_row("SELECT public_pem FROM ap_keys WHERE slug = ?", params![slug], |r| r.get::<_, String>(0))
+        .optional()?;
+    let Some(public_pem) = key else { return Ok(None) };
+    let id = actor_id(base, slug);
+    let mut out = Map::new();
+    out.insert("@context".into(), CONTEXT.clone());
+    out.insert("id".into(), id.clone().into());
+    out.insert("type".into(), "Person".into());
+    out.insert("preferredUsername".into(), slug.into());
+    out.insert("inbox".into(), format!("{id}/inbox").into());
+    out.insert("outbox".into(), format!("{id}/outbox").into());
+    out.insert("publicKey".into(), json!({ "id": format!("{id}#main-key"), "owner": id, "publicKeyPem": public_pem }));
+    Ok(Some(Value::Object(out)))
 }
 
 /// `deriveHandle(actorUri)`: `@laatste-padsegment@host`.

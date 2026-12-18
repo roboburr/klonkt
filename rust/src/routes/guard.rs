@@ -103,9 +103,33 @@ pub async fn viewer_gate(state: &AppState, page: &PageRequest) -> Option<Respons
     Some(super::respond(state, result, &page.method, &page.headers))
 }
 
-/// De poorten, in de volgorde van server.js: checkOrigin, de kijkerpoort en
-/// de wardpoort.
+static WHILE_CLOSING: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+    regex::Regex::new(r"^/(?:account/(?:delete|download)|auth|lang|assets|media|themes|ap|\.well-known|nodeinfo)(?:/|$)").unwrap()
+});
+
+/// `whileClosing` uit server.js (`shaer-5k8g`): wie in PAP zijn account opheft
+/// mag alleen nog naar de vertrekpagina, downloaden, in/uitloggen of taal kiezen.
+async fn closing_gate(state: &AppState, page: &PageRequest) -> Option<Response> {
+    if !state.cfg.pap || WHILE_CLOSING.is_match(&page.path) {
+        return None;
+    }
+    let uid = page.user.as_ref().and_then(|u| u.get("id")).and_then(Value::as_str)?.to_owned();
+    let headers = page.headers.clone();
+    let (method, pap) = (page.method.clone(), state.cfg.pap);
+    let closing = state.db.run(move |conn| crate::sites::pap_account_closing(conn, pap, Some(&uid))).await;
+    match closing {
+        Ok(true) => Some(Reply::redirect(StatusCode::SEE_OTHER, "/account/delete", &headers).finish(&method, &headers)),
+        Ok(false) => None,
+        Err(e) => Some(super::respond(state, Err(e), &method, &headers)),
+    }
+}
+
+/// De poorten, in de volgorde van server.js: whileClosing (PAP), checkOrigin,
+/// de kijkerpoort en de wardpoort.
 pub async fn rest_of_app(state: &AppState, page: &PageRequest) -> Option<Response> {
+    if let Some(r) = closing_gate(state, page).await {
+        return Some(r);
+    }
     if let Some(r) = check_origin(&state.cfg, &page.method, &page.headers) {
         return Some(r.finish(&page.method, &page.headers));
     }

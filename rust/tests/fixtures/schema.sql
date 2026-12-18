@@ -13,7 +13,7 @@ CREATE TABLE users (
     palette TEXT DEFAULT 'sage', -- sage, paper, ocean, forest, stone, midnight, sunset, cream
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
-, pap_status TEXT NOT NULL DEFAULT 'approved', pap_moderator INTEGER NOT NULL DEFAULT 0, pap_suspended_at TEXT, reset_token TEXT, reset_token_expires DATETIME, google_sub TEXT, readonly INTEGER DEFAULT 0, lang TEXT);
+, pap_status TEXT NOT NULL DEFAULT 'approved', pap_moderator INTEGER NOT NULL DEFAULT 0, pap_suspended_at TEXT, pap_closing_at TEXT, pap_delete_at TEXT, reset_token TEXT, reset_token_expires DATETIME, google_sub TEXT, readonly INTEGER DEFAULT 0, lang TEXT);
 
 CREATE TABLE sites (
     id TEXT PRIMARY KEY,
@@ -64,7 +64,7 @@ CREATE TABLE sites (
 
     origin_server TEXT DEFAULT 'local',
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP, approve_followers INTEGER DEFAULT 1, hub_invite_until INTEGER, mb_artist_id TEXT, mb_artist_name TEXT, allow_circle INTEGER DEFAULT 1, is_primary INTEGER DEFAULT 0, twitter TEXT, schema_type TEXT DEFAULT 'Person', publisher_name TEXT, publisher_url TEXT, publisher_logo TEXT, profile_enabled INTEGER DEFAULT 1, profile_name TEXT, profile_bio TEXT, profile_links TEXT, feed_view_default TEXT DEFAULT 'grid', feed_view_switch INTEGER DEFAULT 1, feed_alt_view TEXT DEFAULT 'reader', reader_full_page INTEGER DEFAULT 0, identity_proofs TEXT, layout TEXT, show_search INTEGER DEFAULT 1, show_archive_link INTEGER DEFAULT 1, external_embeds INTEGER, external_threads INTEGER, gate_replies INTEGER, gate_images INTEGER, gate_messages INTEGER, gate_compose INTEGER, gate_music INTEGER, gate_video INTEGER, gate_quote_cards INTEGER, gate_custom_emoji INTEGER, gate_account_move INTEGER, gate_following INTEGER, external_playback INTEGER, og_theme TEXT, ap_aliases TEXT, moved_to TEXT, migration_complete INTEGER DEFAULT 1, follow_doors INTEGER DEFAULT 0,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP, approve_followers INTEGER DEFAULT 1, hub_invite_until INTEGER, mb_artist_id TEXT, mb_artist_name TEXT, allow_circle INTEGER DEFAULT 1, is_primary INTEGER DEFAULT 0, twitter TEXT, schema_type TEXT DEFAULT 'Person', publisher_name TEXT, publisher_url TEXT, publisher_logo TEXT, profile_enabled INTEGER DEFAULT 1, profile_name TEXT, profile_bio TEXT, profile_links TEXT, feed_view_default TEXT DEFAULT 'grid', feed_view_switch INTEGER DEFAULT 1, feed_alt_view TEXT DEFAULT 'reader', reader_full_page INTEGER DEFAULT 0, identity_proofs TEXT, layout TEXT, show_search INTEGER DEFAULT 1, show_archive_link INTEGER DEFAULT 1, external_embeds INTEGER, external_threads INTEGER, gate_replies INTEGER, gate_images INTEGER, gate_messages INTEGER, gate_compose INTEGER, gate_music INTEGER, gate_video INTEGER, gate_quote_cards INTEGER, gate_custom_emoji INTEGER, gate_account_move INTEGER, gate_account_delete INTEGER, gate_following INTEGER, external_playback INTEGER, og_theme TEXT, ap_aliases TEXT, moved_to TEXT, migration_complete INTEGER DEFAULT 1, follow_doors INTEGER DEFAULT 0,
     FOREIGN KEY (owner_id) REFERENCES users(id),
     FOREIGN KEY (parent_site_id) REFERENCES sites(id)
 );
@@ -233,6 +233,13 @@ CREATE INDEX idx_comments_post ON comments(post_id);
 CREATE INDEX idx_messages_conv ON messages(conversation_id);
 
 CREATE INDEX idx_notifications_user ON notifications(user_id);
+
+CREATE TABLE pap_departed (
+    slug TEXT PRIMARY KEY,
+    deleted_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    files TEXT,
+    held INTEGER NOT NULL DEFAULT 0
+  );
 
 CREATE TABLE pap_media_owners (
     path TEXT PRIMARY KEY,
@@ -555,7 +562,7 @@ CREATE TABLE ap_outbox (
       to_handle TEXT,
       content TEXT NOT NULL,          -- sanitized HTML of our reply
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP
-    , language TEXT, attachments TEXT, visibility TEXT, to_actors TEXT, help_request INTEGER, wave INTEGER, away_until INTEGER, emoji_story_json TEXT, conv TEXT, context TEXT);
+    , language TEXT, attachments TEXT, visibility TEXT, to_actors TEXT, reached TEXT, help_request INTEGER, wave INTEGER, away_until INTEGER, emoji_story_json TEXT, conv TEXT, context TEXT);
 
 CREATE INDEX idx_ap_outbox_post ON ap_outbox(post_id);
 
@@ -566,6 +573,15 @@ CREATE TABLE ap_my_reactions (
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
       UNIQUE(site_slug, target_uri, kind)
     );
+
+CREATE TABLE ap_sent_reactions (
+    site_slug TEXT NOT NULL,
+    target_uri TEXT NOT NULL,
+    kind TEXT NOT NULL,               -- 'like' | 'boost'
+    activity_id TEXT NOT NULL,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (site_slug, target_uri, kind)
+  );
 
 CREATE TABLE ap_following (
       id INTEGER PRIMARY KEY AUTOINCREMENT,

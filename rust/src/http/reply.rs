@@ -80,6 +80,18 @@ impl Reply {
         self
     }
 
+    /// `res.vary(naam)`: voegt `field` toe aan `Vary` als hij er nog niet staat.
+    pub fn vary(self, field: &str) -> Self {
+        let next = match self.headers.get(VARY).and_then(|v| v.to_str().ok()) {
+            None => field.to_owned(),
+            Some(existing) if existing.split(',').any(|p| p.trim().eq_ignore_ascii_case(field)) => {
+                existing.to_owned()
+            }
+            Some(existing) => format!("{existing}, {field}"),
+        };
+        self.set(VARY, &next)
+    }
+
     /// `res.type(t)`.
     pub fn content_type(self, value: &str) -> Self {
         self.set(CONTENT_TYPE, value)

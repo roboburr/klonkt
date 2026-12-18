@@ -219,7 +219,7 @@ async fn followers_is_voor_iedereen_een_aantal_en_voor_de_eigenaar_de_lijst() {
     let eigen = [("authorization", "Bearer eigenaar-token-van-band-01")];
     let r = t.get_with("/ap/users/band/followers", &eigen).await;
     assert_eq!(r.header("cache-control"), Some("private, no-store"));
-    assert_eq!(r.header("vary"), Some("Prefer"));
+    assert_eq!(r.header("vary"), Some("Prefer, Authorization"));
     assert!(r.header("preference-applied").is_none());
     assert_eq!(r.json()["orderedItems"], json!(["https://m.example/users/anna", "https://m.example/users/bob"]));
 
@@ -315,4 +315,43 @@ async fn in_pap_houdt_een_schorsing_alles_tegen() {
         [],
     );
     assert_eq!(t.get("/ap/users/band/followers").await.json()["totalItems"], 1, "de geschorste volger telt niet mee");
+}
+
+#[tokio::test]
+async fn in_pap_houdt_vertrek_alleen_het_adres_over_en_opgeheven_geeft_410() {
+    let t = klonkt(&[("KLONKT_MODE", "pap")]);
+    t.exec("INSERT INTO users (id, username, email, password_hash, role, pap_closing_at) VALUES ('u2','u2','u2@t','x','member','2026-12-10')", []);
+    t.exec("INSERT INTO sites (id, slug, title, description, owner_id) VALUES ('s9','vertrekt','Vertrekkend','Geheim bio','u2')", []);
+    t.exec("INSERT INTO oauth_tokens (token_hash, client_id, user_id, site_slug, scope) VALUES ('tok','shaer','u2','vertrekt','c2s')", []);
+
+    // Onbekende token geeft 401 nog voor de status van de site (shaer-5k8g).
+    let r = t.get_with("/ap/users/vertrekt", &[("authorization", "Bearer onbekend-token-van-lang-genoeg")]).await;
+    assert_eq!(r.status, 401);
+    assert_eq!(r.json()["error"], "invalid_token");
+
+    // Vertrekkend adres geeft alleen kale actorvelden terug, geen bio of collecties behalve core.
+    let r = t.get_with("/ap/users/vertrekt", &[AP]).await;
+    assert_eq!(r.status, 200);
+    let doc = r.json();
+    assert_eq!(doc["preferredUsername"], "vertrekt");
+    assert!(doc.get("summary").is_none(), "kale actor verbergt profielinhoud");
+    assert_eq!(t.get("/ap/users/vertrekt/followers").await.status, 404);
+    assert_eq!(t.get("/ap/users/vertrekt/outbox").await.status, 404);
+    assert_eq!(t.get("/.well-known/webfinger?resource=acct:vertrekt@test.example").await.status, 200);
+
+    // Opgeheven account in pap_departed: 410 (of 404 met held=1), zonder sleutel ook 410 op GET /.
+    t.exec("INSERT INTO pap_departed (slug, held) VALUES ('opgeheven', 0)", []);
+    t.exec("INSERT INTO pap_departed (slug, held) VALUES ('bewaard', 1)", []);
+    assert_eq!(t.get("/ap/users/opgeheven").await.status, 410);
+    assert_eq!(t.get("/.well-known/webfinger?resource=acct:opgeheven@test.example").await.status, 410);
+    assert_eq!(t.get("/ap/users/bewaard").await.status, 404);
+    assert_eq!(t.get("/.well-known/webfinger?resource=acct:bewaard@test.example").await.status, 404);
+
+    // Opgeheven account met ap_keys behoudt nog zijn publicKey op GET / tot Delete weg is.
+    t.exec("INSERT INTO ap_keys (slug, public_pem, private_pem) VALUES ('opgeheven', 'PUB', 'PRIV')", []);
+    let r = t.get_with("/ap/users/opgeheven", &[AP]).await;
+    assert_eq!(r.status, 200);
+    assert_eq!(r.json()["publicKey"]["publicKeyPem"], "PUB");
+    assert_eq!(r.header("cache-control"), Some("no-store"));
+    assert_eq!(t.get("/ap/users/opgeheven/outbox").await.status, 410);
 }

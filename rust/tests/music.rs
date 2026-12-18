@@ -169,7 +169,7 @@ async fn de_playlistlijst_is_kaal_en_verrijkt_op_verzoek() {
     playlist(&t, "s2", "pl-oma", "album", "2026-01-01 00:00:00", &[]);
     let (_, bare, r) = get(&t, "/ap/users/band/playlists", &[]).await;
     assert_eq!(bare["orderedItems"], json!([format!("{ME}/playlists/pl-a"), format!("{ME}/playlists/pl-b")]));
-    assert_eq!(r.header("vary"), Some("Prefer"));
+    assert_eq!(r.header("vary"), Some("Prefer, Authorization"));
     assert_eq!(r.header("preference-applied"), None);
 
     let (_, rich, r) = get(&t, "/ap/users/band/playlists", &[("prefer", "return=representation")]).await;

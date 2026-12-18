@@ -177,3 +177,22 @@ async fn de_bel_van_de_beheerder() {
     // Een volger staat er met zijn handle, zoals in Node.
     assert!(r.body.contains("nav-bell-item") && r.body.contains("@anna@m.example"), "de nieuwe volger staat in de bel");
 }
+
+#[tokio::test]
+async fn verwante_berichten_combineren_eigen_en_cirkel_op_tags_en_tijd() {
+    let t = klonkt();
+    t.exec(
+        "INSERT INTO ap_following (slug, actor_uri, status, auto_boost) VALUES ('band', 'https://elders.example/u/kim', 'accepted', 1)",
+        [],
+    );
+    t.exec(
+        "INSERT INTO ap_timeline (slug, id, author_uri, author_name, author_handle, content, url, published, visibility) VALUES
+         ('band', 'https://elders.example/n/1', 'https://elders.example/u/kim', 'Kim', '@kim@elders.example', '<p>Cirkelkaart over #muziek</p>', 'https://elders.example/@kim/1', '2026-02-28T12:00:00Z', 'public')",
+        [],
+    );
+    t.exec("UPDATE posts SET tags = '[\"muziek\"]' WHERE id = 'gewoon'", []);
+    let r = t.get_with("/gewoon", &[HOST]).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert!(r.body.contains("https://elders.example/@kim/1"), "cirkelpost staat onder gerelateerd: {}", r.body);
+    assert!(r.body.contains("Kim"), "maker van de cirkelpost staat op de kaart");
+}

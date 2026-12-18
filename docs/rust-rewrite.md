@@ -91,7 +91,7 @@ src/js.rs                     JS-gedrag dat ertoe doet: encodeURIComponent, deco
                               JSON.stringify (met de sleutelvolgorde van JS), JCS
 src/row.rs                    een databaserij zoals JavaScript hem zag (`site.title || site.slug`)
 src/identity_proof.rs         FEP-c390: did:key, eddsa-jcs-2022, de verklaring
-src/sites.rs                  hoofdsite, openbare site, apEnabled, PAP-zichtbaarheid en -schorsing
+src/sites.rs                  hoofdsite, openbare site, apEnabled, PAP-zichtbaarheid, vertrek (`pap_closing_at`, `pap_departed`) en schorsing
 src/oauth.rs                  bearertokens: inspectBearer, verifyBearer, needFor, scopes, FEP-c180
 src/session.rs                express-session met de SqliteSessionStore: de ondertekende cookie, de
                               tabel `sessions`, bewaren, aanraken, regenereren; SESSION_SECRET
@@ -148,15 +148,15 @@ src/routes/music.rs           /ap/users/:slug/tracks[/:id], /library[/followers]
                               /posts/:id/tracks
 src/routes/pages.rs           de terugvalroute: content negotiation op de menselijke URL's, verder
                               de 404-pagina
-src/routes/guard.rs           checkOrigin (CSRF) en de kijkerpoort met de kijkerpagina, voor alles
-                              na de federatie; requireAuth, requireGod
+src/routes/guard.rs           checkOrigin (CSRF), de kijkerpoort met de kijkerpagina en `closing_gate` voor
+                              vertrekkende PAP-accounts; requireAuth, requireGod
 src/routes/auth.rs            /auth/login, /auth/logout, de doorverwijzingen van de inlogpagina's,
                               en de limiters van rate-limit.js voor een route (`behind`)
 src/routes/signup.rs          /auth/register (het eerste account), /auth/enroll (PAP)
 src/routes/reset.rs           /auth/reset-request, /auth/reset/:token
 src/routes/owa.rs             ?owt= inwisselen (OpenWebAuth), /owa/logout
 src/routes/ward_profile.rs    de wardmodus: een site met guardians laat een bezoeker alleen het profiel zien
-src/routes/posts.rs           de voorpagina, het archief en de pagina van één bericht (routes/posts.js)
+src/routes/posts.rs           de voorpagina, het archief, gerelateerde berichten en de pagina van één bericht (routes/posts.js)
 src/routes/search.rs          /search en /search/results: posts (FTS5), nummers, optredens, pagina's
 src/routes/listings.rs        /tag/:tag, /type/:type, /users/:username, /changelog, /lang/:code
 src/routes/circle.rs          /cirkel: de posts van uitgelichte accounts en eigen boosts
@@ -752,6 +752,55 @@ als `shaer-o4xw`. Is Node gerepareerd, dan gaat de markering weg.
 - **De `rsa`-crate** heeft een openstaand advies (RUSTSEC-2023-0071, timing bij
   het ontsleutelen en ondertekenen). Nu maakt Rust er alleen sleutels mee; bij
   het ondertekenen (stap 5) opnieuw kiezen.
+
+### Bijgehaald vanaf `main` (31 commits, Ronde A)
+
+`origin/main` is eenrichtingsverkeer samengevoegd in `wip/rust-rewrite` (`main` is
+ongewijzigd gebleven). Alle schema-, i18n-, fixture-, template- en codewijzigingen
+voor de stappen 1 tot en met 4 zijn overgezet:
+
+- **Stappen 1 t/m 4 (afgerond in deze sync):**
+  - Fixtures en data vernieuwd vanuit `main` (`schema.sql`, `i18n.json`,
+    `post-services-cases.json`, `markdown-cases.json`, `embed-cases.json`,
+    `context.json`, `platforms.json`) en `templates/` opnieuw gegenereerd
+    (`post.html`, `fedi-node.html`, `reply-editor.html`, `shell.html`).
+  - Mede-gebruiker reactie-attributie (`interactions.rs`) en `reply_uris`
+    deduplicatie (`ap/thread.rs`), plus alleen-vrienden fallback in
+    `build_reply_note` (`ap/note.rs`).
+  - `Vary: Authorization` en `Cache-Control: private, no-store` via
+    `Reply::vary` en `ap::send_ap` wanneer een `Authorization`-header is meegegeven.
+  - PAP-vertrek en opgeheven sites (`pap_closing_at`, `pap_departed`):
+    zichtbaarheid en `address_of` in `sites.rs`, `oauth.rs`, `ap/actor.rs`,
+    `routes/actor.rs`, `routes/webfinger.rs`, `render.rs`, `routes/pages.rs`,
+    `routes/guard.rs` (`closing_gate`), `routes/signup.rs` en `routes/auth.rs`.
+  - Wachtwoordherstel: `resetLimiter` (10 pogingen per 15 minuten),
+    `endSessionsOf` (sessies, `oauth_tokens` en `oauth_codes` wissen) en
+    niet-blokkerend verzenden via `tokio::spawn`.
+  - Gerelateerde berichten (`related-posts.js`) en `cirkel-card` logica in
+    `ap/text.rs`, `routes/circle.rs` en `routes/posts.rs`.
+  - Ward-PWA is op `main` verwijderd; Rust had deze route niet (wel blijft
+    `ward_profile.rs`).
+
+- **Doorgeschoven naar latere stappen:**
+  - **Stap 5 (Federatie schrijven):** `acting-user.js` (`actingAs`, `mayActAs`),
+    `ap-signers.js` (`signerInAudience`, `noteOwners`), `ap-key-cache.js`,
+    `ap-transport.js` / `ap-inbox.js` (`asksForSignature`, `DEREF_BUDGET`,
+    `inReplyTo`-check, loopback HTTP-signing), `ap_outbox.reached` + edit/delete
+    bezorging, `ap_sent_reactions` + `ap-forget.js` (`forgetActor`, `dropBoosts`),
+    `reportMessage`, `mentionedPeople`/`leadingMentions`, co-user lokale bezorging,
+    `ap-timeline` `papMessageVisible` voor directe berichten en het
+    capabilities-endpoint.
+  - **Stap 6 (Beheer, dashboard en downloads):** `routes/pap-departure.js` en
+    `services/PapDeparture.js` (`/account/delete`, `/account/download`,
+    `accountDeletionLimiter`), `AccountSessions.endSessionsOf` op
+    `/account/password`, `ArchiveExportService`/`MemberDownload`, `ArchiveImportService`,
+    `routes/guardian.js`, dashboard-mentions op `/fediverse/:id/edit`, OAuth-metadata
+    `account_deletion_endpoint` + `/oauth/authorize` `papSiteMuted`-controle,
+    en `papMessageVisible` in `inbox.rs` voor het dashboard.
+  - **Stap 7 (Achtergrondwerk):** `startDepartures()` timer in `server.js`.
+  - **Stap 8 (Schema):** migraties voor `users.pap_closing_at`, `users.pap_delete_at`,
+    `sites.gate_account_delete`, `pap_departed`, `ap_sent_reactions` en
+    `ap_outbox.reached` (`schema.sql` zelf is al opnieuw gegenereerd).
 
 ### Volgorde van de volgende stappen
 

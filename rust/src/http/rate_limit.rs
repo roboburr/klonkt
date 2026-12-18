@@ -54,6 +54,11 @@ impl RateLimiter {
         Self::new(5, Duration::from_secs(60 * 60))
     }
 
+    /// `resetLimiter`: tien pogingen per kwartier per IP op `/auth/reset/:token` (`shaer-brtc`).
+    pub fn reset() -> Self {
+        Self::new(10, Duration::from_secs(15 * 60))
+    }
+
     /// Telt een gelukt verzoek achteraf niet mee (`skipSuccessfulRequests`)?
     pub fn skips_successful(&self) -> bool {
         self.skip_successful

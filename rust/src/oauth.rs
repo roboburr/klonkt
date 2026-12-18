@@ -129,7 +129,9 @@ pub struct Bearer {
 
 /// `canFederate(user)` uit services/PapAccounts.js.
 fn can_federate(pap: bool, user: &JsRow) -> bool {
-    !pap || (user.str("pap_status").as_deref() == Some("approved") && !user.truthy("pap_suspended_at"))
+    !pap || (user.str("pap_status").as_deref() == Some("approved")
+        && !user.truthy("pap_suspended_at")
+        && !user.truthy("pap_closing_at"))
 }
 
 /// `verifyBearer(authHeader, need)`: het token, zijn gebruiker en zijn site, als
@@ -165,6 +167,7 @@ pub fn verify_bearer(
         if site.value("owner_id") != user.value("id")
             || user.str("pap_status").as_deref() == Some("rejected")
             || user.truthy("pap_suspended_at")
+            || user.truthy("pap_closing_at")
             || (wants_write && !can_federate(pap, &user))
         {
             return Ok(None);

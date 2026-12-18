@@ -187,7 +187,7 @@ fn bind(v: Option<&Value>) -> rusqlite::types::Value {
 pub(crate) fn pap_management_role(account: &Map<String, Value>) -> Value {
     let truthy = |k: &str| account.get(k).is_some_and(is_truthy);
     let is = |k: &str, v: &str| account.get(k).and_then(Value::as_str) == Some(v);
-    if truthy("pap_suspended_at") {
+    if truthy("pap_suspended_at") || truthy("pap_closing_at") {
         return Value::Null;
     }
     if is("role", "god") {
@@ -395,7 +395,7 @@ pub fn render_page(
         let id = bind(u.get("id"));
         let fresh = conn
             .query_row(
-                "SELECT role, lang, readonly, pap_moderator, pap_status, pap_suspended_at FROM users WHERE id = ?",
+                "SELECT role, lang, readonly, pap_moderator, pap_status, pap_suspended_at, pap_closing_at FROM users WHERE id = ?",
                 [&id],
                 row_object,
             )

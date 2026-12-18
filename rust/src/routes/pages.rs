@@ -129,7 +129,7 @@ fn pap_home(conn: &Connection, req: &PageRequest) -> rusqlite::Result<Reply> {
         Some(user) => {
             let id = crate::db::bind_js(user.get("id").unwrap_or(&serde_json::Value::Null)).unwrap_or(rusqlite::types::Value::Null);
             let account = conn
-                .query_row("SELECT role, readonly, pap_moderator, pap_status, pap_suspended_at FROM users WHERE id = ?", [id], crate::render::row_object)
+                .query_row("SELECT role, readonly, pap_moderator, pap_status, pap_suspended_at, pap_closing_at FROM users WHERE id = ?", [id], crate::render::row_object)
                 .optional()?;
             let role = account.map(|a| crate::render::pap_management_role(&a)).unwrap_or(serde_json::Value::Null);
             if crate::ap::is_truthy(&role) { "/admin" } else { "/account" }

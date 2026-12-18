@@ -24,4 +24,8 @@ MAP = {
         "{% set post_fedi = fediverse if fediverse is defined and (fediverse is truthy) else {'thread': [], 'likeCount': 0, 'announceCount': 0} %}",
     '= (_fedi.thread || []).length ': '{{ post_fedi.thread|js_or([])|length }}',
     '#20e4791115ff': NODE,
+    '#4dced80bb280': "{{ rp.external_url|js_or((rp._urlBase|js_or('')) ~ '/' ~ (rp.slug|String)) }}",
+    '#e30c6e9dae2b': '{{ thumb(rp.cover_image_url, 480) if (rp.external_url is truthy) else rp.cover_image_url }}',
+    '#1d1a06520b60': "{{ [formatDate(rp.published_at) if (rp.published_at is truthy) else none, rp.source_name]|select('truthy')|join(' · ') }}",
+    '#94874ebbfeaa': "{{ rp.title|js_or(('🔒 ' ~ t('fgate.title')) if ((rp.fan_only is truthy) or rp.ap_visibility == 'friends') else '') }}",
 }

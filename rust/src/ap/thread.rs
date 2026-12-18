@@ -71,6 +71,9 @@ fn local_post_exists(conn: &Connection, pap: bool, id: &str) -> bool {
 pub fn reply_uris(conn: &Connection, pap: bool, base: &str, post_id: &str) -> Vec<Value> {
     let mut out = Vec::new();
     let _ = collect_replies(conn, pap, base, post_id, &mut out);
+    // Een antwoord van een mede-gebruiker staat in allebei de tabellen (`shaer-wy1c`).
+    let mut seen = std::collections::HashSet::new();
+    out.retain(|v| seen.insert(v.clone()));
     out
 }
 

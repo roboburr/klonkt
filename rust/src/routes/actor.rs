@@ -24,7 +24,7 @@ use rusqlite::types::Value as Sql;
 use serde_json::Value;
 
 use super::respond;
-use crate::ap::actor::{ActorEnv, build_actor, build_actor_ref};
+use crate::ap::actor::{ActorEnv, build_actor, build_actor_ref, build_departed_actor};
 use crate::ap::{self, Paging, paged_collection};
 use crate::app::AppState;
 use crate::config::Config;
@@ -72,11 +72,12 @@ pub async fn users_gate(State(state): State<AppState>, mut req: Request, next: N
     };
     let rest = if rest.is_empty() { "/".to_owned() } else { rest.to_owned() };
     let authorization = header_str(&headers, AUTHORIZATION).map(str::to_owned);
+    let base = Origin::of(&state.cfg, &headers).base_url;
     let pap = state.cfg.pap;
     let (gate_slug, gate_method) = (slug.clone(), method.clone());
     let verdict = state
         .db
-        .run(move |conn| gate(conn, pap, &gate_slug, authorization.as_deref(), &gate_method, &rest))
+        .run(move |conn| gate(conn, pap, &base, &gate_slug, authorization.as_deref(), &gate_method, &rest))
         .await;
     match verdict {
         Ok(None) => {
@@ -90,22 +91,35 @@ pub async fn users_gate(State(state): State<AppState>, mut req: Request, next: N
 fn gate(
     conn: &Connection,
     pap: bool,
+    base: &str,
     slug: &str,
     authorization: Option<&str>,
     method: &Method,
     rest: &str,
 ) -> rusqlite::Result<Option<Reply>> {
     static OUTBOX: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^/outbox/?$").unwrap());
+    let has_auth = authorization.is_some_and(|a| !a.is_empty());
     let token = oauth::inspect_bearer(conn, pap, authorization)?;
     if token.as_ref().is_some_and(|t| t.pap_suspended) {
         return Ok(Some(oauth::json_error(StatusCode::FORBIDDEN, "account_suspended", true)));
     }
-    if sites::pap_site_suspended(conn, pap, slug)? {
+    if token.is_none() && oauth::looks_like_bearer(authorization.unwrap_or("")) {
+        return Ok(Some(oauth::invalid_bearer()));
+    }
+    let reading = *method == Method::GET || *method == Method::HEAD;
+    if sites::pap_departed(conn, pap, slug)? {
+        if reading && rest == "/" {
+            if let Some(last) = build_departed_actor(conn, base, slug)? {
+                return Ok(Some(ap::send_ap(&last, Some("no-store"), pap, has_auth)));
+            }
+        }
+        return Ok(Some(Reply::new().set(CACHE_CONTROL, "no-store").send_status(sites::pap_departed_status(conn, slug)?)));
+    }
+    let address = reading && rest == "/" && !sites::pap_site_muted(conn, pap, slug)?;
+    if !address && sites::pap_site_suspended(conn, pap, slug)? {
         return Ok(Some(Reply::new().set(CACHE_CONTROL, "no-store").send_status(StatusCode::NOT_FOUND)));
     }
-    let Some(token) = token else {
-        return Ok(oauth::looks_like_bearer(authorization.unwrap_or("")).then(oauth::invalid_bearer));
-    };
+    let Some(token) = token else { return Ok(None) };
     let need = oauth::need_for(method, rest);
     let pending_outbox = *method == Method::POST && OUTBOX.is_match(rest);
     let status = token.pap_status.as_deref();
@@ -143,7 +157,7 @@ fn actor_reply(
     slug: &str,
     headers: &HeaderMap,
 ) -> rusqlite::Result<Reply> {
-    let Some(mut site) = sites::public_site_row(conn, cfg.pap, slug)? else {
+    let Some(mut site) = sites::address_of_row(conn, cfg.pap, slug)? else {
         return Ok(Reply::new().status(StatusCode::NOT_FOUND).end());
     };
     let primary = sites::primary_slug(conn)?;
@@ -159,7 +173,8 @@ fn actor_reply(
     }
     site.set("primary_slug", primary.map(Sql::Text).unwrap_or(Sql::Null));
     let env = ActorEnv { base, pap: cfg.pap, themes };
-    Ok(ap::send_ap(&build_actor(conn, &env, &site)?, None, cfg.pap))
+    let has_auth = header_str(headers, AUTHORIZATION).is_some_and(|a| !a.is_empty());
+    Ok(ap::send_ap(&build_actor(conn, &env, &site)?, None, cfg.pap, has_auth))
 }
 
 /// Welke van de twee collecties.
@@ -276,7 +291,8 @@ fn social_reply(
         };
         let total = items.len() as f64;
         let body = paged_collection(&id, items, Paging { total_items: Some(total), page, ..Default::default() });
-        let reply = ap::send_ap(&body, Some("private, no-store"), pap).set(VARY, "Prefer");
+        let has_auth = authorization.is_some_and(|a| !a.is_empty());
+        let reply = ap::send_ap(&body, Some("private, no-store"), pap, has_auth).set(VARY, "Prefer").vary("Authorization");
         return Ok(if enrich { reply.set(HeaderName::from_static("preference-applied"), "return=representation") } else { reply });
     }
     let sql = match which {
@@ -291,7 +307,8 @@ fn social_reply(
         Social::Following => n.unwrap_or(0),
     };
     let body = paged_collection(&id, Vec::new(), Paging { total_items: Some(n as f64), page, ..Default::default() });
-    Ok(ap::send_ap(&body, None, pap))
+    let has_auth = authorization.is_some_and(|a| !a.is_empty());
+    Ok(ap::send_ap(&body, None, pap, has_auth))
 }
 
 fn uris(conn: &Connection, sql: &str, slug: &str) -> rusqlite::Result<Vec<String>> {

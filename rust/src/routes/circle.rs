@@ -48,23 +48,31 @@ fn safe_url(v: Option<&Value>) -> Value {
     }
 }
 
-/// `htmlToText(html)`: de tags en entiteiten eruit, witruimte samengevoegd.
-fn html_to_text(html: &str) -> String {
+/// `htmlToText(html)`: blokeinden worden een spatie, inline-tags verdwijnen
+/// zodat `#<span>tag</span>` één hashtag blijft (`shaer-m9ba`).
+pub fn html_to_text(html: &str) -> String {
+    static BLOCK: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?i)</?(?:br|p|div|li|ul|ol|blockquote|h[1-6])(?-u:\b)[^>]*>").unwrap());
     static TAG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"<[^>]+>").unwrap());
     static ENTITY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)&[a-z#0-9]+;").unwrap());
     static SPACES: LazyLock<Regex> = LazyLock::new(|| js_re(r"[JS_SPACE]+"));
-    let s = TAG.replace_all(html, " ");
+    let s = BLOCK.replace_all(html, " ");
+    let s = TAG.replace_all(&s, "");
     let s = ENTITY.replace_all(&s, " ");
     let s = SPACES.replace_all(&s, " ");
     js::trim(&s).to_owned()
 }
 
-/// `tidySnippet(text)`: zonder "RE: <url>" of een kale URL vooraan.
-fn tidy_snippet(text: &str) -> String {
+/// `tidySnippet(text)`: zonder "RE: <url>", een kale URL vooraan, of `#hashtags`.
+pub fn tidy_snippet(text: &str) -> String {
     static RE: LazyLock<Regex> = LazyLock::new(|| js_re(r"(?i)^RE:[JS_SPACE]*https?://[^JS_SPACE]+[JS_SPACE]*"));
     static URL: LazyLock<Regex> = LazyLock::new(|| js_re(r"(?i)^https?://[^JS_SPACE]+[JS_SPACE]*"));
+    static TAG: LazyLock<Regex> = LazyLock::new(|| js_re(r"(^|[JS_SPACE])#[\p{L}\p{M}\p{N}_]+"));
+    static SPACES: LazyLock<Regex> = LazyLock::new(|| js_re(r"[JS_SPACE]+"));
     let s = RE.replace(text, "");
     let s = URL.replace(&s, "");
+    let s = TAG.replace_all(&s, "$1");
+    let s = SPACES.replace_all(&s, " ");
     js::trim(&s).to_owned()
 }
 
@@ -117,13 +125,8 @@ fn count(conn: &Connection, sql: &str, slug: &str) -> i64 {
     conn.query_row(sql, [slug], |r| r.get::<_, i64>(0)).unwrap_or(0)
 }
 
-/// `getCirkelPosts(slug, limit, offset)`: van uitgelichte accounts en wat de
-/// site boostte, gemengd op datum. Alleen wat de afzender openbaar maakte;
-/// 'unlisted' alleen als de site hem zelf boostte. Een fout is een lege lijst.
-fn cirkel_posts(conn: &Connection, slug: &str, limit: f64, offset: f64) -> Vec<Map<String, Value>> {
-    let when = iso_sql("COALESCE(t.published, t.created_at)");
-    let boosted = iso_sql("rb.created_at");
-    let sql = format!(
+fn cirkel_rows_sql(order_and_limit: &str) -> String {
+    format!(
         "SELECT t.id, t.author_uri, t.author_name, t.author_handle, t.author_icon, t.author_url,
                 t.content, t.url, t.published, t.media_json, t.nsfw, t.cw,
                 (rb.target_uri IS NOT NULL) AS boosted,
@@ -133,12 +136,23 @@ fn cirkel_posts(conn: &Connection, slug: &str, limit: f64, offset: f64) -> Vec<M
          LEFT JOIN ap_my_reactions rb ON rb.site_slug = t.slug AND rb.target_uri = t.id AND rb.kind = 'boost'
          WHERE t.slug = ? AND (f.auto_boost = 1 OR rb.target_uri IS NOT NULL)
            AND (t.visibility = 'public' OR (t.visibility = 'unlisted' AND rb.target_uri IS NOT NULL))
-         ORDER BY CASE
+         {order_and_limit}"
+    )
+}
+
+/// `getCirkelPosts(slug, limit, offset)`: van uitgelichte accounts en wat de
+/// site boostte, gemengd op datum. Alleen wat de afzender openbaar maakte;
+/// 'unlisted' alleen als de site hem zelf boostte. Een fout is een lege lijst.
+pub fn cirkel_posts(conn: &Connection, slug: &str, limit: f64, offset: f64) -> Vec<Map<String, Value>> {
+    let when = iso_sql("COALESCE(t.published, t.created_at)");
+    let boosted = iso_sql("rb.created_at");
+    let sql = cirkel_rows_sql(&format!(
+        "ORDER BY CASE
            WHEN rb.created_at IS NOT NULL AND {boosted} > {when} THEN {boosted}
            ELSE {when}
          END DESC, t.rowid DESC
          LIMIT ? OFFSET ?"
-    );
+    ));
     let run = || -> rusqlite::Result<Vec<Map<String, Value>>> {
         let mut stmt = conn.prepare(&sql)?;
         stmt.query_map(rusqlite::params![slug, limit, offset], row_object)?.collect()
@@ -146,9 +160,23 @@ fn cirkel_posts(conn: &Connection, slug: &str, limit: f64, offset: f64) -> Vec<M
     run().unwrap_or_default()
 }
 
-/// Een rij uit de tijdlijn in de vorm van een eigen post, voor post-card en
-/// post-tile.
-fn as_post(r: &Map<String, Value>) -> Value {
+/// `getCirkelNear(slug, moment, limit)`: dezelfde Cirkel-rijen, maar gesorteerd
+/// op afstand tot `moment` (`shaer-m9ba`).
+pub fn cirkel_near(conn: &Connection, slug: &str, moment: &str, limit: f64) -> Vec<Map<String, Value>> {
+    let when = iso_sql("COALESCE(t.published, t.created_at)");
+    let sql = cirkel_rows_sql(&format!(
+        "ORDER BY ABS(julianday({when}) - julianday(?)) ASC, t.rowid DESC LIMIT ?"
+    ));
+    let run = || -> rusqlite::Result<Vec<Map<String, Value>>> {
+        let mut stmt = conn.prepare(&sql)?;
+        stmt.query_map(rusqlite::params![slug, moment, limit], row_object)?.collect()
+    };
+    run().unwrap_or_default()
+}
+
+/// `cirkelCard(r)`: een rij uit de tijdlijn in de vorm die `post-card`,
+/// `post-tile` en de verwante berichten lezen.
+pub fn cirkel_card(r: &Map<String, Value>) -> Map<String, Value> {
     static TITLE: LazyLock<Regex> = LazyLock::new(|| js_re(r"(?i)^[JS_SPACE]*<p>[JS_SPACE]*<strong>((?s:.)*?)</strong>"));
     let content = text(r.get("content"));
     let snippet = tidy_snippet(&html_to_text(&content));
@@ -169,25 +197,31 @@ fn as_post(r: &Map<String, Value>) -> Value {
         name.clone()
     };
     let published = r.get("published").cloned().unwrap_or(Value::Null);
-    json!({
-        "id": format!("ap-{}", js::to_js_string(r.get("id").unwrap_or(&Value::Null))),
-        "slug": "",
-        "title": title,
-        "excerpt": "",
-        "cover_image_url": image,
-        "cover_video_url": video,
-        "published_at": published,
-        "created_at": published,
-        "type": "post",
-        "tags": "",
-        "pinned": 0,
-        "isBoost": r.get("boosted").is_some_and(is_truthy),
-        "nsfw": if r.get("nsfw").is_some_and(is_truthy) { 1 } else { 0 },
-        "content_warning": text(r.get("cw")),
-        "status": "published",
-        "source_name": name,
-        "external_url": safe_url(r.get("url")),
-    })
+    let mut out = Map::new();
+    out.insert("id".into(), Value::String(format!("ap-{}", js::to_js_string(r.get("id").unwrap_or(&Value::Null)))));
+    out.insert("slug".into(), Value::String(String::new()));
+    out.insert("title".into(), Value::String(title));
+    out.insert("excerpt".into(), Value::String(String::new()));
+    out.insert("cover_image_url".into(), image);
+    out.insert("cover_video_url".into(), video);
+    out.insert("published_at".into(), published.clone());
+    out.insert("created_at".into(), published);
+    out.insert("type".into(), Value::String("post".into()));
+    out.insert("tags".into(), Value::String(String::new()));
+    out.insert("pinned".into(), json!(0));
+    out.insert("isBoost".into(), json!(r.get("boosted").is_some_and(is_truthy)));
+    out.insert("nsfw".into(), json!(if r.get("nsfw").is_some_and(is_truthy) { 1 } else { 0 }));
+    out.insert("content_warning".into(), Value::String(text(r.get("cw"))));
+    out.insert("status".into(), Value::String("published".into()));
+    out.insert("source_name".into(), Value::String(name));
+    out.insert("external_url".into(), safe_url(r.get("url")));
+    out
+}
+
+/// Een rij uit de tijdlijn in de vorm van een eigen post, voor post-card en
+/// post-tile.
+fn as_post(r: &Map<String, Value>) -> Value {
+    Value::Object(cirkel_card(r))
 }
 
 /// `GET /cirkel`. `None` waar Node `next()` riep.
