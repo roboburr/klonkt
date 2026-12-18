@@ -1,0 +1,57 @@
+{% set owa_sites = owaSites if (owaSites is defined and owaSites is truthy) else [] %}
+
+<section class="owa">
+  <div class="owa-card">
+    <h1 class="owa-h1">{{ t('owa.title') }}</h1>
+
+    <p class="owa-host">{{ owaHost }}</p>
+    <p class="owa-sub">{{ t('owa.sub') }}</p>
+
+    <form method="post" action="/magic">
+      <input type="hidden" name="bdest" value="{{ owaBdest }}">
+
+      {% if owa_sites|length == 1 %}
+        <input type="hidden" name="slug" value="{{ owa_sites[0].slug }}">
+        <p class="owa-as">{{ t('owa.as') }} <strong>{{ owa_sites[0].title|js_or(owa_sites[0].slug) }}</strong></p>
+      {% else %}
+        {# Meer dan één site: kiezen is hier geen luxe. Ondertekenen en
+            ontsleutelen kan alleen met een sleutel die hij ook echt beheert. #}
+        <p class="owa-as">{{ t('owa.choose') }}</p>
+        <ul class="owa-list">
+          {% for s in owa_sites %}
+            <li>
+              <label>
+                <input type="radio" name="slug" value="{{ s.slug }}"{{ ' checked' if loop.first else '' }}>
+                <span>{{ s.title|js_or(s.slug) }}</span>
+              </label>
+            </li>
+          {% endfor %}
+        </ul>
+      {% endif %}
+
+      <div class="owa-actions">
+        <button class="owa-btn" type="submit">{{ t('owa.go') }}</button>
+        <a class="owa-no" href="/">{{ t('owa.cancel') }}</a>
+      </div>
+    </form>
+
+    <p class="owa-fine">{{ t('owa.fine') }}</p>
+  </div>
+</section>
+
+<style>
+  .owa { max-width: 480px; margin: 0 auto; padding: 56px 18px; text-align: center; }
+  .owa-card { border: 1px solid rgba(128,128,128,.2); border-radius: 18px; padding: 36px 28px; }
+  .owa-h1 { font-size: 22px; margin: 0 0 14px; }
+  .owa-host { font-size: 20px; font-weight: 600; margin: 0 0 6px; word-break: break-all; }
+  .owa-sub { opacity: .85; line-height: 1.6; margin: 0 0 20px; }
+  .owa-as { font-size: .95rem; margin: 0 0 10px; }
+  .owa-list { list-style: none; padding: 0; margin: 0 0 18px; text-align: left; }
+  .owa-list li { padding: 6px 0; }
+  .owa-list label { display: flex; gap: 10px; align-items: center; cursor: pointer; }
+  .owa-actions { display: flex; gap: 14px; align-items: center; justify-content: center; flex-wrap: wrap; }
+  .owa-btn { padding: 12px 22px; border-radius: 10px; border: 0; background: var(--accent,#6b8f71);
+             color: #fff; font-weight: 600; font-family: inherit; font-size: 1rem; cursor: pointer; }
+  .owa-no { font-size: .9rem; opacity: .7; }
+  .owa-fine { font-size: .8rem; opacity: .6; line-height: 1.5; margin: 18px 0 0; }
+</style>

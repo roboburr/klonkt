@@ -271,19 +271,19 @@ fn parse_http_date_ms(s: &str) -> Option<i64> {
         .or_else(|| js::date_parse(s).map(|t| t.as_millisecond()))
 }
 
-fn parse_public_key(pem: &str) -> Option<RsaPublicKey> {
+pub(crate) fn parse_public_key(pem: &str) -> Option<RsaPublicKey> {
     RsaPublicKey::from_public_key_pem(pem)
         .or_else(|_| RsaPublicKey::from_pkcs1_pem(pem))
         .ok()
 }
 
-fn parse_private_key(pem: &str) -> Option<RsaPrivateKey> {
+pub(crate) fn parse_private_key(pem: &str) -> Option<RsaPrivateKey> {
     RsaPrivateKey::from_pkcs8_pem(pem)
         .or_else(|_| RsaPrivateKey::from_pkcs1_pem(pem))
         .ok()
 }
 
-fn sign_rsa_sha256(private_pem: &str, data: &[u8]) -> Option<String> {
+pub(crate) fn sign_rsa_sha256(private_pem: &str, data: &[u8]) -> Option<String> {
     let key = parse_private_key(private_pem)?;
     let signer = SigningKey::<Sha256>::new(key);
     let sig = signer.sign(data);

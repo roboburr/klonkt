@@ -5,7 +5,7 @@ use std::sync::Arc;
 use axum::Router;
 use axum::extract::Request;
 use axum::middleware::from_fn_with_state;
-use axum::routing::get;
+use axum::routing::{any, get, post};
 use tower::Layer;
 use tower::util::{MapRequest, MapRequestLayer};
 
@@ -29,8 +29,12 @@ pub struct AppState {
     pub themes: Arc<Themes>,
     /// Font voor de og-kaarten (`og.rs`), één keer geladen per AppState.
     pub og_fonts: Arc<routes::og::FontCache>,
+    /// Rate limiter voor `POST /magic` (`owaMagicLimiter`, 20/uur per site-slug).
+    pub owa_magic_limiter: Arc<RateLimiter>,
     /// Cache van publieke sleutels per remote actor (`ap/key_cache.rs`).
     pub key_cache: Arc<crate::ap::key_cache::ActorKeyCache>,
+    /// Re-entrancy lock voor de bezorgwachtrij (`ap/delivery.rs`).
+    pub delivery_lock: Arc<tokio::sync::Mutex<()>>,
     /// De templates (view.rs); in ontwikkeling ziet een render een gewijzigd
     /// bestand meteen.
     pub views: Arc<minijinja::Environment<'static>>,
@@ -41,6 +45,7 @@ impl AppState {
         let themes = Arc::new(Themes::new(cfg.themes_dir.clone()));
         let og_fonts = Arc::new(routes::og::FontCache::new(cfg.assets_dir.clone()));
         let key_cache = Arc::new(crate::ap::key_cache::ActorKeyCache::new());
+        let delivery_lock = Arc::new(tokio::sync::Mutex::new(()));
         let views = Arc::new(crate::view::environment(&cfg.templates_dir, cfg.is_dev));
         AppState {
             cfg: Arc::new(cfg),
@@ -49,9 +54,11 @@ impl AppState {
             login_limiter: Arc::new(RateLimiter::login()),
             register_limiter: Arc::new(RateLimiter::register()),
             reset_limiter: Arc::new(RateLimiter::reset()),
+            owa_magic_limiter: Arc::new(RateLimiter::owa_magic()),
             themes,
             og_fonts,
             key_cache,
+            delivery_lock,
             views,
         }
     }
@@ -105,8 +112,11 @@ pub fn router(state: AppState) -> Router {
         // ActivityPub: de berichten.
         .route("/ap/notes/{id}", get(notes::note))
         .route("/ap/notes/{id}/replies", get(notes::replies))
-        // OpenWebAuth (routes/openwebauth.js), voor zover het zonder andere
-        // servers kan.
+        // OpenWebAuth (routes/openwebauth.js): token-endpoint, aanmelden en
+        // toestemming vóór `?owt=`/`?zid=` en de CSRF-poort.
+        .route("/owa/token", any(owa::token))
+        .route("/owa/login", post(owa::login))
+        .route("/magic", get(owa::magic_page).post(owa::magic_post))
         .route("/owa/logout", get(owa::logout))
         .merge(rest)
         .layer(from_fn_with_state(state.clone(), guard::fall_through))

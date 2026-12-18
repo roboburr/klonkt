@@ -2,11 +2,10 @@
 
 > **Onaf: niet uitrollen.** Node (`npm start`) blijft de server tot de
 > big bang. Klaar zijn de stappen 1 tot en met 4 en van stap 5 (federatie
-> schrijven) ronde 1 (transport, HTTP-signatures, key-cache en ondertekend
-> AP-lezen); de inbox, bezorging en tijdlijn (stap 5, ronde 2+), beheer en
-> dashboard (6), achtergrondwerk (7) en het schema (8) nog niet. Zie "Stand"
-> en het schema (8) nog niet. Zie "Stand" en "Volgorde van de volgende
-> stappen". Uitrollen alleen met uitdrukkelijke toestemming van Robin. Wie
+> schrijven) ronde 1 en 2 (transport, HTTP-signatures, key-cache, ondertekend
+> AP-lezen, OpenWebAuth en uitgaande bezorging met backoff); de inbox en tijdlijn
+> (stap 5, ronde 3+), beheer en dashboard (6), achtergrondwerk (7) en het
+> schema (8) nog niet. Zie "Stand" en "Volgorde van de volgende stappen". Uitrollen alleen met uitdrukkelijke toestemming van Robin. Wie
 > het werk overneemt: [rust-rewrite-handover.md](rust-rewrite-handover.md).
 
 De Node-server (Express, EJS, better-sqlite3) wordt herschreven in Rust. Dit
@@ -143,6 +142,9 @@ src/ap/key_cache.rs           per-actor sleutelcache (TTL 12u, LRU max 2000, ref
 src/ap/signers.rs             ondertekenaarkeuze (keyFetchSigners, signerInAudience), acting_as en
                               toegangspoorten (outboxAudience, mayReadNote, mayReadSentNote)
 src/ap/transport.rs           SSRF-poort (safe_fetch), RSA-SHA256 HTTP Signatures, verify_request en fetch_actor
+src/ap/delivery.rs            uitgaande bezorging (deliver, deliver_now_or_queue, enqueue_delivery,
+                              cancel_undelivered, process_delivery_queue met wachtrij, backoff en
+                              offline-herkenning)
 src/routes/mod.rs             de ActivityPub-poort (federatie aan/uit, rate limit), de 404, fouten,
                               en Express' methoden (geen 405; OPTIONS met Allow)
 src/routes/webfinger.rs       /.well-known/webfinger, host-meta, host-meta.json
@@ -160,7 +162,8 @@ src/routes/auth.rs            /auth/login, /auth/logout, de doorverwijzingen van
                               en de limiters van rate-limit.js voor een route (`behind`)
 src/routes/signup.rs          /auth/register (het eerste account), /auth/enroll (PAP)
 src/routes/reset.rs           /auth/reset-request, /auth/reset/:token
-src/routes/owa.rs             ?owt= inwisselen (OpenWebAuth), /owa/logout
+src/routes/owa.rs             OpenWebAuth (FEP-61cf): /owa/token, POST /owa/login, /magic met
+                              owaMagicLimiter (pages/owa-consent.html), /owa/logout, ?owt= en ?zid=
 src/routes/ward_profile.rs    de wardmodus: een site met guardians laat een bezoeker alleen het profiel zien
 src/routes/posts.rs           de voorpagina, het archief, gerelateerde berichten en de pagina van één bericht (routes/posts.js)
 src/routes/search.rs          /search en /search/results: posts (FTS5), nummers, optredens, pagina's
@@ -612,6 +615,32 @@ Wat nog niet meekomt in ronde 4:
 - Een bestand gaat in zijn geheel (of het gevraagde bereik) door het
   geheugen, niet gestreamd.
 
+### Stap 5, ronde 1 en 2: transport, OpenWebAuth en uitgaande bezorging (klaar)
+
+| Route of laag | Uit | Rust | Toetsen |
+|---|---|---|---|
+| Transport, HTTP-signatures, SSRF-poort en sleutelcache | `ap-transport.js`, `ap-key-cache.js`, `ap-signers.js` | `ap/transport.rs`, `ap/key_cache.rs`, `ap/signers.rs` | `tests/ap_transport.rs` |
+| Uitgaande bezorging, wachtrij, backoff en offline-herkenning | `ap-transport.js` | `ap/delivery.rs` | `tests/delivery.rs` |
+| `ALL /owa/token`, `POST /owa/login`, `GET`/`POST /magic` (`owaMagicLimiter`, `pages/owa-consent`) en `?zid=` | `routes/openwebauth.js`, `OpenWebAuthService.js`, `pages/owa-consent.ejs` | `routes/owa.rs`, `templates/pages/owa-consent.html` | `tests/owa.rs` |
+
+Punten uit ronde 2:
+
+- **OpenWebAuth** is helemaal overgezet: `ALL /owa/token` accepteert zowel
+  `Signature` als `Authorization: Signature`, geeft een eenmalig PKCS#1 v1.5
+  versleuteld token af en deelt het token-inwisselslot (`owa_tokens`) met
+  Node; `POST /owa/login` en `?zid=` webfingeren alleen binnen dezelfde host
+  (zonder sessie-identiteit te zetten); `GET`/`POST /magic` rendert
+  `pages/owa-consent.html` zonder `site`-context (zoals voor `resolveSite` in
+  `server.js`), haalt het token met `X-Open-Web-Auth` op dezelfde origin op en
+  telt 20 pogingen per uur per site-slug (`owaMagicLimiter`).
+- **Uitgaande bezorging** (`ap/delivery.rs`): ondertekende `POST` (`Signature` +
+  `Digest`) over `safe_fetch`, schorsing- en PAP-moderatiecheck (`hide`/`delete`),
+  intrekken van onbezorgde `Create`/`Update` bij een `Delete`, per-inbox en
+  per-host backoff (1..1440 min, vervallen na 5 dagen), en offline-herkenning
+  over meerdere falende servers zonder pogingen te verhogen.
+- Stand na ronde 2: `parity.mjs` 1609/1609 gelijk en 35 bewust anders; Rust
+  319 tests in 26 suites geslaagd zonder waarschuwingen.
+
 ### Bewuste verschillen
 
 - **Hoofdletters in paden.** Express matcht zonder op hoofdletters te letten
@@ -628,14 +657,14 @@ Wat nog niet meekomt in ronde 4:
   (`refreshStaleDisplaysSoon`). Dat haalt actors op bij andere servers en komt
   met stap 5; het antwoord is gelijk.
 - **Ondertekende verzoeken** op `/ap/notes/:id`, de replies, de outbox en de
-  muziekcollecties (`/tracks`, `/playlists/:id`): stap 5, ronde 1 is
-  overgezet. `verify_request` haalt zo nodig de publieke sleutel op (met
-  SSRF-poort, sleutelcache en optionele 401/403-ondertekening), controleert
-  RSA-SHA256 en `Date`-venster, en laat volgers, guardians, DM-ontvangers en
-  `moved_to`-instanties (FEP-1580, inclusief rauwe inhoud en gesloten tracks)
-  door of weert geblokkeerde actors (`404` / lege outbox). Wat blijft in
-  latere rondes van stap 5: bezorging, inbox, tijdlijn, `refreshStaleDisplaysSoon`,
-  OpenWebAuth `?zid=` / `/owa/token` en WebFinger/zoek-ophaal.
+  muziekcollecties (`/tracks`, `/playlists/:id`), plus **OpenWebAuth** en
+  **uitgaande bezorging**: stap 5, ronde 1 en 2 zijn overgezet. `verify_request`
+  haalt zo nodig de publieke sleutel op (met SSRF-poort, sleutelcache en
+  optionele 401/403-ondertekening), controleert RSA-SHA256 en `Date`-venster, en
+  laat volgers, guardians, DM-ontvangers en `moved_to`-instanties (FEP-1580,
+  inclusief rauwe inhoud en gesloten tracks) door of weert geblokkeerde actors
+  (`404` / lege outbox). Wat blijft in latere rondes van stap 5: inbox,
+  tijdlijn, `refreshStaleDisplaysSoon` en WebFinger/zoek-ophaal.
 - **Een onleesbare datum** liet `buildNote` of de track-Create een RangeError
   gooien, en een citaat- of linkkaart met `media` dat geen array is een
   TypeError. Op `/ap/notes/:id`, de outbox, `/tracks` en `/playlists/:id`
@@ -643,9 +672,9 @@ Wat nog niet meekomt in ronde 4:
   500. De synchrone routes (featured, `/library`, `/tracks/:id`,
   `/playlists`) gaven in beide een 500. Op een verrijkte `/playlists` had Node
   dan al `Vary: Prefer` gezet; de 500 van Rust heeft die header niet.
-- **`?zid=`** (OpenWebAuth) startte in Node de stroom: de server van de
-  bezoeker opzoeken en hem daarheen sturen. Dat haalt een andere server op en
-  komt met stap 5; Rust laat het verzoek gewoon door.
+- **`POST /owa/login` zonder `PUBLIC_BASE_URL`:** bij een onbekende handle gooit
+  Node `new URL(terug)` in een async handler zonder vangnet, waardoor het
+  verzoek in Express 4 blijft hangen; Rust valt netjes terug met `?owa_error=1`.
 - **Een fout in `POST /auth/reset-request`** (een `email` die geen tekst is,
   de database) liet het verzoek in Node hangen: de route was async, en
   Express 4 vangt daar niets. Rust geeft de foutpagina. Node-kant:
@@ -832,9 +861,10 @@ Een voorstel, nog niet vastgesteld:
    openbare pagina's (ronde 3, klaar); feeds, sitemap, manifest, favicon, sw.js,
    robots.txt, /assets, /media, /themes en de og-afbeelding (ronde 4, klaar).
 5. **Federatie schrijven**: transport, HTTP-signatures, key-cache en
-   ondertekend AP-lezen (ronde 1, klaar); de inbox, bezorging met backoff,
-   en de tijdlijn (`ap-inbox.js`, `ap-timeline.js`, `ActivityPubService.js`)
-   volgen in latere rondes.
+   ondertekend AP-lezen (ronde 1, klaar); OpenWebAuth en uitgaande bezorging
+   met wachtrij en backoff (ronde 2, klaar); de inbox en de tijdlijn
+   (`ap-inbox.js`, `ap-timeline.js`, `ActivityPubService.js`) volgen in
+   latere rondes.
 6. **Beheer en dashboard**: de Krant, berichten, de Hub, uploads en media
    (thumbnails, ffmpeg), audio, push, de LiveSocket.
 7. **Achtergrondwerk**: scheduler, door-watch, wake-watch.

@@ -183,11 +183,12 @@ pub async fn ap_gate(State(state): State<AppState>, req: Request, next: Next) ->
         // app kreeg het verzoek. Op deze paden vindt die niets, op de content
         // negotiation na.
         Ok(false) => {
-            // Ook OpenWebAuth: die keek naar `?owt=` na de federatie.
-            if let Some(owt) = owa::owt_of(&req) {
-                return owa::redeem_owt(&state, owt).await;
-            }
+            // Ook OpenWebAuth: die keek naar `?owt=` en `?zid=` na de federatie.
+            let owa_act = owa::middleware_action(&req);
             let page = crate::render::PageRequest::from_parts(&method, &headers, req.uri(), req.extensions());
+            if let Some(act) = owa_act {
+                return owa::run_action(&state, act).await;
+            }
             return pages::page_reply(&state, page).await;
         }
         Err(e) => return respond(&state, Err(e), &method, &headers),

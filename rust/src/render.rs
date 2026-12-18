@@ -426,7 +426,8 @@ pub fn render_page(
     };
 
     // De site: wat de route meegaf, anders de hoofdsite (resolveSite, niet in PAP).
-    let site: Option<Value> = if pap_management {
+    // Routes vóór `resolveSite` (zoals `pages/owa-consent`) hebben in Node geen `req.site`.
+    let site: Option<Value> = if pap_management || view_name == "pages/owa-consent" {
         None
     } else if truthy("site") {
         data.get("site").cloned()

@@ -3,9 +3,26 @@
 
 mod common;
 
+use std::sync::Arc;
+
+use axum::Router;
+use axum::extract::State;
+use axum::http::StatusCode;
+use axum::response::IntoResponse;
+use axum::routing::{any, get};
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use common::{FORM, HASH, TestApp, cookie};
+use klonkt::ap::transport::http_date_now;
+use klonkt::routes::owa::{decrypt_token, encrypt_token_for, to_bdest};
+use rsa::RsaPrivateKey;
+use rsa::pkcs1v15::SigningKey;
+use rsa::pkcs8::{DecodePrivateKey, EncodePrivateKey, EncodePublicKey, LineEnding};
+use rsa::sha2::Sha256;
+use rsa::signature::{SignatureEncoding, Signer};
 use rusqlite::params;
 use serde_json::json;
+use tokio::net::TcpListener;
 
 const GAST: &str = "https://elders.example/users/gast";
 
@@ -100,4 +117,244 @@ async fn uitloggen_als_gast_laat_een_lokale_inlog_staan() {
         assert_eq!(r.header("location"), Some(to), "{next}");
         assert_eq!(r.header("set-cookie"), None, "zonder sessie valt er niets te bewaren");
     }
+}
+
+struct FakeRemote {
+    host: String,
+    base: String,
+    priv_pem: String,
+    pub_pem: String,
+}
+
+async fn start_remote() -> Arc<FakeRemote> {
+    let key = RsaPrivateKey::new(&mut rand_core::OsRng, 2048).unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let host = format!("127.0.0.1:{port}");
+    let base = format!("http://{host}");
+    let remote = Arc::new(FakeRemote {
+        host,
+        base: base.clone(),
+        priv_pem: key.to_pkcs8_pem(LineEnding::LF).unwrap().to_string(),
+        pub_pem: key.to_public_key().to_public_key_pem(LineEnding::LF).unwrap(),
+    });
+    let st = remote.clone();
+    let app = Router::new()
+        .route(
+            "/users/mee",
+            get(move |State(r): State<Arc<FakeRemote>>| async move {
+                let id = format!("{}/users/mee", r.base);
+                let doc = json!({
+                    "@context": "https://www.w3.org/ns/activitystreams",
+                    "id": id,
+                    "type": "Person",
+                    "publicKey": { "id": format!("{id}#main-key"), "owner": id, "publicKeyPem": r.pub_pem },
+                });
+                (StatusCode::OK, [("content-type", "application/activity+json")], serde_json::to_string(&doc).unwrap())
+                    .into_response()
+            }),
+        )
+        .route(
+            "/.well-known/webfinger",
+            get(move |State(r): State<Arc<FakeRemote>>| async move {
+                let jrd = json!({
+                    "subject": format!("{}/", r.base),
+                    "links": [{ "rel": "http://purl.org/openwebauth/v1", "href": format!("{}/owa/token", r.base) }],
+                });
+                (StatusCode::OK, [("content-type", "application/jrd+json")], serde_json::to_string(&jrd).unwrap())
+                    .into_response()
+            }),
+        )
+        .route(
+            "/owa/token",
+            any(move |State(r): State<Arc<FakeRemote>>, headers: axum::http::HeaderMap| async move {
+                let auth = headers.get("authorization").and_then(|v| v.to_str().ok()).unwrap_or("");
+                if !auth.starts_with("Signature ") || !headers.contains_key("x-open-web-auth") {
+                    return (StatusCode::UNAUTHORIZED, r#"{"success":false}"#).into_response();
+                }
+                let enc = encrypt_token_for("doeltoken-1234567890abcd", &r.pub_pem).unwrap();
+                let _ = enc;
+                // Geef een geldig token niet terug voor andermans sleutel: laat /owa/token
+                // desnoods de publieke sleutel van de home-actor gebruiken; hieronder overschrijven we met /owa/token-home.
+                (StatusCode::BAD_REQUEST, r#"{"success":false}"#).into_response()
+            }),
+        )
+        .with_state(st);
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+    remote
+}
+
+fn sign_auth(key_id: &str, priv_pem: &str, method: &str, path: &str, host: &str, date: &str) -> String {
+    let key = RsaPrivateKey::from_pkcs8_pem(priv_pem).unwrap();
+    let signer = SigningKey::<Sha256>::new(key);
+    let msg = format!("(request-target): {} {path}\nhost: {host}\ndate: {date}", method.to_ascii_lowercase());
+    let sig = STANDARD.encode(signer.sign(msg.as_bytes()).to_bytes());
+    format!("Signature keyId=\"{key_id}\",algorithm=\"rsa-sha256\",headers=\"(request-target) host date\",signature=\"{sig}\"")
+}
+
+#[tokio::test]
+async fn owa_token_geeft_versleuteld_token_bij_geldige_authorization_signature() {
+    let remote = start_remote().await;
+    let t = klonkt(&[("PUBLIC_BASE_URL", "http://klonkt.test"), ("AP_ALLOW_HOSTS", &remote.host)]);
+
+    // Zonder handtekening of met foute handtekening: 401.
+    let r = t.get("/owa/token").await;
+    assert_eq!((r.status.as_u16(), r.json()), (401, json!({ "success": false })));
+    let r = t
+        .get_with("/owa/token", &[("authorization", "Signature keyId=\"https://elders.example/u#main-key\",signature=\"bm9wZQ==\"")])
+        .await;
+    assert_eq!((r.status.as_u16(), r.json()), (401, json!({ "success": false })));
+
+    // Met geldige Authorization: Signature tegen onze nep-actor -> versleuteld token dat we weer inwisselen.
+    let date = http_date_now();
+    let key_id = format!("{}/users/mee#main-key", remote.base);
+    let auth = sign_auth(&key_id, &remote.priv_pem, "POST", "/owa/token", "klonkt.test", &date);
+    let r = t
+        .send("POST", "/owa/token", &[("host", "klonkt.test"), ("date", &date), ("authorization", &auth)], "")
+        .await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let j = r.json();
+    assert_eq!(j["success"], true);
+    let raw = decrypt_token(j["encrypted_token"].as_str().unwrap(), &remote.priv_pem).unwrap();
+
+    let red = t.get(&format!("/?owt={}", common::enc(&raw))).await;
+    assert_eq!(red.status, 302);
+    let c = cookie(&red);
+    assert_eq!(t.session(&c).unwrap()["owa"]["actor"], format!("{}/users/mee", remote.base));
+}
+
+#[tokio::test]
+async fn owa_login_en_zid_sturen_door_of_met_fout_terug() {
+    let t = klonkt(&[("PUBLIC_BASE_URL", "http://klonkt.test")]);
+
+    // Ongeldige handle op POST /owa/login -> terug naar veilige next met owa_error=1.
+    let r = t.send("POST", "/owa/login", &[FORM], "handle=geen-host&next=%2Ffans").await;
+    assert_eq!((r.status.as_u16(), r.header("location")), (302, Some("http://klonkt.test/fans?owa_error=1")));
+
+    // Kwaadaardige next wordt ingeslikt naar /.
+    let r = t.send("POST", "/owa/login", &[FORM], "handle=&next=%2F%2Fkwaad.example").await;
+    assert_eq!((r.status.as_u16(), r.header("location")), (302, Some("http://klonkt.test/?owa_error=1")));
+
+    // `?zid=` logt nooit iemand in (impersonatie-aanval) en laat geen sessie achter.
+    let r = t.get("/een-bericht?zid=bob%40elders.example").await;
+    assert_eq!(r.status, 302);
+    assert_eq!(r.header("set-cookie"), None);
+    let loc = r.header("location").unwrap();
+    assert!(
+        loc.starts_with("https://elders.example/magic?owa=1&bdest=") || loc == "http://klonkt.test/een-bericht",
+        "onverwachte redirect: {loc}"
+    );
+    if loc.starts_with("https://elders.example") {
+        assert!(loc.contains(&to_bdest("http://klonkt.test/een-bericht")));
+    }
+
+    // Wie al als gast is ingelogd slaat `?zid=` over.
+    let red = t.get("/?owt=vers").await;
+    let c = cookie(&red);
+    let r = t.get_with("/?zid=bob%40elders.example", &[("cookie", &c)]).await;
+    assert_ne!(r.status, 302, "gast blijft gewoon op de pagina");
+}
+
+#[tokio::test]
+async fn magic_toestemming_rondgang_en_rate_limit() {
+    // Een nep-doel dat verzoeken signeert/uitgeeft met onze eigen publieke sleutel van `band`.
+    let t_tmp = klonkt(&[]);
+    let (pub_pem_band, _) = klonkt::ap::actor::get_or_create_keys(&t_tmp.db.conn().unwrap(), "band").unwrap();
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let target_host = format!("127.0.0.1:{port}");
+    let target_base = format!("http://{target_host}");
+    let pub_arc = Arc::new(pub_pem_band);
+    let base_arc = Arc::new(target_base.clone());
+    let app = Router::new()
+        .route(
+            "/.well-known/webfinger",
+            get({
+                let b = base_arc.clone();
+                move || {
+                    let b = b.clone();
+                    async move {
+                        let jrd = json!({
+                            "subject": format!("{b}/"),
+                            "links": [{ "rel": "http://purl.org/openwebauth/v1", "href": format!("{b}/owa/token") }],
+                        });
+                        (StatusCode::OK, [("content-type", "application/jrd+json")], serde_json::to_string(&jrd).unwrap())
+                            .into_response()
+                    }
+                }
+            }),
+        )
+        .route(
+            "/owa/token",
+            any({
+                let p = pub_arc.clone();
+                move |headers: axum::http::HeaderMap| {
+                    let p = p.clone();
+                    async move {
+                        let auth = headers.get("authorization").and_then(|v| v.to_str().ok()).unwrap_or("");
+                        if !auth.starts_with("Signature ") || !headers.contains_key("x-open-web-auth") {
+                            return (StatusCode::UNAUTHORIZED, r#"{"success":false}"#).into_response();
+                        }
+                        let enc = encrypt_token_for("doel-token-ABCDEFGHIJKLMNOP", &p).unwrap();
+                        (
+                            StatusCode::OK,
+                            [("content-type", "application/json")],
+                            json!({ "success": true, "encrypted_token": enc }).to_string(),
+                        )
+                            .into_response()
+                    }
+                }
+            }),
+        );
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+
+    // Zorg dat onze app precies dezelfde `band`-sleutel gebruikt.
+    let t = t_tmp.restart(&[("PUBLIC_BASE_URL", "http://klonkt.test"), ("AP_ALLOW_HOSTS", &target_host)]);
+
+    let bdest_url = format!("{target_base}/pagina?foo=1");
+    let bdest = to_bdest(&bdest_url);
+
+    // Anonieme GET /magic -> door naar /auth/login met next.
+    let r = t.get(&format!("/magic?bdest={bdest}")).await;
+    assert_eq!(r.status, 302);
+    assert!(r.header("location").unwrap().starts_with("/auth/login?next="));
+
+    // Rommel in bdest -> 400.
+    let r = t.get("/magic?bdest=niet-hex").await;
+    assert_eq!(r.status, 400);
+
+    // Ingelogd als eigenaar -> consent-scherm + POST /magic -> terug met ?owt=...
+    let login = t.send("POST", "/auth/login", &[FORM], "username=god&password=geheim").await;
+    let mine = cookie(&login);
+
+    let r = t.get_with(&format!("/magic?bdest={bdest}"), &[("cookie", &mine)]).await;
+    assert_eq!(r.status, 200);
+    assert!(r.body.contains("band") && r.body.contains(&target_host), "{}", r.body);
+
+    let r = t
+        .send("POST", "/magic", &[FORM, ("cookie", &mine)], &format!("bdest={bdest}&slug=band"))
+        .await;
+    assert_eq!(r.status, 302, "{}", r.body);
+    let loc = r.header("location").unwrap();
+    assert_eq!(loc, format!("{bdest_url}&owt=doel-token-ABCDEFGHIJKLMNOP"));
+
+    // De 21e keer binnen een uur -> 429 van owaMagicLimiter.
+    for _ in 0..19 {
+        let ok = t.send("POST", "/magic", &[FORM, ("cookie", &mine)], "bdest=rommel&slug=band").await;
+        assert_eq!(ok.status, 400);
+    }
+    let beperkt = t.send("POST", "/magic", &[FORM, ("cookie", &mine)], "bdest=rommel&slug=band").await;
+    assert_eq!(beperkt.status, 429);
+
+    // Gebruiker zonder eigen site krijgt 403 op GET /magic.
+    t.exec("INSERT INTO users (id, username, email, password_hash, role) VALUES ('u2', 'zonder', 'u2@t', ?, 'viewer')", params![HASH]);
+    let l2 = t.send("POST", "/auth/login", &[FORM], "username=zonder&password=geheim").await;
+    let c2 = cookie(&l2);
+    let r = t.get_with(&format!("/magic?bdest={bdest}"), &[("cookie", &c2)]).await;
+    assert_eq!(r.status, 403);
 }

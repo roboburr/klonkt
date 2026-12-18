@@ -59,6 +59,11 @@ impl RateLimiter {
         Self::new(10, Duration::from_secs(15 * 60))
     }
 
+    /// `owaMagicLimiter`: twintig pogingen per uur per site-slug op `POST /magic`.
+    pub fn owa_magic() -> Self {
+        Self::new(20, Duration::from_secs(60 * 60))
+    }
+
     /// Telt een gelukt verzoek achteraf niet mee (`skipSuccessfulRequests`)?
     pub fn skips_successful(&self) -> bool {
         self.skip_successful

@@ -6,6 +6,7 @@
 //! geschreven met [`crate::js::stringify`], zodat de bytes gelijk zijn.
 
 pub mod actor;
+pub mod delivery;
 pub mod key_cache;
 pub mod music;
 pub mod note;
