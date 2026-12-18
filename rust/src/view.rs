@@ -81,6 +81,18 @@ pub fn environment(dir: &Path, reload: bool) -> Environment<'static> {
     env.add_function("emojiName", |text: Value, tags: Value| {
         Value::from_safe_string(crate::note_render::emoji_name(&to_json(&text), &to_json(&tags)))
     });
+    env.add_function("noteContentHtml", |html: Value, tags: Value, embed_url: Option<Value>| {
+        let eu = embed_url.as_ref().map(to_json);
+        Value::from_safe_string(crate::note_render::note_content_html(&to_json(&html), &to_json(&tags), eu.as_ref()))
+    });
+    env.add_function("noteQuote", |json: Value| {
+        crate::note_render::parse_quote(&to_json(&json)).map_or(Value::from(()), |q| value(&q))
+    });
+    env.add_function("noteCard", |quote_json: Value, embed_json: Value, suppress: Value| {
+        crate::note_render::note_card(&to_json(&quote_json), &to_json(&embed_json), truthy(&suppress))
+            .map_or(Value::from(()), |q| value(&q))
+    });
+    env.add_filter("media_parts", media_parts);
     env.add_function("post_card", |post: Value, base: Value, locked: Value| {
         value(crate::cards::post_card(&to_json(&post), &js_string(&base), &js_string(&locked)))
     });
@@ -186,6 +198,34 @@ fn since_date(v: Value) -> String {
         },
         _ => String::new(),
     }
+}
+
+/// Splitst `media_json` (of een `q.media`-lijst) in `imgs`, `vids` en `auds`,
+/// met bescherming tegen niet-lijsten uit `note-body.ejs`.
+fn media_parts(v: Value) -> Value {
+    let raw = to_json(&v);
+    let parsed = match &raw {
+        serde_json::Value::String(s) => serde_json::from_str::<serde_json::Value>(s).unwrap_or(serde_json::Value::Null),
+        _ => raw,
+    };
+    let mut imgs = Vec::new();
+    let mut vids = Vec::new();
+    let mut auds = Vec::new();
+    if let serde_json::Value::Array(items) = parsed {
+        for item in items {
+            let Some(url) = item.get("url").filter(|u| crate::ap::is_truthy(u)) else { continue };
+            let _ = url;
+            let ty = item.get("type").and_then(serde_json::Value::as_str).unwrap_or("");
+            if ty.is_empty() || ty.starts_with("image/") {
+                imgs.push(item);
+            } else if ty.starts_with("video/") {
+                vids.push(item);
+            } else if ty.starts_with("audio/") {
+                auds.push(item);
+            }
+        }
+    }
+    value(&serde_json::json!({ "imgs": imgs, "vids": vids, "auds": auds }))
 }
 
 /// Een contextwaarde terug als serde-waarde.

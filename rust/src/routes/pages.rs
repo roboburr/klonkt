@@ -39,7 +39,7 @@ pub async fn fallback(State(state): State<AppState>, req: axum::extract::Request
         return r;
     }
     let mut page = PageRequest::from_parts(&parts.method, &parts.headers, &parts.uri, &parts.extensions);
-    if !state.cfg.pap && super::premium::reads_body(&page) {
+    if !state.cfg.pap && (super::premium::reads_body(&page) || super::guardian::reads_body(&page)) {
         match super::read_body(&state, &page.method, &page.headers, body).await {
             Ok(b) => page.body = b,
             Err(res) => return res,
@@ -190,6 +190,11 @@ pub async fn page_reply(state: &AppState, page: PageRequest) -> Response {
         }
     }
     if let Some(r) = super::guard::rest_of_app(state, &page).await {
+        return r;
+    }
+    if !state.cfg.pap
+        && let Some(r) = super::guardian::handle(state, &page).await
+    {
         return r;
     }
     // De routers die server.js voor postsRoutes hing, in PAP niet.

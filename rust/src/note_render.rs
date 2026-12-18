@@ -139,6 +139,183 @@ pub fn emoji_name(text: &Value, json: &Value) -> String {
     if map.is_empty() { esc } else { substitute(&esc, &map) }
 }
 
+static BARE_ANCHOR: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)<a\b([^>]*)>([^<]+)</a>").unwrap());
+static CLASS_DQ: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?i)\bclass\s*=\s*"([^"]*)""#).unwrap());
+static CLASS_SQ: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\bclass\s*=\s*'([^']*)'").unwrap());
+static ANY_ANCHOR: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?is)<a\b([^>]*)>(.*?)</a>").unwrap());
+static HREF_ATTR: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"(?i)\bhref\s*=\s*(?:"([^"]*)"|'([^']*)')"#).unwrap());
+static EMPTY_PARA: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)<p>\s*(?:&nbsp;|\u{00a0}|<br\s*/?>)*\s*</p>").unwrap());
+static TAG_STRIP: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"<[^>]+>").unwrap());
+static SCHEME_WWW: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^https?://(?:www\.)?").unwrap());
+
+fn is_bare_url(s: &str) -> bool {
+    let lower = s.to_ascii_lowercase();
+    (lower.starts_with("http://") || lower.starts_with("https://"))
+        && !s.bytes().any(|b| b.is_ascii_whitespace())
+        && s.len() > 8
+}
+
+/// `formatBareLinks(html)`: kale URL-ankers inkorten tot een compacte `.tl-bare-url`.
+pub fn format_bare_links(html: &str) -> String {
+    if html.is_empty() || !html.contains("<a") {
+        return html.to_owned();
+    }
+    BARE_ANCHOR
+        .replace_all(html, |caps: &regex::Captures<'_>| {
+            let (attrs, inner) = (&caps[1], &caps[2]);
+            let trimmed = js::trim(inner);
+            if !is_bare_url(trimmed) {
+                return caps[0].to_owned();
+            }
+            let display = SCHEME_WWW.replace(trimmed, "");
+            let mut next_attrs = if let Some(c) = CLASS_DQ.captures(attrs) {
+                let cls = &c[1];
+                let repl = if cls.split_whitespace().any(|w| w == "tl-bare-url") {
+                    format!(r#"class="{cls}""#)
+                } else if cls.is_empty() {
+                    r#"class="tl-bare-url""#.to_owned()
+                } else {
+                    format!(r#"class="{cls} tl-bare-url""#)
+                };
+                CLASS_DQ.replace(attrs, repl.as_str()).into_owned()
+            } else if let Some(c) = CLASS_SQ.captures(attrs) {
+                let cls = &c[1];
+                let repl = if cls.split_whitespace().any(|w| w == "tl-bare-url") {
+                    format!("class='{cls}'")
+                } else if cls.is_empty() {
+                    "class='tl-bare-url'".to_owned()
+                } else {
+                    format!("class='{cls} tl-bare-url'")
+                };
+                CLASS_SQ.replace(attrs, repl.as_str()).into_owned()
+            } else {
+                format!("{attrs} class=\"tl-bare-url\"")
+            };
+            if !next_attrs.to_ascii_lowercase().contains("title=")
+                && !regex::Regex::new(r"(?i)\btitle\s*=").unwrap().is_match(&next_attrs)
+            {
+                next_attrs.push_str(&format!(" title=\"{}\"", trimmed.replace('"', "&quot;")));
+            }
+            format!("<a{next_attrs}>{display}</a>")
+        })
+        .into_owned()
+}
+
+fn norm_embed_url(u: &url::Url) -> String {
+    let h = u.host_str().unwrap_or("").to_ascii_lowercase();
+    let h = h.strip_prefix("www.").unwrap_or(&h);
+    if h == "youtu.be" {
+        let seg = u.path().trim_start_matches('/').split('/').next().unwrap_or("");
+        return format!("youtube:{seg}");
+    }
+    if matches!(h, "youtube.com" | "m.youtube.com" | "music.youtube.com")
+        && let Some((_, v)) = u.query_pairs().find(|(k, _)| k == "v")
+        && !v.is_empty()
+    {
+        return format!("youtube:{v}");
+    }
+    let p = u.path().trim_end_matches('/');
+    match u.query() {
+        Some(q) if !q.is_empty() => format!("{h}{p}?{q}"),
+        _ => format!("{h}{p}"),
+    }
+}
+
+/// `stripEmbedLink(html, embedUrl)`: haalt een losse link naar het embed-doel weg.
+pub fn strip_embed_link(html: &str, embed_url: &str) -> String {
+    if html.is_empty() || embed_url.is_empty() || !html.contains("<a") {
+        return html.to_owned();
+    }
+    let Ok(eu) = url::Url::parse(embed_url) else {
+        return html.to_owned();
+    };
+    let target = norm_embed_url(&eu);
+    let out = ANY_ANCHOR
+        .replace_all(html, |caps: &regex::Captures<'_>| {
+            let (attrs, inner) = (&caps[1], &caps[2]);
+            let Some(hm) = HREF_ATTR.captures(attrs) else {
+                return caps[0].to_owned();
+            };
+            let href = hm.get(1).or_else(|| hm.get(2)).map_or("", |m| m.as_str()).replace("&amp;", "&");
+            if href.is_empty() {
+                return caps[0].to_owned();
+            }
+            let Ok(parsed) = url::Url::parse(&href) else {
+                return caps[0].to_owned();
+            };
+            if norm_embed_url(&parsed) != target {
+                return caps[0].to_owned();
+            }
+            let plain_raw = TAG_STRIP.replace_all(inner, "");
+            let plain = js::trim(&plain_raw);
+            if plain.is_empty() || is_bare_url(plain) {
+                String::new()
+            } else {
+                caps[0].to_owned()
+            }
+        })
+        .into_owned();
+    EMPTY_PARA.replace_all(&out, "").into_owned()
+}
+
+/// `noteContentHtml(html, json, embedUrl)`.
+pub fn note_content_html(html: &Value, json: &Value, embed_url: Option<&Value>) -> String {
+    let raw = if is_truthy(html) { js::to_js_string(html) } else { String::new() };
+    let cleaned = match embed_url.filter(|u| is_truthy(u)) {
+        Some(u) => Value::String(strip_embed_link(&raw, &js::to_js_string(u))),
+        None => Value::String(raw),
+    };
+    format_bare_links(&emoji_html(&cleaned, json))
+}
+
+/// `parseQuote(json)`: een opgeloste quote- of embedkaart, of `None`.
+pub fn parse_quote(json: &Value) -> Option<Value> {
+    let q = match json {
+        Value::Null => return None,
+        Value::String(s) => serde_json::from_str::<Value>(s).ok()?,
+        v => v.clone(),
+    };
+    q.get("url").filter(|u| is_truthy(u))?;
+    q.is_object().then_some(q)
+}
+
+/// De quote- of oEmbed-kaart uit `partials/note-body.ejs`.
+pub fn note_card(quote_json: &Value, embed_json: &Value, suppress_embed: bool) -> Option<Value> {
+    if let Some(q) = parse_quote(quote_json) {
+        return Some(q);
+    }
+    if suppress_embed {
+        return None;
+    }
+    let emb = parse_quote(embed_json)?;
+    let author = emb
+        .get("author")
+        .filter(|a| is_truthy(a))
+        .cloned()
+        .or_else(|| {
+            emb.get("provider")
+                .filter(|p| is_truthy(p))
+                .map(|p| serde_json::json!({ "name": p }))
+        })
+        .unwrap_or(Value::Null);
+    let content = match emb.get("title").filter(|t| is_truthy(t)) {
+        Some(title) => format!("<p>{}</p>", emoji_name(title, &Value::Null)),
+        None => String::new(),
+    };
+    let media = emb.get("media").filter(|m| is_truthy(m)).cloned().unwrap_or_else(|| serde_json::json!([]));
+    Some(serde_json::json!({
+        "url": emb.get("url").cloned().unwrap_or(Value::Null),
+        "author": author,
+        "content": content,
+        "media": media,
+        "embedUrl": emb.get("url").cloned().unwrap_or(Value::Null),
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

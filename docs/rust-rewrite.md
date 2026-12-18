@@ -4,9 +4,10 @@
 > big bang. Klaar zijn de stappen 1 tot en met 5 (transport, HTTP-signatures,
 > key-cache, ondertekend AP-lezen, OpenWebAuth, uitgaande bezorging met backoff,
 > de binnenkomende S2S-inbox, uitgaande publicaties, reacties, blokkades,
-> follow/door/migration/moves, OAuth 2.0 en alle C2S-endpoints); beheer en
-> dashboard (6), achtergrondwerk (7) en het schema (8) nog niet. Zie "Stand" en
-> "Volgorde van de volgende stappen". Uitrollen alleen met uitdrukkelijke
+> follow/door/migration/moves, OAuth 2.0 en alle C2S-endpoints) en van stap 6
+> ronde 1 (thumbnails, LiveSocket `/ws/views` en het Guardian PWA); de rest van
+> stap 6 (account/admin/dashboard/post-CRUD/audio/push), achtergrondwerk (7) en
+> het schema (8) nog niet. Zie "Stand" en "Volgorde van de volgende stappen". Uitrollen alleen met uitdrukkelijke
 > toestemming van Robin. Wie het werk overneemt:
 > [rust-rewrite-handover.md](rust-rewrite-handover.md).
 
@@ -677,6 +678,29 @@ Punten uit ronde 2, 3 en 4:
 - Stand na ronde 5 (stap 5 klaar): `parity.mjs` 1678/1678 gelijk en 35 bewust anders;
   Rust 338 tests in 30 suites geslaagd zonder waarschuwingen.
 
+### Stap 6, ronde 1: media-verkleining, LiveSocket en Guardian PWA (bezig)
+
+| Route of laag | Uit | Rust | Toetsen |
+|---|---|---|---|
+| `GET /media/thumb/:w/*`, `GET /img/a/:w` en `to_webp` | `ThumbnailService.js`, `ImageWebpService.js` | `thumbnails.rs`, `ap/transport.rs` (`safe_fetch_remote_media`) | `tests/guardian_live.rs` |
+| `GET /ws/views` (Origin, sessie en heartbeat) | `LiveState.js`, `LiveSocket.js` | `live.rs` | `tests/guardian_live.rs`, `live::tests` |
+| Guardian PWA (`/guardian/*`) | `routes/guardian.js`, `pages/guardian.ejs`, `partials/{note-body,quote-card}.ejs` | `routes/guardian.rs`, `note_render.rs`, `templates/pages/guardian.html`, `templates/partials/{note-body,quote-card}.html` | `tests/guardian_live.rs` |
+
+- **Thumbnails en afbeeldingsproxy** (`thumbnails.rs`, `ap/transport.rs`):
+  `ffmpeg` (`lanczos` naar WebP met concurrency-limiet 3 en 20s timeout),
+  overslaan van GIF/geanimeerde WebP (`302`), SSRF-bestendig ophalen via
+  `safe_fetch_remote_media` en HMAC-verificatie op `/img/a/:w`.
+- **LiveSocket** (`live.rs`): WebSocket-upgrade op `GET /ws/views` met
+  Origin-check (`check_ws_origin`), `allowed`-controle (PAP en niet-PAP),
+  1s polling op `live_revisions`, 25s ping/pong heartbeat en hercontrole op
+  verlopen sessies of gewijzigde rechten.
+- **Guardian PWA** (`routes/guardian.rs`): alle `/guardian/*`-routes inclusief
+  manifest, SVG-icoon, long-poll `/guardian/api/state?wait=`, acties op
+  volgverzoeken/offers/gated settings en voogdijbeheer via `ap/guardianship.rs`
+  en `ap/publish.rs`.
+- Stand na stap 6, ronde 1: `parity.mjs` 1696/1696 gelijk en 35 bewust anders;
+  Rust 344 tests in 31 suites geslaagd zonder waarschuwingen.
+
 ### Bewuste verschillen
 
 - **Hoofdletters in paden.** Express matcht zonder op hoofdletters te letten
@@ -898,8 +922,9 @@ Een voorstel, nog niet vastgesteld:
    guardianship, peilingen en kaarten (ronde 3, klaar); uitgaande AP-acties,
    migratie, blokkades en `/follow`, `/door`, `/migration`, `/moves` (ronde 4,
    klaar); OAuth 2.0 en alle C2S-eindpunten (ronde 5, klaar).
-6. **Beheer en dashboard**: de Krant, berichten, de Hub, uploads en media
-   (thumbnails, ffmpeg), audio, push, de LiveSocket.
+6. **Beheer en dashboard**: thumbnails, LiveSocket `/ws/views` en het
+   Guardian PWA (ronde 1, klaar); de Krant, `/account/*`, dashboard, post-CRUD,
+   uploads, audio en push (nog te doen).
 7. **Achtergrondwerk**: scheduler, door-watch, wake-watch.
 8. **Het schema naar Rust**: `initializeDatabase` en zijn migraties overzetten;
    `schema.sql` komt dan uit Rust in plaats van uit Node. PAP als eigen

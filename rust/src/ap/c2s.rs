@@ -13,7 +13,7 @@ use super::blocklist::{BlockOutcome, block_target, unblock};
 use super::following::{follow_actor, gate_outgoing_follow, retract_follow_request, unfollow_actor, FollowOutcome, OutgoingFollowGate};
 use super::guardianship::{
     gatereq_parse, handle_guardianship_outbox, help_parse_marker, help_record, is_away,
-    is_help_request, parse_end_time, parse_gated_setting, ward_gate_allowed,
+    is_help_request, is_wave, parse_end_time, parse_gated_setting, ward_gate_allowed,
 };
 use super::note::normalize_emoji_story;
 use super::publish::{
@@ -41,6 +41,9 @@ pub struct C2sResult {
     pub state: Option<String>,
     pub error: Option<String>,
     pub detail: Option<String>,
+    pub delivered: Option<bool>,
+    pub committed: Option<bool>,
+    pub ready_to_commit: Option<bool>,
 }
 
 impl C2sResult {
@@ -571,6 +574,9 @@ pub async fn ingest_outbox_activity(
             status: st,
             id: body.get("id").and_then(Value::as_str).map(str::to_owned),
             url: body.get("url").and_then(Value::as_str).map(str::to_owned),
+            delivered: body.get("delivered").and_then(Value::as_bool),
+            committed: body.get("committed").and_then(Value::as_bool),
+            ready_to_commit: body.get("readyToCommit").and_then(Value::as_bool),
             ..Default::default()
         };
     }
@@ -694,6 +700,7 @@ pub async fn ingest_outbox_activity(
                     irt,
                     &atts,
                     is_help,
+                    is_wave(&obj),
                     away_until,
                     gate_req.as_deref(),
                     hm,

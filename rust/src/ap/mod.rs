@@ -86,6 +86,34 @@ pub fn send_ap(obj: &Value, cache_control: Option<&str>, pap: bool, has_auth: bo
     Reply::new().content_type(CONTENT_TYPE).vary("Authorization").cache_control(cc).send(js::stringify(obj))
 }
 
+/// `etagFor(body)` uit `ActivityPubService.js`: 27-tekens base64url van SHA-256.
+pub fn etag_for(body: &str) -> String {
+    use base64::Engine;
+    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+    use sha2::{Digest, Sha256};
+    let hash = Sha256::digest(body.as_bytes());
+    let b64 = URL_SAFE_NO_PAD.encode(hash);
+    format!("\"{}\"", &b64[..27])
+}
+
+/// `sendMaybe304(req, res, obj, opts)` uit `ActivityPubService.js`.
+pub fn send_maybe_304(headers: &HeaderMap, obj: &Value, content_type: Option<&str>, cache_control: Option<&str>) -> Reply {
+    let body = js::stringify(obj);
+    let empty = obj.is_null() || obj.get("orderedItems").and_then(Value::as_array).is_some_and(Vec::is_empty);
+    let mut reply = Reply::new().vary("Authorization");
+    if !empty {
+        let tag = etag_for(&body);
+        reply = reply.set(axum::http::header::ETAG, &tag);
+        if headers.get(axum::http::header::IF_NONE_MATCH).and_then(|v| v.to_str().ok()) == Some(tag.as_str()) {
+            return reply.status(axum::http::StatusCode::NOT_MODIFIED).end();
+        }
+    }
+    reply
+        .content_type(content_type.unwrap_or(CONTENT_TYPE))
+        .cache_control(cache_control.unwrap_or("private, no-cache"))
+        .send(body)
+}
+
 /// `paginaNr(req)`: welke pagina de lezer vraagt. `None` zonder `?page`, en een
 /// onleesbaar getal is pagina 1. Een getal zoals JavaScript het ziet (`?page=0x2`
 /// is 2), dus als double.

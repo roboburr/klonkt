@@ -169,6 +169,7 @@ pub fn router(state: AppState) -> Router {
         .route("/owa/login", post(owa::login))
         .route("/magic", get(owa::magic_page).post(owa::magic_post))
         .route("/owa/logout", get(owa::logout))
+        .route("/ws/views", get(crate::live::ws_views))
         .merge(rest)
         .layer(from_fn_with_state(state.clone(), guard::fall_through))
         .layer(from_fn_with_state(state.clone(), actor::users_gate))

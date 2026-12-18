@@ -1045,10 +1045,12 @@ pub async fn send_follow_decision(
     follower_uri: &str,
     follow_json: Option<&str>,
     decision: &str,
-) {
+) -> bool {
     let me = actor_id(base, guardian_slug);
     let sl = guardian_slug.to_owned();
-    let Ok(pem) = state.db.run(move |conn| get_or_create_keys(conn, &sl).map(|(_, p)| p)).await else { return };
+    let Ok(pem) = state.db.run(move |conn| get_or_create_keys(conn, &sl).map(|(_, p)| p)).await else {
+        return false;
+    };
     let fo: Value = follow_json
         .and_then(|s| serde_json::from_str(s).ok())
         .unwrap_or_else(|| json!({ "id": review_id, "type": "Follow", "actor": follower_uri, "object": ward_uri }));
@@ -1062,8 +1064,12 @@ pub async fn send_follow_decision(
         "shaer:followApproval": true,
     });
     if let Some(inb) = ward_inbox.filter(|s| !s.is_empty()) {
-        let _ = deliver_now_or_queue(state, guardian_slug, inb, &activity, &format!("{me}#main-key"), &pem).await;
+        return !matches!(
+            deliver_now_or_queue(state, guardian_slug, inb, &activity, &format!("{me}#main-key"), &pem).await,
+            DeliveryOutcome::Cancelled
+        );
     }
+    true
 }
 
 /// `proposeGate(site, wardUri, feature, allow)`.
@@ -1100,7 +1106,7 @@ pub async fn propose_gate(
     let oid_s = offer_id.clone();
     let feat_s = feature.to_owned();
     let base_s = base.to_owned();
-    let progress: Option<(usize, usize)> = state
+    let progress: Option<(usize, usize, usize)> = state
         .db
         .run(move |conn| {
             gated_record_sent(conn, &oid_s, &sl, &u_s, &feat_s, allow);
@@ -1111,9 +1117,10 @@ pub async fn propose_gate(
         .flatten();
     let _ = deliver_to_actor(state, base, guardian_slug, uri, offer).await;
     let mut out = json!({ "ok": true, "allow": allow, "state": "open", "offerId": offer_id });
-    if let Some((votes, need)) = progress {
+    if let Some((votes, need, of)) = progress {
         out["votes"] = json!(votes);
         out["need"] = json!(need);
+        out["of"] = json!(of);
     } else {
         out["federated"] = json!(true);
     }
@@ -2097,6 +2104,7 @@ pub async fn deliver_direct_note(
     in_reply_to: Option<&str>,
     attachments: &[ReplyAttachment],
     help_request: bool,
+    wave: bool,
     away_until: Option<i64>,
     gate_request: Option<&str>,
     help_mark: Option<HelpMark<'_>>,
@@ -2306,7 +2314,7 @@ pub async fn deliver_direct_note(
             }
             conn.execute(
                 "INSERT INTO ap_outbox (id, site_slug, post_id, post_slug, in_reply_to, to_actor, to_handle, content, language, attachments, visibility, to_actors, help_request, wave, away_until, conv, context, reached, created_at)
-                 VALUES (?,?,?,?,?,?,?,?,?,?,'direct',?,?,0,?,?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now'))",
+                 VALUES (?,?,?,?,?,?,?,?,?,?,'direct',?,?,?,?,?,?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now'))",
                 params![
                     id_s,
                     slug_s,
@@ -2320,6 +2328,7 @@ pub async fn deliver_direct_note(
                     media_json,
                     to_actors_json,
                     if help_request { 1 } else { 0 },
+                    if wave { 1 } else { 0 },
                     away_until,
                     conv,
                     ctx,

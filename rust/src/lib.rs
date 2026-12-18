@@ -21,6 +21,7 @@ pub mod i18n;
 pub mod inbox;
 pub mod interactions;
 pub mod js;
+pub mod live;
 pub mod mail;
 pub mod markdown;
 pub mod music_meta;
@@ -41,6 +42,7 @@ pub mod shell;
 pub mod stats;
 pub mod sites;
 pub mod themes;
+pub mod thumbnails;
 pub mod view;
 
 pub use app::{App, AppState, app, router};

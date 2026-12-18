@@ -33,6 +33,8 @@ use crate::{i18n, js, settings, sites};
 pub struct PageRequest {
     pub method: Method,
     pub headers: HeaderMap,
+    /// `req.originalUrl`: pad én query samen.
+    pub raw_uri: String,
     /// `req.path`.
     pub path: String,
     /// `req.query`, zoals qs hem las.
@@ -61,6 +63,7 @@ impl PageRequest {
         PageRequest {
             method: method.clone(),
             headers: headers.clone(),
+            raw_uri: uri.to_string(),
             path: uri.path().to_owned(),
             query: uri.query().map(|q| crate::http::body::qs(q.as_bytes())).unwrap_or_default(),
             user: session.and_then(|s| s.user()),
@@ -792,6 +795,35 @@ pub fn img_proxy_url(secret: &str, url: &str, width: &str) -> String {
     let mac = crate::session::hmac_sha256(secret.as_bytes(), format!("{width}:{url}").as_bytes());
     let hex: String = mac.iter().map(|b| format!("{b:02x}")).collect();
     format!("/img/a/{width}?u={}&s={}", js::encode_uri_component(url), &hex[..24])
+}
+
+/// `renderNoteBody(nb, lang)` uit render.js (voor Guardian, Krant en Berichten).
+pub fn render_note_body(state: &AppState, nb: &Value, lang: &'static str) -> String {
+    if !nb.get("content").is_some_and(is_truthy) {
+        return String::new();
+    }
+    let secret = state.cfg.session_secret.clone().unwrap_or_else(|| "klonkt-img-proxy".into());
+    let proxy = |default_w: &'static str| {
+        let sec = secret.clone();
+        View::from_function(move |url: View, w: Option<View>| -> View {
+            let Some(u) = url.as_str() else { return url };
+            let low = u.to_ascii_lowercase();
+            if !(low.starts_with("http://") || low.starts_with("https://")) {
+                return url;
+            }
+            let width = w.filter(|v| view::truthy(v)).map(|v| view::js_string(&v)).unwrap_or_else(|| default_w.into());
+            View::from(img_proxy_url(&sec, u, &width))
+        })
+    };
+    let mut ctx: std::collections::BTreeMap<String, View> = std::collections::BTreeMap::new();
+    ctx.insert("nb".into(), view::value(nb));
+    ctx.insert("t".into(), translator(lang));
+    ctx.insert("thumb".into(), proxy("480"));
+    ctx.insert("avatar".into(), proxy("128"));
+    let Ok(tpl) = state.views.get_template("partials/note-body.html") else {
+        return String::new();
+    };
+    tpl.render(View::from(ctx)).unwrap_or_default()
 }
 
 #[cfg(test)]

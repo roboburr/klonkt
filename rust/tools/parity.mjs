@@ -2108,6 +2108,55 @@ const profielen = [
       },
     ],
   },
+  {
+    naam: 'Guardian en Live',
+    apart: true,
+    tabellen: ['ap_guardianships', 'ap_guardian_events'],
+    env: { PUBLIC_BASE_URL: 'http://klonkt.test' },
+    host: 'klonkt.test',
+    base: 'http://klonkt.test',
+    extra: (db) => {
+      db.prepare('INSERT INTO ap_guardianships (slug, role, other_uri, other_handle, status, created_at) VALUES (?,?,?,?,?,?), (?,?,?,?,?,?)').run(
+        'kid', 'guardian', 'http://klonkt.test/ap/users/oma', '@oma@klonkt.test', 'accepted', '2026-03-01 00:00:00',
+        'oma', 'ward', 'http://klonkt.test/ap/users/kid', '@kid@klonkt.test', 'accepted', '2026-03-01 00:00:00',
+      );
+      db.prepare('INSERT INTO ap_mentions (slug, object_uri, actor_uri, actor_name, actor_handle, content, help_request, published, created_at) VALUES (?,?,?,?,?,?,?,?,?)').run(
+        'kid', 'http://klonkt.test/ap/notes/h1', 'http://klonkt.test/ap/users/oma', 'Oma', '@oma@klonkt.test', '<p>Help gevraagd</p>', 1, '2026-03-02T10:00:00Z', '2026-03-02 10:00:00',
+      );
+    },
+    cases: [
+      '/guardian',
+      '/guardian/manifest.webmanifest',
+      '/guardian/icon.svg',
+      '/guardian/app.js',
+      '/guardian/app.css',
+      '/media/thumb/999/test.png',
+      '/img/a/96?u=https%3A%2F%2Fx.example%2Fa.png&s=ongeldig',
+      { ...stuur('/auth/login', 'username=u1&password=geheim'), bewaar: 'eigenaar' },
+      { path: '/guardian?site=kid', koek: 'eigenaar:eigen' },
+      { path: '/guardian/api/state?site=kid', koek: 'eigenaar:eigen', conditional: true },
+      { path: '/guardian/api/feed?site=kid', koek: 'eigenaar:eigen' },
+      { path: '/guardian/api/follow-requests?site=kid', koek: 'eigenaar:eigen' },
+      { path: '/guardian/api/events?site=kid', koek: 'eigenaar:eigen' },
+      { path: '/guardian/wards/release-check?site=kid&uri=http%3A%2F%2Fklonkt.test%2Fap%2Fusers%2Foma', koek: 'eigenaar:eigen' },
+      { path: '/guardian/wards/guardians?site=kid&uri=http%3A%2F%2Fklonkt.test%2Fap%2Fusers%2Foma', koek: 'eigenaar:eigen' },
+      {
+        method: 'POST',
+        path: '/guardian/wards/embeds?site=kid',
+        koek: 'eigenaar:eigen',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ uri: 'http://klonkt.test/ap/users/oma', feature: 'shaer:onzin', allow: true }),
+      },
+      {
+        method: 'POST',
+        path: '/guardian/wards/embeds?site=kid',
+        koek: 'eigenaar:eigen',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ uri: 'http://klonkt.test/ap/users/oma', feature: 'shaer:externalEmbeds', allow: true }),
+        statusOnly: true,
+      },
+    ],
+  },
 ];
 
 // ── Servers ──────────────────────────────────────────────────────────
@@ -2222,7 +2271,7 @@ function zonderNonce(r) {
   let body = n && r.body.includes(n) ? r.body.split(n).join('…') : r.body;
   const ids = [...body.matchAll(/<div class="post-album" id="(album-[0-9a-z]{1,8})" data-pcms-album='/g)].map((m) => m[1]);
   [...new Set(ids)].forEach((id, k) => { body = body.split(`"${id}"`).join(`"album-~${k + 1}"`); });
-  return body;
+  return body.replace(/(#follow-)\d+-[0-9a-f]{8}\b/g, '$1~');
 }
 
 /** Waar twee teksten verschillen, als regels: het eerste en het laatste
@@ -2337,6 +2386,7 @@ function gelijkgetrokken(diff, t0) {
     .replace(/(originalMaxAge\\?":)(\d+)/g, (_, k, n) => `${k}${Math.round(n / 1000)}s`)
     .replace(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z/g, (t) => tijd(Date.parse(t)))
     .replace(/\d{4}-\d\d-\d\d \d\d:\d\d:\d\d/g, (t) => tijd(Date.parse(`${t.replace(' ', 'T')}Z`)))
+    .replace(/(#follow-)\d+-[0-9a-f]{8}\b/g, '$1<id>')
     .replace(/\b1[6-9]\d{11}\b/g, (t) => tijd(Number(t)));
   const uit = {};
   for (const [t, { erbij, weg }] of Object.entries(diff)) uit[t] = { erbij: erbij.map(maak).sort(), weg: weg.map(maak).sort() };

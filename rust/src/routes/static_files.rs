@@ -11,9 +11,8 @@
 //!
 //! NOG NIET: een bestand gaat in zijn geheel (of het gevraagde bereik) door
 //! het geheugen in plaats van gestreamd (geen `tokio::fs`, `tokio-util` of
-//! `futures` in de crate). `/media/thumb/:w/*` en `/img/a/:w` (verkleinen
-//! naar WebP met sharp) sturen naar het origineel, wat Node ook deed als het
-//! verkleinen niet lukte.
+//! `futures` in de crate). `/media/thumb/:w/*` en `/img/a/:w` verkleinen met
+//! ffmpeg naar WebP en vallen op het origineel terug als dat niet lukt.
 
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -96,10 +95,10 @@ pub async fn handle(state: &AppState, method: &Method, headers: &HeaderMap, path
 
 const THUMB_SIZES: [f64; 7] = [96.0, 128.0, 256.0, 320.0, 480.0, 640.0, 1280.0];
 
-/// `/media/thumb/:w/*` en `/img/a/:w`. Node verkleinde naar WebP (sharp) en
-/// stuurde naar het origineel als dat niet lukte; Rust verkleint nog niet,
-/// dus altijd dat laatste. Een breedte die niet mag of een handtekening die
-/// niet klopt: de 400, zoals in Node.
+/// `/media/thumb/:w/*` en `/img/a/:w` (`ThumbnailService.js`): schaalt met ffmpeg
+/// lanczos naar gecachete WebP, en stuurt bij animatie, SVG of missend/mislukt
+/// beeld een 302 naar het origineel. Een breedte die niet mag of een handtekening
+/// die niet klopt: de 400, zoals in Node.
 async fn thumbnail(state: &AppState, method: &Method, headers: &HeaderMap, path: &str, query: Option<&str>) -> Option<Response> {
     let bad = || {
         let mut res = Response::new(Body::empty());
@@ -112,7 +111,8 @@ async fn thumbnail(state: &AppState, method: &Method, headers: &HeaderMap, path:
             return None;
         }
         let rel = js::decode_uri_component(rel)?;
-        if !THUMB_SIZES.contains(&js::parse_int(&js::decode_uri_component(w)?)) {
+        let width = js::parse_int(&js::decode_uri_component(w)?);
+        if !THUMB_SIZES.contains(&width) {
             return bad();
         }
         if state.cfg.pap && pap_media_suspended(state, &format!("/{rel}")).await {
@@ -120,6 +120,22 @@ async fn thumbnail(state: &AppState, method: &Method, headers: &HeaderMap, path:
             *res.status_mut() = StatusCode::NOT_FOUND;
             res.headers_mut().insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
             return Some(res);
+        }
+        if let Some(file) = crate::thumbnails::get_thumbnail(&state.cfg.media_path, &rel, width as u32).await
+            && let Ok(meta) = std::fs::metadata(&file)
+        {
+            let cc = if state.cfg.pap || state.cfg.is_dev {
+                "no-cache"
+            } else {
+                "public, max-age=31536000, immutable"
+            };
+            let preset = vec![
+                (HeaderName::from_static("cross-origin-resource-policy"), "cross-origin".to_owned()),
+                (CACHE_CONTROL, cc.to_owned()),
+            ];
+            if let Some(res) = send_file(&Mount { root: &state.cfg.media_path, max_age: 0, immutable: false, preset }, method, headers, &file, &meta).await {
+                return Some(res);
+            }
         }
         let to = format!("/media/{}", rel.split('/').map(js::encode_uri_component).collect::<Vec<_>>().join("/"));
         return Some(crate::http::reply::Reply::redirect(StatusCode::FOUND, &to, headers).finish(method, headers));
@@ -143,7 +159,33 @@ async fn thumbnail(state: &AppState, method: &Method, headers: &HeaderMap, path:
     if !ok {
         return bad();
     }
+    if let Some(file) = crate::thumbnails::get_remote_thumbnail(&state.cfg, &u, width as u32).await
+        && let Ok(meta) = std::fs::metadata(&file)
+    {
+        let cc = if state.cfg.is_dev { "no-cache" } else { "public, max-age=604800" };
+        let preset = vec![
+            (HeaderName::from_static("cross-origin-resource-policy"), "cross-origin".to_owned()),
+            (CACHE_CONTROL, cc.to_owned()),
+        ];
+        if let Some(res) = send_file(&Mount { root: &state.cfg.media_path, max_age: 0, immutable: false, preset }, method, headers, &file, &meta).await {
+            return Some(res);
+        }
+    }
     Some(crate::http::reply::Reply::redirect(StatusCode::FOUND, &u, headers).finish(method, headers))
+}
+
+/// Los bestand sturen met `ETag`, `Last-Modified`, `304` en optionele headers
+/// (bijv. voor `/guardian/app.js` en `/guardian/app.css`).
+pub(crate) async fn send_single_file(
+    method: &Method,
+    headers: &HeaderMap,
+    path: &Path,
+    preset: Vec<(HeaderName, String)>,
+) -> Option<Response> {
+    let meta = std::fs::metadata(path).ok().filter(std::fs::Metadata::is_file)?;
+    let root = path.parent().map(Path::to_path_buf).unwrap_or_default();
+    let mount = Mount { root: &root, max_age: 0, immutable: false, preset };
+    send_file(&mount, method, headers, path, &meta).await
 }
 
 /// `/themes/:id/:version/:file`: alleen wat het pakket zelf noemt.
@@ -456,7 +498,9 @@ async fn send_file(m: &Mount<'_>, method: &Method, req: &HeaderMap, path: &Path,
     }
     h.insert(LAST_MODIFIED, HeaderValue::from_str(&last_modified).unwrap_or(HeaderValue::from_static("")));
     h.insert(ETAG, HeaderValue::from_str(&etag).unwrap());
-    h.insert(CONTENT_TYPE, HeaderValue::from_str(&content_type(path)).unwrap());
+    if !h.contains_key(CONTENT_TYPE) {
+        h.insert(CONTENT_TYPE, HeaderValue::from_str(&content_type(path)).unwrap());
+    }
 
     let conditional = ["if-match", "if-unmodified-since", "if-none-match", "if-modified-since"].iter().any(|n| header(req, n).is_some());
     if conditional {

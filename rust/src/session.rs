@@ -420,6 +420,12 @@ impl Session {
         st.sess.as_ref().and_then(|s| if key == "cookie" { Some(s.cookie.data()) } else { s.fields.get(key).cloned() })
     }
 
+    /// `req.sessionID`: de id uit de huidige sessie of geldige cookie.
+    pub fn id(&self) -> Option<String> {
+        let st = self.lock();
+        st.sess.as_ref().map(|s| s.id.clone()).or_else(|| st.cookie_id.clone())
+    }
+
     /// `req.session.user`, als die er is (en niet leeg).
     pub fn user(&self) -> Option<Value> {
         self.get("user").filter(is_truthy)
@@ -553,6 +559,18 @@ fn load(conn: &Connection, sid: &str, now: jiff::Timestamp) -> rusqlite::Result<
         return Ok(Ok(None));
     }
     Ok(Sess::inflate(sid, parsed).map(Some))
+}
+
+/// Leest `user.id` rechtstreeks uit een geldige, onverlopen sessie in `sessions`
+/// (voor WebSocket-herautorisatie in [`crate::live`]).
+pub fn user_id_for_sid(conn: &Connection, sid: &str) -> Option<String> {
+    let now = jiff::Timestamp::now();
+    let sess = load(conn, sid, now).ok()?.ok()??;
+    let user = sess.fields.get("user")?;
+    if !is_truthy(user) {
+        return None;
+    }
+    user.get("id").filter(|v| is_truthy(v)).map(js::to_js_string)
 }
 
 /// `papAccountSuspended(user.id)`: in PAP valt een geschorst account bij het

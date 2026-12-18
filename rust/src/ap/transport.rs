@@ -158,15 +158,28 @@ pub async fn safe_fetch_redirects(
     cfg: &Config,
     method: Method,
     url: &str,
+    headers: Vec<(String, String)>,
+    body: Option<Vec<u8>>,
+    max_redirects: usize,
+) -> Result<FetchResponse, String> {
+    safe_fetch_redirects_limited(cfg, method, url, headers, body, max_redirects, MAX_RESPONSE_BYTES).await
+}
+
+/// Als [`safe_fetch_redirects`], maar met eigen maximum aan antwoordbytes.
+pub async fn safe_fetch_redirects_limited(
+    cfg: &Config,
+    method: Method,
+    url: &str,
     mut headers: Vec<(String, String)>,
     body: Option<Vec<u8>>,
     max_redirects: usize,
+    max_bytes: usize,
 ) -> Result<FetchResponse, String> {
     let mut target = Url::parse(url).map_err(|e| format!("bad-url: {e}"))?;
     for hop in 0..=max_redirects {
         let resp = tokio::time::timeout(
             FETCH_TIMEOUT,
-            fetch_once(cfg, &target, method.clone(), &headers, body.as_deref()),
+            fetch_once(cfg, &target, method.clone(), &headers, body.as_deref(), max_bytes),
         )
         .await
         .map_err(|_| "fetch-timeout".to_owned())??;
@@ -190,13 +203,99 @@ pub async fn safe_fetch_redirects(
     Err("too-many-redirects".into())
 }
 
+const MAX_REMOTE_IMAGE_BYTES: usize = 12 * 1024 * 1024;
+const MAX_REMOTE_VIDEO_BYTES: usize = 64 * 1024 * 1024;
+
+/// Haalt een externe afbeelding of videokop op voor `ThumbnailService::getRemoteThumbnail`,
+/// met SSRF-poort per redirect-hop en de groottelimieten (12 MB beeld, 64 MB video of
+/// 8 MB `Range`-kop). Geeft `Some((bytes, is_video))` terug of `None`.
+pub async fn safe_fetch_remote_media(cfg: &Config, url: &str) -> Result<Option<(Vec<u8>, bool)>, String> {
+    let mut target = Url::parse(url).map_err(|e| format!("bad-url: {e}"))?;
+    let mut headers: Vec<(String, String)> = Vec::new();
+    for hop in 0..=MAX_REDIRECTS {
+        let res = tokio::time::timeout(
+            FETCH_TIMEOUT,
+            send_request_raw(cfg, &target, Method::GET, &headers, None),
+        )
+        .await
+        .map_err(|_| "fetch-timeout".to_owned())??;
+        let status = res.status().as_u16();
+        let resp_headers = res.headers().clone();
+        if (300..400).contains(&status)
+            && hop < MAX_REDIRECTS
+            && let Some(loc) = resp_headers.get(LOCATION).and_then(|v| v.to_str().ok())
+        {
+            let next = target.join(loc).map_err(|e| format!("bad-redirect: {e}"))?;
+            if next.origin() != target.origin() {
+                strip_signature_headers(&mut headers);
+            }
+            target = next;
+            continue;
+        }
+        if !(200..300).contains(&status) {
+            return Ok(None);
+        }
+        let ct = resp_headers.get(CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or("").to_ascii_lowercase();
+        let is_video = ct.starts_with("video/");
+        if (!ct.starts_with("image/") && !is_video) || ct.starts_with("image/svg") {
+            return Ok(None);
+        }
+        let clen = resp_headers
+            .get(axum::http::header::CONTENT_LENGTH)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|s| s.trim().parse::<usize>().ok())
+            .unwrap_or(0);
+        if is_video {
+            if clen > 0 && clen <= MAX_REMOTE_VIDEO_BYTES {
+                let body = drain_body(res.into_body(), MAX_REMOTE_VIDEO_BYTES).await?;
+                return Ok((!body.is_empty()).then_some((body, true)));
+            }
+            drop(res);
+            let ranged = safe_fetch_redirects_limited(
+                cfg,
+                Method::GET,
+                target.as_str(),
+                vec![("Range".into(), "bytes=0-8388607".into())],
+                None,
+                MAX_REDIRECTS,
+                MAX_REMOTE_VIDEO_BYTES,
+            )
+            .await?;
+            if !((200..300).contains(&ranged.status) || ranged.status == 206) || ranged.body.is_empty() {
+                return Ok(None);
+            }
+            return Ok(Some((ranged.body, true)));
+        }
+        if clen > MAX_REMOTE_IMAGE_BYTES {
+            return Ok(None);
+        }
+        let body = drain_body(res.into_body(), MAX_REMOTE_IMAGE_BYTES).await?;
+        return Ok(Some((body, false)));
+    }
+    Err("too-many-redirects".into())
+}
+
+async fn drain_body(mut incoming: hyper::body::Incoming, max_bytes: usize) -> Result<Vec<u8>, String> {
+    let mut out = Vec::new();
+    while let Some(frame) = incoming.frame().await {
+        let frame = frame.map_err(|e| format!("read-body: {e}"))?;
+        if let Some(chunk) = frame.data_ref() {
+            if out.len() + chunk.len() > max_bytes {
+                return Err("response-too-large".into());
+            }
+            out.extend_from_slice(chunk);
+        }
+    }
+    Ok(out)
+}
+
 async fn send_over<S>(
     stream: S,
     target: &Url,
     method: Method,
     headers: &[(String, String)],
     body: Option<&[u8]>,
-) -> Result<FetchResponse, String>
+) -> Result<hyper::Response<hyper::body::Incoming>, String>
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
@@ -221,31 +320,16 @@ where
     }
     let payload = body.map(Bytes::copy_from_slice).unwrap_or_default();
     let req = builder.body(Full::new(payload)).map_err(|e| format!("build-req: {e}"))?;
-    let res = sender.send_request(req).await.map_err(|e| format!("send-req: {e}"))?;
-    let status = res.status().as_u16();
-    let resp_headers = res.headers().clone();
-
-    let mut out = Vec::new();
-    let mut incoming = res.into_body();
-    while let Some(frame) = incoming.frame().await {
-        let frame = frame.map_err(|e| format!("read-body: {e}"))?;
-        if let Some(chunk) = frame.data_ref() {
-            if out.len() + chunk.len() > MAX_RESPONSE_BYTES {
-                return Err("response-too-large".into());
-            }
-            out.extend_from_slice(chunk);
-        }
-    }
-    Ok(FetchResponse { status, headers: resp_headers, body: out })
+    sender.send_request(req).await.map_err(|e| format!("send-req: {e}"))
 }
 
-async fn fetch_once(
+async fn send_request_raw(
     cfg: &Config,
     target: &Url,
     method: Method,
     headers: &[(String, String)],
     body: Option<&[u8]>,
-) -> Result<FetchResponse, String> {
+) -> Result<hyper::Response<hyper::body::Incoming>, String> {
     let addrs = resolve_public_addrs(cfg, target).await?;
     let tcp = TcpStream::connect(&addrs[..]).await.map_err(|e| format!("tcp-connect: {e}"))?;
     if target.scheme() == "https" {
@@ -257,6 +341,21 @@ async fn fetch_once(
     } else {
         send_over(tcp, target, method, headers, body).await
     }
+}
+
+async fn fetch_once(
+    cfg: &Config,
+    target: &Url,
+    method: Method,
+    headers: &[(String, String)],
+    body: Option<&[u8]>,
+    max_bytes: usize,
+) -> Result<FetchResponse, String> {
+    let res = send_request_raw(cfg, target, method, headers, body).await?;
+    let status = res.status().as_u16();
+    let resp_headers = res.headers().clone();
+    let body = drain_body(res.into_body(), max_bytes).await?;
+    Ok(FetchResponse { status, headers: resp_headers, body })
 }
 
 /// `asksForSignature(status)`.

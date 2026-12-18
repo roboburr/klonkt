@@ -1,0 +1,10 @@
+{% set _qa = q.author|js_or({}) %}{% set _qm = (q.media|media_parts).imgs %}
+<div class="tl-quote">
+  <div class="tl-quote-head">
+    {% if (_qa.icon is truthy) %}<img class="tl-quote-avatar" src="{{ avatar(_qa.icon, 96) }}" alt="" loading="lazy">{% endif %}
+    <span class="tl-quote-name">{{ emojiName(_qa.name|js_or(_qa.handle)|js_or(''), _qa.emojis) }}</span>
+    {% if (_qa.handle is truthy) %}<span class="tl-quote-handle">{{ _qa.handle }}</span>{% endif %}
+  </div>
+  {% if (q.content is truthy) %}<div class="tl-quote-body">{{ emojiHtml(q.content, q.emojis) }}</div>{% endif %}
+  {% if _qm|length %}<a class="tl-quote-media" href="{{ _qm[0].url }}" target="_blank" rel="noopener"><img src="{{ thumb(_qm[0].url, 640) }}" alt="" loading="lazy"></a>{% endif %}
+</div>

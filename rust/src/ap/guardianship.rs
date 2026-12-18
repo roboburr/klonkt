@@ -703,17 +703,30 @@ pub fn follows_decide(conn: &Connection, id: &str, guardian_uri: &str, decision:
     let Some(follow) = follows_get_pending(conn, id) else {
         return ("gone", None);
     };
-    if follow.str("status").as_deref() != Some("pending") {
-        return ("gone", Some(follow));
+    let res = decide_follow_quorum(conn, &follow, "ap_pending_follows", "ap_pending_follow_approvals", id, guardian_uri, decision, guardians);
+    (res, Some(follow))
+}
+
+fn decide_follow_quorum(
+    conn: &Connection,
+    row: &JsRow,
+    table: &str,
+    approvals_table: &str,
+    id: &str,
+    guardian_uri: &str,
+    decision: &str,
+    guardians: &[String],
+) -> &'static str {
+    if row.str("status").as_deref() != Some("pending") {
+        return "gone";
     }
     let dec = if decision == "reject" { "reject" } else { "approve" };
-    let _ = conn.execute(
-        "INSERT OR IGNORE INTO ap_pending_follow_approvals (follow_id, guardian_uri, decision, created_at) VALUES (?,?,?,CURRENT_TIMESTAMP)",
-        params![id, guardian_uri, dec],
-    );
+    let ins_sql = format!("INSERT OR IGNORE INTO {approvals_table} (follow_id, guardian_uri, decision, created_at) VALUES (?,?,?,CURRENT_TIMESTAMP)");
+    let _ = conn.execute(&ins_sql, params![id, guardian_uri, dec]);
     let mut rejected = false;
     let mut approvers = HashSet::new();
-    if let Ok(mut stmt) = conn.prepare("SELECT guardian_uri, decision FROM ap_pending_follow_approvals WHERE follow_id = ?")
+    let sel_sql = format!("SELECT guardian_uri, decision FROM {approvals_table} WHERE follow_id = ?");
+    if let Ok(mut stmt) = conn.prepare(&sel_sql)
         && let Ok(rows) = stmt.query_map([id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
     {
         for (gu, d) in rows.flatten() {
@@ -725,16 +738,63 @@ pub fn follows_decide(conn: &Connection, id: &str, guardian_uri: &str, decision:
         }
     }
     if rejected {
-        let _ = conn.execute("UPDATE ap_pending_follows SET status = 'denied' WHERE id = ?", [id]);
-        return ("rejected", Some(follow));
+        let _ = conn.execute(&format!("UPDATE {table} SET status = 'denied' WHERE id = ?"), [id]);
+        return "rejected";
     }
     let valid_g: HashSet<&str> = guardians.iter().map(String::as_str).filter(|s| !s.is_empty()).collect();
     let count = approvers.iter().filter(|a| valid_g.contains(a.as_str())).count();
     if count >= follow_threshold(valid_g.len()) {
-        let _ = conn.execute("UPDATE ap_pending_follows SET status = 'accepted' WHERE id = ?", [id]);
-        return ("approved", Some(follow));
+        let _ = conn.execute(&format!("UPDATE {table} SET status = 'accepted' WHERE id = ?"), [id]);
+        return "approved";
     }
-    ("waiting", Some(follow))
+    "waiting"
+}
+
+pub fn list_follows_for_ward(conn: &Connection, ward_slug: &str) -> Vec<JsRow> {
+    let Ok(mut st) = conn.prepare("SELECT * FROM ap_pending_follows WHERE ward_slug = ? AND status = 'pending' ORDER BY created_at DESC") else {
+        return Vec::new();
+    };
+    st.query_map([ward_slug], JsRow::from_row).map(|rs| rs.flatten().collect()).unwrap_or_default()
+}
+
+pub fn list_outgoing_for_ward(conn: &Connection, ward_slug: &str) -> Vec<JsRow> {
+    let Ok(mut st) = conn.prepare("SELECT * FROM ap_pending_outgoing_follows WHERE ward_slug = ? AND status = 'pending' ORDER BY created_at DESC") else {
+        return Vec::new();
+    };
+    st.query_map([ward_slug], JsRow::from_row).map(|rs| rs.flatten().collect()).unwrap_or_default()
+}
+
+pub fn outgoing_get_pending(conn: &Connection, id: &str) -> Option<JsRow> {
+    conn.query_row("SELECT * FROM ap_pending_outgoing_follows WHERE id = ?", [id], JsRow::from_row)
+        .optional()
+        .ok()
+        .flatten()
+}
+
+pub fn outgoing_decide(conn: &Connection, id: &str, guardian_uri: &str, decision: &str, guardians: &[String]) -> (&'static str, Option<JsRow>) {
+    let Some(follow) = outgoing_get_pending(conn, id) else {
+        return ("gone", None);
+    };
+    let res = decide_follow_quorum(conn, &follow, "ap_pending_outgoing_follows", "ap_outgoing_follow_approvals", id, guardian_uri, decision, guardians);
+    (res, Some(follow))
+}
+
+pub fn list_follow_reviews(conn: &Connection, slug: &str) -> Vec<JsRow> {
+    let Ok(mut st) = conn.prepare("SELECT * FROM ap_follow_reviews WHERE guardian_slug = ? AND status = 'pending' ORDER BY created_at DESC") else {
+        return Vec::new();
+    };
+    st.query_map([slug], JsRow::from_row).map(|rs| rs.flatten().collect()).unwrap_or_default()
+}
+
+pub fn get_follow_review(conn: &Connection, slug: &str, id: &str) -> Option<JsRow> {
+    conn.query_row("SELECT * FROM ap_follow_reviews WHERE guardian_slug = ? AND id = ?", params![slug, id], JsRow::from_row)
+        .optional()
+        .ok()
+        .flatten()
+}
+
+pub fn remove_follow_review(conn: &Connection, slug: &str, id: &str) {
+    let _ = conn.execute("DELETE FROM ap_follow_reviews WHERE guardian_slug = ? AND id = ?", params![slug, id]);
 }
 
 pub fn follows_remove(conn: &Connection, id: &str) {
@@ -912,14 +972,14 @@ fn record_gated_vote(conn: &Connection, slug: &str, feature: &str, guardian_uri:
     (state_s, val_s)
 }
 
-pub fn gated_progress(conn: &Connection, slug: &str, feature: &str) -> (usize, usize) {
+pub fn gated_progress(conn: &Connection, slug: &str, feature: &str) -> (usize, usize, usize) {
     let votes: i64 = conn
         .query_row("SELECT COUNT(*) FROM ap_gated_votes WHERE slug = ? AND feature = ?", params![slug, feature], |r| r.get(0))
         .unwrap_or(0);
     let now_ms = jiff::Timestamp::now().as_millisecond();
     let all = list_guardian_uris(conn, slug).unwrap_or_default();
     let guardians = available_set(conn, slug, &all, now_ms);
-    (votes as usize, gated_threshold(guardians.len()))
+    (votes as usize, gated_threshold(guardians.len()), guardians.len())
 }
 
 pub fn ward_gate_allowed(setting: Option<i64>, is_ward: bool) -> bool {
@@ -1219,10 +1279,18 @@ pub async fn handle_guardianship_inbox(state: &AppState, base: &str, slug: &str,
                             .into_iter()
                             .filter(|g| g != &actor_s)
                             .collect();
-                        let (votes, need) = gated_progress(conn, &slug_s, &feat_s);
+                        let (votes, need, _) = gated_progress(conn, &slug_s, &feat_s);
                         if st != "open" {
                             let _ = conn.execute("DELETE FROM ap_gated_reviews WHERE id = ?", [&offer_s]);
                         }
+                        let _ = conn.execute(
+                            "INSERT INTO ap_guardian_events (slug, kind, payload, created_at) VALUES (?,?,?,CURRENT_TIMESTAMP)",
+                            params![
+                                slug_s,
+                                "gated_setting",
+                                js::stringify(&json!({ "kind": "gated_setting", "feature": feat_s, "value": value, "state": st }))
+                            ],
+                        );
                         let proposer: Option<String> = conn
                             .query_row("SELECT proposer FROM ap_gated_offers WHERE offer_id = ?", [&offer_s], |r| r.get(0))
                             .optional()
@@ -1498,7 +1566,7 @@ pub async fn handle_guardianship_inbox(state: &AppState, base: &str, slug: &str,
             let to_notify: Option<(bool, Option<String>, Vec<String>)> = state
                 .db
                 .run(move |conn| {
-                    let (votes, need) = gated_progress(conn, &slug_s, &feat_s);
+                    let (votes, need, _) = gated_progress(conn, &slug_s, &feat_s);
                     if !is_decisive(votes, need) {
                         return Ok(None);
                     }
@@ -1637,6 +1705,15 @@ pub fn list_wards_with_handles(conn: &Connection, slug: &str) -> Vec<(String, Op
     st.query_map([slug], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
         .map(|rs| rs.filter_map(Result::ok).collect())
         .unwrap_or_default()
+}
+
+pub fn list_ward_rows(conn: &Connection, slug: &str) -> Vec<JsRow> {
+    let Ok(mut st) = conn.prepare(
+        "SELECT * FROM ap_guardianships WHERE slug = ? AND role = 'guardian' AND status = 'accepted' ORDER BY created_at DESC",
+    ) else {
+        return Vec::new();
+    };
+    st.query_map([slug], JsRow::from_row).map(|rs| rs.flatten().collect()).unwrap_or_default()
 }
 
 // ── Playtime-deur (door.js) ──────────────────────────────────────────────────
@@ -2155,7 +2232,7 @@ fn offers_accepts_list(conn: &Connection, slug: &str, offer_id: &str) -> Vec<Str
     list
 }
 
-fn lapse_queue_items(conn: &Connection, slug: &str, me: &str, now_ms: i64) -> Vec<Value> {
+pub fn lapse_queue_items(conn: &Connection, slug: &str, me: &str, now_ms: i64) -> Vec<Value> {
     let Ok(mut st) = conn.prepare("SELECT * FROM ap_lapses WHERE applied = 0 AND cancelled = 0") else {
         return Vec::new();
     };
@@ -2296,7 +2373,7 @@ fn review_queue_item(conn: &Connection, r: &JsRow, me: &str) -> Value {
     Value::Object(m)
 }
 
-fn list_follow_reviews_by_dir(conn: &Connection, slug: &str, dir: &str) -> Vec<JsRow> {
+pub fn list_follow_reviews_by_dir(conn: &Connection, slug: &str, dir: &str) -> Vec<JsRow> {
     let Ok(mut st) = conn.prepare("SELECT * FROM ap_follow_reviews WHERE guardian_slug = ? AND status = 'pending' ORDER BY created_at DESC") else {
         return Vec::new();
     };
@@ -2321,25 +2398,21 @@ pub fn follows_collection(conn: &Connection, base: &str, id: &str, slug: &str, m
         let Some(ward_slug) = local_slug_of(conn, base, &ward_uri) else {
             continue;
         };
-        if let Ok(mut st) = conn.prepare("SELECT * FROM ap_pending_follows WHERE ward_slug = ? AND status = 'pending' ORDER BY created_at DESC")
-            && let Ok(rows) = st.query_map([&ward_slug], JsRow::from_row)
-        {
-            for p in rows.flatten() {
-                let mut m = Map::new();
-                m.insert("id".into(), super::music::sql_json(p.value("id")));
-                m.insert("type".into(), json!("Follow"));
-                m.insert("actor".into(), super::music::sql_json(p.value("follower_uri")));
-                m.insert("object".into(), json!(ward_uri));
-                m.insert("shaer:direction".into(), json!("incoming"));
-                m.insert("shaer:ward".into(), json!(ward_uri));
-                m.insert("shaer:follower".into(), super::music::sql_json(p.value("follower_uri")));
-                if let Some(fh) = p.str("follower_handle").filter(|s| !s.is_empty()) {
-                    m.insert("shaer:followerHandle".into(), json!(fh));
-                }
-                m.insert("shaer:quorum".into(), json!(p.str("quorum").unwrap_or_else(|| "any".to_owned())));
-                m.insert("published".into(), super::music::sql_json(p.value("created_at")));
-                items.push(Value::Object(m));
+        for p in list_follows_for_ward(conn, &ward_slug) {
+            let mut m = Map::new();
+            m.insert("id".into(), super::music::sql_json(p.value("id")));
+            m.insert("type".into(), json!("Follow"));
+            m.insert("actor".into(), super::music::sql_json(p.value("follower_uri")));
+            m.insert("object".into(), json!(ward_uri));
+            m.insert("shaer:direction".into(), json!("incoming"));
+            m.insert("shaer:ward".into(), json!(ward_uri));
+            m.insert("shaer:follower".into(), super::music::sql_json(p.value("follower_uri")));
+            if let Some(fh) = p.str("follower_handle").filter(|s| !s.is_empty()) {
+                m.insert("shaer:followerHandle".into(), json!(fh));
             }
+            m.insert("shaer:quorum".into(), json!(p.str("quorum").unwrap_or_else(|| "any".to_owned())));
+            m.insert("published".into(), super::music::sql_json(p.value("created_at")));
+            items.push(Value::Object(m));
         }
     }
     collection_no_context(id, items)
@@ -3070,5 +3143,312 @@ pub async fn handle_guardianship_outbox(state: &AppState, base: &str, slug: &str
         }
         Err(_) => Some((500, json!({ "error": "ingest_error" }))),
     }
+}
+
+/// `wardGuardianStatuses(wardUri)` uit `queues.js` (voor Guardian-dashboard).
+pub fn ward_guardian_statuses(conn: &Connection, base: &str, ward_uri: &str, now_ms: i64) -> Option<Vec<Value>> {
+    let ward_slug = local_slug_of(conn, base, ward_uri)?;
+    let rows = list_guardians(conn, &ward_slug);
+    let statuses = guardians_collection(conn, "", &ward_slug, now_ms);
+    let status_map: HashMap<&str, &Value> = statuses
+        .get("orderedItems")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|v| v.get("id").and_then(Value::as_str).map(|id| (id, v)))
+                .collect()
+        })
+        .unwrap_or_default();
+    Some(
+        rows.into_iter()
+            .map(|(uri, handle)| {
+                let st = status_map.get(uri.as_str()).copied();
+                json!({
+                    "uri": uri,
+                    "handle": handle,
+                    "availability": st.and_then(|v| v.get("shaer:availability")).and_then(Value::as_str).unwrap_or("active"),
+                    "awayUntil": st.and_then(|v| v.get("shaer:awayUntil")).cloned().unwrap_or(Value::Null),
+                    "lapse": st.and_then(|v| v.get("shaer:lapse")).cloned().unwrap_or(Value::Null),
+                })
+            })
+            .collect(),
+    )
+}
+
+/// `gated.listSent(guardianSlug, wardUri)` + `sentStatus` voor het Guardian-paneel.
+pub fn list_gated_sent(conn: &Connection, guardian_slug: &str, ward_uri: &str, now_ms: i64) -> Vec<Value> {
+    let Ok(mut st) = conn.prepare(
+        "SELECT feature, value, status, created_at FROM ap_gated_sent
+         WHERE guardian_slug = ? AND ward_uri = ? GROUP BY feature HAVING MAX(created_at) ORDER BY created_at DESC",
+    ) else {
+        return Vec::new();
+    };
+    let Ok(rows) = st.query_map(params![guardian_slug, ward_uri], JsRow::from_row) else {
+        return Vec::new();
+    };
+    rows.flatten()
+        .map(|r| {
+            let status = match r.str("status").as_deref() {
+                Some("accepted") => "accepted",
+                Some("rejected") => "rejected",
+                _ => {
+                    let expired = r
+                        .str("created_at")
+                        .as_deref()
+                        .and_then(js::db_date_parse)
+                        .is_some_and(|ts| now_ms - ts.as_millisecond() >= GATED_WINDOW_MS);
+                    if expired { "expired" } else { "open" }
+                }
+            };
+            json!({
+                "feature": r.str("feature").unwrap_or_default(),
+                "value": r.truthy("value"),
+                "created": super::music::sql_json(r.value("created_at")),
+                "status": status,
+            })
+        })
+        .collect()
+}
+
+/// `gated.listGatedReviews(guardianSlug)` + `gateConsequence` + `decisive`.
+pub fn list_gated_reviews(conn: &Connection, guardian_slug: &str) -> Vec<Value> {
+    let Ok(mut st) = conn.prepare("SELECT * FROM ap_gated_reviews WHERE guardian_slug = ? ORDER BY created_at DESC") else {
+        return Vec::new();
+    };
+    let Ok(rows) = st.query_map([guardian_slug], JsRow::from_row) else {
+        return Vec::new();
+    };
+    rows.flatten()
+        .map(|r| {
+            let feature = r.str("feature").unwrap_or_default();
+            let value = r.truthy("value");
+            let consequence = if value {
+                let c = if feature == "shaer:independence" {
+                    "irreversible"
+                } else if feature.starts_with("shaer:") {
+                    // Onbekende of bekende omkeerbare poorten: vergelijk GATE_CATALOGUE.
+                    if matches!(
+                        feature.as_str(),
+                        "shaer:externalEmbeds"
+                            | "shaer:externalPlayback"
+                            | "shaer:externalThreads"
+                            | "shaer:images"
+                            | "shaer:messages"
+                            | "shaer:compose"
+                            | "shaer:replies"
+                            | "shaer:music"
+                            | "shaer:video"
+                            | "shaer:quoteCards"
+                            | "shaer:customEmoji"
+                            | "shaer:accountMove"
+                            | "shaer:accountDelete"
+                            | "shaer:follows"
+                            | "shaer:following"
+                            | "shaer:publicProfile"
+                    ) {
+                        "reversible"
+                    } else {
+                        "unknown"
+                    }
+                } else {
+                    "unknown"
+                };
+                Value::String(c.to_owned())
+            } else {
+                Value::Null
+            };
+            let decisive = r.int("decisive").is_none_or(|d| d != 0);
+            json!({
+                "id": super::music::sql_json(r.value("id")),
+                "ward": super::music::sql_json(r.value("ward_uri")),
+                "proposer": super::music::sql_json(r.value("proposer")),
+                "feature": feature,
+                "value": value,
+                "consequence": consequence,
+                "decisive": decisive,
+            })
+        })
+        .collect()
+}
+
+pub fn get_gated_review(conn: &Connection, guardian_slug: &str, id: &str) -> Option<JsRow> {
+    conn.query_row("SELECT * FROM ap_gated_reviews WHERE guardian_slug = ? AND id = ?", params![guardian_slug, id], JsRow::from_row)
+        .optional()
+        .ok()
+        .flatten()
+}
+
+pub fn remove_gated_review(conn: &Connection, guardian_slug: &str, id: &str) {
+    let _ = conn.execute("DELETE FROM ap_gated_reviews WHERE guardian_slug = ? AND id = ?", params![guardian_slug, id]);
+}
+
+/// `listGuardianEvents(slug, limit = 50)` voor `/guardian/api/events`.
+pub fn list_guardian_events(conn: &Connection, slug: &str, limit: usize) -> Vec<Value> {
+    let items = log_collection(conn, "", slug);
+    items
+        .get("orderedItems")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .take(limit)
+                .filter_map(|v| {
+                    let id = v.get("id").and_then(Value::as_str).and_then(|s| s.rsplit('/').next()).and_then(|n| n.parse::<i64>().ok());
+                    let mut m = Map::new();
+                    if let Some(n) = id {
+                        m.insert("id".into(), json!(n));
+                    }
+                    if let Some(k) = v.get("shaer:kind") {
+                        m.insert("kind".into(), k.clone());
+                    }
+                    if let Some(p) = v.get("published") {
+                        m.insert("created".into(), p.clone());
+                    }
+                    if let Some(obj) = v.as_object() {
+                        for (k, val) in obj {
+                            if let Some(stripped) = k.strip_prefix("shaer:")
+                                && stripped != "kind"
+                            {
+                                m.insert(stripped.to_owned(), val.clone());
+                            }
+                        }
+                    }
+                    Some(Value::Object(m))
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// `helpItemsFor(slug, historyLimit = 50)` uit `queues.js`, met alle kolommen voor `renderNoteBody`.
+pub fn help_items_for(conn: &Connection, slug: &str, history_limit: usize) -> Vec<(JsRow, Value)> {
+    let mut rows: Vec<JsRow> = Vec::new();
+    if let Ok(mut st) = conn.prepare(
+        "SELECT object_uri, note_url, actor_uri, actor_name, actor_handle, actor_icon, content, published, created_at,
+                emoji_json, actor_emoji_json, media_json, quote_json, embed_json
+         FROM ap_mentions WHERE slug = ? AND help_request = 1 ORDER BY created_at DESC",
+    ) && let Ok(rs) = st.query_map([slug], JsRow::from_row)
+    {
+        rows = rs.flatten().collect();
+    }
+    let ward_set: HashSet<String> = list_wards(conn, slug).into_iter().collect();
+    let uris: Vec<String> = rows.iter().filter_map(|r| r.str("object_uri")).collect();
+    let mut state_rows: HashMap<String, Vec<JsRow>> = HashMap::new();
+    if !uris.is_empty()
+        && let Ok(mut st) = conn.prepare("SELECT * FROM ap_help_state WHERE note_uri IN (SELECT value FROM json_each(?)) ORDER BY created_at ASC")
+        && let Ok(rs) = st.query_map([js::stringify(&json!(uris))], JsRow::from_row)
+    {
+        for r in rs.flatten() {
+            if let Some(nu) = r.str("note_uri") {
+                state_rows.entry(nu).or_default().push(r);
+            }
+        }
+    }
+    let mut open_items = Vec::new();
+    let mut closed_items = Vec::new();
+    for r in rows {
+        let uri = r.str("object_uri").unwrap_or_default();
+        let actor_uri = r.str("actor_uri").unwrap_or_default();
+        let still_ward = ward_set.contains(&actor_uri);
+        let hs = state_rows.get(&uri).map(Vec::as_slice).unwrap_or(&[]);
+        let pickups: Vec<&JsRow> = hs.iter().filter(|x| x.str("kind").as_deref() == Some("pickup")).collect();
+        let done = hs.iter().find(|x| x.str("kind").as_deref() == Some("handled"));
+        let oldest_pickup_ms = pickups
+            .iter()
+            .filter_map(|x| x.str("created_at").as_deref().and_then(js::db_date_parse).map(|t| t.as_millisecond()))
+            .min();
+        let open = still_ward && done.is_none();
+        let picked: Vec<Value> = pickups
+            .iter()
+            .map(|p| json!({
+                "guardian": super::music::sql_json(p.value("guardian_uri")),
+                "handle": super::music::sql_json(p.value("guardian_handle")),
+                "at": super::music::sql_json(p.value("created_at")),
+            }))
+            .collect();
+        let handled = done.map(|d| {
+            json!({
+                "guardian": super::music::sql_json(d.value("guardian_uri")),
+                "handle": super::music::sql_json(d.value("guardian_handle")),
+                "at": super::music::sql_json(d.value("created_at")),
+            })
+        });
+        let oldest_iso = if done.is_none() {
+            oldest_pickup_ms.and_then(|ms| jiff::Timestamp::from_millisecond(ms).ok().and_then(js::iso))
+        } else {
+            None
+        };
+        let mut st_map = Map::new();
+        st_map.insert("pickedUpBy".into(), json!(picked));
+        st_map.insert("handled".into(), json!(handled));
+        st_map.insert("oldestPickupAt".into(), json!(oldest_iso));
+        st_map.insert("open".into(), json!(open));
+        if !still_ward {
+            st_map.insert("formerWard".into(), json!(true));
+        }
+        let state = Value::Object(st_map);
+        if open {
+            open_items.push((r, state));
+        } else if closed_items.len() < history_limit {
+            closed_items.push((r, state));
+        }
+    }
+    open_items.extend(closed_items);
+    open_items
+}
+
+/// `endGuardianship(site, wardUri)` uit `handshake.js` (voor `/guardian/wards/remove`).
+pub async fn end_guardianship(state: &AppState, base: &str, slug: &str, ward_uri: &str) -> (u16, Value) {
+    let sl = slug.to_owned();
+    let w_s = ward_uri.to_owned();
+    let has_rel = state
+        .db
+        .run(move |conn| Ok(get_relation(conn, &sl, "guardian", &w_s)))
+        .await
+        .unwrap_or(false);
+    if !has_rel {
+        return (404, json!({ "error": "not_my_ward" }));
+    }
+    let me = actor_id(base, slug);
+    let set = existing_guardians_of(state, base, ward_uri).await;
+    let others: Vec<String> = set.iter().filter(|g| *g != &me).cloned().collect();
+    if !set.is_empty() && others.is_empty() {
+        return (409, json!({ "error": "would_emancipate" }));
+    }
+    let mut recips = vec![ward_uri.to_owned()];
+    recips.extend(others.iter().cloned());
+    let now_ms = jiff::Timestamp::now().as_millisecond();
+    let undo_act = json!({
+        "@context": *super::CONTEXT,
+        "id": format!("{me}/undo/{now_ms}-{}", new_rid()),
+        "type": "Undo",
+        "actor": me,
+        "to": recips,
+        "object": { "type": "Relationship", "subject": ward_uri, "relationship": GUARDIAN_RELATIONSHIP_COMPACT, "object": me },
+    });
+    let mut delivered = 0usize;
+    for r in &recips {
+        if r != &me && deliver_to_actor(state, base, slug, r, undo_act.clone()).await {
+            delivered += 1;
+        }
+    }
+    let sl = slug.to_owned();
+    let w_s = ward_uri.to_owned();
+    let b_s = base.to_owned();
+    let me_s = me.clone();
+    let _ = state
+        .db
+        .run(move |conn| {
+            conn.execute("DELETE FROM ap_guardianships WHERE slug = ? AND role = 'guardian' AND other_uri = ?", params![sl, w_s])?;
+            if let Some(ws) = local_slug_of(conn, &b_s, &w_s) {
+                drop_guardian_from_ward(conn, &ws, &me_s);
+            }
+            let _ = conn.execute(
+                "INSERT INTO ap_guardian_events (slug, kind, payload, created_at) VALUES (?,?,?,CURRENT_TIMESTAMP)",
+                params![sl, "guardianship_ended", js::stringify(&json!({ "ward": w_s, "delivered": delivered }))],
+            );
+            Ok(())
+        })
+        .await;
+    (202, json!({ "ok": true, "delivered": delivered, "guardiansLeft": others.len() }))
 }
 

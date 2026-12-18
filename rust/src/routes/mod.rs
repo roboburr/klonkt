@@ -12,6 +12,7 @@ pub mod c2s;
 pub mod circle;
 pub mod feeds;
 pub mod guard;
+pub mod guardian;
 pub mod inbox;
 pub mod listings;
 pub mod music;

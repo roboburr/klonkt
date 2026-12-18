@@ -142,8 +142,8 @@ pub async fn rest_of_app(state: &AppState, page: &PageRequest) -> Option<Respons
 /// `loginRedirect(req, res)` uit middleware/auth.js: naar het inlogformulier,
 /// met de gevraagde URL als `next`. htmx volgt geen 302 naar een hele pagina,
 /// dus die krijgt een 401 en `HX-Redirect`.
-fn login_redirect(original: &Uri, headers: &HeaderMap) -> Reply {
-    let target = format!("/auth/login?next={}", js::encode_uri_component(&original.to_string()));
+pub fn login_redirect_str(original: &str, headers: &HeaderMap) -> Reply {
+    let target = format!("/auth/login?next={}", js::encode_uri_component(original));
     if raw_header(headers, "hx-request").as_deref() == Some("true") {
         return Reply::new()
             .set(HeaderName::from_static("hx-redirect"), &target)
@@ -151,6 +151,19 @@ fn login_redirect(original: &Uri, headers: &HeaderMap) -> Reply {
             .send("Login required");
     }
     Reply::redirect(StatusCode::FOUND, &target, headers)
+}
+
+fn login_redirect(original: &Uri, headers: &HeaderMap) -> Reply {
+    login_redirect_str(&original.to_string(), headers)
+}
+
+/// `requireAuth` op basis van een al gelezen [`PageRequest`] zonder `Session`-extensie.
+pub fn require_auth_page(page: &PageRequest) -> Option<Reply> {
+    page.user
+        .as_ref()
+        .filter(|u| is_truthy(u))
+        .is_none()
+        .then(|| login_redirect_str(&page.raw_uri, &page.headers))
 }
 
 /// `requireAuth`: alleen voor wie ingelogd is. `original` is
