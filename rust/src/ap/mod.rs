@@ -6,17 +6,22 @@
 //! geschreven met [`crate::js::stringify`], zodat de bytes gelijk zijn.
 
 pub mod actor;
+pub mod blocklist;
 pub mod cards;
 pub mod conversation_key;
 pub mod delivery;
+pub mod following;
 pub mod forget;
 pub mod guardianship;
 pub mod inbox;
 pub mod key_cache;
+pub mod migration;
 pub mod music;
 pub mod note;
 pub mod outbox;
 pub mod polls;
+pub mod publish;
+pub mod reactions;
 pub mod signers;
 pub mod text;
 pub mod thread;
@@ -52,6 +57,11 @@ pub fn actor_id(base: &str, slug: &str) -> String {
 
 pub fn note_id(base: &str, post_id: &str) -> String {
     format!("{base}/ap/notes/{}", js::encode_uri_component(post_id))
+}
+
+/// Korte toevals-tag (`rid()` in `ActivityPubService.js`).
+pub fn new_rid() -> String {
+    crate::random::hex::<4>()
 }
 
 /// `apWants(req)`: wil de vrager ActivityPub-JSON en niet de HTML-pagina?

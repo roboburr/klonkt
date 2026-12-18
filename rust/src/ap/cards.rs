@@ -286,7 +286,11 @@ async fn resolve_embed(cfg: &Config, url: &str) -> Option<Value> {
         && let Ok(doc) = serde_json::from_str::<Value>(&ap_text)
         && looks_like_ap_object(&doc)
     {
-        return Some(json!({ "kind": "ap" }));
+        return Some(json!({
+            "kind": "ap",
+            "id": doc.get("id").and_then(Value::as_str).unwrap_or(url),
+            "attributedTo": actor_uri_of(doc.get("attributedTo")),
+        }));
     }
     if let Some(reg) = resolve_oembed_registry(cfg).await
         && let Some(ep) = match_provider_endpoint(url, &reg)
@@ -360,10 +364,9 @@ pub async fn resolve_external_embed(cfg: &Config, html: &str) -> Option<String> 
     })))
 }
 
-/// `resolveQuoteByUri(url)` + `resolveQuote(note)`.
-pub async fn resolve_quote(state: &AppState, base: &str, note: &Value) -> Option<String> {
-    let url = quote_href_of(note)?;
-    let (status, doc) = ap_get_json(&state.cfg, &url).await;
+/// `resolveQuoteByUri(url)`: haalt het geciteerde bericht op als compacte JSON-snapshot.
+pub async fn resolve_quote_by_uri(state: &AppState, base: &str, url: &str) -> Option<String> {
+    let (status, doc) = ap_get_json(&state.cfg, url).await;
     if !(200..300).contains(&status) {
         return None;
     }
@@ -397,8 +400,8 @@ pub async fn resolve_quote(state: &AppState, base: &str, note: &Value) -> Option
         "url".into(),
         Value::String(
             safe_url(q.get("url").or_else(|| q.get("id")))
-                .or_else(|| safe_url_str(&url))
-                .unwrap_or(url),
+                .or_else(|| safe_url_str(url))
+                .unwrap_or_else(|| url.to_owned()),
         ),
     );
     snap.insert(
@@ -412,6 +415,38 @@ pub async fn resolve_quote(state: &AppState, base: &str, note: &Value) -> Option
         snap.insert("emojis".into(), Value::Object(emojis));
     }
     Some(js::stringify(&Value::Object(snap)))
+}
+
+/// `resolveQuote(note)`.
+pub async fn resolve_quote(state: &AppState, base: &str, note: &Value) -> Option<String> {
+    let url = quote_href_of(note)?;
+    resolve_quote_by_uri(state, base, &url).await
+}
+
+/// `resolveOwnQuote(html)`: eerste externe link als quoteerbaar AP-object.
+pub async fn resolve_own_quote(cfg: &Config, html: &str) -> Option<(String, Option<String>)> {
+    let first = first_external_url(html)?;
+    let card = resolve_embed(cfg, &first).await?;
+    if card.get("kind").and_then(Value::as_str) != Some("ap") {
+        return None;
+    }
+    let id = card.get("id").and_then(Value::as_str)?.to_owned();
+    let actor = card.get("attributedTo").and_then(Value::as_str).map(str::to_owned);
+    Some((id, actor))
+}
+
+/// `previewCard(url)`: `{ quoteJson, embedJson }`.
+pub async fn preview_card(state: &AppState, base: &str, url: &str) -> (Option<String>, Option<String>) {
+    if url.len() < 7 || (!url[..7].eq_ignore_ascii_case("http://") && !(url.len() >= 8 && url[..8].eq_ignore_ascii_case("https://"))) {
+        return (None, None);
+    }
+    let html = format!("<a href=\"{}\">x</a>", url.replace('"', "&quot;"));
+    if let Some((q_uri, _)) = resolve_own_quote(&state.cfg, &html).await {
+        let qj = resolve_quote_by_uri(state, base, &q_uri).await;
+        return (qj, None);
+    }
+    let ej = resolve_external_embed(&state.cfg, &html).await;
+    (None, ej)
 }
 
 pub enum ResolvedCard {

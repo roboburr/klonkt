@@ -14,7 +14,7 @@ use crate::db::Db;
 use crate::http::normalize_path;
 use crate::http::rate_limit::RateLimiter;
 use crate::http::security::security_headers;
-use crate::routes::{self, actor, auth, guard, inbox, music, nodeinfo, notes, outbox, owa, pages, reset, signup, webfinger};
+use crate::routes::{self, actor, ap_extra, auth, guard, inbox, music, nodeinfo, notes, outbox, owa, pages, reset, signup, webfinger};
 use crate::session;
 use crate::themes::Themes;
 
@@ -41,6 +41,10 @@ pub struct AppState {
     pub inbox_state: Arc<crate::ap::inbox::InboxState>,
     /// In-geheugen deurstatus en guardian-cache (`ap/guardianship.rs`).
     pub doors: Arc<crate::ap::guardianship::DoorState>,
+    /// Throttles voor profielverversing (`ap/following.rs`).
+    pub display_refresh: Arc<crate::ap::following::DisplayRefreshState>,
+    /// Pin-resync-serialisatie en thread-view-cache (`ap/publish.rs`).
+    pub publish: Arc<crate::ap::publish::PublishState>,
     /// De templates (view.rs); in ontwikkeling ziet een render een gewijzigd
     /// bestand meteen.
     pub views: Arc<minijinja::Environment<'static>>,
@@ -68,6 +72,8 @@ impl AppState {
             delivery_lock,
             inbox_state: Arc::new(crate::ap::inbox::InboxState::default()),
             doors: Arc::new(crate::ap::guardianship::DoorState::default()),
+            display_refresh: Arc::new(crate::ap::following::DisplayRefreshState::default()),
+            publish: Arc::new(crate::ap::publish::PublishState::default()),
             views,
         }
     }
@@ -110,6 +116,11 @@ pub fn router(state: AppState) -> Router {
         .route("/ap/users/{slug}/following", get(actor::following))
         .route("/ap/users/{slug}/outbox", get(outbox::outbox))
         .route("/ap/users/{slug}/featured", get(notes::featured))
+        .route("/ap/users/{slug}/follow", get(ap_extra::follow_page))
+        .route("/ap/users/{slug}/follow-qr.png", get(ap_extra::follow_qr))
+        .route("/ap/users/{slug}/door", get(ap_extra::door_get))
+        .route("/ap/users/{slug}/migration", get(ap_extra::migration))
+        .route("/ap/users/{slug}/moves", get(ap_extra::moves))
         // ActivityPub: de muziek.
         .route("/ap/users/{slug}/playlists", get(music::playlists))
         .route("/ap/users/{slug}/tracks", get(music::tracks))

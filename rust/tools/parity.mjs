@@ -402,6 +402,13 @@ function apCases({ dev = true } = {}) {
     { path: '/ap/users/kid/nog-geen-route', headers: { authorization: 'Bearer onbekend-token-dat-lang-genoeg-is' } },
     { path: '/ap/users/kid/outbox', method: 'POST', headers: bearer('lezen') },
     { path: '/ap/users/geschorst/followers', headers: bearer('geschorst') },
+    '/ap/users/kid/follow',
+    '/ap/users/oma/follow',
+    '/ap/users/nobody/follow',
+    { path: '/ap/users/kid/follow-qr.png', lijf: false, koppen: ['content-type', 'cache-control'] },
+    '/ap/users/kid/door',
+    '/ap/users/kid/migration',
+    '/ap/users/kid/moves',
   ];
 }
 
@@ -1764,6 +1771,10 @@ const profielen = [
       db.prepare("INSERT INTO posts (id, site_id, author_id, slug, title, content, fan_only, ap_visibility, status, published_at) VALUES ('n-oma-fans', 's2', 'u1', 'oma-fans', 'Oma Fans', 'Alleen vrienden van oma', 1, 'public', 'published', '2026-03-05 10:00:00'), ('n-oma-direct', 's2', 'u1', 'oma-direct', 'Oma Direct', '[[track:t2]] Geheim van oma', 1, 'direct', 'published', '2026-03-06 10:00:00')").run();
       db.prepare("INSERT INTO playlists (id, site_id, title, created_at) VALUES ('pl-oma', 's2', 'Oma Plaat', '2026-01-10 00:00:00')").run();
       db.prepare("INSERT INTO playlist_tracks (playlist_id, track_id, position) VALUES ('pl-oma', 't2', 1)").run();
+      db.prepare("INSERT INTO ap_migration (slug, origin, target, source_actor, is_public) VALUES ('kid', 'https://oud.example/n/1', 'http://klonkt.test/ap/notes/n-gewoon', ?, 1), ('kid', 'https://oud.example/n/2', 'http://klonkt.test/ap/notes/n-fans', ?, 0)")
+        .run(moved, moved);
+      db.prepare("INSERT INTO ap_moves (slug, move_id, source_actor, target_actor, activity_json, actor_json) VALUES ('kid', 'https://oud.example/move-1', ?, 'http://klonkt.test/ap/users/kid', ?, ?)")
+        .run(moved, JSON.stringify({ published: '2026-03-01T00:00:00Z' }), JSON.stringify({ id: moved, type: 'Person' }));
     },
     cases: [
       { path: '/ap/notes/n-fans', headers: peer.signGet('vreemde', '/ap/notes/n-fans') },
@@ -1789,6 +1800,11 @@ const profielen = [
       { path: '/ap/users/oma/tracks', headers: peer.signGet('verhuisd', '/ap/users/oma/tracks') },
       { path: '/ap/users/oma/playlists/pl-oma', headers: peer.signGet('volger', '/ap/users/oma/playlists/pl-oma') },
       { path: '/ap/users/oma/playlists/pl-oma', headers: peer.signGet('verhuisd', '/ap/users/oma/playlists/pl-oma') },
+      '/ap/users/kid/migration',
+      '/ap/users/kid/migration?page=1',
+      { path: '/ap/users/kid/migration?page=1', headers: bearer('eigenaar') },
+      { path: '/ap/users/kid/migration?page=1', headers: peer.signGet('volger', '/ap/users/kid/migration?page=1') },
+      '/ap/users/kid/moves',
     ],
   },
   {

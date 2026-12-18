@@ -2,10 +2,10 @@
 
 > **Onaf: niet uitrollen.** Node (`npm start`) blijft de server tot de
 > big bang. Klaar zijn de stappen 1 tot en met 4 en van stap 5 (federatie
-> schrijven) ronde 1, 2 en 3 (transport, HTTP-signatures, key-cache, ondertekend
-> AP-lezen, OpenWebAuth, uitgaande bezorging met backoff, en de binnenkomende
-> S2S-inbox met guardianship, peilingen, kaarten, forget en loopback); de
-> tijdlijn/C2S/outbox-koppelingen in `ActivityPubService.js` (stap 5, ronde 4+),
+> schrijven) ronde 1 tot en met 4 (transport, HTTP-signatures, key-cache,
+> ondertekend AP-lezen, OpenWebAuth, uitgaande bezorging met backoff, de
+> binnenkomende S2S-inbox, en uitgaande publicaties, reacties, blokkades,
+> follow/door/migration/moves); OAuth en C2S-endpoints (stap 5, ronde 5),
 > beheer en dashboard (6), achtergrondwerk (7) en het schema (8) nog niet. Zie "Stand" en "Volgorde van de volgende stappen". Uitrollen alleen met uitdrukkelijke toestemming van Robin. Wie
 > het werk overneemt: [rust-rewrite-handover.md](rust-rewrite-handover.md).
 
@@ -616,7 +616,7 @@ Wat nog niet meekomt in ronde 4:
 - Een bestand gaat in zijn geheel (of het gevraagde bereik) door het
   geheugen, niet gestreamd.
 
-### Stap 5, ronde 1, 2 en 3: transport, OpenWebAuth, bezorging en inbox (klaar)
+### Stap 5, ronde 1 tot en met 4: transport, OpenWebAuth, bezorging, inbox en uitgaande acties (klaar)
 
 | Route of laag | Uit | Rust | Toetsen |
 |---|---|---|---|
@@ -624,8 +624,9 @@ Wat nog niet meekomt in ronde 4:
 | Uitgaande bezorging, wachtrij, backoff en offline-herkenning | `ap-transport.js` | `ap/delivery.rs` | `tests/delivery.rs` |
 | `ALL /owa/token`, `POST /owa/login`, `GET`/`POST /magic` (`owaMagicLimiter`, `pages/owa-consent`) en `?zid=` | `routes/openwebauth.js`, `OpenWebAuthService.js`, `pages/owa-consent.ejs` | `routes/owa.rs`, `templates/pages/owa-consent.html` | `tests/owa.rs` |
 | `POST /ap/users/:slug/inbox`, `POST /ap/inbox` (`apInboxLimiter`, 1 MB AP-JSON-limiet) en `deliverHere`-loopback | `routes/activitypub.js`, `ap-inbox.js`, `ap-forget.js`, `ap-polls.js`, `ap-timeline.js`, `conversation-key.js`, `HtmlSanitizerService.js`, `EmbedResolver.js`, `guardianship/*`, `door.js`, `door-watch.js` | `routes/inbox.rs`, `ap/inbox.rs`, `ap/forget.rs`, `ap/polls.rs`, `ap/timeline.rs`, `ap/conversation_key.rs`, `html_sanitize.rs`, `ap/cards.rs`, `ap/guardianship.rs` | `tests/inbox.rs` |
+| Uitgaande publicaties, reacties, blokkades, WebFinger, verhuizing, draadopvraging en `/follow`, `/follow-qr.png`, `/door`, `/migration`, `/moves` | `ActivityPubService.js`, `ap-following.js`, `ap-reactions.js`, `BlocklistService.js`, `MigrationService.js`, `routes/activitypub.js` | `ap/publish.rs`, `ap/following.rs`, `ap/reactions.rs`, `ap/blocklist.rs`, `ap/migration.rs`, `routes/ap_extra.rs` | `tests/publish.rs` |
 
-Punten uit ronde 2 en 3:
+Punten uit ronde 2, 3 en 4:
 
 - **OpenWebAuth** is helemaal overgezet: `ALL /owa/token` accepteert zowel
   `Signature` als `Authorization: Signature`, geeft een eenmalig PKCS#1 v1.5
@@ -648,8 +649,20 @@ Punten uit ronde 2 en 3:
   `Create`/`Update`/`Like`/`Announce`/`Delete`/`Flag`/`Move` (inclusief
   peilingstemmen, quote-/oEmbed-kaarten en `forget_actor`), `Offer`/FEP-633c-voogdij
   en directe `deliverHere`-loopback voor lokale sites.
-- Stand na ronde 3: `parity.mjs` 1621/1621 gelijk en 35 bewust anders; Rust
-  327 tests in 27 suites geslaagd zonder waarschuwingen.
+- **Uitgaande acties & extra S2S/publieke routes** (`ap/publish.rs`,
+  `ap/following.rs`, `ap/reactions.rs`, `ap/blocklist.rs`, `ap/migration.rs`,
+  `routes/ap_extra.rs`): WebFinger-resolutie, `follow_actor` / `unfollow_actor` /
+  `remove_follower` / `gate_outgoing_follow`, `block_target` / `unblock` met
+  `Block`/`Undo(Block)` en domeinopschoning, `deliver_create` / `deliver_update` /
+  `deliver_delete` / `deliver_actor_update` / `resync_featured_pins`,
+  `deliver_reply` / `deliver_outbox_delete`, `send_interaction` (met stabiele
+  activity-id's uit `ap_sent_reactions`), `send_report`, `move_account`,
+  `get_thread` / `get_chain` / `resolve_remote_note`, `refresh_stale_displays_soon`
+  op verrijkte `/followers`- en `/following`-antwoorden, plus de routes `/follow`,
+  `/follow-qr.png` (600x600 PNG via `qrcode` + `resvg`), `/door`, `/migration`
+  en `/moves`.
+- Stand na ronde 4: `parity.mjs` 1647/1647 gelijk en 35 bewust anders; Rust
+  331 tests in 28 suites geslaagd zonder waarschuwingen.
 
 ### Bewuste verschillen
 
@@ -662,23 +675,18 @@ Punten uit ronde 2 en 3:
 - **Een databasefout in ontwikkeling** toont de melding geëscaped in `<pre>`;
   Node toonde de stack ongeëscaped. Hetzelfde voor een slug die niet te
   decoderen is (`/ap/users/%E0`): 400 in beide, in ontwikkeling zonder stack.
-- **Verversen op de achtergrond.** Wie als eigenaar een verrijkte volgerslijst
-  vraagt, zette in Node een verversing van oude namen en avatars in gang
-  (`refreshStaleDisplaysSoon`). Dat haalt actors op bij andere servers en komt
-  met stap 5; het antwoord is gelijk.
-- **Ondertekende verzoeken** op `/ap/notes/:id`, de replies, de outbox en de
-  muziekcollecties (`/tracks`, `/playlists/:id`), plus **OpenWebAuth** en
-  **uitgaande bezorging** en **binnenkomende S2S-inbox**: stap 5, ronde 1 tot en
-  met 3 zijn overgezet. `verify_request`
+- **Ondertekende verzoeken** op `/ap/notes/:id`, de replies, de outbox, `/migration`
+  en de muziekcollecties (`/tracks`, `/playlists/:id`), plus **OpenWebAuth**,
+  **uitgaande bezorging**, **binnenkomende S2S-inbox** en de **uitgaande AP-acties**:
+  stap 5, ronde 1 tot en met 4 zijn overgezet. `verify_request`
   haalt zo nodig de publieke sleutel op (met SSRF-poort, sleutelcache en
   optionele 401/403-ondertekening), controleert RSA-SHA256 en `Date`-venster, en
   laat volgers, guardians, DM-ontvangers en `moved_to`-instanties (FEP-1580,
   inclusief rauwe inhoud en gesloten tracks) door of weert geblokkeerde actors
-  (`404` / lege outbox). De inbox (`POST /ap/users/:slug/inbox` en `POST /ap/inbox`)
-  handelt alle inkomende S2S-activiteiten af inclusief loopback, guardianship,
-  peilingen en kaartverrijking. Wat blijft in latere rondes van stap 5:
-  tijdlijn/C2S/outbox-koppelingen uit `ActivityPubService.js`,
-  `refreshStaleDisplaysSoon` en WebFinger/zoek-ophaal.
+  (`404` / lege outbox). Wat blijft in stap 5 (ronde 5): OAuth (`/oauth/*`) en
+  de resterende C2S Bearer-eindpunten (`POST /ap/users/:slug/outbox`, `GET /inbox`,
+  `/conversations`, `/liked`, `/messages`, `/card`, `/thread`, `/object`, `/chain`,
+  `uploadMedia`, `identityProofs`, `PUT`/`DELETE /door`, `openDoors`).
 - **Een onleesbare datum** liet `buildNote` of de track-Create een RangeError
   gooien, en een citaat- of linkkaart met `media` dat geen array is een
   TypeError. Op `/ap/notes/:id`, de outbox, `/tracks` en `/playlists/:id`
@@ -877,8 +885,9 @@ Een voorstel, nog niet vastgesteld:
 5. **Federatie schrijven**: transport, HTTP-signatures, key-cache en
    ondertekend AP-lezen (ronde 1, klaar); OpenWebAuth en uitgaande bezorging
    met wachtrij en backoff (ronde 2, klaar); de binnenkomende S2S-inbox,
-   guardianship, peilingen en kaarten (ronde 3, klaar); uitgaande
-   `ActivityPubService.js`-koppelingen en de tijdlijn volgen in latere rondes.
+   guardianship, peilingen en kaarten (ronde 3, klaar); uitgaande AP-acties,
+   migratie, blokkades en `/follow`, `/door`, `/migration`, `/moves` (ronde 4,
+   klaar); OAuth en C2S-eindpunten volgen in ronde 5.
 6. **Beheer en dashboard**: de Krant, berichten, de Hub, uploads en media
    (thumbnails, ffmpeg), audio, push, de LiveSocket.
 7. **Achtergrondwerk**: scheduler, door-watch, wake-watch.

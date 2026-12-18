@@ -147,11 +147,23 @@ pub async fn safe_fetch(
     cfg: &Config,
     method: Method,
     url: &str,
-    mut headers: Vec<(String, String)>,
+    headers: Vec<(String, String)>,
     body: Option<Vec<u8>>,
 ) -> Result<FetchResponse, String> {
+    safe_fetch_redirects(cfg, method, url, headers, body, MAX_REDIRECTS).await
+}
+
+/// Variant met instelbaar redirect-maximum (`0` voor kale domein-resolutie).
+pub async fn safe_fetch_redirects(
+    cfg: &Config,
+    method: Method,
+    url: &str,
+    mut headers: Vec<(String, String)>,
+    body: Option<Vec<u8>>,
+    max_redirects: usize,
+) -> Result<FetchResponse, String> {
     let mut target = Url::parse(url).map_err(|e| format!("bad-url: {e}"))?;
-    for hop in 0..=MAX_REDIRECTS {
+    for hop in 0..=max_redirects {
         let resp = tokio::time::timeout(
             FETCH_TIMEOUT,
             fetch_once(cfg, &target, method.clone(), &headers, body.as_deref()),
@@ -164,7 +176,7 @@ pub async fn safe_fetch(
             None
         };
         if let Some(loc) = loc
-            && hop < MAX_REDIRECTS
+            && hop < max_redirects
         {
             let next = target.join(&loc).map_err(|e| format!("bad-redirect: {e}"))?;
             if next.origin() != target.origin() {

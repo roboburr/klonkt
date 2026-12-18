@@ -25,6 +25,8 @@ jiff = "0.2"
 lettre = { version = "0.11.26", default-features = false, features = ["smtp-transport", "builder", "hostname", "tokio1", "tokio1-rustls-tls"] }
 minijinja = { version = "3.1.0", features = ["preserve_order", "serde", "loop_controls"] }
 percent-encoding = "2.3.2"
+# De volg-QR op `/ap/users/:slug/follow-qr.png` (zoals `qrcode` in Node).
+qrcode = { version = "0.15", default-features = false }
 # De changelog (MarkdownService.js gebruikte marked).
 pulldown-cmark = { version = "0.13", default-features = false }
 # De og-afbeelding (/og/:slug.png), zoals @resvg/resvg-js.

@@ -70,6 +70,7 @@ pub fn parse_end_time(v: Option<&Value>) -> Option<i64> {
 pub struct DoorMemory {
     version: HashMap<String, u64>,
     open: HashMap<String, HashMap<String, (String, i64)>>,
+    own: HashMap<String, (String, i64)>,
     ward_guardians_cache: HashMap<String, (i64, Vec<String>)>,
 }
 
@@ -130,6 +131,22 @@ impl DoorState {
             }
             mem.ward_guardians_cache.insert(ward_uri.to_owned(), (now_ms, list));
         }
+    }
+
+    pub fn get_own(&self, slug: &str) -> Option<(String, i64)> {
+        self.mem.lock().ok()?.own.get(slug).cloned()
+    }
+
+    pub fn set_own(&self, slug: &str, body: String, now_ms: i64) -> bool {
+        let Ok(mut mem) = self.mem.lock() else { return false };
+        let opened_at = mem.own.get(slug).map(|(_, t)| *t).unwrap_or(now_ms);
+        let came_online = !mem.own.contains_key(slug);
+        mem.own.insert(slug.to_owned(), (body, opened_at));
+        came_online
+    }
+
+    pub fn close_own(&self, slug: &str) -> bool {
+        self.mem.lock().ok().and_then(|mut m| m.own.remove(slug)).is_some()
     }
 }
 
@@ -826,6 +843,78 @@ pub fn gated_progress(conn: &Connection, slug: &str, feature: &str) -> (usize, u
     let all = list_guardian_uris(conn, slug).unwrap_or_default();
     let guardians = available_set(conn, slug, &all, now_ms);
     (votes as usize, gated_threshold(guardians.len()))
+}
+
+pub fn ward_gate_allowed(setting: Option<i64>, is_ward: bool) -> bool {
+    match setting {
+        Some(0) => false,
+        Some(1) => true,
+        _ => !is_ward,
+    }
+}
+
+pub fn build_gated_offer(offer_id: &str, actor: &str, ward: &str, feature: &str, value: bool) -> Value {
+    json!({
+        "id": offer_id,
+        "type": "Offer",
+        "actor": actor,
+        "to": [ward],
+        "object": {
+            "type": "shaer:GatedSetting",
+            "shaer:ward": ward,
+            "shaer:feature": feature,
+            "shaer:value": value,
+        }
+    })
+}
+
+pub fn gated_record_sent(conn: &Connection, offer_id: &str, guardian_slug: &str, ward_uri: &str, feature: &str, value: bool) {
+    let _ = conn.execute(
+        "INSERT OR REPLACE INTO ap_gated_sent (offer_id, guardian_slug, ward_uri, feature, value) VALUES (?,?,?,?,?)",
+        params![offer_id, guardian_slug, ward_uri, feature, if value { 1 } else { 0 }],
+    );
+}
+
+pub fn outgoing_is_mutual(conn: &Connection, ward_slug: &str, target_uri: &str) -> bool {
+    conn.query_row(
+        "SELECT 1 FROM ap_followers WHERE slug = ? AND actor_uri = ? AND gate_approved = 1",
+        params![ward_slug, target_uri],
+        |_| Ok(()),
+    )
+    .optional()
+    .ok()
+    .flatten()
+    .is_some()
+}
+
+pub fn outgoing_find_for(conn: &Connection, ward_slug: &str, target_uri: &str) -> Option<JsRow> {
+    conn.query_row(
+        "SELECT * FROM ap_pending_outgoing_follows WHERE ward_slug = ? AND target_uri = ?",
+        params![ward_slug, target_uri],
+        JsRow::from_row,
+    )
+    .optional()
+    .ok()
+    .flatten()
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn outgoing_record_pending(
+    conn: &Connection,
+    ward_slug: &str,
+    id: &str,
+    target_uri: &str,
+    inbox: Option<&str>,
+    name: &str,
+    handle: &str,
+    icon: Option<&str>,
+) {
+    let _ = conn.execute(
+        "INSERT OR IGNORE INTO ap_pending_outgoing_follows
+         (id, ward_slug, target_uri, target_inbox, target_name, target_handle, target_icon, quorum, created_at)
+         VALUES (?,?,?,?,?,?,?,'any', CURRENT_TIMESTAMP)",
+        params![id, ward_slug, target_uri, inbox, name, handle, icon],
+    );
 }
 
 // ── Handshake-status (`offers.js` + `handshake.js`) ──────────────────────────

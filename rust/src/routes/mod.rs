@@ -6,6 +6,7 @@
 //! functie via [`crate::db::Db::run`].
 
 pub mod actor;
+pub mod ap_extra;
 pub mod auth;
 pub mod circle;
 pub mod feeds;

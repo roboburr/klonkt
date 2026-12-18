@@ -222,9 +222,13 @@ async fn social(
     which: Social,
 ) -> Response {
     let origin = Origin::of(&state.cfg, &headers);
+    let base_bg = origin.base_url.clone();
+    let slug_bg = slug.clone();
     let pap = state.cfg.pap;
     let authorization = header_str(&headers, AUTHORIZATION).map(str::to_owned);
+    let has_auth = authorization.as_deref().is_some_and(|a| !a.is_empty());
     let prefer = header_str(&headers, HeaderName::from_static("prefer")).map(str::to_owned);
+    let enrich_bg = prefers_enriched(prefer.as_deref());
     let page = ap::page_number(query.as_deref());
     let need = oauth::need_for(&method, "/").unwrap_or("read");
     let result = state
@@ -233,6 +237,9 @@ async fn social(
             social_reply(conn, pap, &origin.base_url, &slug, which, authorization.as_deref(), prefer.as_deref(), page, need)
         })
         .await;
+    if has_auth && enrich_bg && matches!(&result, Ok(r) if r.status_code() == StatusCode::OK) {
+        crate::ap::following::refresh_stale_displays_soon(&state, &base_bg, &slug_bg);
+    }
     respond(&state, result, &method, &headers)
 }
 
