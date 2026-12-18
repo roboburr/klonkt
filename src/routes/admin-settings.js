@@ -24,6 +24,7 @@ import { mailerStatus, sendMail } from '../config/mailer.js';
 import { entitlementStatus, premiumUnlocked } from '../services/PatreonService.js';
 import { toWebp } from '../services/ImageWebpService.js';
 import { mediaDir } from '../config/paths.js';
+import { stripUpload, STRIP_FAILED } from '../services/MediaPrivacy.js';
 
 const router = express.Router();
 
@@ -85,9 +86,15 @@ router.get('/', requireGod, (req, res) => {
 router.post('/', requireGod, (req, res) => {
   // multer.single processes multipart (hub branding form). For a plain
   // urlencoded POST: multer does nothing and req.body stays intact.
-  heroUpload.single('hub_hero_file')(req, res, (err) => {
+  heroUpload.single('hub_hero_file')(req, res, async (err) => {
     if (err) {
       return res.redirect('/admin/settings?error=' + encodeURIComponent(err.message));
+    }
+    // Wat er naast het beeld of geluid in zit -- de plek waar het gemaakt is --
+    // gaat eruit voordat het onder /media komt (shaer-5la3). Lukt dat niet, dan
+    // bewaren we het niet.
+    if (req.file && !(await stripUpload(req.file))) {
+      return res.redirect('/admin/settings?error=' + encodeURIComponent(STRIP_FAILED));
     }
 
     if (typeof req.body.default_lang !== 'undefined') {

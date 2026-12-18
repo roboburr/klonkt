@@ -5,6 +5,17 @@ Versionen folgen [SemVer](https://semver.org/lang/de/) (`1.0.0-beta.N` während 
 
 ## [Unreleased]
 
+### Sicherheit
+- **Ein Foto verrät nicht mehr, wo es aufgenommen wurde.** Ein Telefon
+  schreibt den Ort in ein Foto, oft auf wenige Meter genau, und alles unter
+  /media ist öffentlich. Jeder Upload verliert jetzt alles neben Bild und Ton,
+  bevor er gespeichert wird: Ort, Kamera, Kommentare. Nichts wird neu kodiert;
+  ein Foto behält seine Ausrichtung und seine Farben, ein Film oder eine
+  Aufnahme Titel, Interpret und Cover. Eine Datei, die sich nicht lesen lässt,
+  wird abgelehnt statt unverändert gespeichert. Für bereits Hochgeladenes findet
+  `scripts/strip-media-places.mjs` die Dateien mit einem Ort und bereinigt nur
+  diese.
+
 ## [2.0.4] · 2026-12-17
 
 ### Behoben

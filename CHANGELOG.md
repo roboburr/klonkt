@@ -5,6 +5,16 @@ Versions follow [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+### Security
+- **A photo no longer tells where it was taken.** Phones write the place into a
+  photo, often to within a few metres, and everything under /media is public.
+  Every upload now loses everything next to the picture or the sound before it
+  is stored: location, camera, comments. Nothing is re-encoded; a photo keeps
+  which way is up and its colours, a film or recording keeps its title, artist
+  and cover. A file that cannot be read is refused instead of kept as it came.
+  For what was uploaded before, `scripts/strip-media-places.mjs` finds the
+  files that carry a place and cleans just those.
+
 ## [2.0.4] · 2026-12-17
 
 ### Fixed

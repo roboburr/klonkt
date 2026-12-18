@@ -26,6 +26,7 @@ import { listPlatforms, PLATFORMS } from '../services/PlatformIcons.js';
 import { toWebp } from '../services/ImageWebpService.js';
 import { mediaDir } from '../config/paths.js';
 import AP from '../services/ActivityPubService.js';
+import { stripUpload, STRIP_FAILED } from '../services/MediaPrivacy.js';
 
 
 // Profile photos share the avatar directory with user avatars — same physical
@@ -84,9 +85,13 @@ const router = express.Router();
 // holds the URL string in `profile_photo` — this endpoint just stores the
 // file and hands back a URL that the form can paste into the input field.
 router.post('/upload-photo', requireAuth, (req, res) => {
-  photoUpload.single('photo')(req, res, (err) => {
+  photoUpload.single('photo')(req, res, async (err) => {
     if (err) return res.status(400).json({ ok: false, error: err.message });
     if (!req.file) return res.status(400).json({ ok: false, error: 'Geen bestand ontvangen' });
+    // Wat er naast het beeld of geluid in zit -- de plek waar het gemaakt is --
+    // gaat eruit voordat het onder /media komt (shaer-5la3). Lukt dat niet, dan
+    // bewaren we het niet.
+    if (!(await stripUpload(req.file))) return res.status(422).json({ ok: false, error: STRIP_FAILED });
     res.json({
       ok: true,
       url: `/media/avatars/${toWebp(req.file)}`,

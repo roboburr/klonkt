@@ -27,6 +27,7 @@ import { MEDIA_ROOT, AUDIO_ROOT } from '../config/paths.js';
 import { FORMAT_VERSION, parseFollowingCsv } from './ArchiveExportService.js';
 import * as Migration from './MigrationService.js';
 import { normalizeEmojiStory } from './emoji-story.js';
+import { stripImage } from './MediaPrivacy.js';
 
 const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
 // De tijdstempel gaat er ONGEWIJZIGD in. Omzetten naar SQL-notatie kostte de
@@ -463,7 +464,9 @@ export function importArchive(files, opts = {}) {
     for (const s of [...schrijf, ...trackWerk, ...playlistWerk]) {
       if (s.soort === 'media') {
         fs.mkdirSync(path.dirname(s.doel), { recursive: true });
-        fs.writeFileSync(s.doel, s.bytes);
+        // Een archief van voor shaer-5la3 kan foto's met hun plek dragen. Wat we
+        // niet kunnen lezen schrijven we zoals het was: het is al van deze persoon.
+        fs.writeFileSync(s.doel, stripImage(s.bytes) || s.bytes);
         continue;
       }
       if (s.soort === 'reply') {

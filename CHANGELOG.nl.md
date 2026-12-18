@@ -5,6 +5,17 @@ Versies volgen [SemVer](https://semver.org/lang/nl/) (`1.0.0-beta.N` tijdens de 
 
 ## [Unreleased]
 
+### Beveiliging
+- **Een foto vertelt niet meer waar hij genomen is.** Een telefoon schrijft de
+  plek in een foto, vaak op een paar meter, en alles onder /media is openbaar.
+  Elke upload verliest nu alles naast het beeld of het geluid voordat hij
+  bewaard wordt: de plek, de camera, commentaar. Er wordt niets opnieuw
+  gecodeerd; een foto houdt zijn stand en zijn kleuren, een film of opname zijn
+  titel, artiest en hoes. Een bestand dat niet te lezen is wordt geweigerd in
+  plaats van bewaard zoals het kwam. Voor wat er al stond zoekt
+  `scripts/strip-media-places.mjs` de bestanden met een plek op en maakt alleen
+  die schoon.
+
 ## [2.0.4] · 2026-12-17
 
 ### Opgelost

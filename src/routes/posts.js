@@ -21,6 +21,7 @@ import PlaylistService from '../services/PlaylistService.js';
 import { audioEnabled } from '../config/features.js';
 import { audioUrl } from '../services/AudioStreamService.js';
 import { toWebp } from '../services/ImageWebpService.js';
+import { stripUpload, STRIP_FAILED } from '../services/MediaPrivacy.js';
 import VideoCoverService from '../services/VideoCoverService.js';
 import ActivityPubService, { decideOwnerFollowRequest, listSentFollowRequests, retractFollowRequest, threadKey } from '../services/ActivityPubService.js';
 import ActivityLogService from '../services/ActivityLogService.js';
@@ -118,6 +119,10 @@ router.post('/posts/upload-image', requireAuth, (req, res) => {
   imageUpload.single('image')(req, res, async (err) => {
     if (err) return res.status(400).json({ error: err.message });
     if (!req.file) return res.status(400).json({ error: 'No file' });
+    // Wat er naast het beeld of geluid in zit -- de plek waar het gemaakt is --
+    // gaat eruit voordat het onder /media komt (shaer-5la3). Lukt dat niet, dan
+    // bewaren we het niet.
+    if (!(await stripUpload(req.file))) return res.status(422).json({ error: STRIP_FAILED });
     const name = toWebp(req.file);
     const url = '/media/post-images/' + name;
     // An animated WebP cover → also make a muted loop MP4 (Safari plays it smoothly where the
@@ -138,7 +143,7 @@ router.post('/posts/upload-image', requireAuth, (req, res) => {
 // Rich replies: media for a reply (image/audio/video). Returns { url, mediaType, name }
 // exactly as the editor's attachments JSON wants it; deliverReply re-validates.
 router.post('/posts/upload-reply-media', requireSiteManager, (req, res) => {
-  replyMediaUpload.single('media')(req, res, (err) => {
+  replyMediaUpload.single('media')(req, res, async (err) => {
     if (err) return res.status(400).json({ error: err.message });
     if (!req.file) return res.status(400).json({ error: 'No file' });
     const mime = String(req.file.mimetype || '');
@@ -146,6 +151,10 @@ router.post('/posts/upload-reply-media', requireSiteManager, (req, res) => {
       try { fs.unlinkSync(req.file.path); } catch { /* best effort */ }
       return res.status(400).json({ error: 'Media must be an image, audio or video file' });
     }
+    // Wat er naast het beeld of geluid in zit -- de plek waar het gemaakt is --
+    // gaat eruit voordat het onder /media komt (shaer-5la3). Lukt dat niet, dan
+    // bewaren we het niet.
+    if (!(await stripUpload(req.file))) return res.status(422).json({ error: STRIP_FAILED });
     res.json({
       url: '/media/reply-media/' + req.file.filename,
       mediaType: mime,

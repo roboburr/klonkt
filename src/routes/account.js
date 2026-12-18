@@ -35,6 +35,7 @@ import { canFederate, papAccountSuspended } from '../services/PapAccounts.js';
 import { recordPapMediaOwner } from '../services/PapStorage.js';
 import papActorRoutes, { actorSettings } from './pap-actor.js';
 import papDepartureRoutes from './pap-departure.js';
+import { stripUpload, STRIP_FAILED } from '../services/MediaPrivacy.js';
 
 const AVATAR_DIR = mediaDir('AVATAR_PATH', 'avatars');
 fs.mkdirSync(AVATAR_DIR, { recursive: true });
@@ -284,7 +285,7 @@ router.post('/password', requireAuth, (req, res) => {
 router.post('/avatar', requireAuth, (req, res, next) => {
   const site = papEnabled() ? ownedSite(req.session.user) : null;
   if (papEnabled() && site?.owner_id !== req.session.user.id) return res.sendStatus(403);
-  avatarUpload.single('avatar')(req, res, (err) => {
+  avatarUpload.single('avatar')(req, res, async (err) => {
     if (err) {
       return res.redirect('/account?error=' + encodeURIComponent(err.message));
     }
@@ -296,6 +297,10 @@ router.post('/avatar', requireAuth, (req, res, next) => {
       try { fs.unlinkSync(req.file.path); } catch { /* best effort */ }
       return res.sendStatus(403);
     }
+    // Wat er naast het beeld of geluid in zit -- de plek waar het gemaakt is --
+    // gaat eruit voordat het onder /media komt (shaer-5la3). Lukt dat niet, dan
+    // bewaren we het niet.
+    if (!(await stripUpload(req.file))) return res.redirect('/account?error=' + encodeURIComponent(STRIP_FAILED));
     const relativePath = `avatars/${toWebp(req.file)}`;
     const url = `/media/${relativePath}`;
     if (site) {

@@ -34,6 +34,7 @@ import { papEnabled } from '../config/features.js';
 import { enrollmentEnabled, papActorMuted, papActorVisible, papDeparted, papDepartedStatus, papFeedVisibilityChanged, papNoteSuspended, papSiteMaySend, papSiteMuted, papSiteSuspended, papSiteVisible } from '../services/PapAccounts.js';
 import { starterFeed, starterCursor } from '../services/PapStarterFeed.js';
 import { recordPapMediaOwner } from '../services/PapStorage.js';
+import { stripUpload, STRIP_FAILED } from '../services/MediaPrivacy.js';
 
 const router = express.Router();
 
@@ -1446,7 +1447,7 @@ router.put('/ap/users/:slug/openDoors', express.json({ limit: '4kb', type: ['app
 router.post('/ap/users/:slug/uploadMedia', (req, res, next) => {
   const auth = OAuth.verifyBearer(req.headers.authorization, OAuth.needFor(req));
   if (!auth || auth.site.slug !== req.params.slug) return res.status(403).end();
-  apMediaUpload.single('file')(req, res, (err) => {
+  apMediaUpload.single('file')(req, res, async (err) => {
     // Te groot is 413 en geen 400: een client die zijn eigen grens niet kent
     // moet aan de STATUS kunnen zien dat dit over de maat ging en niet over de
     // vorm, en `limit` geeft hem het getal in plaats van een gok.
@@ -1467,6 +1468,10 @@ router.post('/ap/users/:slug/uploadMedia', (req, res, next) => {
       try { fs.unlinkSync(req.file.path); } catch { /* best effort */ }
       return res.status(413).json({ error: 'File too large', limit: maxBytes });
     }
+    // Wat er naast het beeld of geluid in zit -- de plek waar het gemaakt is --
+    // gaat eruit voordat het onder /media komt (shaer-5la3). Lukt dat niet, dan
+    // bewaren we het niet.
+    if (!(await stripUpload(req.file))) return res.status(422).json({ error: STRIP_FAILED });
     if (papEnabled()) {
       if (papSiteSuspended(auth.site.slug)) {
         try { fs.unlinkSync(req.file.path); } catch { /* best effort */ }

@@ -25,6 +25,7 @@ import { mediaDir } from '../config/paths.js';
 import * as ActivityPubService from '../services/ActivityPubService.js';
 import { postsEmbeddingTrack } from '../services/music/index.js';
 import { t as i18nT, resolveLang } from '../services/i18n.js';
+import { stripUpload, STRIP_FAILED } from '../services/MediaPrivacy.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // Audio files live OUTSIDE storage/media so the public /media static
@@ -167,6 +168,12 @@ router.post('/upload', requireGod, (req, res) => {
       try { fs.unlinkSync(audioFile.path); } catch {}
       try { fs.unlinkSync(coverFile.path); } catch {}
       return fail(400, 'cover too large (max 5MB)');
+    }
+    // De hoes gaat ongewijzigd onder /media; het geluid zelf verliest zijn
+    // metadata al bij het omzetten naar mp3 (-map_metadata -1). Zie shaer-5la3.
+    if (coverFile && !(await stripUpload(coverFile))) {
+      try { fs.unlinkSync(audioFile.path); } catch {}
+      return fail(422, STRIP_FAILED);
     }
 
     const { title, artist, album } = req.body;
@@ -623,7 +630,7 @@ router.post('/api/:id/cover', requireGod, (req, res) => {
   ).get(req.params.id, site.id);
   if (!exists) return res.status(404).json({ error: 'Track niet gevonden' });
 
-  upload.single('cover')(req, res, (err) => {
+  upload.single('cover')(req, res, async (err) => {
     if (err) return res.status(400).json({ error: err.message });
     const file = req.file;
     if (!file) return res.status(400).json({ error: 'Geen bestand' });
@@ -631,6 +638,10 @@ router.post('/api/:id/cover', requireGod, (req, res) => {
       try { fs.unlinkSync(file.path); } catch {}
       return res.status(413).json({ error: 'Te groot (max 5 MB)' });
     }
+    // Wat er naast het beeld of geluid in zit -- de plek waar het gemaakt is --
+    // gaat eruit voordat het onder /media komt (shaer-5la3). Lukt dat niet, dan
+    // bewaren we het niet.
+    if (!(await stripUpload(file))) return res.status(422).json({ error: STRIP_FAILED });
 
     const newUrl = `/media/audio-covers/${toWebp(file)}`;
     try {
