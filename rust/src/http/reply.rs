@@ -21,6 +21,8 @@ use sha1::{Digest, Sha1};
 enum Payload {
     /// `res.send(tekst)`.
     Send(String),
+    /// `res.send(buffer)`: binaire bytes (zonder utf8-charset op Content-Type).
+    Bytes(Vec<u8>),
     /// `res.end()`: geen body, geen Content-Type, geen ETag.
     End,
     /// `res.end(body)`: precies deze bytes, zonder wat `send` erbij doet.
@@ -108,6 +110,12 @@ impl Reply {
         self
     }
 
+    /// `res.send(buffer)`: binaire inhoud (zoals een PNG).
+    pub fn send_bytes(mut self, body: impl Into<Vec<u8>>) -> Self {
+        self.payload = Payload::Bytes(body.into());
+        self
+    }
+
     /// `res.json(obj)`: `JSON.stringify`, en zonder eigen type `application/json`.
     pub fn json(self, obj: &serde_json::Value) -> Self {
         let r = if self.headers.contains_key(CONTENT_TYPE) { self } else { self.content_type("application/json") };
@@ -163,8 +171,8 @@ impl Reply {
     pub fn finish(self, method: &Method, request: &HeaderMap) -> Response {
         let Reply { mut status, mut headers, payload } = self;
         let body = match payload {
-            Payload::End => String::new(),
-            Payload::Raw(body) => body,
+            Payload::End => Body::empty(),
+            Payload::Raw(body) => Body::from(body),
             Payload::Send(body) => {
                 let ct = headers
                     .get(CONTENT_TYPE)
@@ -172,27 +180,43 @@ impl Reply {
                     .map(with_utf8_charset)
                     .unwrap_or_else(|| "text/html; charset=utf-8".into());
                 headers.insert(CONTENT_TYPE, HeaderValue::from_str(&ct).expect("content-type"));
-                if !headers.contains_key(ETAG) {
-                    headers.insert(ETAG, HeaderValue::from_str(&weak_etag(body.as_bytes())).expect("etag"));
+                finish_sendable(&mut status, &mut headers, method, request, body.into_bytes())
+            }
+            Payload::Bytes(body) => {
+                if !headers.contains_key(CONTENT_TYPE) {
+                    headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/octet-stream"));
                 }
-                let etag = headers.get(ETAG).and_then(|v| v.to_str().ok()).unwrap_or("").to_owned();
-                let may_be_fresh = (*method == Method::GET || *method == Method::HEAD)
-                    && (status.is_success() || status == StatusCode::NOT_MODIFIED);
-                if may_be_fresh && is_fresh(request, &etag) {
-                    status = StatusCode::NOT_MODIFIED;
-                }
-                if status == StatusCode::NOT_MODIFIED || status == StatusCode::NO_CONTENT {
-                    headers.remove(CONTENT_TYPE);
-                    String::new()
-                } else {
-                    body
-                }
+                finish_sendable(&mut status, &mut headers, method, request, body)
             }
         };
-        let mut res = Response::new(Body::from(body));
+        let mut res = Response::new(body);
         *res.status_mut() = status;
         *res.headers_mut() = headers;
         res
+    }
+}
+
+fn finish_sendable(
+    status: &mut StatusCode,
+    headers: &mut HeaderMap,
+    method: &Method,
+    request: &HeaderMap,
+    body: Vec<u8>,
+) -> Body {
+    if !headers.contains_key(ETAG) {
+        headers.insert(ETAG, HeaderValue::from_str(&weak_etag(&body)).expect("etag"));
+    }
+    let etag = headers.get(ETAG).and_then(|v| v.to_str().ok()).unwrap_or("").to_owned();
+    let may_be_fresh =
+        (*method == Method::GET || *method == Method::HEAD) && (status.is_success() || *status == StatusCode::NOT_MODIFIED);
+    if may_be_fresh && is_fresh(request, &etag) {
+        *status = StatusCode::NOT_MODIFIED;
+    }
+    if *status == StatusCode::NOT_MODIFIED || *status == StatusCode::NO_CONTENT {
+        headers.remove(CONTENT_TYPE);
+        Body::empty()
+    } else {
+        Body::from(body)
     }
 }
 

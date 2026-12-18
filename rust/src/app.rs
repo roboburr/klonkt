@@ -27,6 +27,8 @@ pub struct AppState {
     pub register_limiter: Arc<RateLimiter>,
     pub reset_limiter: Arc<RateLimiter>,
     pub themes: Arc<Themes>,
+    /// Font voor de og-kaarten (`og.rs`), één keer geladen per AppState.
+    pub og_fonts: Arc<routes::og::FontCache>,
     /// De templates (view.rs); in ontwikkeling ziet een render een gewijzigd
     /// bestand meteen.
     pub views: Arc<minijinja::Environment<'static>>,
@@ -35,6 +37,7 @@ pub struct AppState {
 impl AppState {
     pub fn new(cfg: Config, db: Db) -> Self {
         let themes = Arc::new(Themes::new(cfg.themes_dir.clone()));
+        let og_fonts = Arc::new(routes::og::FontCache::new(cfg.assets_dir.clone()));
         let views = Arc::new(crate::view::environment(&cfg.templates_dir, cfg.is_dev));
         AppState {
             cfg: Arc::new(cfg),
@@ -44,6 +47,7 @@ impl AppState {
             register_limiter: Arc::new(RateLimiter::register()),
             reset_limiter: Arc::new(RateLimiter::reset()),
             themes,
+            og_fonts,
             views,
         }
     }

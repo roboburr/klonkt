@@ -156,6 +156,29 @@ pub fn not_found(conn: &Connection, state: &AppState, req: &PageRequest) -> rusq
 /// (`guard`); de content negotiation is alleen voor GET.
 pub async fn page_reply(state: &AppState, page: PageRequest) -> Response {
     let (method, headers) = (page.method.clone(), page.headers.clone());
+    // De og-kaarten hangen in server.js direct voor resolveSite (en de poorten), alleen buiten PAP.
+    if !state.cfg.pap
+        && let Some(raw) = super::og::raw_slug(&page.path)
+    {
+        if method == Method::OPTIONS {
+            if js::decode_uri_component(raw).is_none() {
+                return respond(state, Ok(super::bad_param(&state.cfg, raw)), &method, &headers);
+            }
+            return Reply::new()
+                .status(StatusCode::METHOD_NOT_ALLOWED)
+                .set(axum::http::header::ALLOW, "GET,HEAD")
+                .end()
+                .finish(&method, &headers);
+        }
+        if method == Method::GET || method == Method::HEAD {
+            let Some(slug) = js::decode_uri_component(raw) else {
+                return respond(state, Ok(super::bad_param(&state.cfg, raw)), &method, &headers);
+            };
+            let st = state.clone();
+            let result = state.db.run(move |conn| super::og::card(conn, &st, &slug)).await;
+            return respond(state, result, &method, &headers);
+        }
+    }
     // De content negotiation hing in server.js direct na resolveSite, voor de
     // poorten: ook een ward-site wijst een server naar zijn actor.
     if !state.cfg.pap && method == Method::GET && ap::ap_wants(&headers) {

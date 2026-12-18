@@ -1,7 +1,7 @@
 # Klonkt in Rust
 
 > **Onaf: niet uitrollen.** Node (`npm start`) blijft de server tot de
-> big bang. Klaar zijn de stappen 1 tot en met 3 en stap 4 op de og-kaart na;
+> big bang. Klaar zijn de stappen 1 tot en met 4;
 > federatie schrijven (stap 5), beheer en dashboard (6), achtergrondwerk (7)
 > en het schema (8) nog niet. Zie "Stand" en "Volgorde van de volgende
 > stappen". Uitrollen alleen met uitdrukkelijke toestemming van Robin. Wie
@@ -166,6 +166,7 @@ src/routes/feeds.rs           /feed.xml, /tracks.xml, /atom.xml, /sitemap.xml (r
 src/routes/site_files.rs      /manifest.webmanifest, /favicon.svg en .ico, /sw.js (uit server.js)
 src/routes/sw.js              de service worker, letterlijk uit server.js (een toets bewaakt dat)
 src/routes/static_files.rs    /assets, /media, /themes/:id/:version/:file (express.static, send 0.19)
+src/routes/og.rs              /og/:slug.png (1200x630 PNG via resvg en Fraunces, gedeelde cache)
 src/http/mime_types.rs        de extensies van mime 1.6 (gegenereerd door tools/dump-mime-types.mjs)
 tests/common/mod.rs           een Klonkt in de toetsen: echte file, Node-schema, app zonder netwerk
 tests/*.rs                    per onderwerp, met de gevallen uit de Node-toetsen
@@ -588,11 +589,15 @@ PAP. `/robots.txt` heeft in Node geen route: de 404-pagina, in Rust ook.
   `MEDIA_PATH` staan in `config.rs`. Profiel `statische bestanden`, en een
   paar gevallen in productie (een jaar cache, `/media` immutable) en PAP.
 
+- `/og/:slug.png` (`routes/og.js`, `services/OgImageService.js`): getekend op
+  1200x630 als PNG met `resvg` en `src/assets/fonts/fraunces-og.ttf`, met
+  de paletten uit `ThemeService`. Rust leest eerst de gedeelde schijfcache
+  `<data>/og/<sleutel>.png` (en schrijft atomisch terug bij een misser),
+  zodat kaarten die Node al tekende byte voor byte gelijk blijven. Alleen
+  buiten PAP, vóór de wardpoort; onbekende sites geven een lege 404.
+
 Wat nog niet meekomt in ronde 4:
 
-- `/og/:slug.png`, de og-kaart per site (resvg met het Fraunces-font): nog
-  geen route, dus de 404-pagina. Node bewaart de kaarten in `og/` naast de
-  database; Rust kan die later eerst lezen en alleen tekenen wat ontbreekt.
 - Verkleinen (`/media/thumb`, `/img/a`): Rust stuurt altijd naar het
   origineel, wat Node ook deed als sharp faalde. Klopt de breedte of de
   handtekening niet, dan de 400, zoals in Node. Hoort bij stap 6 (media).
@@ -819,8 +824,7 @@ Een voorstel, nog niet vastgesteld:
    404 en de inlogpagina's (ronde 1, klaar); de pagina's met een kop, home,
    een post, het archief, de bel en de wardpoort (ronde 2, klaar); de andere
    openbare pagina's (ronde 3, klaar); feeds, sitemap, manifest, favicon, sw.js,
-   robots.txt, /assets, /media en /themes (ronde 4, klaar); de og-afbeelding
-   (ronde 4, nog open).
+   robots.txt, /assets, /media, /themes en de og-afbeelding (ronde 4, klaar).
 5. **Federatie schrijven**: HTTP-signatures, de inbox, bezorging met backoff,
    de tijdlijn (`ap-inbox.js`, `ap-timeline.js`, `ActivityPubService.js`).
 6. **Beheer en dashboard**: de Krant, berichten, de Hub, uploads en media

@@ -793,7 +793,7 @@ function papRootCases() {
     // De taalkeuze hangt ook in PAP; tag, soort, auteur, changelog en Cirkel niet.
     { path: '/lang/en?r=/admin' }, { path: '/lang/de', koek: 'papbaas:node' },
     ...['/tag/x', '/type/post', '/users/u1', '/changelog', '/cirkel',
-      '/feed.xml', '/sitemap.xml', '/manifest.webmanifest', '/favicon.svg', '/sw.js'].map((p) => ({ path: p })),
+      '/feed.xml', '/sitemap.xml', '/manifest.webmanifest', '/favicon.svg', '/sw.js', '/og/kid.png'].map((p) => ({ path: p })),
     // De statische bestanden hangen ook in PAP; /media daar zonder cache.
     ...statischCases({ kort: true }),
   ];
@@ -1403,7 +1403,9 @@ const profielen = [
       // Achter de proxy: de feed neemt het protocol uit X-Forwarded-Proto.
       { path: '/feed.xml' }, { path: '/sitemap.xml' }, { path: '/manifest.webmanifest' },
       // In productie een jaar in de cache, /media ook immutable.
-      ...statischCases({ kort: true })],
+      ...statischCases({ kort: true }),
+      // OG-kaart in productie (en ongeldige encoding geeft exact dezelfde 400 zonder stack).
+      { path: '/og/%E0.png' }],
   },
   {
     naam: 'PAP',
@@ -1484,7 +1486,22 @@ const profielen = [
     env: {},
     host: 'klonkt.test',
     base: 'http://klonkt.test',
-    cases: statischCases(),
+    cases: [
+      ...statischCases(),
+      // OG-kaart: eerst zonder cache (vers getekend per server: status + koppen),
+      // daarna nog eens uit de gedeelde cache byte voor byte met If-None-Match.
+      { path: '/og/kid.png', koppen: ['content-type', 'cache-control'], lijf: false },
+      { path: '/og/kid.png', conditional: true },
+      { path: '/og/oma.png', koppen: ['content-type', 'cache-control'], lijf: false },
+      { path: '/OG/oma.PNG/', conditional: true },
+      { method: 'HEAD', path: '/og/kid.png' },
+      { method: 'OPTIONS', path: '/og/kid.png' },
+      { method: 'POST', path: '/og/kid.png', headers: { origin: 'http://klonkt.test' } },
+      { path: '/og/bestaat-niet.png' },
+      { path: '/og/.png' },
+      { path: '/og/a/b.png' },
+      { path: '/og/%E0.png', statusOnly: true },
+    ],
   },
   {
     naam: 'zoeken',

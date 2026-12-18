@@ -24,6 +24,8 @@ minijinja = { version = "3.1.0", features = ["preserve_order", "serde", "loop_co
 percent-encoding = "2.3.2"
 # De changelog (MarkdownService.js gebruikte marked).
 pulldown-cmark = { version = "0.13", default-features = false }
+# De og-afbeelding (/og/:slug.png), zoals @resvg/resvg-js.
+resvg = { version = "~0.50.0", default-features = false, features = ["text"] }
 r2d2 = "0.8.10"
 r2d2_sqlite = "0.38.0"
 rand_core = { version = "0.6", features = ["getrandom"] }

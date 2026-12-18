@@ -59,6 +59,7 @@ pub fn fresh_file() -> Arc<TempFile> {
 pub fn config(env: &[(&str, &str)]) -> Config {
     let mut map: HashMap<String, String> = env.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
     map.entry("THEMES_DIR".into()).or_insert_with(|| concat!(env!("CARGO_MANIFEST_DIR"), "/../src/themes").into());
+    map.entry("ASSETS_DIR".into()).or_insert_with(|| concat!(env!("CARGO_MANIFEST_DIR"), "/../src/assets").into());
     // Wat main bij het starten uit .session-secret zou lezen.
     map.entry("SESSION_SECRET".into()).or_insert_with(|| SECRET.into());
     Config::from_lookup(|k| map.get(k).cloned())
@@ -75,6 +76,7 @@ pub struct TestResponse {
     pub status: StatusCode,
     pub headers: HeaderMap,
     pub body: String,
+    pub bytes: Vec<u8>,
 }
 
 impl TestResponse {
@@ -142,8 +144,8 @@ impl TestApp {
         let res = self.app.clone().oneshot(req).await.expect("de app antwoordt altijd");
         let status = res.status();
         let headers = res.headers().clone();
-        let bytes = res.into_body().collect().await.expect("body").to_bytes();
-        TestResponse { status, headers, body: String::from_utf8_lossy(&bytes).into_owned() }
+        let bytes = res.into_body().collect().await.expect("body").to_bytes().to_vec();
+        TestResponse { status, headers, body: String::from_utf8_lossy(&bytes).into_owned(), bytes }
     }
 
     pub async fn get_with(&self, uri: &str, headers: &[(&str, &str)]) -> TestResponse {

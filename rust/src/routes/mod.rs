@@ -14,6 +14,7 @@ pub mod listings;
 pub mod music;
 pub mod nodeinfo;
 pub mod notes;
+pub mod og;
 pub mod outbox;
 pub mod owa;
 pub mod pages;
