@@ -5,6 +5,13 @@ Versionen folgen [SemVer](https://semver.org/lang/de/) (`1.0.0-beta.N` während 
 
 ## [Unreleased]
 
+## [2.0.5] · 2026-12-18
+
+### Geändert
+- **Die Guardian-Seite ist für mehr als eine betreute Person gemacht.** Ein neues
+  Layout zeigt alle, für die du sorgst, nebeneinander, und das Rettungsring-Logo
+  steht für sich.
+
 ### Behoben
 - **Ein Mixtape ist wieder eine Kassette.** Seit dem 9. Dezember behandelte der
   Web-Player es als Playlist: Titel zum Auswählen und eine Leiste nur für den

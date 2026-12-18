@@ -5,6 +5,13 @@ Versies volgen [SemVer](https://semver.org/lang/nl/) (`1.0.0-beta.N` tijdens de 
 
 ## [Unreleased]
 
+## [2.0.5] · 2026-12-18
+
+### Gewijzigd
+- **De guardianpagina is gemaakt voor meer dan een persoon onder je hoede.** Een
+  nieuwe indeling zet iedereen voor wie je zorgt naast elkaar, en het
+  boei-logo staat op zichzelf.
+
 ### Opgelost
 - **Een mixtape is weer een bandje.** Sinds 9 december deed de webspeler hem als
   playlist: nummers om uit te kiezen, en een balk voor alleen het lopende

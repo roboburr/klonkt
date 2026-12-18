@@ -5,6 +5,13 @@ Versions follow [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.0.5] · 2026-12-18
+
+### Changed
+- **The guardian page is built for more than one person in your care.** A new
+  layout shows everyone you look after side by side, and the buoy logo stands
+  on its own.
+
 ### Fixed
 - **A mixtape is a tape again.** Since 9 December the web player treated it as a
   playlist: tracks you could pick, and a seek bar for the current track only.
