@@ -152,6 +152,120 @@ pub fn record_post_view(conn: &Connection, cfg: &crate::config::Config, post: &s
     record_pageview(conn, cfg, &site_id, req);
 }
 
+/// `currentIp(req)`.
+pub fn current_ip(cfg: &crate::config::Config, headers: &axum::http::HeaderMap, peer: Option<std::net::SocketAddr>) -> String {
+    let raw = crate::http::request::request_ip(cfg, headers, peer);
+    client_ip(&raw)
+}
+
+/// `getExcludedIps()`.
+pub fn get_excluded_ips(conn: &Connection) -> Vec<String> {
+    settings::get(conn, "stats_exclude_ips", "")
+        .unwrap_or_default()
+        .split(',')
+        .map(crate::js::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
+/// `setExcludedIps(list)`.
+pub fn set_excluded_ips(conn: &Connection, list: &[String]) -> rusqlite::Result<()> {
+    let mut clean = Vec::new();
+    for s in list {
+        let s = crate::js::trim(s);
+        if !s.is_empty() && !clean.iter().any(|x| x == s) {
+            clean.push(s.to_owned());
+            if clean.len() >= 20 {
+                break;
+            }
+        }
+    }
+    settings::set(conn, "stats_exclude_ips", &clean.join(","))
+}
+
+/// `getStats(days)` uit `services/StatsService.js`.
+pub fn get_stats(conn: &Connection, days: usize) -> rusqlite::Result<serde_json::Value> {
+    let days = if matches!(days, 7 | 14 | 30 | 90) { days } else { 14 };
+    let mut pv_map = std::collections::HashMap::<String, i64>::new();
+    {
+        let mut st = conn.prepare("SELECT day, SUM(pageviews) AS pv FROM stat_daily GROUP BY day")?;
+        for r in st.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?)))?.flatten() {
+            pv_map.insert(r.0, r.1);
+        }
+    }
+    let mut vis_map = std::collections::HashMap::<String, i64>::new();
+    {
+        let mut st = conn.prepare("SELECT day, COUNT(*) AS v FROM stat_visitor_day GROUP BY day")?;
+        for r in st.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?)))?.flatten() {
+            vis_map.insert(r.0, r.1);
+        }
+    }
+
+    let now_s = jiff::Timestamp::now().as_second();
+    let mut series = Vec::with_capacity(days);
+    let mut total_pv = 0i64;
+    let mut total_vis = 0i64;
+    for i in (0..days).rev() {
+        let ts = jiff::Timestamp::from_second(now_s - (i as i64) * 86_400).unwrap_or_else(|_| jiff::Timestamp::now());
+        let d = ts.strftime("%Y-%m-%d").to_string();
+        let pv = *pv_map.get(&d).unwrap_or(&0);
+        let vis = *vis_map.get(&d).unwrap_or(&0);
+        total_pv += pv;
+        total_vis += vis;
+        series.push(serde_json::json!({ "day": d, "pageviews": pv, "visitors": vis }));
+    }
+
+    let plays: i64 = conn.query_row("SELECT COALESCE(SUM(play_count), 0) FROM audio_tracks", [], |r| r.get(0)).unwrap_or(0);
+    let post_views: i64 = conn.query_row("SELECT COALESCE(SUM(view_count), 0) FROM posts", [], |r| r.get(0)).unwrap_or(0);
+    let all_pv: i64 = conn.query_row("SELECT COALESCE(SUM(pageviews), 0) FROM stat_daily", [], |r| r.get(0)).unwrap_or(0);
+    let all_vd: i64 = conn.query_row("SELECT COUNT(*) FROM stat_visitor_day", [], |r| r.get(0)).unwrap_or(0);
+
+    let mut top_posts = Vec::new();
+    if let Ok(mut st) = conn.prepare(
+        "SELECT title, slug, COALESCE(view_count, 0) AS views FROM posts WHERE status = 'published' ORDER BY view_count DESC, published_at DESC LIMIT 5",
+    ) && let Ok(rows) = st.query_map([], crate::render::row_object)
+    {
+        for r in rows.flatten() {
+            top_posts.push(serde_json::Value::Object(r));
+        }
+    }
+    let mut top_tracks = Vec::new();
+    if let Ok(mut st) = conn.prepare("SELECT title, COALESCE(play_count, 0) AS plays FROM audio_tracks ORDER BY play_count DESC LIMIT 5")
+        && let Ok(rows) = st.query_map([], crate::render::row_object)
+    {
+        for r in rows.flatten() {
+            top_tracks.push(serde_json::Value::Object(r));
+        }
+    }
+    let mut referrers = Vec::new();
+    if let Ok(mut st) = conn.prepare("SELECT host, SUM(count) AS n FROM stat_referrer GROUP BY host ORDER BY n DESC LIMIT 10")
+        && let Ok(rows) = st.query_map([], crate::render::row_object)
+    {
+        for r in rows.flatten() {
+            referrers.push(serde_json::Value::Object(r));
+        }
+    }
+
+    Ok(serde_json::json!({
+        "totals": {
+            "pageviews": total_pv,
+            "visitors": total_vis,
+            "plays": plays,
+            "postViews": post_views,
+        },
+        "series": series,
+        "topPosts": top_posts,
+        "topTracks": top_tracks,
+        "referrers": referrers,
+        "allTime": {
+            "pageviews": all_pv,
+            "visitorDays": all_vd,
+        },
+        "days": days,
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

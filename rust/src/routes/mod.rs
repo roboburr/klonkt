@@ -7,6 +7,17 @@
 
 pub mod account;
 pub mod actor;
+pub mod admin;
+pub mod admin_common;
+pub mod admin_extras;
+pub mod admin_paid;
+pub mod admin_patreon;
+pub mod admin_seo;
+pub mod admin_settings;
+pub mod admin_sites;
+pub mod admin_stats;
+pub mod admin_updates;
+pub mod admin_users;
 pub mod ap_extra;
 pub mod auth;
 pub mod c2s;
@@ -29,6 +40,7 @@ pub mod pap_admin;
 pub mod pap_departure;
 pub mod posts;
 pub mod premium;
+pub mod push;
 pub mod reset;
 pub mod search;
 pub mod site_files;

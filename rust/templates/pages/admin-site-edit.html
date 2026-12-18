@@ -1,0 +1,471 @@
+<div class="container admin-site-edit-page">
+  <p><a href="/admin" class="btn">&larr; {{ t('asite.back_admin') }}</a></p>
+  <h1>{{ t('asite.title_new') if (isNew is truthy) else (t('asite.title_edit') ~ ': ' ~ (site.title|js_or(''))) }}</h1>
+
+  {% if success is defined and (success is truthy) %}<div class="audio-flash audio-flash--ok">{{ success }}</div>{% endif %}
+  {% if (error is truthy) %}<div class="audio-flash audio-flash--err">{{ error }}</div>{% endif %}
+
+  <form method="post" action="{{ '/admin/sites/create' if (isNew is truthy) else ('/admin/sites/' ~ site.slug ~ '/save') }}" class="site-form">
+
+    <fieldset>
+      <legend>{{ t('asite.identity') }}</legend>
+      <label>
+        <span>{{ t('asite.slug') }} {% if not (isNew is truthy) %}<em>{{ t('asite.slug_fixed') }}</em>{% endif %}</span>
+        <span class="slug-url">
+          <span class="slug-url-host" id="slug-host"
+                data-prefix="/">website.com/</span><input
+                type="text" name="slug" id="slug-input" class="slug-url-input" value="{{ site.slug }}" required {% if not (isNew is truthy) %}readonly{% endif %}
+                pattern="[a-z0-9_-]{2,40}" placeholder="{{ t('asite.slug_placeholder') }}"
+                autocapitalize="none" autocorrect="off" spellcheck="false">
+        </span>
+      </label>
+      <label>
+        <span>{{ t('asite.field_title') }} <small class="form-hint-inline">{{ t('asite.field_title_hint') }}</small></span>
+        <input type="text" name="title" value="{{ site.title|js_or('') }}" required maxlength="200">
+      </label>
+      <label>
+        <span>{{ t('asite.tagline') }} <small class="form-hint-inline">{{ t('asite.tagline_hint') }}</small></span>
+        <input type="text" name="tagline" value="{{ site.tagline|js_or('') }}" maxlength="200">
+      </label>
+      <label>
+        <span>{{ t('asite.bio') }} <small class="form-hint-inline">{{ t('asite.bio_hint') }}</small></span>
+        <textarea name="description" rows="3" maxlength="500">{{ site.description|js_or('') }}</textarea>
+      </label>
+      <label>
+        <span>{{ t('asite.profile_photo') }}</span>
+        <div class="photo-picker" id="photo-picker">
+          <div class="photo-thumb" id="photo-thumb" {{ ('' if (site.profile_photo is truthy) else 'data-empty') }}>
+            <img id="photo-preview" src="{{ avatar(site.profile_photo|js_or(''), 128) }}" alt="" {{ ('' if (site.profile_photo is truthy) else 'hidden') }}>
+            <span class="photo-empty" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+            </span>
+          </div>
+          <div class="photo-controls">
+            <input type="text" name="profile_photo" id="photo-url" value="{{ site.profile_photo|js_or('') }}" placeholder="{{ t('asite.photo_url_placeholder') }}">
+            <div class="photo-actions">
+              <button type="button" class="btn" id="photo-upload-trigger">{{ t('asite.photo_upload') }}</button>
+              <button type="button" class="btn" id="photo-clear" {{ ('' if (site.profile_photo is truthy) else 'hidden') }}>{{ t('asite.photo_clear') }}</button>
+              <small id="photo-status" class="form-hint photo-status"></small>
+            </div>
+            <input type="file" id="photo-upload-field" accept="image/jpeg,image/png,image/webp,image/gif" hidden>
+          </div>
+        </div>
+      </label>
+      <label>
+        <span>{{ t('asite.language') }}</span>
+        <input type="text" name="language" value="{{ site.language|js_or('nl') }}" maxlength="8">
+      </label>
+      <label class="cb">
+        <input type="checkbox" name="profile_enabled" value="1" {{ ('checked' if (site.profile_enabled is truthy) else '') }}>
+        <span>{{ t('asite.profile_enabled') }}</span>
+      </label>
+    </fieldset>
+
+    <fieldset>
+      <legend>{{ t('asite.appearance') }}</legend>
+
+      {# ── Curated accent picker ───────────────────────────────────────
+          Was a free-form <input type="color">; now a fixed set of 8 hand-
+          picked colors that work in both light and dark themes. The hex is
+          still what's stored in the DB — we just constrain WHICH hex. #}
+      <fieldset class="accent-grid">
+        <legend>{{ t('asite.accent_color') }}</legend>
+        {% set _curAccent = (site.accent|js_or('#c2410c'))|toLowerCase %}
+        {% for a in accents %}
+          <label class="accent-swatch" title="{{ a.name }}">
+            <input type="radio" name="accent" value="{{ a.color }}" {{ 'checked' if (a.color|toLowerCase) == _curAccent else '' }}>
+            <span class="accent-dot" style="background: {{ a.color }};" aria-hidden="true"></span>
+            <span class="accent-swatch-name">{{ a.name }}</span>
+          </label>
+        {% endfor %}
+      </fieldset>
+
+      {# Auto volgt het apparaat. Een browserkeuze hoort bij de site-instelling
+          waaronder die is gemaakt. #}
+      <fieldset class="theme-default">
+        <legend>{{ t('asite.theme_default') }}</legend>
+        {% set td = site.theme_override|js_or('') %}
+        <label class="cb">
+          <input type="radio" name="theme_override" value=""      {{ ('checked' if td == '' else '') }}>
+          <span>{{ t('asite.theme_auto') }}</span>
+        </label>
+        <label class="cb">
+          <input type="radio" name="theme_override" value="light" {{ ('checked' if td == 'light' else '') }}>
+          <span>{{ t('asite.theme_light') }}</span>
+        </label>
+        <label class="cb">
+          <input type="radio" name="theme_override" value="dark"  {{ ('checked' if td == 'dark' else '') }}>
+          <span>{{ t('asite.theme_dark') }}</span>
+        </label>
+      </fieldset>
+
+      {# ── De lay-out (experimental/theme) ──────────────────────────────
+          Een thema uit src/themes/. Alleen de beheerder kiest; een bezoeker
+          niet. Het beheer zelf houdt altijd de gewone kop, zodat een kapot
+          thema je nooit buitensluit van deze instelling. #}
+      {% if layouts is defined and (layouts is truthy) and layouts|length %}
+      <fieldset class="layout-choice">
+        <legend>{{ t('asite.layout') }}</legend>
+        {% set lc = site.layout|js_or('') %}
+        <label class="cb">
+          <input type="radio" name="layout" value="" {{ ('checked' if lc == '' else '') }}>
+          <span>{{ t('asite.layout_top') }}</span>
+        </label>
+        {% for l in layouts %}
+        <label class="cb">
+          <input type="radio" name="layout" value="{{ l.id }}" {{ 'checked' if lc == l.id else '' }}>
+          <span>{{ l.name }}</span>
+          {% if (site.slug is truthy) %}<a class="layout-preview" href="/?layout={{ l.id|encodeURIComponent }}" target="_blank" rel="noopener">voorproefje</a>{% endif %}
+        </label>
+        {% endfor %}
+        <p class="hint">{{ t('asite.layout_hint') }}</p>
+      </fieldset>
+      {% endif %}
+
+      <fieldset class="palette-grid">
+        <legend>{{ t('asite.palette') }}</legend>
+        {% for p in palettes %}
+          <label class="palette-swatch">
+            <input type="radio" name="palette" value="{{ p.key }}" {{ 'checked' if site.palette|js_or('klonkt') == p.key else '' }}>
+            <span class="palette-preview" aria-hidden="true">
+              <span class="pp-half pp-light" style="background: {{ p.light.paper }}; color: {{ p.light.ink }};">
+                <span class="pp-letter">Aa</span>
+                <span class="pp-accent" style="background: {{ p.light.accent }};"></span>
+              </span>
+              <span class="pp-half pp-dark" style="background: {{ p.dark.paper }}; color: {{ p.dark.ink }};">
+                <span class="pp-letter">Aa</span>
+                <span class="pp-accent" style="background: {{ p.dark.accent }};"></span>
+              </span>
+            </span>
+            <span class="palette-swatch-name">{{ p.name }}</span>
+          </label>
+        {% endfor %}
+      </fieldset>
+    </fieldset>
+
+    {# Live preview: selecting an accent / theme / palette re-themes this page
+        instantly (reverts on reload; persists on save). #}
+    {# Het script van deze pagina staat in assets/js/mod/admin-site-edit.js (shaer-bqr). #}
+
+    <fieldset>
+      <legend>{{ t('asite.behavior') }}</legend>
+      <label class="cb">
+        <input type="checkbox" name="is_public" value="1" {{ ('checked' if (site.is_public is truthy) else '') }}>
+        <span>{{ t('asite.is_public') }}</span>
+      </label>
+      <label class="cb">
+        <input type="checkbox" name="robots_index" value="1" {{ ('checked' if (site.robots_index is truthy) else '') }}>
+        <span>{{ t('asite.robots_index') }}</span>
+      </label>
+      {% if audioEnabled is undefined or (audioEnabled is truthy) %}
+      <label class="cb">
+        <input type="checkbox" name="enable_audio_player" value="1" {{ ('checked' if (site.enable_audio_player is truthy) else '') }}>
+        <span>{{ t('asite.enable_audio') }}</span>
+      </label>
+      {% endif %}
+      <label class="cb">
+        <input type="checkbox" name="approve_followers" value="1" {{ ('checked' if (site.approve_followers is truthy) else '') }}>
+        <span>{{ t('asite.approve_followers') }}</span>
+      </label>
+    </fieldset>
+
+    {# De profiellinks staan sinds 30-9 bij je profiel, naast je naam, bio en foto:
+        dat is waar ze bij horen, en in de wardmodus is dat profiel het enige dat
+        een bezoeker ziet. #}
+    <p class="form-hint profile-links-moved">{{ t('asite.links_moved') }} <a href="/account#links">{{ t('asite.links_moved_link') }}</a></p>
+
+    {# Aliassen en verhuizen staan sinds 14-8 op /admin/migrate, bij elkaar met
+        exporteren, importeren en ophalen (Robin: alle migratie-opties op de
+        migrate-pagina). Ze hoorden hier ook niet thuis: dit scherm gaat over hoe
+        je site eruitziet, en een verhuizing is geen uiterlijk. Alleen de
+        wegwijzer blijft, want wie ze hier zocht moet ze kunnen vinden. #}
+    <fieldset>
+      <legend>{{ t('asite.aliases') }}</legend>
+      <p class="form-hint">{{ t('asite.moved_to_migrate') }}</p>
+      <p><a href="/admin/migrate" class="btn">{{ t('admin.b_migrate') }}</a></p>
+    </fieldset>
+
+    <fieldset>
+      <legend>{{ t('asite.feed_view') }}</legend>
+      {# Twee vragen, en ze zijn niet hetzelfde: WELKE tweede weergave je site
+          aanbiedt naast Grid, en waarin hij opent. #}
+      <label>
+        <span>{{ t('asite.feed_alt') }}</span>
+        <select name="feed_alt_view">
+          {% set _a = site.feed_alt_view if site.feed_alt_view in ['timeline', 'auto'] else 'reader' %}
+          <option value="reader"   {{ ('selected' if _a == 'reader' else '') }}>{{ t('asite.feed_alt_reader') }}</option>
+          <option value="timeline" {{ ('selected' if _a == 'timeline' else '') }}>{{ t('asite.feed_alt_timeline') }}</option>
+          <option value="auto"     {{ ('selected' if _a == 'auto' else '') }}>{{ t('asite.feed_alt_auto') }}</option>
+        </select>
+      </label>
+      <label>
+        <span>{{ t('asite.feed_default') }}</span>
+        <select name="feed_view_default">
+          <option value="reader" {{ ('selected' if site.feed_view_default != 'grid' else '') }}>{{ t('asite.feed_alt_' ~ _a) }}</option>
+          <option value="grid"     {{ ('selected' if site.feed_view_default == 'grid' else '') }}>{{ t('asite.feed_grid') }}</option>
+        </select>
+      </label>
+      <label class="cb">
+        <input type="checkbox" name="feed_view_switch" value="1" {{ ('checked' if (site.feed_view_switch is truthy) else '') }}>
+        <span>{{ t('asite.feed_switch') }}</span>
+      </label>
+      {# Alleen van toepassing op Lezen: geeft elk bericht daar een eigen scherm. #}
+      <label class="cb">
+        <input type="checkbox" name="reader_full_page" value="1" {{ ('checked' if (site.reader_full_page is truthy) else '') }}>
+        <span>{{ t('asite.reader_full_page') }}</span>
+      </label>
+      <label class="cb">
+        <input type="checkbox" name="show_search" value="1" {{ ('checked' if (site.show_search is truthy) else '') }}>
+        <span>{{ t('asite.show_search') }}</span>
+      </label>
+      <label class="cb">
+        <input type="checkbox" name="show_archive_link" value="1" {{ ('checked' if (site.show_archive_link is truthy) else '') }}>
+        <span>{{ t('asite.show_archive') }}</span>
+      </label>
+    </fieldset>
+
+    <fieldset class="seo-pointer">
+      <legend>{{ t('asite.seo') }}</legend>
+      <p>{{ t('asite.seo_pointer') }} <a href="/admin/seo">{{ t('asite.seo_link') }}</a>.</p>
+    </fieldset>
+
+    <fieldset>
+      <legend>{{ t('asite.custom_legend') }} <em>{{ t('asite.optional') }}</em></legend>
+      <label>
+        <span>{{ t('asite.custom_css') }}</span>
+        <textarea name="custom_css" rows="3" placeholder=".foo { color: red; }">{{ site.custom_css|js_or('') }}</textarea>
+      </label>
+      <label>
+        <span>{{ t('asite.custom_head') }}</span>
+        <textarea name="custom_head_html" rows="3" placeholder="<meta name=&quot;...&quot;>">{{ site.custom_head_html|js_or('') }}</textarea>
+      </label>
+      <label>
+        <span>{{ t('asite.custom_foot') }}</span>
+        <textarea name="custom_foot_html" rows="3">{{ site.custom_foot_html|js_or('') }}</textarea>
+      </label>
+    </fieldset>
+
+    <button type="submit" class="btn btn-primary">{{ t('asite.submit_create') if (isNew is truthy) else t('asite.submit_save') }}</button>
+  </form>
+
+</div>
+
+
+
+<style>
+.admin-site-edit-page { max-width: 760px; margin: 3rem auto; padding: 0 1rem; }
+.admin-site-edit-page h1 { font-family: var(--font-display, serif); font-size: 1.8rem; margin: 0 0 1.5rem; }
+
+.site-form { display: flex; flex-direction: column; gap: 1.5rem; min-width: 0; }
+/* Mobile: a <fieldset> has a browser-default min-inline-size:min-content and
+   therefore does NOT shrink → the entire form became wider than the screen. min-width:0
+   forces it to shrink; form fields get max-width:100% + border-box so they
+   never overflow their fieldset. */
+.site-form fieldset { min-width: 0; }
+.site-form input, .site-form select, .site-form textarea { min-width: 0; max-width: 100%; box-sizing: border-box; }
+.site-form fieldset {
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  padding: 1rem 1.25rem;
+  background: var(--paper-2);
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+.site-form fieldset.palette-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  background: var(--paper);
+  margin-top: 0.5rem;
+}
+/* Theme default radios — horizontal, sits between accent + palette */
+.site-form fieldset.theme-default {
+  display: flex; flex-direction: row; flex-wrap: wrap; gap: 1rem;
+  background: var(--paper);
+  margin-top: 0.5rem;
+}
+.site-form fieldset.theme-default label.cb { font-size: 0.9rem; color: var(--ink); }
+.site-form fieldset legend { font-family: var(--font-display, serif); font-size: 1rem; padding: 0 0.4rem; }
+.site-form label { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.85rem; color: var(--ink-muted, var(--ink-soft)); }
+.site-form label.cb { flex-direction: row; align-items: center; gap: 0.5rem; }
+.site-form input[type="text"], .site-form input[type="color"], .site-form textarea {
+  padding: 0.55rem 0.85rem;
+  border: 1px solid var(--rule);
+  border-radius: 5px;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 0.95rem;
+}
+.site-form input[type="color"] { padding: 0.2rem; height: 38px; }
+.site-form textarea { resize: vertical; min-height: 60px; font-family: var(--font-mono, monospace); font-size: 0.85rem; }
+.site-form input[readonly] { opacity: 0.6; cursor: not-allowed; background: var(--paper-2); }
+
+/* Slug as URL field: dimmed host prefix + the slug itself in the accent colour. */
+.slug-url {
+  display: flex; align-items: stretch;
+  border: 1px solid var(--rule); border-radius: 5px;
+  background: var(--paper); overflow: hidden;
+  transition: border-color 120ms;
+}
+.slug-url:focus-within { border-color: var(--accent); }
+.slug-url-host {
+  display: inline-flex; align-items: center;
+  padding-left: 0.85rem;
+  color: var(--ink-muted, var(--ink-soft));
+  white-space: nowrap; user-select: none;
+  font-size: 0.95rem;
+}
+.site-form .slug-url-input {
+  flex: 1 1 auto; min-width: 0;
+  border: none !important; border-radius: 0 !important;
+  background: transparent !important;
+  color: var(--accent) !important; font-weight: 700;
+  padding: 0.55rem 0.85rem 0.55rem 0.1rem;
+}
+.site-form .slug-url-input:focus { outline: none; }
+.site-form .slug-url-input[readonly] {
+  opacity: 1; cursor: default; background: transparent !important;
+}
+
+/* Selects: same look as the inputs, with a custom chevron instead of the bare
+   native arrow. The open option list is still rendered by the browser. */
+.site-form select {
+  appearance: none;
+  -webkit-appearance: none;
+  padding: 0.55rem 2.2rem 0.55rem 0.85rem;
+  border: 1px solid var(--rule);
+  border-radius: 5px;
+  background-color: var(--paper);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 0.95rem;
+  cursor: pointer;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23999' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.7rem center;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.site-form select:hover { border-color: var(--ink-soft, #888); }
+.site-form select:focus,
+.site-form input[type="text"]:focus,
+.site-form textarea:focus {
+  outline: none;
+  border-color: var(--accent, #c2410c);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent, #c2410c) 22%, transparent);
+}
+
+/* Reuse the palette-swatch styles from account.ejs */
+.palette-swatch {
+  display: flex; flex-direction: column; gap: 0.4rem;
+  padding: 0.5rem;
+  border: 1px solid var(--rule); border-radius: 6px; background: var(--paper);
+  cursor: pointer; font-size: 0.85rem; transition: border-color 120ms;
+}
+.palette-swatch:hover { border-color: var(--accent); }
+.palette-swatch input[type="radio"] { position: absolute; opacity: 0; pointer-events: none; }
+.palette-swatch:has(input[type="radio"]:checked) { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+.palette-preview {
+  display: grid; grid-template-columns: 1fr 1fr;
+  width: 100%; height: 44px; border-radius: 4px; overflow: hidden;
+  border: 1px solid var(--rule);
+}
+.pp-half {
+  position: relative;
+  display: flex; align-items: center; justify-content: center;
+  font-family: var(--font-display, serif); font-weight: 600; font-size: 1rem;
+}
+.pp-letter { line-height: 1; }
+.pp-accent {
+  position: absolute; bottom: 4px; right: 4px;
+  width: 9px; height: 9px; border-radius: 50%;
+  border: 1px solid rgba(0,0,0,0.12);
+}
+.palette-swatch-name { font-weight: 500; color: var(--ink); text-align: center; }
+
+/* Accent picker: row of small colored swatches */
+.site-form fieldset.accent-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 0.5rem;
+  background: var(--paper);
+  margin-top: 0.5rem;
+}
+.accent-swatch {
+  display: flex; flex-direction: column; align-items: center; gap: 0.4rem;
+  padding: 0.55rem 0.4rem;
+  border: 1px solid var(--rule); border-radius: 6px; background: var(--paper);
+  cursor: pointer; font-size: 0.78rem;
+  transition: border-color 120ms, box-shadow 120ms;
+}
+.accent-swatch:hover { border-color: var(--accent); }
+.accent-swatch input[type="radio"] { position: absolute; opacity: 0; pointer-events: none; }
+.accent-swatch:has(input[type="radio"]:checked) {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent);
+}
+.accent-dot {
+  width: 28px; height: 28px; border-radius: 50%;
+  border: 1px solid rgba(0,0,0,0.1);
+  box-shadow: inset 0 -2px 4px rgba(0,0,0,0.12);
+}
+.accent-swatch-name { color: var(--ink); text-align: center; font-weight: 500; }
+
+.audio-flash { padding: 0.75rem 1rem; border-radius: 6px; margin-bottom: 1rem; font-size: 0.9rem; }
+.audio-flash--ok { background: rgba(40, 160, 90, 0.15); color: #2a9d5e; border: 1px solid rgba(40, 160, 90, 0.3); }
+.audio-flash--err { background: rgba(200, 60, 60, 0.15); color: #c33; border: 1px solid rgba(200, 60, 60, 0.3); }
+
+.form-hint { font-size: 0.8rem; color: var(--ink-muted, var(--ink-soft)); margin: 0; }
+.form-hint-inline { font-size: 0.78rem; color: var(--ink-muted, var(--ink-soft)); font-weight: 400; margin-left: .25rem; }
+
+/* P63 — Profile photo picker
+   Mobile-first: thumb stacks above input/buttons. ≥520px the thumb floats
+   to the left and the controls fill the remaining width. */
+.photo-picker {
+  display: flex;
+  flex-direction: column;
+  gap: .65rem;
+  align-items: stretch;
+}
+.photo-thumb {
+  position: relative;
+  width: 88px; height: 88px;
+  border-radius: 50%;
+  border: 1px solid var(--rule);
+  background: var(--paper-2);
+  overflow: hidden;
+  flex-shrink: 0;
+  display: flex; align-items: center; justify-content: center;
+}
+.photo-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.photo-thumb .photo-empty {
+  display: flex; color: var(--ink-muted, var(--ink-soft)); opacity: .55;
+}
+.photo-thumb .photo-empty svg { width: 36px; height: 36px; }
+.photo-thumb:not([data-empty]) .photo-empty { display: none; }
+.photo-thumb[data-empty] img { display: none; }
+
+.photo-controls {
+  display: flex;
+  flex-direction: column;
+  gap: .5rem;
+  flex: 1;
+  min-width: 0;
+}
+.photo-controls input[type="text"] { width: 100%; }
+.photo-actions {
+  display: flex; align-items: center; flex-wrap: wrap;
+  gap: .4rem;
+}
+.photo-actions .btn { padding: .45rem .75rem; font-size: .85rem; }
+.photo-status { margin-left: .25rem; }
+.photo-status.is-error { color: #c2410c; }
+
+@media (min-width: 520px) {
+  .photo-picker { flex-direction: row; align-items: flex-start; gap: 1rem; }
+  .photo-controls { gap: .55rem; }
+}
+/* Mobile-first: platform selector on its own line (full width), URL input + remove
+   button below. Prevents horizontal overflow on phones (fixed 160px column +
+   non-shrinkable input together ~447px > screen width). */
+</style>

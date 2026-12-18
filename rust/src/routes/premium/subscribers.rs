@@ -105,6 +105,31 @@ pub fn unsubscribe(conn: &Connection, token: &str) -> rusqlite::Result<bool> {
     Ok(true)
 }
 
+/// `confirmedFor(siteId, source)` uit `services/SubscriberService.js`.
+pub fn confirmed_for(conn: &Connection, site_id: &str, source: Option<&str>) -> rusqlite::Result<Vec<(String, String)>> {
+    if let Some(src) = source {
+        let mut st = conn.prepare("SELECT email, token FROM subscribers WHERE site_id = ? AND status = 'confirmed' AND source = ?")?;
+        let rows = st.query_map(params![site_id, src], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        rows.collect()
+    } else {
+        let mut st = conn.prepare("SELECT email, token FROM subscribers WHERE site_id = ? AND status = 'confirmed'")?;
+        let rows = st.query_map([site_id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        rows.collect()
+    }
+}
+
+/// `counts(siteId)` uit `services/SubscriberService.js`.
+pub fn counts(conn: &Connection, site_id: &str) -> rusqlite::Result<Value> {
+    let c = |status: &str| -> rusqlite::Result<i64> {
+        conn.query_row("SELECT COUNT(*) FROM subscribers WHERE site_id = ? AND status = ?", params![site_id, status], |r| r.get(0))
+    };
+    Ok(serde_json::json!({
+        "confirmed": c("confirmed")?,
+        "pending": c("pending")?,
+        "unsub": c("unsub")?,
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -73,6 +73,33 @@ pub fn environment(dir: &Path, reload: bool) -> Environment<'static> {
     env.add_filter("urlHost", |v: Value| {
         url::Url::parse(&js_string(&v)).ok().map(|u| crate::http::request::url_host(&u)).unwrap_or_default()
     });
+    env.add_filter("strip_proto", |v: Value| -> String {
+        let s = js_string(&v);
+        if s.len() >= 8 && s[..8].eq_ignore_ascii_case("https://") {
+            s[8..].to_owned()
+        } else if s.len() >= 7 && s[..7].eq_ignore_ascii_case("http://") {
+            s[7..].to_owned()
+        } else {
+            s
+        }
+    });
+    env.add_filter("from_json", |v: Value| -> Value {
+        serde_json::from_str::<serde_json::Value>(&js_string(&v))
+            .map(value)
+            .unwrap_or_else(|_| Value::from(std::collections::BTreeMap::<String, Value>::new()))
+    });
+    env.add_filter("push_saved_map", |v: Value| -> Value {
+        let mut out = serde_json::Map::new();
+        if let Ok(items) = v.try_iter() {
+            for s in items {
+                let ep = s.get_attr("endpoint").map(|x| js_string(&x)).unwrap_or_default();
+                let raw = s.get_attr("alert_types").map(|x| js_string(&x)).unwrap_or_default();
+                let parsed = serde_json::from_str::<serde_json::Value>(&raw).unwrap_or_else(|_| serde_json::json!({}));
+                out.insert(ep, parsed);
+            }
+        }
+        value(serde_json::Value::Object(out))
+    });
     env.add_function("toLocaleMiB", |bytes: Value, lang: Value| -> String {
         let b = f64::try_from(bytes).unwrap_or(0.0);
         format_mib_locale(b, &js_string(&lang))

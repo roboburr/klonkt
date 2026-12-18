@@ -1,0 +1,229 @@
+<div class="container admin-site-edit-page">
+  <p><a href="/admin" class="btn">&larr; {{ t('aseo.back') }}</a></p>
+  <h1>{{ t('aseo.title') }}</h1>
+  <p class="admin-tagline">{{ t('aseo.tagline_pre') }} <strong>{{ site.title }}</strong> {{ t('aseo.tagline_post') }}</p>
+
+  {% if success is defined and (success is truthy) %}<div class="audio-flash audio-flash--ok">{{ success }}</div>{% endif %}
+  {% if error is defined and (error is truthy) %}<div class="audio-flash audio-flash--err">{{ error }}</div>{% endif %}
+
+  <form method="post" action="/admin/seo" class="site-form">
+
+    <fieldset>
+      <legend>{{ t('aseo.index_legend') }}</legend>
+      <label class="cb">
+        <input type="checkbox" name="robots_index" value="1" {{ ('checked' if (site.robots_index is truthy) else '') }}>
+        <span>{{ t('aseo.index_label') }} <small class="form-hint-inline">— {{ t('aseo.index_hint_pre') }} <code>noindex</code> {{ t('aseo.index_hint_post') }}</small></span>
+      </label>
+    </fieldset>
+
+    <fieldset>
+      <legend>{{ t('aseo.title_legend') }}</legend>
+      <label>
+        <span>{{ t('aseo.title_template') }} <small class="form-hint-inline">— {{ t('aseo.title_template_hint_pre') }} <code>{title}</code> {{ t('aseo.title_template_hint_and') }} <code>{site}</code></small></span>
+        <input type="text" name="title_template" value="{{ site.title_template|js_or('{title} — {site}') }}" maxlength="200" placeholder="{title} — {site}">
+      </label>
+      <label>
+        <span>{{ t('aseo.default_desc') }} <small class="form-hint-inline">— {{ t('aseo.default_desc_hint') }}</small></span>
+        <textarea name="default_description" rows="2" maxlength="500" placeholder="{{ t('aseo.default_desc_ph') }}">{{ site.default_description|js_or('') }}</textarea>
+      </label>
+      <label>
+        <span>{{ t('aseo.canonical') }} <small class="form-hint-inline">— {{ t('aseo.canonical_hint') }}</small></span>
+        <input type="text" name="canonical" value="{{ site.canonical|js_or('') }}" placeholder="https://yourdomain.com" maxlength="200">
+      </label>
+      <label>
+        <span>{{ t('aseo.author') }} <small class="form-hint-inline">— {{ t('aseo.author_hint') }}</small></span>
+        <input type="text" name="author" value="{{ site.author|js_or('') }}" maxlength="120" placeholder="{{ t('aseo.author_ph') }}">
+      </label>
+    </fieldset>
+
+    <fieldset>
+      <legend>{{ t('aseo.social_legend') }}</legend>
+      <label>
+        <span>{{ t('aseo.og_image') }} <small class="form-hint-inline">— {{ t('aseo.og_image_hint') }}</small></span>
+        <input type="text" name="og_image_default" value="{{ site.og_image_default|js_or('') }}" placeholder="https://yourdomain.com/share.jpg" maxlength="500">
+      </label>
+      <label>
+        <span>{{ t('aseo.og_theme') }} <small class="form-hint-inline">— {{ t('aseo.og_theme_hint') }}</small></span>
+        <select name="og_theme">
+          <option value="" {{ ('selected' if not (site.og_theme is truthy) else '') }}>{{ t('aseo.og_theme_auto') }}</option>
+          <option value="light" {{ ('selected' if site.og_theme == 'light' else '') }}>{{ t('aseo.og_theme_light') }}</option>
+          <option value="dark" {{ ('selected' if site.og_theme == 'dark' else '') }}>{{ t('aseo.og_theme_dark') }}</option>
+        </select>
+      </label>
+      <label>
+        <span>{{ t('aseo.og_locale') }} <small class="form-hint-inline">— {{ t('aseo.og_locale_hint_pre') }} <code>nl_NL</code> {{ t('aseo.og_locale_hint_or') }} <code>en_US</code></small></span>
+        <input type="text" name="og_locale" value="{{ site.og_locale|js_or('') }}" placeholder="nl_NL" maxlength="32">
+      </label>
+      <label>
+        <span>{{ t('aseo.twitter') }} <small class="form-hint-inline">— {{ t('aseo.twitter_hint') }}</small></span>
+        <input type="text" name="twitter" value="{{ site.twitter|js_or('') }}" placeholder="@jouwnaam" maxlength="64">
+      </label>
+      <label>
+        <span>{{ t('aseo.fb_app') }} <small class="form-hint-inline">— {{ t('aseo.fb_app_hint') }}</small></span>
+        <input type="text" name="facebook_app_id" value="{{ site.facebook_app_id|js_or('') }}" maxlength="64">
+      </label>
+    </fieldset>
+
+    <fieldset>
+      <legend>{{ t('aseo.publisher_legend') }}</legend>
+      <label>
+        <span>{{ t('aseo.type') }}</span>
+        <select name="schema_type">
+          <option value="Person" {{ ('' if site.schema_type == 'Organization' else 'selected') }}>{{ t('aseo.type_person') }}</option>
+          <option value="Organization" {{ ('selected' if site.schema_type == 'Organization' else '') }}>{{ t('aseo.type_org') }}</option>
+        </select>
+      </label>
+      <label>
+        <span>{{ t('aseo.publisher_name') }} <small class="form-hint-inline">— {{ t('aseo.publisher_name_hint') }}</small></span>
+        <input type="text" name="publisher_name" value="{{ site.publisher_name|js_or('') }}" maxlength="200">
+      </label>
+      <label>
+        <span>{{ t('aseo.publisher_url') }}</span>
+        <input type="text" name="publisher_url" value="{{ site.publisher_url|js_or('') }}" placeholder="https://yourdomain.com" maxlength="200">
+      </label>
+      <label>
+        <span>{{ t('aseo.publisher_logo') }}</span>
+        <input type="text" name="publisher_logo" value="{{ site.publisher_logo|js_or('') }}" placeholder="https://yourdomain.com/logo.png" maxlength="500">
+      </label>
+    </fieldset>
+
+    {# ── MUSICBRAINZ ─────────────────────────────────────────────
+        Direct onder Uitgever, en dat is geen willekeur: sameAs IS een
+        schema.org-eigenschap, en dat blok hierboven is waar ons schema.org
+        vandaan komt. Een koppeling hier voedt twee uitgangen tegelijk -- de
+        JSON-LD van de pagina en het fediverse-profiel (shaer-mbz). #}
+    <fieldset id="mb-veld">
+      <legend>{{ t('aseo.mb_legend') }}</legend>
+      <p class="form-hint">{{ t('aseo.mb_hint') }}</p>
+
+      <input type="hidden" name="mb_artist_id" id="mb-id" value="{{ site.mb_artist_id|js_or('') }}">
+      <input type="hidden" name="mb_artist_name" id="mb-naam" value="{{ site.mb_artist_name|js_or('') }}">
+
+      <p class="mb-huidig" id="mb-huidig" {{ ('' if (site.mb_artist_id is truthy) else 'hidden') }}>
+        {{ t('aseo.mb_linked') }}
+        <strong id="mb-huidig-naam">{{ site.mb_artist_name|js_or(site.mb_artist_id)|js_or('') }}</strong>
+        <a id="mb-huidig-link" target="_blank" rel="noopener"
+           href="https://musicbrainz.org/artist/{{ site.mb_artist_id|js_or('') }}">{{ t('aseo.mb_open') }}</a>
+        <button type="button" class="btn" id="mb-wis">{{ t('aseo.mb_unlink') }}</button>
+      </p>
+      {# De terug-weg. Een koppeling van onze kant is een BEWERING -- iedereen
+          kan een id typen. Pas als de MusicBrainz-pagina terugwijst is het een
+          paar, en dat staat hier met zoveel woorden zodat "eenzijdig" niet als
+          "klaar" leest. #}
+      <p class="mb-terugweg" id="mb-terugweg" hidden></p>
+
+      <label>
+        <span>{{ t('aseo.mb_search_label') }} <small class="form-hint-inline">— {{ t('aseo.mb_search_hint') }}</small></span>
+        <div class="mb-zoek">
+          <input type="text" id="mb-q" value="{{ site.publisher_name|js_or(site.title)|js_or('') }}"
+                 autocomplete="off" placeholder="{{ t('aseo.mb_placeholder') }}">
+          <button type="button" class="btn" id="mb-zoek-btn">{{ t('aseo.mb_search') }}</button>
+        </div>
+      </label>
+      <div id="mb-uit" class="mb-uit" hidden></div>
+    </fieldset>
+
+    <fieldset>
+      <legend>{{ t('aseo.verify_legend') }}</legend>
+      <label>
+        <span>{{ t('aseo.verify_google') }}</span>
+        <input type="text" name="google_verification" value="{{ site.google_verification|js_or('') }}" maxlength="200">
+      </label>
+      <label>
+        <span>{{ t('aseo.verify_bing') }} <small class="form-hint-inline">— {{ t('aseo.verify_bing_hint') }}</small></span>
+        <input type="text" name="bing_verification" value="{{ site.bing_verification|js_or('') }}" maxlength="200">
+      </label>
+      <label>
+        <span>{{ t('aseo.verify_pinterest') }} <small class="form-hint-inline">— {{ t('aseo.verify_pinterest_hint') }}</small></span>
+        <input type="text" name="pinterest_verification" value="{{ site.pinterest_verification|js_or('') }}" maxlength="200">
+      </label>
+      <label>
+        <span>{{ t('aseo.verify_yandex') }}</span>
+        <input type="text" name="yandex_verification" value="{{ site.yandex_verification|js_or('') }}" maxlength="200">
+      </label>
+    </fieldset>
+
+    <button type="submit" class="btn btn-primary">{{ t('aseo.save') }}</button>
+  </form>
+</div>
+
+<style>
+/* ── MusicBrainz-kandidaten: een kaartje per artiest ──────────────
+   Meerdere regels en geen opsomming op een rij: dit is een KEUZE, en de
+   toelichting die twee gelijknamige bands uit elkaar houdt hoort niet als
+   bijzin achter de naam weg te vallen. */
+.mb-uit { margin-top: 0.5rem; }
+.mb-lijst { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.6rem; }
+.mb-kandidaat {
+  display: flex; flex-direction: column; gap: 0.2rem;
+  border: 1px solid var(--rule); border-radius: 8px;
+  padding: 0.7rem 0.85rem; background: var(--paper);
+  min-width: 0;
+}
+.mb-naam { font-weight: 600; font-size: 0.95rem; color: var(--ink); }
+.mb-toelichting { font-size: 0.85rem; color: var(--ink); }
+.mb-feiten { font-size: 0.8rem; color: var(--ink-muted); }
+.mb-voet { display: flex; align-items: center; gap: 0.6rem; margin-top: 0.35rem; flex-wrap: wrap; }
+.mb-open { font-size: 0.8rem; }
+/* Een zwakke treffer als zwak tonen; bij een goede is een getal ruis. */
+.mb-zwak { font-size: 0.75rem; color: var(--ink-muted); }
+.mb-kies { margin-left: auto; }
+.mb-huidig { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; font-size: 0.9rem; }
+.mb-zoek { display: flex; gap: 0.5rem; min-width: 0; }
+.mb-zoek input { flex: 1 1 auto; min-width: 0; }
+/* De terug-weg: eenzijdig is geen fout, maar het mag ook niet als klaar lezen. */
+.mb-terugweg { font-size: 0.82rem; margin: 0.2rem 0 0; }
+.mb-terugweg.is-ok { color: var(--ok, #2e7d32); }
+.mb-terugweg.is-eenzijdig { color: var(--ink-muted); }
+
+.admin-site-edit-page { max-width: 760px; margin: 3rem auto; padding: 0 1rem; }
+.admin-site-edit-page h1 { font-family: var(--font-display, serif); font-size: 1.8rem; margin: 0 0 0.4rem; }
+.admin-site-edit-page .admin-tagline { color: var(--ink-muted); margin: 0 0 1.75rem; }
+
+.site-form { display: flex; flex-direction: column; gap: 1.5rem; min-width: 0; }
+/* <fieldset> does not shrink because the UA sets min-inline-size:min-content → mobile overflow.
+   min-width:0 forces it to shrink. */
+.site-form fieldset { min-width: 0; }
+.site-form input, .site-form textarea, .site-form select { min-width: 0; }
+.site-form fieldset {
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  padding: 1rem 1.25rem;
+  background: var(--paper-2);
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+.site-form fieldset legend { font-family: var(--font-display, serif); font-size: 1rem; padding: 0 0.4rem; }
+.site-form label { display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.85rem; color: var(--ink-muted, var(--ink-soft)); }
+.site-form label.cb { flex-direction: row; align-items: flex-start; gap: 0.55rem; font-size: 0.9rem; color: var(--ink); }
+.site-form label.cb input { margin-top: 0.15rem; }
+.site-form label > span { line-height: 1.35; }
+.form-hint-inline { font-weight: 400; color: var(--ink-muted); font-size: 0.82em; }
+.site-form code { background: var(--paper); padding: 0.05rem 0.35rem; border-radius: 3px; font-size: 0.85em; }
+.site-form input[type="text"], .site-form textarea, .site-form select {
+  padding: 0.55rem 0.85rem;
+  border: 1px solid var(--rule);
+  border-radius: 5px;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 0.95rem;
+  width: 100%;
+  box-sizing: border-box;
+}
+.site-form textarea { resize: vertical; min-height: 2.6rem; }
+.site-form select { max-width: 320px; }
+.site-form input:focus, .site-form textarea:focus, .site-form select:focus {
+  outline: none; border-color: var(--accent);
+}
+.seo-pointer p { margin: 0; font-size: 0.9rem; color: var(--ink-muted); }
+.seo-pointer a { color: var(--accent); font-weight: 600; }
+.site-form > button[type="submit"] { align-self: flex-start; }
+</style>
+
+{# Servertekst naar mod/admin-seo.js. KORTE sleutels, zoals overal in dit
+    project -- de module leest T.mb_busy en niet T.aseo_mb_busy. Zonder dit
+    blok geeft pageData() een leeg object en valt alles terug op de
+    ingebakken Nederlandse tekst, ook voor een Engelse of Duitse lezer. #}
+{% with pageData = {'mb_busy': t('aseo.mb_busy'), 'mb_fail': t('aseo.mb_fail'), 'mb_none': t('aseo.mb_none'), 'mb_open': t('aseo.mb_open'), 'mb_pick': t('aseo.mb_pick'), 'mb_verified': t('aseo.mb_verified'), 'mb_unverified': t('aseo.mb_unverified'), 'mb_checking': t('aseo.mb_checking')} %}{% include "partials/page-data.html" %}{% endwith %}

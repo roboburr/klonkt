@@ -78,6 +78,22 @@ pub struct Config {
     pub signer_guard: SignerGuard,
     /// `KLONKT_HUB_URL`: standaard `https://hub.klonkt.com`.
     pub hub_url: String,
+    /// `HERO_PATH`: de map met hub-hero-afbeeldingen (standaard `<media_path>/hero`).
+    pub hero_path: PathBuf,
+    /// `KLONKT_LICENSE_URL`: standaard `https://license.klonkt.com`.
+    pub patreon_license_url: String,
+    /// `PAID_SECRET`: geheim voor CryptoBox.
+    pub paid_secret: Option<String>,
+    /// `MUSICBRAINZ_CONTACT`: contactadres in MusicBrainz User-Agent.
+    pub musicbrainz_contact: String,
+    /// `VAPID_PUBLIC_KEY` en `VAPID_PRIVATE_KEY`: vaste VAPID-sleutels uit env.
+    pub vapid_public_key: Option<String>,
+    pub vapid_private_key: Option<String>,
+    pub vapid_subject: Option<String>,
+    /// `KLONKT_GIT_DIR`, `KLONKT_BRANCH`, `KLONKT_UPDATE_SCRIPT`: voor `/admin/updates`.
+    pub git_dir: Option<PathBuf>,
+    pub branch: Option<String>,
+    pub update_script: Option<PathBuf>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -172,6 +188,24 @@ impl Config {
                 .unwrap_or_else(|| "https://hub.klonkt.com".into())
                 .trim_end_matches('/')
                 .to_owned(),
+            hero_path: non_empty("HERO_PATH").map(PathBuf::from).unwrap_or_else(|| {
+                non_empty("MEDIA_PATH")
+                    .map(PathBuf::from)
+                    .unwrap_or_else(|| PathBuf::from("./storage/media"))
+                    .join("hero")
+            }),
+            patreon_license_url: non_empty("KLONKT_LICENSE_URL")
+                .unwrap_or_else(|| "https://license.klonkt.com".into())
+                .trim_end_matches('/')
+                .to_owned(),
+            paid_secret: non_empty("PAID_SECRET"),
+            musicbrainz_contact: get("MUSICBRAINZ_CONTACT").unwrap_or_default().trim().to_owned(),
+            vapid_public_key: non_empty("VAPID_PUBLIC_KEY"),
+            vapid_private_key: non_empty("VAPID_PRIVATE_KEY"),
+            vapid_subject: non_empty("VAPID_SUBJECT"),
+            git_dir: non_empty("KLONKT_GIT_DIR").map(PathBuf::from),
+            branch: non_empty("KLONKT_BRANCH"),
+            update_script: non_empty("KLONKT_UPDATE_SCRIPT").map(PathBuf::from),
             smtp: SmtpEnv {
                 host: get("SMTP_HOST").unwrap_or_default(),
                 port: get("SMTP_PORT").unwrap_or_default(),

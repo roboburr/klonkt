@@ -1003,6 +1003,7 @@ dependencies = [
  "rand_core 0.6.4",
  "regex",
  "resvg",
+ "ring",
  "rsa",
  "rusqlite",
  "rustls",

@@ -8,9 +8,48 @@ use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, OnceLock};
 
 use regex::Regex;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::js;
+
+/// Gecureerde accentkleuren (`ThemeService.ACCENTS`).
+pub const ACCENTS: [(&str, &str, &str); 10] = [
+    ("klonkt", "Klonkt-geel", "#e8b04b"),
+    ("red", "Candy-rood", "#e11d48"),
+    ("amber", "Amber", "#d97706"),
+    ("forest", "Groen", "#16a34a"),
+    ("teal", "Turquoise", "#0d9488"),
+    ("ocean", "Blauw", "#2563eb"),
+    ("indigo", "Indigo", "#4f46e5"),
+    ("violet", "Violet", "#7c3aed"),
+    ("plum", "Magenta", "#c026d3"),
+    ("pink", "Roze", "#db2777"),
+];
+
+pub fn list_palettes() -> Vec<Value> {
+    vec![
+        json!({ "key": "klonkt", "name": "Klonkt", "light": { "paper": "#ffffff", "ink": "#09090b", "accent": "#c98a2a" }, "dark": { "paper": "#0a0a0a", "ink": "#fafafa", "accent": "#e8b04b" } }),
+        json!({ "key": "forest", "name": "Forest", "light": { "paper": "#f2f6ed", "ink": "#1a2e15", "accent": "#4d7c2a" }, "dark": { "paper": "#0d1f12", "ink": "#dcf2d0", "accent": "#6fae3f" } }),
+        json!({ "key": "ocean", "name": "Ocean", "light": { "paper": "#eef4fb", "ink": "#0f2942", "accent": "#1d6fe0" }, "dark": { "paper": "#081726", "ink": "#d6e8fb", "accent": "#5ba0f5" } }),
+        json!({ "key": "teal", "name": "Teal", "light": { "paper": "#ecf7f5", "ink": "#0c2e2a", "accent": "#0d9488" }, "dark": { "paper": "#06201d", "ink": "#d4f2ec", "accent": "#2dd4bf" } }),
+        json!({ "key": "lilac", "name": "Lilac", "light": { "paper": "#faf4fb", "ink": "#2a1830", "accent": "#a855f7" }, "dark": { "paper": "#170a1c", "ink": "#f3e2f7", "accent": "#c084fc" } }),
+        json!({ "key": "sunset", "name": "Sunset", "light": { "paper": "#fdf4f3", "ink": "#2e1618", "accent": "#d6477f" }, "dark": { "paper": "#1f0a14", "ink": "#fce7f3", "accent": "#f06fa3" } }),
+        json!({ "key": "candy", "name": "Candy", "light": { "paper": "#fdf1f3", "ink": "#3a1018", "accent": "#e11d48" }, "dark": { "paper": "#220810", "ink": "#fde0e6", "accent": "#fb6f8b" } }),
+        json!({ "key": "amber", "name": "Amber", "light": { "paper": "#fdf6e9", "ink": "#3a2a0c", "accent": "#d97706" }, "dark": { "paper": "#221a08", "ink": "#fdeecb", "accent": "#f0a93a" } }),
+    ]
+}
+
+pub fn list_accents() -> Vec<Value> {
+    ACCENTS
+        .iter()
+        .map(|(k, n, c)| json!({ "key": k, "name": n, "color": c }))
+        .collect()
+}
+
+pub fn validate_accent(hex: &str) -> Option<&'static str> {
+    let t = hex.trim().to_ascii_lowercase();
+    ACCENTS.iter().find(|(_, _, c)| c.eq_ignore_ascii_case(&t)).map(|(_, _, c)| *c)
+}
 
 /// `LAYOUT_CONTRACT`: het contract dat deze Klonkt kent.
 pub const LAYOUT_CONTRACT: f64 = 1.0;
@@ -123,7 +162,27 @@ impl Themes {
         if !is_layout_id(id) {
             return None;
         }
-        self.layouts.get_or_init(|| read_layouts(&self.dir)).iter().find(|m| m.id == id)
+        self.list().iter().find(|m| m.id == id)
+    }
+
+    /// `listLayouts()`.
+    pub fn list(&self) -> &[Layout] {
+        self.layouts.get_or_init(|| read_layouts(&self.dir))
+    }
+
+    pub fn list_json(&self) -> Vec<Value> {
+        self.list()
+            .iter()
+            .map(|m| {
+                json!({
+                    "id": m.id,
+                    "name": m.name,
+                    "version": m.version,
+                    "contract": m.contract,
+                    "stylesheet": m.stylesheet,
+                })
+            })
+            .collect()
     }
 }
 

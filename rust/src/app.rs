@@ -15,8 +15,9 @@ use crate::http::normalize_path;
 use crate::http::rate_limit::RateLimiter;
 use crate::http::security::security_headers;
 use crate::routes::{
-    self, account, actor, ap_extra, auth, c2s, guard, inbox, music, nodeinfo, notes, oauth, outbox, owa, pages, pap_actor, pap_admin,
-    pap_departure, reset, signup, webfinger,
+    self, account, actor, admin, admin_extras, admin_paid, admin_patreon, admin_seo, admin_settings, admin_sites, admin_stats,
+    admin_updates, admin_users, ap_extra, auth, c2s, guard, inbox, music, nodeinfo, notes, oauth, outbox, owa, pages, pap_actor,
+    pap_admin, pap_departure, push, reset, signup, webfinger,
 };
 use crate::session;
 use crate::themes::Themes;
@@ -155,6 +156,51 @@ pub fn router(state: AppState) -> Router {
             .route("/admin/stats", get(pap_admin::stats))
             .route("/admin/updates", get(pap_admin::updates))
             .route("/admin/manual", get(pap_admin::manual));
+    } else {
+        rest = rest
+            .route("/admin", get(admin::index))
+            .route("/admin/handleiding", get(admin::handleiding))
+            .route("/admin/users", get(admin_users::list))
+            .route("/admin/users/{id}/role", post(admin_users::set_role))
+            .route("/admin/users/{id}/delete", post(admin_users::delete))
+            .route("/admin/sites/upload-photo", post(admin_sites::upload_photo).layer(axum::extract::DefaultBodyLimit::disable()))
+            .route("/admin/sites", get(admin_sites::list))
+            .route("/admin/sites/new", get(admin_sites::new_form))
+            .route("/admin/sites/create", post(admin_sites::create))
+            .route("/admin/sites/{slug}/edit", get(admin_sites::edit_form))
+            .route("/admin/sites/{slug}/save", post(admin_sites::save))
+            .route("/admin/sites/{slug}/move", post(admin_sites::move_post))
+            .route("/admin/sites/{slug}/make-primary", post(admin_sites::make_primary))
+            .route("/admin/sites/{slug}/delete", post(admin_sites::delete))
+            .route("/admin/settings", get(admin_settings::page).post(admin_settings::save).layer(axum::extract::DefaultBodyLimit::disable()))
+            .route("/admin/settings/smtp", post(admin_settings::smtp))
+            .route("/admin/settings/footer", post(admin_settings::footer))
+            .route("/admin/settings/ap", post(admin_settings::ap_mode))
+            .route("/admin/settings/smtp/test", post(admin_settings::smtp_test))
+            .route("/admin/seo", get(admin_seo::form).post(admin_seo::save))
+            .route("/admin/seo/api/musicbrainz", get(admin_seo::mb_search))
+            .route("/admin/seo/api/musicbrainz/terugweg", get(admin_seo::mb_backlink))
+            .route("/admin/stats", get(admin_stats::page))
+            .route("/admin/stats/exclude-ip", post(admin_stats::exclude_ip))
+            .route("/admin/updates", get(admin_updates::page))
+            .route("/admin/updates/run", post(admin_updates::run_post))
+            .route("/admin/patreon/connect", get(admin_patreon::connect))
+            .route("/admin/patreon/callback", get(admin_patreon::callback))
+            .route("/admin/patreon/disconnect", get(admin_patreon::disconnect))
+            .route("/admin/paid", get(admin_paid::page).post(admin_paid::save))
+            .route("/admin/paid/disconnect", post(admin_paid::disconnect))
+            .route("/admin/epk", get(admin_extras::epk_get).post(admin_extras::epk_post))
+            .route("/admin/newsletter", get(admin_extras::newsletter_get))
+            .route("/admin/newsletter/send", post(admin_extras::newsletter_send))
+            .route("/admin/shows", get(admin_extras::shows_get).post(admin_extras::shows_post))
+            .route("/admin/shows/toggle", post(admin_extras::shows_toggle))
+            .route("/admin/shows/{id}/delete", post(admin_extras::shows_delete))
+            .route("/admin/push", get(admin_extras::push_page))
+            .route("/push/vapid", get(push::vapid))
+            .route("/push/subscribe", post(push::subscribe))
+            .route("/push/unsubscribe", post(push::unsubscribe))
+            .route("/push/alerts", post(push::alerts))
+            .route("/push/test", post(push::test_ping));
     }
     let rest = rest
         .fallback(pages::fallback)

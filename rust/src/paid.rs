@@ -132,15 +132,68 @@ pub fn install_key(key: PaidKey) {
 /// hem vindt: PAID_SECRET en DATABASE_PATH uit de omgeving (die .env al heeft
 /// aangevuld), met dezelfde standaard als [`crate::Config`].
 pub fn process_key() -> io::Result<PaidKey> {
-    let mut slot = KEY.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(k) = slot.as_ref() {
-        return Ok(k.clone());
+    if let Some(k) = KEY.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+        return Ok(k);
     }
     let secret = std::env::var("PAID_SECRET").ok();
     let db = std::env::var("DATABASE_PATH").ok().filter(|p| !p.is_empty()).unwrap_or_else(|| "storage/database.sqlite".into());
-    let key = PaidKey::resolve(secret.as_deref(), Path::new(&db))?;
-    *slot = Some(key.clone());
+    let key = key_for(secret.as_deref(), Path::new(&db))?;
+    install_key(key.clone());
     Ok(key)
+}
+
+/// Sleutel op basis van expliciete Config (`cfg.paid_secret`, `cfg.database_path`),
+/// veilig voor parallelle tests en voor de app.
+pub fn key_for(paid_secret: Option<&str>, database_path: &Path) -> io::Result<PaidKey> {
+    static BY_PATH: Mutex<Option<(Option<String>, PathBuf, PaidKey)>> = Mutex::new(None);
+    let mut guard = BY_PATH.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((s, p, k)) = guard.as_ref()
+        && s.as_deref() == paid_secret
+        && p == database_path
+    {
+        return Ok(k.clone());
+    }
+    let key = PaidKey::resolve(paid_secret, database_path)?;
+    *guard = Some((paid_secret.map(str::to_owned), database_path.to_path_buf(), key.clone()));
+    Ok(key)
+}
+
+pub fn crypto_box_ready(cfg: &crate::config::Config) -> bool {
+    key_for(cfg.paid_secret.as_deref(), &cfg.database_path).is_ok()
+}
+
+pub fn encrypt_with(key: &PaidKey, plaintext: &str) -> Result<String, String> {
+    use ring::aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey};
+    let iv = crate::random::bytes::<12>();
+    let unbound = UnboundKey::new(&AES_256_GCM, &key.0).map_err(|_| "aes key")?;
+    let aead = LessSafeKey::new(unbound);
+    let mut in_out = plaintext.as_bytes().to_vec();
+    let tag = aead
+        .seal_in_place_separate_tag(Nonce::assume_unique_for_key(iv), Aad::empty(), &mut in_out)
+        .map_err(|_| "aes encrypt")?;
+    Ok(format!("{}:{}:{}", STANDARD.encode(iv), STANDARD.encode(tag.as_ref()), STANDARD.encode(in_out)))
+}
+
+pub fn decrypt_with(key: &PaidKey, blob: &str) -> Option<String> {
+    use ring::aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey};
+    if blob.is_empty() {
+        return None;
+    }
+    let parts: Vec<&str> = blob.split(':').collect();
+    if parts.len() != 3 {
+        return None;
+    }
+    let iv_vec = STANDARD.decode(parts[0]).ok()?;
+    let iv: [u8; 12] = iv_vec.try_into().ok()?;
+    let tag = STANDARD.decode(parts[1]).ok()?;
+    let ct = STANDARD.decode(parts[2]).ok()?;
+    let mut combined = Vec::with_capacity(ct.len() + tag.len());
+    combined.extend_from_slice(&ct);
+    combined.extend_from_slice(&tag);
+    let unbound = UnboundKey::new(&AES_256_GCM, &key.0).ok()?;
+    let aead = LessSafeKey::new(unbound);
+    let pt = aead.open_in_place(Nonce::assume_unique_for_key(iv), Aad::empty(), &mut combined).ok()?;
+    String::from_utf8(pt.to_vec()).ok()
 }
 
 // ── scrypt (RFC 7914) ────────────────────────────────────────────────
@@ -419,6 +472,129 @@ pub fn patreon_url(conn: &Connection, site_id: &Value) -> rusqlite::Result<Value
         Some(r) if r.truthy("patreon_url") => sql_json(r.value("patreon_url")),
         _ => Value::Null,
     })
+}
+
+pub struct OwnerConfig {
+    pub client_id: Option<String>,
+    pub client_secret: Option<String>,
+    pub campaign_id: Option<String>,
+    pub access_token: Option<String>,
+    pub refresh_token: Option<String>,
+    pub token_exp: i64,
+    pub default_min_cents: i64,
+    pub patreon_url: Option<String>,
+}
+
+pub struct OwnerConfigPatch {
+    pub client_id: Option<String>,
+    pub client_secret: Option<String>,
+    pub campaign_id: Option<String>,
+    pub access_token: Option<String>,
+    pub refresh_token: Option<String>,
+    pub token_exp: Option<i64>,
+    pub default_min_cents: Option<i64>,
+    /// `None`: behouden; `Some(None)`: wissen; `Some(Some(u))`: zetten.
+    pub patreon_url: Option<Option<String>>,
+}
+
+pub fn get_owner_config(conn: &Connection, cfg: &crate::config::Config, site_id: &str) -> rusqlite::Result<Option<OwnerConfig>> {
+    let row = conn.query_row("SELECT * FROM paid_patreon WHERE site_id = ?", [site_id], JsRow::from_row).optional()?;
+    let Some(r) = row else { return Ok(None) };
+    let key = key_for(cfg.paid_secret.as_deref(), &cfg.database_path).ok();
+    let dec = |col: &str| -> Option<String> {
+        let raw = r.str(col).filter(|s| !s.is_empty())?;
+        key.as_ref().and_then(|k| decrypt_with(k, &raw))
+    };
+    Ok(Some(OwnerConfig {
+        client_id: r.str("client_id").filter(|s| !s.is_empty()),
+        client_secret: dec("client_secret_enc"),
+        campaign_id: r.str("campaign_id").filter(|s| !s.is_empty()),
+        access_token: dec("access_token_enc"),
+        refresh_token: dec("refresh_token_enc"),
+        token_exp: match r.value("token_exp") {
+            rusqlite::types::Value::Integer(n) => *n,
+            rusqlite::types::Value::Real(n) => *n as i64,
+            _ => 0,
+        },
+        default_min_cents: match r.value("default_min_cents") {
+            rusqlite::types::Value::Integer(n) => *n,
+            rusqlite::types::Value::Real(n) => *n as i64,
+            _ => 0,
+        },
+        patreon_url: r.str("patreon_url").filter(|s| !s.is_empty()),
+    }))
+}
+
+/// `ownerStatus(siteId)` uit `services/PaidPatreonService.js`.
+pub fn owner_status(conn: &Connection, cfg: &crate::config::Config, site_id: &str) -> rusqlite::Result<Value> {
+    let Some(c) = get_owner_config(conn, cfg, site_id)? else {
+        return Ok(json!({ "configured": false, "connected": false, "defaultMinCents": 0 }));
+    };
+    Ok(json!({
+        "configured": c.client_id.is_some() && c.client_secret.is_some(),
+        "connected": c.access_token.is_some() && c.campaign_id.is_some(),
+        "clientId": c.client_id,
+        "campaignId": c.campaign_id,
+        "defaultMinCents": c.default_min_cents,
+        "tokenExp": c.token_exp,
+        "hasSecret": c.client_secret.is_some(),
+        "patreonUrl": c.patreon_url,
+    }))
+}
+
+/// `saveOwnerConfig(siteId, patch)` uit `services/PaidPatreonService.js`.
+pub fn save_owner_config(
+    conn: &Connection,
+    cfg: &crate::config::Config,
+    site_id: &str,
+    patch: OwnerConfigPatch,
+) -> Result<(), String> {
+    let key = key_for(cfg.paid_secret.as_deref(), &cfg.database_path)
+        .map_err(|_| "encryption key unavailable: cannot store Patreon secrets".to_owned())?;
+    let cur = get_owner_config(conn, cfg, site_id).map_err(|e| e.to_string())?;
+    let client_id = patch.client_id.or_else(|| cur.as_ref().and_then(|c| c.client_id.clone()));
+    let client_secret = patch.client_secret.or_else(|| cur.as_ref().and_then(|c| c.client_secret.clone()));
+    let campaign_id = patch.campaign_id.or_else(|| cur.as_ref().and_then(|c| c.campaign_id.clone()));
+    let access_token = patch.access_token.or_else(|| cur.as_ref().and_then(|c| c.access_token.clone()));
+    let refresh_token = patch.refresh_token.or_else(|| cur.as_ref().and_then(|c| c.refresh_token.clone()));
+    let token_exp = patch.token_exp.or_else(|| cur.as_ref().map(|c| c.token_exp)).unwrap_or(0);
+    let default_min_cents = patch.default_min_cents.or_else(|| cur.as_ref().map(|c| c.default_min_cents)).unwrap_or(0).max(0);
+    let patreon_url = match patch.patreon_url {
+        Some(v) => v,
+        None => cur.and_then(|c| c.patreon_url),
+    };
+    let enc = |v: Option<String>| -> Result<Option<String>, String> {
+        v.map(|s| encrypt_with(&key, &s)).transpose()
+    };
+    conn.execute(
+        "INSERT INTO paid_patreon
+          (site_id, client_id, client_secret_enc, campaign_id, access_token_enc, refresh_token_enc, token_exp, default_min_cents, patreon_url, updated_at)
+          VALUES (?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP)
+         ON CONFLICT(site_id) DO UPDATE SET
+          client_id=excluded.client_id, client_secret_enc=excluded.client_secret_enc,
+          campaign_id=excluded.campaign_id, access_token_enc=excluded.access_token_enc,
+          refresh_token_enc=excluded.refresh_token_enc, token_exp=excluded.token_exp,
+          default_min_cents=excluded.default_min_cents, patreon_url=excluded.patreon_url, updated_at=CURRENT_TIMESTAMP",
+        rusqlite::params![
+            site_id,
+            client_id,
+            enc(client_secret)?,
+            campaign_id,
+            enc(access_token)?,
+            enc(refresh_token)?,
+            token_exp,
+            default_min_cents,
+            patreon_url,
+        ],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// `disconnect(siteId)` uit `services/PaidPatreonService.js`.
+pub fn disconnect_owner_config(conn: &Connection, site_id: &str) -> rusqlite::Result<()> {
+    conn.execute("DELETE FROM paid_patreon WHERE site_id = ?", [site_id])?;
+    Ok(())
 }
 
 #[cfg(test)]

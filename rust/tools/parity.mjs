@@ -2234,6 +2234,105 @@ const profielen = [
       { ...stuur('/account/delete/now', 'final=1', { origin: 'http://klonkt.test' }), koek: 'vier:eigen' },
     ],
   },
+  {
+    naam: 'Admin beheer, sites, users, instellingen, SEO, stats, paid en push',
+    apart: true,
+    tabellen: ['users', 'sites', 'site_members', 'app_settings', 'shows', 'push_subscriptions'],
+    env: {
+      PUBLIC_BASE_URL: 'http://klonkt.test',
+      KLONKT_PREMIUM_ENABLED: 'off',
+      PAID_SECRET: 'een-heel-lang-geheim-voor-cryptobox',
+      VAPID_PUBLIC_KEY: 'BBK1yMvn1EwQUDudBzzdXl8NE4RQhAtoAe0coiQiPjx6FP9FO8g7gbt5LBWyuSYrFzZam1AeoICjoR8X1Qefu7s',
+      VAPID_PRIVATE_KEY: 'GMI4eYxYW-taZlITG89-QbxVleJbd5J8vPRUaoAMu3E',
+      VAPID_SUBJECT: 'mailto:admin@klonkt.test',
+      KLONKT_GIT_DIR: '/nonexistent-klonkt-git',
+    },
+    host: 'klonkt.test',
+    base: 'http://klonkt.test',
+    extra: (db) => {
+      db.prepare("UPDATE users SET pap_suspended_at = NULL WHERE id = 'u2'").run();
+      db.prepare("INSERT INTO users (id, username, email, password_hash, role) VALUES ('u-zonder', 'zonder', 'zonder@t', ?, 'member')").run(WACHTWOORD);
+      db.prepare("INSERT INTO users (id, username, email, password_hash, role) VALUES ('u-weg', 'weg', 'weg@t', ?, 'member')").run(WACHTWOORD);
+      db.prepare("INSERT INTO sites (id, slug, title, owner_id, is_primary) VALUES ('s-weg', 'weg-site', 'WegSite', 'u-weg', 0)").run();
+      db.prepare("INSERT INTO shows (id, site_id, date, time, city, country, venue, ticket_url, notes) VALUES ('sh-1', 's1', '2026-12-25', '20:00', 'Utrecht', 'NL', 'Tivoli', 'https://t.example', 'Noot')").run();
+      db.prepare("INSERT INTO subscribers (id, site_id, email, status, source, token) VALUES ('sub-1', 's1', 'fan@t', 'confirmed', 'newsletter', 'tok-nl-1')").run();
+      db.prepare("INSERT INTO stat_daily (site_id, day, pageviews) VALUES ('s1', date('now', '-1 day'), 5)").run();
+      db.prepare("INSERT INTO stat_visitor_day (site_id, day, visitor_hash) VALUES ('s1', date('now', '-1 day'), 'v1')").run();
+      db.prepare("INSERT INTO stat_referrer (site_id, host, count) VALUES ('s1', 'ref.example', 2)").run();
+    },
+    cases: [
+      { path: '/admin' },
+      { ...stuur('/auth/login', 'username=u1&password=geheim'), bewaar: 'god' },
+      { ...stuur('/auth/login', 'username=u2&password=geheim'), bewaar: 'lid' },
+      { ...stuur('/auth/login', 'username=zonder&password=geheim'), bewaar: 'zonder' },
+      { path: '/admin', koek: 'zonder:eigen' },
+      { path: '/admin', koek: 'lid:eigen' },
+      { path: '/admin', koek: 'god:eigen' },
+      { path: '/admin/handleiding', koek: 'god:eigen' },
+      { path: '/admin/users', koek: 'lid:eigen' },
+      { path: '/admin/users', koek: 'god:eigen' },
+      { ...stuur('/admin/users/u1/role', 'role=member', { origin: 'http://klonkt.test' }), koek: 'god:eigen' },
+      { ...stuur('/admin/users/u2/role', 'role=admin', { origin: 'http://klonkt.test' }), koek: 'god:eigen' },
+      { ...stuur('/admin/users/u-weg/delete', '', { origin: 'http://klonkt.test' }), koek: 'god:eigen' },
+      { path: '/admin/sites', koek: 'god:eigen' },
+      { path: '/admin/sites/new', koek: 'god:eigen' },
+      { ...stuur('/admin/sites/create', 'slug=admin&title=Fout', { origin: 'http://klonkt.test' }), koek: 'god:eigen' },
+      { ...stuur('/admin/sites/create', 'slug=tweede&title=Tweede%20Site&owner_id=u2', { origin: 'http://klonkt.test' }), koek: 'god:eigen' },
+      { path: '/admin/sites/tweede/edit', koek: 'god:eigen' },
+      { ...stuur('/admin/sites/tweede/save', 'title=Bijgewerkt&palette=forest&accent=%2316a34a&feed_alt_view=timeline&is_public=1', { origin: 'http://klonkt.test' }), koek: 'god:eigen' },
+      { ...stuur('/admin/sites/tweede/make-primary', '', { origin: 'http://klonkt.test' }), koek: 'god:eigen' },
+      { ...stuur('/admin/sites/kid/make-primary', '', { origin: 'http://klonkt.test' }), koek: 'god:eigen' },
+      { ...stuur('/admin/sites/tweede/delete', '', { origin: 'http://klonkt.test' }), koek: 'god:eigen' },
+      { path: '/admin/settings', koek: 'god:eigen' },
+      { ...stuur('/admin/settings', 'hub_tagline=Nieuw&timezone=Europe%2FAmsterdam&default_lang=nl', { origin: 'http://klonkt.test' }), koek: 'god:eigen' },
+      { ...stuur('/admin/settings/footer', 'footer_newsletter=1', { origin: 'http://klonkt.test' }), koek: 'god:eigen' },
+      { ...stuur('/admin/settings/ap', 'mode=solo', { origin: 'http://klonkt.test' }), koek: 'god:eigen' },
+      { ...stuur('/admin/settings/ap', 'mode=fedi', { origin: 'http://klonkt.test' }), koek: 'god:eigen' },
+      { path: '/admin/seo', koek: 'god:eigen' },
+      { ...stuur('/admin/seo', 'robots_index=1&schema_type=Organization&title_template=X&mb_artist_id=123e4567-e89b-12d3-a456-426614174000&mb_artist_name=Band', { origin: 'http://klonkt.test' }), koek: 'god:eigen' },
+      { path: '/admin/seo/api/musicbrainz/terugweg?mbid=geen-uuid', koek: 'god:eigen' },
+      { path: '/admin/stats?days=7', koek: 'god:eigen' },
+      { ...stuur('/admin/stats/exclude-ip', '', { origin: 'http://klonkt.test' }), koek: 'god:eigen' },
+      { path: '/admin/updates', koek: 'god:eigen' },
+      { path: '/admin/patreon/disconnect', koek: 'god:eigen' },
+      { path: '/admin/paid', koek: 'god:eigen' },
+      { ...stuur('/admin/paid', 'client_id=cid1&client_secret=supersecret&campaign_id=camp1&default_min_eur=4.50&patreon_url=https%3A%2F%2Fpatreon.com%2Fx', { origin: 'http://klonkt.test' }), koek: 'god:eigen' },
+      { path: '/admin/paid?saved=1', koek: 'god:eigen' },
+      { ...stuur('/admin/paid/disconnect', '', { origin: 'http://klonkt.test' }), koek: 'god:eigen' },
+      { path: '/admin/epk', koek: 'god:eigen' },
+      { ...stuur('/admin/epk', 'epk_bio=Bio&epk_contact=pers%40t.test&epk_tracks=t1', { origin: 'http://klonkt.test' }), koek: 'god:eigen' },
+      { path: '/admin/newsletter', koek: 'god:eigen' },
+      { ...stuur('/admin/newsletter/send', 'subject=Hoi&body=Dag', { origin: 'http://klonkt.test' }), koek: 'god:eigen' },
+      { path: '/admin/shows', koek: 'god:eigen' },
+      { ...stuur('/admin/shows/toggle', 'enabled=1', { origin: 'http://klonkt.test' }), koek: 'god:eigen' },
+      { ...stuur('/admin/shows/sh-1/delete', '', { origin: 'http://klonkt.test' }), koek: 'god:eigen' },
+      { ...stuur('/admin/shows', 'date=2026-12-30&city=Amsterdam&venue=Paradiso&ticket_url=https%3A%2F%2Ft.example', { origin: 'http://klonkt.test' }), koek: 'god:eigen', lijf: false },
+      { path: '/push/vapid' },
+      { path: '/admin/push', koek: 'god:eigen' },
+      {
+        method: 'POST',
+        path: '/push/subscribe',
+        headers: { 'content-type': 'application/json', origin: 'http://klonkt.test' },
+        body: JSON.stringify({ subscription: { endpoint: 'https://push.example/ep1', keys: { p256dh: 'k1', auth: 'a1' } }, alerts: { follow: 0 }, uaLabel: 'Firefox' }),
+        koek: 'god:eigen',
+      },
+      {
+        method: 'POST',
+        path: '/push/alerts',
+        headers: { 'content-type': 'application/json', origin: 'http://klonkt.test' },
+        body: JSON.stringify({ endpoint: 'https://push.example/ep1', alerts: { like: 1 } }),
+        koek: 'god:eigen',
+      },
+      { path: '/admin/push', koek: 'god:eigen' },
+      {
+        method: 'POST',
+        path: '/push/unsubscribe',
+        headers: { 'content-type': 'application/json', origin: 'http://klonkt.test' },
+        body: JSON.stringify({ endpoint: 'https://push.example/ep1' }),
+        koek: 'god:eigen',
+      },
+    ],
+  },
 ];
 
 // ── Servers ──────────────────────────────────────────────────────────
@@ -2320,7 +2419,13 @@ function jsonVerschil(x, y) {
 }
 
 /** Gemounte routers van Node die Rust al rendert. Zie authRelatief. */
-const GEMOUNT = ['/account', '/admin', '/auth', '/search', '/tag', '/type', '/users'];
+const GEMOUNT = [
+  '/account',
+  '/admin/users', '/admin/sites', '/admin/settings', '/admin/seo', '/admin/stats',
+  '/admin/updates', '/admin/patreon', '/admin/paid', '/admin/epk',
+  '/admin/newsletter', '/admin/shows', '/admin/push',
+  '/admin', '/auth', '/search', '/tag', '/type', '/users',
+];
 
 /** De paden die shell.ejs niet laat indexeren, als het het hele pad zag. */
 const NOINDEX = /^\/(?:search|tag|type|archive|users|account|admin|boosts)(?:$|\/)/;

@@ -7,9 +7,11 @@
 > follow/door/migration/moves, OAuth 2.0 en alle C2S-endpoints) en van stap 6
 > ronde 1 (thumbnails, LiveSocket `/ws/views` en het Guardian PWA) en ronde 2
 > (`/account/*`, `/account/actor/*`, `/account/delete*`, `/account/download/*`
-> en PAP `/admin/*`); de rest van stap 6 (dashboard/admin/post-CRUD/audio/push),
-> achtergrondwerk (7) en het schema (8) nog niet. Zie "Stand" en "Volgorde van de
-> volgende stappen". Uitrollen alleen met uitdrukkelijke
+> en PAP `/admin/*`) en ronde 3 (beheerpaneel, gebruikers/sites, instellingen,
+> SEO/MusicBrainz, statistiek, updates, Patreon/paid, EPK/nieuwsbrief/shows en
+> `/push/*`); de rest van stap 6 (media/migrate/audio/playlists/listeners,
+> post-CRUD en Krant/Connect/Messages), achtergrondwerk (7) en het schema (8)
+> nog niet. Zie "Stand" en "Volgorde van de volgende stappen". Uitrollen alleen met uitdrukkelijke
 > toestemming van Robin. Wie het werk overneemt:
 > [rust-rewrite-handover.md](rust-rewrite-handover.md).
 
@@ -732,6 +734,39 @@ Punten uit ronde 2, 3 en 4:
   `cargo test` 348 tests (`174` unit + `174` integratie in 29 testbestanden)
   geslaagd zonder waarschuwingen.
 
+### Stap 6, ronde 3: beheerpanel, instellingen, SEO, stats, paid en push (klaar)
+
+Niet-PAP `/admin/*` en `/push/*` draaien in Rust, achter dezelfde poorten en met
+hetzelfde html- en json-gedrag als Node (`test` in `cargo test` plus end-to-end
+vergelijking in `parity.mjs`).
+
+- **Admin-kern, gebruikers en sites** (`routes/admin_common.rs`, `admin.rs`,
+  `admin_users.rs`, `admin_sites.rs`, `themes.rs`): `/admin` (`god`/`kijker` vs.
+  `my-site` voor site-eigenaren), `/admin/handleiding`, gebruikersbeheer met
+  rolwisseling zonder eigen demotie en atomaire accountverwijdering, sitebeheer
+  met gereserveerde slugs, palet/accent/thema-keuze, `make-primary`, `feed_view`
+  en WebP-foto-upload via `read_image_multipart`.
+- **Instellingen, SEO, MusicBrainz en statistiek** (`routes/admin_settings.rs`,
+  `admin_seo.rs`, `admin_stats.rs`, `musicbrainz.rs`, `stats.rs`): instellingen
+  inclusief hero-upload, SMTP, footer-nieuwsbrief en AP-modus; SEO met
+  MBID-validatie en rate-limited `MusicBrainz` lookup/terugweg; cookie-loze
+  statistiekoverzichten met IP-uitsluiting.
+- **Updates, Patreon, betaalde posts, EPK, nieuwsbrief, shows en Web Push**
+  (`routes/admin_updates.rs`, `admin_patreon.rs`, `admin_paid.rs`,
+  `admin_extras.rs`, `routes/push.rs`, `patreon.rs`, `paid.rs`, `push.rs`):
+  versie- en gitstatus, Patreon-ontkoppeling en Ed25519 SPKI-verificatie,
+  AES-256-GCM geheimen met `ring` voor `/admin/paid` zonder geheimen naar
+  templates te lekken, EPK/nieuwsbrief/agenda en VAPID P-256 + RFC 8291
+  payload-encryptie voor `/push/*`.
+- **Parity-details (`render.rs`, `admin_seo.rs`, `admin_updates.rs`,
+  `admin_common.rs`)**: `audio_tracks` volgt net als in Express `resolveSite`
+  de hoofdsite ook wanneer een subroute `data.site` overschrijft;
+  `app_version` op `/admin/updates` leest `package.json` uit de app-map;
+  `json_reply` gebruikt `Reply::json` voor Express-ETags en `If-None-Match`.
+- Stand na stap 6, ronde 3: `parity.mjs` 1793/1793 gelijk en 35 bewust anders;
+  `cargo test` 353 tests (`175` unit + `178` integratie in 30 testbestanden)
+  geslaagd zonder waarschuwingen.
+
 ### Bewuste verschillen
 
 - **Hoofdletters in paden.** Express matcht zonder op hoofdletters te letten
@@ -956,7 +991,10 @@ Een voorstel, nog niet vastgesteld:
 6. **Beheer en dashboard**: thumbnails, LiveSocket `/ws/views` en het
    Guardian PWA (ronde 1, klaar); `/account/*`, `/account/actor/*`,
    `/account/delete*`, `/account/download/*` en PAP `/admin/*` (ronde 2, klaar);
-   dashboard/admin, de Krant, post-CRUD, uploads, audio en push (nog te doen).
+   `/admin` (basis, gebruikers, sites, instellingen, SEO, stats, updates,
+   Patreon/paid, EPK, nieuwsbrief, shows) en `/push/*` (ronde 3, klaar);
+   media/migrate/audio/playlists/listeners, post-CRUD en Krant/Connect/Messages
+   (ronde 4, nog te doen).
 7. **Achtergrondwerk**: scheduler, door-watch, wake-watch.
 8. **Het schema naar Rust**: `initializeDatabase` en zijn migraties overzetten;
    `schema.sql` komt dan uit Rust in plaats van uit Node. PAP als eigen

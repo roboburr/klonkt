@@ -430,14 +430,17 @@ pub fn render_page(
 
     // De site: wat de route meegaf, anders de hoofdsite (resolveSite, niet in PAP).
     // Routes vóór `resolveSite` (zoals `pages/owa-consent`) hebben in Node geen `req.site`.
+    let resolved_site: Option<Value> = if pap_management || view_name == "pages/owa-consent" || is_pap {
+        None
+    } else {
+        primary_site(conn)?.map(Value::Object)
+    };
     let site: Option<Value> = if pap_management || view_name == "pages/owa-consent" {
         None
     } else if truthy("site") {
         data.get("site").cloned()
-    } else if is_pap {
-        None
     } else {
-        primary_site(conn)?.map(Value::Object)
+        resolved_site.clone()
     };
     let is_viewer = crate::routes::guard::is_viewer(user.as_ref());
     let can_see_beheer = user.is_some() && (matches!(role.as_deref(), Some("god" | "admin" | "kijker")) || user_owns_site);
@@ -572,7 +575,7 @@ pub fn render_page(
         "audioTracks",
         match data.get("audioTracks").filter(|v| is_truthy(v)) {
             Some(t) => t.clone(),
-            None => audio_tracks(conn, cfg.audio, site.as_ref().filter(|_| !is_pap)),
+            None => audio_tracks(conn, cfg.audio, resolved_site.as_ref()),
         },
     );
     put("siteUrlBase", json!(""));
