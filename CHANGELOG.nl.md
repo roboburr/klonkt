@@ -5,6 +5,8 @@ Versies volgen [SemVer](https://semver.org/lang/nl/) (`1.0.0-beta.N` tijdens de 
 
 ## [Unreleased]
 
+## [2.0.6] · 2026-12-18
+
 ### Opgelost
 - **Een update bereikt ook de speler.** De audiospeler en de stylesheets werden
   een jaar gecachet onder een handnummer, dus na 2.0.5 draaide een terugkerende

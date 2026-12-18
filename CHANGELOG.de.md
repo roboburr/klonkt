@@ -5,6 +5,8 @@ Versionen folgen [SemVer](https://semver.org/lang/de/) (`1.0.0-beta.N` während 
 
 ## [Unreleased]
 
+## [2.0.6] · 2026-12-18
+
 ### Behoben
 - **Ein Update erreicht auch den Player.** Der Audioplayer und die Stylesheets
   wurden unter einer handgepflegten Versionsnummer ein Jahr lang zwischengespeichert,

@@ -5,6 +5,8 @@ Versions follow [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.0.6] · 2026-12-18
+
 ### Fixed
 - **An update reaches the player too.** The audio player and the stylesheets were
   cached for a year under a hand-kept version number, so after 2.0.5 returning
