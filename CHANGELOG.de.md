@@ -5,6 +5,14 @@ Versionen folgen [SemVer](https://semver.org/lang/de/) (`1.0.0-beta.N` während 
 
 ## [Unreleased]
 
+### Behoben
+- **Ein Mixtape ist wieder eine Kassette.** Seit dem 9. Dezember behandelte der
+  Web-Player es als Playlist: Titel zum Auswählen und eine Leiste nur für den
+  laufenden Titel. Jetzt laufen Leiste und Zähler wieder über das ganze Band,
+  ein Klick auf die Leiste spult an diese Stelle, auch drei Titel weiter, und
+  die Liste auf der Kassette, im Player und im Hub ist zum Lesen da, nicht zum
+  Auswählen. Zurück- und Vorspulen bleiben der Weg, sich zu bewegen.
+
 ### Sicherheit
 - **Ein Foto verrät nicht mehr, wo es aufgenommen wurde.** Ein Telefon
   schreibt den Ort in ein Foto, oft auf wenige Meter genau, und alles unter

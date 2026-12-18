@@ -944,6 +944,8 @@ html:has(.fd-message-reply[open]) { overflow: hidden; }
 }
 .hub-sync-queue li:hover { background: var(--paper-2); }
 .hub-sync-queue li.is-current { background: color-mix(in srgb, var(--accent) 14%, var(--paper)); font-weight: 650; }
+.hub-sync-queue.is-tape li { cursor: default; }
+.hub-sync-queue.is-tape li:hover { background: transparent; }
 .hub-recent-plays { flex: 0 0 auto; min-width: 0; max-width: 100%; overflow-x: clip; overflow-y: visible; }
 .hub-recent-list {
   list-style: none; margin: 0; padding: 0;

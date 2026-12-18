@@ -114,11 +114,14 @@ test('het bandje is een cassette, geen albumlijst', async () => {
   assert.match(html, /data-tape-go="back"/, 'terugspoelen');
   assert.match(html, /data-tape-go="fwd"/, 'vooruitspoelen');
 
-  // Nummers op de mixtape zijn direct kiesbaar met een knop per track.
+  // DE KERN VAN HET IDEE: de nummers staan er als inhoud, niet als knoppen.
+  // Zodra een track een speel-url draagt kun je erop prikken, en dan is het
+  // geen bandje meer maar een lijst met een cassetteplaatje erboven. (Op 8-12
+  // werden het knoppen, 11d55da3; op 18-12 teruggezet.)
   const lijst = html.slice(html.indexOf('<ol class="tape-tracks"'));
-  assert.match(lijst, /<button[^>]*class="tape-track-btn"[^>]*data-tape-track="0"/, 'nummer 1 is aanklikbaar');
-  assert.match(lijst, /<button[^>]*class="tape-track-btn"[^>]*data-tape-track="1"/, 'nummer 2 is aanklikbaar');
-  assert.match(lijst, /data-pcms-track-url="\/b\.mp3"/, 'track-url staat op de knop');
+  assert.match(lijst, /Kant B/, 'de nummers staan er wel');
+  assert.doesNotMatch(lijst, /data-pcms-track-url/, 'een aanklikbaar nummer hoort hier niet');
+  assert.doesNotMatch(lijst, /<button/, 'en een knop ook niet');
 
   // De afspeelknop leunt wel op de bestaande speler, anders bouwen we een
   // tweede speler naast de site-speler.
@@ -139,8 +142,8 @@ test('de cassetteknop staat in de selectorlijst van de speler', () => {
   assert.ok(m, 'PLAY_SELECTOR moet te vinden zijn -- is hij hernoemd, dan dekt deze test niets meer');
   assert.match(m[1], /\.tape-btn--play/,
     'zonder deze klasse doet de afspeelknop van het bandje niets');
-  assert.match(m[1], /\.tape-track-btn/,
-    'zonder deze klasse doet het klikken op een los mixtape-nummer niets');
+  assert.doesNotMatch(m[1], /tape-track/,
+    'een los nummer op een bandje is geen afspeelknop');
 });
 
 test('een bandje gaat als EEN object de speler in', () => {
@@ -213,10 +216,16 @@ test('aan het eind van de band gaat de stream dicht', () => {
 test('de speler-UI schakelt mee in bandmodus (shaer-tmyn)', () => {
   const speler = fs.readFileSync('src/assets/js/audio-player.js', 'utf8');
 
-  // 1. De tracklijst in het spelerblad blijft ook in bandmodus aanklikbaar.
+  // 1. De tracklijst blijft staan maar is geen keuzelijst: tekst in plaats van
+  //    knoppen, en de klik op de lijst doet in bandmodus niets.
   assert.match(speler, /sheetQueueList\.classList\.toggle\('is-tape', tapeMode\);/);
-  assert.doesNotMatch(speler, /sheetQueueList\.classList\.toggle\('is-tape', tapeMode\);\s*\n\s*if \(tapeMode\) return;/,
-    'ook op een mixtape kun je direct een nummer in de lijst kiezen');
+  assert.match(speler, /document\.createElement\(tapeMode \? 'div' : 'button'\)/,
+    'op een bandje zijn de nummers geen knoppen');
+  assert.match(speler, /sheetQueueList\.addEventListener\('click', \(e\) => \{\s*\n\s*if \(tapeMode\) return;/,
+    'zonder deze return kun je op een cassette alsnog naar nummer zeven springen');
+  const css = fs.readFileSync('src/assets/css/style.css', 'utf8');
+  assert.match(css, /\.audio-sheet-queue-list\.is-tape \.audio-sheet-queue-item \{\s*cursor: default;\s*pointer-events: none;/,
+    'en de opmaak belooft het ook niet');
 
   // 2. Vorige/volgende worden terugspoelen/vooruitspoelen, op EEN plek geregeld.
   assert.match(speler, /function zetKnopStanden\(\)/);
@@ -265,7 +274,8 @@ function functie(bron, naam) {
 }
 
 const spelerBron = fs.readFileSync('src/assets/js/audio-player.js', 'utf8');
-const bandFuncties = ['trackTijd', 'bandDuur', 'bandOffset', 'tapeTijden', 'totalTapeDuration', 'displayTimes', 'tapeRatio', 'seekToRatio']
+const bandFuncties = ['trackTijd', 'bandDuur', 'bandOffset', 'tapeTijden', 'totalTapeDuration', 'displayTimes', 'tapeRatio',
+  'bandPositie', 'naarBandPlek', 'seekTape', 'seekToRatio']
   .map((n) => functie(spelerBron, n)).join('\n');
 
 // Een speler met precies de staat die deze functies lezen. `geladen` zegt of
@@ -289,30 +299,32 @@ function speler({ tapeMode = true, mse = true, chain = [], queue, currentIndex =
 
 const band = [{ duration: 100 }, { duration: 100 }, { duration: 100 }];
 
-test('bandmodus: seekbalk is per track, terwijl bandjes en totaaltijd de hele mixtape volgen', () => {
+test('bandmodus: de balk en de teller lopen over de hele band', () => {
   const p = speler({ queue: band, currentIndex: 1, chain: [
     { qIndex: 0, start: 0, end: 100 }, { qIndex: 1, start: 100, end: 200 }, { qIndex: 2, start: 200, end: 300 },
   ], currentTime: 130 });
-  assert.deepEqual(p.displayTimes(), { cur: 30, dur: 100 }, 'de seekbalk en teller tonen het lopende nummer');
-  assert.deepEqual(p.tapeTijden(), { cur: 130, dur: 300 }, 'de totaaltijd telt over de hele mixtape');
-  assert.ok(Math.abs(p.tapeRatio() - 130 / 300) < 1e-6, 'de twee spoelen volgen de positie in de hele mixtape');
-  p.seekToRatio(0.5);
-  assert.equal(p.audio.currentTime, 150, 'halverwege de balk is halverwege het lopende nummer (100..200)');
-  assert.equal(p.geladen, null, 'binnen het segment wordt er niets opnieuw geladen');
+  assert.deepEqual(p.displayTimes(), { cur: 130, dur: 300 }, 'de teller telt door over de nummers heen');
+  assert.ok(Math.abs(p.tapeRatio() - 130 / 300) < 1e-6, 'de spoelen en de balk staan op dezelfde plek');
+  p.seekToRatio(0.25);
+  assert.equal(p.audio.currentTime, 75, 'een kwart van de balk is een kwart van de BAND, in nummer een');
+  assert.equal(p.geladen, null, 'met de hele band in de keten wordt er niets opnieuw geladen');
 });
 
-test('bandmodus: seek binnen het huidige nummer blijft in de MSE-keten zonder herladen', () => {
+test('bandmodus: klikken op de balk gaat over de nummers heen, ook buiten de keten', () => {
+  // De keten houdt maar een nummer vooruit; de balk belooft de hele band.
   const p = speler({ queue: band, currentIndex: 1, chain: [
     { qIndex: 1, start: 0, end: 100 }, { qIndex: 2, start: 100, end: 200 },
   ], currentTime: 10 });
-  p.seekToRatio(0.75);   // 75 s in nummer twee
-  assert.equal(p.audio.currentTime, 75);
+  assert.deepEqual(p.displayTimes(), { cur: 110, dur: 300 }, 'het totaal komt uit de trackduren, niet uit wat gebufferd is');
+  p.seekToRatio(0.75);   // 225 s: 25 s in nummer drie, dat al in de keten zit
+  assert.equal(p.audio.currentTime, 125);
   assert.equal(p.geladen, null);
-  assert.deepEqual(p.displayTimes(), { cur: 75, dur: 100 }, 'seekbalk blijft op de lengte van het huidige nummer');
-  assert.equal(p.tapeTijden().dur, 300, 'het totaal komt uit de trackduren, niet uit wat gebufferd is');
+  p.seekToRatio(0.1);    // 30 s: nummer een, dat er niet meer in zit
+  assert.equal(p.geladen.index, 0, 'dan wordt nummer een geladen');
+  assert.equal(p.geladen.pendingSeek, 30, 'met de plek erin');
 });
 
-test('bandmodus: aan het eind van de track speelt automatisch het volgende nummer (MSE + Blob)', () => {
+test('bandmodus: aan het eind van een nummer loopt de band door, aan het eind van de band stopt hij', () => {
   const spelerSrc = fs.readFileSync('src/assets/js/audio-player.js', 'utf8');
   assert.match(spelerSrc, /audio\.addEventListener\('ended', next\)/,
     'bij Blob-weergave start ended automatisch het volgende nummer');
@@ -320,12 +332,13 @@ test('bandmodus: aan het eind van de track speelt automatisch het volgende numme
     'na het laatste nummer van de mixtape stopt de band zonder rond te lopen');
   assert.match(spelerSrc, /maybeCrossBoundary\(\)/,
     'bij MSE loopt het afspelen gapless door naar het volgende segment');
-  // Op 100% klikken blijft net voor de segmentgrens zodat MSE het huidige nummer houdt en daarna automatisch doorloopt.
+  // Op 100% klikken is het eind van de BAND, niet van het lopende nummer.
   const p = speler({ queue: band, currentIndex: 0, chain: [
     { qIndex: 0, start: 0, end: 100 }, { qIndex: 1, start: 100, end: 200 },
   ], currentTime: 10 });
   p.seekToRatio(1);
-  assert.equal(p.audio.currentTime, 99.85, 'net binnen track 1 zodat hij direct door kan lopen naar track 2');
+  assert.equal(p.geladen.index, 2, 'het laatste nummer');
+  assert.equal(p.geladen.pendingSeek, 99.75, 'net voor zijn eind');
 });
 
 test('een gewone wachtrij merkt er niets van: de balk is het lopende nummer', () => {
@@ -342,7 +355,7 @@ test('een gewone wachtrij merkt er niets van: de balk is het lopende nummer', ()
 test('bandmodus zonder bekende duren en zonder volle keten: geen verzonnen totaal', () => {
   const p = speler({ queue: [{ duration: 100 }, {}, { duration: 100 }], chain: [{ qIndex: 0, start: 0, end: 100 }], currentTime: 10 });
   assert.deepEqual(p.displayTimes(), { cur: 10, dur: 100 },
-    'de seekbalk toont altijd de tijd van het lopende nummer');
+    'zonder alle duren telt de teller wat er zeker is: het lopende nummer');
   assert.deepEqual(p.tapeTijden(), { cur: 10, dur: 100 },
     'een som met gaten is een verzonnen getal; dan telt hij wat er wel zeker is');
 });
@@ -383,7 +396,7 @@ test('nummerwissel ruimt oude keten, spoeler en audio direct op voor het laden',
   assert.match(loadFn, /stopWind\(true\)/, 'actief spoelen stopt direct bij nummerwissel');
 });
 
-test('tapeRatio plaatst de twee bandjes op de juiste plek bij directe trackkeuze (met en zonder duren)', () => {
+test('tapeRatio plaatst de spoelen en de balk op de juiste plek in de band (met en zonder duren)', () => {
   // Met bekende duren: nummer 3 van 4 (offset 200/400 = 0.5), halverwege nummer 3 (+50 = 250/400 = 0.625).
   const vier = [{ duration: 100 }, { duration: 100 }, { duration: 100 }, { duration: 100 }];
   const pBekendStart = speler({ queue: vier, currentIndex: 2, chain: [], currentTime: 0 });
@@ -391,31 +404,37 @@ test('tapeRatio plaatst de twee bandjes op de juiste plek bij directe trackkeuze
   const pBekendMidden = speler({ queue: vier, currentIndex: 2, chain: [{ qIndex: 2, start: 0, end: 100 }], currentTime: 50 });
   assert.equal(pBekendMidden.tapeRatio(), 0.625);
 
-  // Zonder duren in metadata (bijv. Fediverse-mixtape): direct op nummer 4 van 4 klikken geeft 0.75 (niet 0.0!).
+  // Zonder duren in metadata (bijv. Fediverse-mixtape): aan het begin van nummer 4 van 4 is 0.75 (niet 0.0!).
   const onbekend = [{}, {}, {}, {}];
   const pLaden = speler({ queue: onbekend, currentIndex: 3, chain: [], currentTime: 0 });
-  assert.equal(pLaden.tapeRatio(), 0.75, 'direct bij het kiezen van nummer 4/4 hoort de band op 75% te staan');
+  assert.equal(pLaden.tapeRatio(), 0.75, 'aan het begin van nummer 4/4 hoort de band op 75% te staan');
   const pHalverwege = speler({ queue: onbekend, currentIndex: 3, chain: [{ qIndex: 3, start: 0, end: 200 }], currentTime: 100 });
   assert.equal(pHalverwege.tapeRatio(), 0.875, 'halverwege nummer 4/4 hoort de band op 87.5% te staan');
   const pTerug = speler({ queue: onbekend, currentIndex: 0, chain: [{ qIndex: 0, start: 0, end: 200 }], currentTime: 0 });
   assert.equal(pTerug.tapeRatio(), 0, 'terug op nummer 1/4 begint de band weer op 0%');
 });
 
-test('mixtape-nummers zijn ook in Hub-, Fediverse-feed en zijbalk-wachtrij kiesbaar', () => {
+test('ook in de Hub, de Fediverse-feed en de zijbalk-wachtrij kies je op een bandje geen nummer', () => {
   const hubEjs = fs.readFileSync('src/views/partials/dashboard-hub.ejs', 'utf8');
   const tlEjs = fs.readFileSync('src/views/partials/tl-item.ejs', 'utf8');
-  assert.doesNotMatch(hubEjs, /pat-static/, 'Hub mixtape-nummers horen klikbare knoppen te zijn');
-  assert.doesNotMatch(tlEjs, /pat-static/, 'Fediverse mixtape-nummers horen klikbare knoppen te zijn');
+  for (const [naam, src] of [['Hub', hubEjs], ['Fediverse-feed', tlEjs]]) {
+    const tape = src.slice(src.indexOf('data-album-kind="mixtape"'));
+    const lijst = tape.slice(0, tape.indexOf('</ol>'));
+    assert.match(lijst, /pat-static/, `${naam}: de nummers van een bandje zijn tekst`);
+    assert.doesNotMatch(lijst, /data-hub-play/, `${naam}: en geen afspeelknoppen`);
+  }
   const fdJs = fs.readFileSync('src/assets/js/mod/fediverse-dashboard.js', 'utf8');
-  assert.doesNotMatch(fdJs, /if \(li && p && !p\.isTape\(\)\)/, 'zijbalk-wachtrij mag ook in bandmodus springen');
+  assert.match(fdJs, /if \(li && p && !p\.isTape\(\)\)/, 'de zijbalk-wachtrij springt niet in bandmodus');
+  const css = fs.readFileSync('src/assets/css/fediverse-dashboard.css', 'utf8');
+  assert.match(css, /\.hub-sync-queue\.is-tape li \{ cursor: default; \}/);
 });
 
-test('mobiele full-screen speler: knoppen in queue, geen blijvende wind-stand, en iOS blob-seek per track', () => {
+test('mobiele full-screen speler: knoppen in een gewone wachtrij, geen blijvende wind-stand, en iOS seekt over de band', () => {
   const spelerSrc = fs.readFileSync('src/assets/js/audio-player.js', 'utf8');
   assert.match(spelerSrc, /btn\.className = 'audio-sheet-queue-btn'/,
-    'mobiele queue-items horen echte knoppen te zijn voor betrouwbare touch-invoer');
+    'mobiele queue-items van een gewone wachtrij zijn echte knoppen voor betrouwbare touch-invoer');
   assert.match(spelerSrc, /sheetQueueList\.addEventListener\('click'/,
-    'gedelegeerde klikhandler op sheetQueueList blijft altijd werken');
+    'gedelegeerde klikhandler op sheetQueueList');
   assert.match(spelerSrc, /document\.addEventListener\('pointerup', \(\) => stopWind\(\)\)/,
     'pointerup mag geen PointerEvent als silent-vlag aan stopWind doorgeven');
   assert.match(spelerSrc, /if \(silent !== true\) emitUpdate\(\)/,
@@ -423,12 +442,15 @@ test('mobiele full-screen speler: knoppen in queue, geen blijvende wind-stand, e
   assert.match(spelerSrc, /el\.style\.r = val \+ 'px'/,
     'WebKit/iOS Safari krijgt zowel r-attribuut als style.r voor betrouwbare repaint');
 
-  // iOS Safari (geen MSE): seekbalk zoekt binnen het huidige nummer zonder trackwissel,
-  // terwijl de bandjes op de positie in de hele mixtape meeschuiven.
+  // iOS Safari (geen MSE) en geen duren in de metadata: de balk is nog steeds
+  // de band. Onbekende nummers wegen als het bekende (Robins weging), dus vier
+  // nummers van 200 s: 30% is 40 s in nummer twee, 75% het begin van nummer vier.
   const onbekend = [{}, {}, {}, {}];
   const pIos = speler({ mse: false, queue: onbekend, currentIndex: 1, currentTime: 10, duration: 200, paused: false });
+  pIos.seekToRatio(0.3);
+  assert.equal(pIos.audio.currentTime, 40, 'binnen nummer twee: gewoon verzetten');
+  assert.equal(pIos.geladen, null);
   pIos.seekToRatio(0.75);
-  assert.equal(pIos.audio.currentTime, 150, 'op iOS zonder MSE springt 75% op de balk naar 150s binnen track 2');
-  assert.equal(pIos.geladen, null, 'seeken binnen track 2 mag geen andere track laden');
-  assert.equal(pIos.tapeRatio(), (200 + 150) / 800, 'de twee bandjes schuiven mee over de hele mixtape');
+  assert.equal(pIos.geladen.index, 3, 'verderop op de band: dat nummer laden');
+  assert.equal(pIos.tapeRatio(), (200 + 40) / 800, 'de spoelen staan waar de balk staat');
 });

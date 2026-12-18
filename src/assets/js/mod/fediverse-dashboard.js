@@ -314,7 +314,10 @@ function wireHubSyncPlayer(layout) {
       if (prevBtn) prevBtn.innerHTML = st.tapeMode ? ICONS.rew : ICONS.prev;
       if (nextBtn) nextBtn.innerHTML = st.tapeMode ? ICONS.ff : ICONS.next;
       if (timeEl) timeEl.textContent = `${fmtTime(st.cur)} / ${fmtTime(st.dur)}`;
-      const fillRatio = st.dur > 0 ? Math.max(0, Math.min(1, st.cur / st.dur)) : 0;
+      // Een bandje vult over de hele band, met dezelfde weging als de spoelen.
+      const fillRatio = (st.tapeMode && typeof st.tapeRatio === 'number')
+        ? Math.max(0, Math.min(1, st.tapeRatio))
+        : (st.dur > 0 ? Math.max(0, Math.min(1, st.cur / st.dur)) : 0);
       if (seekFill) seekFill.style.width = (fillRatio * 100) + '%';
     }
 
@@ -436,7 +439,7 @@ function wireHubSyncPlayer(layout) {
       return;
     }
     const li = event.target.closest('#hub-sync-queue li[data-idx]');
-    if (li && p) {
+    if (li && p && !p.isTape()) {   // op een bandje kies je geen nummer (shaer-tmyn)
       p.jumpTo(Number(li.dataset.idx));
     }
   });

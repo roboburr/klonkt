@@ -5,6 +5,14 @@ Versions follow [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- **A mixtape is a tape again.** Since 9 December the web player treated it as a
+  playlist: tracks you could pick, and a seek bar for the current track only.
+  Now the seek bar and the counter run over the whole tape again, clicking the
+  bar winds to that spot even if it is three tracks on, and the track list on
+  the cassette, in the player and in the Hub is something to read, not to pick
+  from. Rewind and fast-forward stay the way to move around.
+
 ### Security
 - **A photo no longer tells where it was taken.** Phones write the place into a
   photo, often to within a few metres, and everything under /media is public.

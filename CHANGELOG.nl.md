@@ -5,6 +5,14 @@ Versies volgen [SemVer](https://semver.org/lang/nl/) (`1.0.0-beta.N` tijdens de 
 
 ## [Unreleased]
 
+### Opgelost
+- **Een mixtape is weer een bandje.** Sinds 9 december deed de webspeler hem als
+  playlist: nummers om uit te kiezen, en een balk voor alleen het lopende
+  nummer. Nu lopen de balk en de teller weer over de hele band, spoelt een klik
+  op de balk naar die plek, ook als die drie nummers verderop ligt, en is de
+  lijst op de cassette, in de speler en in de Hub iets om te lezen en niet om
+  uit te kiezen. Terug- en vooruitspoelen blijven de manier om te bewegen.
+
 ### Beveiliging
 - **Een foto vertelt niet meer waar hij genomen is.** Een telefoon schrijft de
   plek in een foto, vaak op een paar meter, en alles onder /media is openbaar.
