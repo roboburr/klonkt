@@ -191,6 +191,9 @@ pub async fn deliver(
     let url = Url::parse(inbox_url).map_err(|e| format!("bad-inbox-url: {e}"))?;
     let body = js::stringify(activity).into_bytes();
     let headers = signed_post_headers(key_id, private_pem, &url, &body).ok_or_else(|| "sign-failed".to_owned())?;
+    if let Some(code) = super::inbox::handle_inbox_loopback(state, inbox_url, &headers, &body).await {
+        return Ok(code);
+    }
     let resp = safe_fetch(&state.cfg, Method::POST, inbox_url, headers, Some(body)).await?;
     Ok(resp.status)
 }

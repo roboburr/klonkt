@@ -6,14 +6,21 @@
 //! geschreven met [`crate::js::stringify`], zodat de bytes gelijk zijn.
 
 pub mod actor;
+pub mod cards;
+pub mod conversation_key;
 pub mod delivery;
+pub mod forget;
+pub mod guardianship;
+pub mod inbox;
 pub mod key_cache;
 pub mod music;
 pub mod note;
 pub mod outbox;
+pub mod polls;
 pub mod signers;
 pub mod text;
 pub mod thread;
+pub mod timeline;
 pub mod transport;
 
 use std::sync::LazyLock;

@@ -14,6 +14,7 @@ pub mod config;
 pub mod dates;
 pub mod db;
 pub mod embed;
+pub mod html_sanitize;
 pub mod http;
 pub mod identity_proof;
 pub mod i18n;

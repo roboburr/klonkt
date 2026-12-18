@@ -72,6 +72,8 @@ pub struct Config {
     pub ap_sig_max_skew_ms: i64,
     /// `KLONKT_SIGNER_GUARD`: `log` (standaard), `enforce` of `off`.
     pub signer_guard: SignerGuard,
+    /// `KLONKT_HUB_URL`: standaard `https://hub.klonkt.com`.
+    pub hub_url: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -148,6 +150,10 @@ impl Config {
                 Some("off") => SignerGuard::Off,
                 _ => SignerGuard::Log,
             },
+            hub_url: non_empty("KLONKT_HUB_URL")
+                .unwrap_or_else(|| "https://hub.klonkt.com".into())
+                .trim_end_matches('/')
+                .to_owned(),
             smtp: SmtpEnv {
                 host: get("SMTP_HOST").unwrap_or_default(),
                 port: get("SMTP_PORT").unwrap_or_default(),

@@ -14,7 +14,7 @@ use crate::db::Db;
 use crate::http::normalize_path;
 use crate::http::rate_limit::RateLimiter;
 use crate::http::security::security_headers;
-use crate::routes::{self, actor, auth, guard, music, nodeinfo, notes, outbox, owa, pages, reset, signup, webfinger};
+use crate::routes::{self, actor, auth, guard, inbox, music, nodeinfo, notes, outbox, owa, pages, reset, signup, webfinger};
 use crate::session;
 use crate::themes::Themes;
 
@@ -31,10 +31,16 @@ pub struct AppState {
     pub og_fonts: Arc<routes::og::FontCache>,
     /// Rate limiter voor `POST /magic` (`owaMagicLimiter`, 20/uur per site-slug).
     pub owa_magic_limiter: Arc<RateLimiter>,
+    /// Rate limiter voor `POST /ap/users/:slug/inbox` en `/ap/inbox` (`apInboxLimiter`, 120/min).
+    pub ap_inbox_limiter: Arc<RateLimiter>,
     /// Cache van publieke sleutels per remote actor (`ap/key_cache.rs`).
     pub key_cache: Arc<crate::ap::key_cache::ActorKeyCache>,
     /// Re-entrancy lock voor de bezorgwachtrij (`ap/delivery.rs`).
     pub delivery_lock: Arc<tokio::sync::Mutex<()>>,
+    /// Budget en herhaalcache voor inkomende doorgestuurde notes (`ap/inbox.rs`).
+    pub inbox_state: Arc<crate::ap::inbox::InboxState>,
+    /// In-geheugen deurstatus en guardian-cache (`ap/guardianship.rs`).
+    pub doors: Arc<crate::ap::guardianship::DoorState>,
     /// De templates (view.rs); in ontwikkeling ziet een render een gewijzigd
     /// bestand meteen.
     pub views: Arc<minijinja::Environment<'static>>,
@@ -51,6 +57,7 @@ impl AppState {
             cfg: Arc::new(cfg),
             db,
             ap_read_limiter: Arc::new(RateLimiter::ap_read()),
+            ap_inbox_limiter: Arc::new(RateLimiter::ap_inbox()),
             login_limiter: Arc::new(RateLimiter::login()),
             register_limiter: Arc::new(RateLimiter::register()),
             reset_limiter: Arc::new(RateLimiter::reset()),
@@ -59,6 +66,8 @@ impl AppState {
             og_fonts,
             key_cache,
             delivery_lock,
+            inbox_state: Arc::new(crate::ap::inbox::InboxState::default()),
+            doors: Arc::new(crate::ap::guardianship::DoorState::default()),
             views,
         }
     }
@@ -109,9 +118,11 @@ pub fn router(state: AppState) -> Router {
         .route("/ap/users/{slug}/tracks/{id}", get(music::track))
         .route("/ap/users/{slug}/posts/{id}/tracks", get(music::post_tracks))
         .route("/ap/users/{slug}/playlists/{id}", get(music::playlist))
-        // ActivityPub: de berichten.
+        // ActivityPub: de berichten en inboxen.
         .route("/ap/notes/{id}", get(notes::note))
         .route("/ap/notes/{id}/replies", get(notes::replies))
+        .route("/ap/users/{slug}/inbox", post(inbox::user_inbox))
+        .route("/ap/inbox", post(inbox::shared_inbox))
         // OpenWebAuth (routes/openwebauth.js): token-endpoint, aanmelden en
         // toestemming vóór `?owt=`/`?zid=` en de CSRF-poort.
         .route("/owa/token", any(owa::token))

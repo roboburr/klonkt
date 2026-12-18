@@ -1089,6 +1089,11 @@ function nepPeer() {
     });
     let host = '';
     const server = http.createServer((req, res) => {
+      if (req.method === 'POST') {
+        req.on('data', () => {});
+        req.on('end', () => { res.writeHead(202); res.end(); });
+        return;
+      }
       const name = String(req.url || '').replace(/^\/users\/([^/?#]+).*$/, '$1');
       if (name === 'prive' && !req.headers.signature) {
         res.writeHead(401, { 'content-type': 'text/plain' });
@@ -1101,6 +1106,8 @@ function nepPeer() {
         id,
         type: 'Person',
         preferredUsername: name,
+        inbox: `${id}/inbox`,
+        endpoints: { sharedInbox: `http://${host}/inbox` },
         publicKey: { id: `${id}#main-key`, owner: id, publicKeyPem: publicKey },
       }));
     });
@@ -1118,6 +1125,25 @@ function nepPeer() {
             accept: 'application/activity+json',
             date: datum,
             signature: `keyId="${actor}#main-key",algorithm="rsa-sha256",headers="(request-target) host date",signature="${sig}"`,
+          };
+        },
+        signPost(name, p, obj, datum = new Date().toUTCString()) {
+          const actor = `http://${host}/users/${name}`;
+          const body = JSON.stringify(obj);
+          const digest = `SHA-256=${crypto.createHash('sha256').update(body).digest('base64')}`;
+          const line = `(request-target): post ${p}\nhost: klonkt.test\ndate: ${datum}\ndigest: ${digest}`;
+          const sig = crypto.sign('sha256', Buffer.from(line), privateKey).toString('base64');
+          return {
+            method: 'POST',
+            path: p,
+            body,
+            headers: {
+              'content-type': 'application/activity+json',
+              accept: 'application/activity+json',
+              date: datum,
+              digest,
+              signature: `keyId="${actor}#main-key",algorithm="rsa-sha256",headers="(request-target) host date digest",signature="${sig}"`,
+            },
           };
         },
       });
@@ -1763,6 +1789,91 @@ const profielen = [
       { path: '/ap/users/oma/tracks', headers: peer.signGet('verhuisd', '/ap/users/oma/tracks') },
       { path: '/ap/users/oma/playlists/pl-oma', headers: peer.signGet('volger', '/ap/users/oma/playlists/pl-oma') },
       { path: '/ap/users/oma/playlists/pl-oma', headers: peer.signGet('verhuisd', '/ap/users/oma/playlists/pl-oma') },
+    ],
+  },
+  {
+    naam: 'federatie: binnenkomende inbox',
+    apart: true,
+    env: { PUBLIC_BASE_URL: 'http://klonkt.test', AP_ALLOW_HOSTS: peer.host },
+    host: 'klonkt.test',
+    base: 'http://klonkt.test',
+    extra: (db) => {
+      db.prepare("UPDATE sites SET approve_followers = 0 WHERE slug = 'kid'").run();
+      db.prepare("INSERT INTO ap_blocks (slug, target, kind, label, created_at) VALUES ('kid', ?, 'actor', ?, '2026-03-01 00:00:00')")
+        .run(`${peer.base}/users/geblokt`, `${peer.base}/users/geblokt`);
+      db.prepare("INSERT INTO ap_following (slug, actor_uri, handle, name, inbox, status, created_at) VALUES ('kid', ?, '@volger@peer', 'Volger', ?, 'accepted', '2026-03-01 00:00:00'), ('kid', ?, '@fw@peer', 'Fw', ?, 'pending', '2026-03-01 00:00:00')")
+        .run(`${peer.base}/users/volger`, `${peer.base}/users/volger/inbox`, `${peer.base}/users/fw`, `${peer.base}/users/fw/inbox`);
+    },
+    tabellen: ['ap_followers', 'ap_following', 'ap_timeline', 'ap_interactions', 'ap_reports', 'notifications'],
+    cases: [
+      { method: 'POST', path: '/ap/users/kid/inbox', headers: { 'content-type': 'application/activity+json' }, body: JSON.stringify({ type: 'Follow', actor: `${peer.base}/users/volger`, object: 'http://klonkt.test/ap/users/kid' }), koppen: ['ratelimit-limit'] },
+      { method: 'POST', path: '/ap/inbox', headers: { 'content-type': 'application/activity+json' }, body: '{kapot', statusOnly: true },
+      peer.signPost('geblokt', '/ap/users/kid/inbox', { '@context': 'https://www.w3.org/ns/activitystreams', id: `${peer.base}/act/g1`, type: 'Follow', actor: `${peer.base}/users/geblokt`, object: 'http://klonkt.test/ap/users/kid' }),
+      peer.signPost('volger', '/ap/users/kid/inbox', { '@context': 'https://www.w3.org/ns/activitystreams', id: `${peer.base}/act/f1`, type: 'Follow', actor: `${peer.base}/users/volger`, object: 'http://klonkt.test/ap/users/kid' }),
+      peer.signPost('fw', '/ap/inbox', {
+        '@context': 'https://www.w3.org/ns/activitystreams',
+        id: `${peer.base}/act/fw-acc`,
+        type: 'Accept',
+        actor: `${peer.base}/users/fw`,
+        object: { id: `http://klonkt.test/ap/users/kid#follows/uuid-1`, type: 'Follow', actor: 'http://klonkt.test/ap/users/kid', object: `${peer.base}/users/fw` },
+      }),
+      peer.signPost('volger', '/ap/inbox', {
+        '@context': 'https://www.w3.org/ns/activitystreams',
+        id: `${peer.base}/act/c1`,
+        type: 'Create',
+        actor: `${peer.base}/users/volger`,
+        object: {
+          id: `${peer.base}/notes/p1`,
+          type: 'Note',
+          attributedTo: `${peer.base}/users/volger`,
+          to: ['https://www.w3.org/ns/activitystreams#Public'],
+          content: '<p>Pariteitstekst</p>',
+          published: '2026-03-10T12:00:00Z',
+        },
+      }),
+      peer.signPost('volger', '/ap/inbox', {
+        '@context': 'https://www.w3.org/ns/activitystreams',
+        id: `${peer.base}/act/c2`,
+        type: 'Create',
+        actor: `${peer.base}/users/volger`,
+        object: {
+          id: `${peer.base}/notes/p2`,
+          type: 'Note',
+          attributedTo: `${peer.base}/users/volger`,
+          to: ['https://www.w3.org/ns/activitystreams#Public'],
+          content: '<p>Blijvende post</p>',
+          published: '2026-03-10T12:05:00Z',
+        },
+      }),
+      peer.signPost('volger', '/ap/users/kid/inbox', {
+        '@context': 'https://www.w3.org/ns/activitystreams',
+        id: `${peer.base}/act/l1`,
+        type: 'Like',
+        actor: `${peer.base}/users/volger`,
+        object: 'http://klonkt.test/ap/notes/n-gewoon',
+      }),
+      peer.signPost('volger', '/ap/inbox', {
+        '@context': 'https://www.w3.org/ns/activitystreams',
+        id: `${peer.base}/act/fl1`,
+        type: 'Flag',
+        actor: `${peer.base}/users/volger`,
+        content: '<p>Melding</p>',
+        object: ['http://klonkt.test/ap/users/kid', 'http://klonkt.test/ap/notes/n-gewoon'],
+      }),
+      peer.signPost('volger', '/ap/inbox', {
+        '@context': 'https://www.w3.org/ns/activitystreams',
+        id: `${peer.base}/act/d1`,
+        type: 'Delete',
+        actor: `${peer.base}/users/volger`,
+        object: `${peer.base}/notes/p1`,
+      }),
+      peer.signPost('volger', '/ap/users/kid/inbox', {
+        '@context': 'https://www.w3.org/ns/activitystreams',
+        id: `${peer.base}/act/u1`,
+        type: 'Undo',
+        actor: `${peer.base}/users/volger`,
+        object: { id: `${peer.base}/act/f1`, type: 'Follow', actor: `${peer.base}/users/volger`, object: 'http://klonkt.test/ap/users/kid' },
+      }),
     ],
   },
   {

@@ -2,10 +2,11 @@
 
 > **Onaf: niet uitrollen.** Node (`npm start`) blijft de server tot de
 > big bang. Klaar zijn de stappen 1 tot en met 4 en van stap 5 (federatie
-> schrijven) ronde 1 en 2 (transport, HTTP-signatures, key-cache, ondertekend
-> AP-lezen, OpenWebAuth en uitgaande bezorging met backoff); de inbox en tijdlijn
-> (stap 5, ronde 3+), beheer en dashboard (6), achtergrondwerk (7) en het
-> schema (8) nog niet. Zie "Stand" en "Volgorde van de volgende stappen". Uitrollen alleen met uitdrukkelijke toestemming van Robin. Wie
+> schrijven) ronde 1, 2 en 3 (transport, HTTP-signatures, key-cache, ondertekend
+> AP-lezen, OpenWebAuth, uitgaande bezorging met backoff, en de binnenkomende
+> S2S-inbox met guardianship, peilingen, kaarten, forget en loopback); de
+> tijdlijn/C2S/outbox-koppelingen in `ActivityPubService.js` (stap 5, ronde 4+),
+> beheer en dashboard (6), achtergrondwerk (7) en het schema (8) nog niet. Zie "Stand" en "Volgorde van de volgende stappen". Uitrollen alleen met uitdrukkelijke toestemming van Robin. Wie
 > het werk overneemt: [rust-rewrite-handover.md](rust-rewrite-handover.md).
 
 De Node-server (Express, EJS, better-sqlite3) wordt herschreven in Rust. Dit
@@ -615,15 +616,16 @@ Wat nog niet meekomt in ronde 4:
 - Een bestand gaat in zijn geheel (of het gevraagde bereik) door het
   geheugen, niet gestreamd.
 
-### Stap 5, ronde 1 en 2: transport, OpenWebAuth en uitgaande bezorging (klaar)
+### Stap 5, ronde 1, 2 en 3: transport, OpenWebAuth, bezorging en inbox (klaar)
 
 | Route of laag | Uit | Rust | Toetsen |
 |---|---|---|---|
 | Transport, HTTP-signatures, SSRF-poort en sleutelcache | `ap-transport.js`, `ap-key-cache.js`, `ap-signers.js` | `ap/transport.rs`, `ap/key_cache.rs`, `ap/signers.rs` | `tests/ap_transport.rs` |
 | Uitgaande bezorging, wachtrij, backoff en offline-herkenning | `ap-transport.js` | `ap/delivery.rs` | `tests/delivery.rs` |
 | `ALL /owa/token`, `POST /owa/login`, `GET`/`POST /magic` (`owaMagicLimiter`, `pages/owa-consent`) en `?zid=` | `routes/openwebauth.js`, `OpenWebAuthService.js`, `pages/owa-consent.ejs` | `routes/owa.rs`, `templates/pages/owa-consent.html` | `tests/owa.rs` |
+| `POST /ap/users/:slug/inbox`, `POST /ap/inbox` (`apInboxLimiter`, 1 MB AP-JSON-limiet) en `deliverHere`-loopback | `routes/activitypub.js`, `ap-inbox.js`, `ap-forget.js`, `ap-polls.js`, `ap-timeline.js`, `conversation-key.js`, `HtmlSanitizerService.js`, `EmbedResolver.js`, `guardianship/*`, `door.js`, `door-watch.js` | `routes/inbox.rs`, `ap/inbox.rs`, `ap/forget.rs`, `ap/polls.rs`, `ap/timeline.rs`, `ap/conversation_key.rs`, `html_sanitize.rs`, `ap/cards.rs`, `ap/guardianship.rs` | `tests/inbox.rs` |
 
-Punten uit ronde 2:
+Punten uit ronde 2 en 3:
 
 - **OpenWebAuth** is helemaal overgezet: `ALL /owa/token` accepteert zowel
   `Signature` als `Authorization: Signature`, geeft een eenmalig PKCS#1 v1.5
@@ -638,8 +640,16 @@ Punten uit ronde 2:
   intrekken van onbezorgde `Create`/`Update` bij een `Delete`, per-inbox en
   per-host backoff (1..1440 min, vervallen na 5 dagen), en offline-herkenning
   over meerdere falende servers zonder pogingen te verhogen.
-- Stand na ronde 2: `parity.mjs` 1609/1609 gelijk en 35 bewust anders; Rust
-  319 tests in 26 suites geslaagd zonder waarschuwingen.
+- **Binnenkomende S2S-inbox** (`routes/inbox.rs`, `ap/inbox.rs` en
+  onderliggende diensten): aparte `apInboxLimiter` (120/min/IP, behouden onder
+  `ap_gate`), PAP-schorsing/blocklist, doorgestuurde objecten ophalen met
+  per-lane 30/min-budget en misser-cache, `Follow`/`Undo`/`Accept`/`Reject`
+  (inclusief bibliotheek, deuren, Funkwhale-Accept-terugval en eigenaar-/voogdijpoort),
+  `Create`/`Update`/`Like`/`Announce`/`Delete`/`Flag`/`Move` (inclusief
+  peilingstemmen, quote-/oEmbed-kaarten en `forget_actor`), `Offer`/FEP-633c-voogdij
+  en directe `deliverHere`-loopback voor lokale sites.
+- Stand na ronde 3: `parity.mjs` 1621/1621 gelijk en 35 bewust anders; Rust
+  327 tests in 27 suites geslaagd zonder waarschuwingen.
 
 ### Bewuste verschillen
 
@@ -658,13 +668,17 @@ Punten uit ronde 2:
   met stap 5; het antwoord is gelijk.
 - **Ondertekende verzoeken** op `/ap/notes/:id`, de replies, de outbox en de
   muziekcollecties (`/tracks`, `/playlists/:id`), plus **OpenWebAuth** en
-  **uitgaande bezorging**: stap 5, ronde 1 en 2 zijn overgezet. `verify_request`
+  **uitgaande bezorging** en **binnenkomende S2S-inbox**: stap 5, ronde 1 tot en
+  met 3 zijn overgezet. `verify_request`
   haalt zo nodig de publieke sleutel op (met SSRF-poort, sleutelcache en
   optionele 401/403-ondertekening), controleert RSA-SHA256 en `Date`-venster, en
   laat volgers, guardians, DM-ontvangers en `moved_to`-instanties (FEP-1580,
   inclusief rauwe inhoud en gesloten tracks) door of weert geblokkeerde actors
-  (`404` / lege outbox). Wat blijft in latere rondes van stap 5: inbox,
-  tijdlijn, `refreshStaleDisplaysSoon` en WebFinger/zoek-ophaal.
+  (`404` / lege outbox). De inbox (`POST /ap/users/:slug/inbox` en `POST /ap/inbox`)
+  handelt alle inkomende S2S-activiteiten af inclusief loopback, guardianship,
+  peilingen en kaartverrijking. Wat blijft in latere rondes van stap 5:
+  tijdlijn/C2S/outbox-koppelingen uit `ActivityPubService.js`,
+  `refreshStaleDisplaysSoon` en WebFinger/zoek-ophaal.
 - **Een onleesbare datum** liet `buildNote` of de track-Create een RangeError
   gooien, en een citaat- of linkkaart met `media` dat geen array is een
   TypeError. Op `/ap/notes/:id`, de outbox, `/tracks` en `/playlists/:id`
@@ -862,9 +876,9 @@ Een voorstel, nog niet vastgesteld:
    robots.txt, /assets, /media, /themes en de og-afbeelding (ronde 4, klaar).
 5. **Federatie schrijven**: transport, HTTP-signatures, key-cache en
    ondertekend AP-lezen (ronde 1, klaar); OpenWebAuth en uitgaande bezorging
-   met wachtrij en backoff (ronde 2, klaar); de inbox en de tijdlijn
-   (`ap-inbox.js`, `ap-timeline.js`, `ActivityPubService.js`) volgen in
-   latere rondes.
+   met wachtrij en backoff (ronde 2, klaar); de binnenkomende S2S-inbox,
+   guardianship, peilingen en kaarten (ronde 3, klaar); uitgaande
+   `ActivityPubService.js`-koppelingen en de tijdlijn volgen in latere rondes.
 6. **Beheer en dashboard**: de Krant, berichten, de Hub, uploads en media
    (thumbnails, ffmpeg), audio, push, de LiveSocket.
 7. **Achtergrondwerk**: scheduler, door-watch, wake-watch.

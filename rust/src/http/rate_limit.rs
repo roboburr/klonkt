@@ -43,6 +43,11 @@ impl RateLimiter {
         Self::new(300, Duration::from_secs(60))
     }
 
+    /// `apInboxLimiter`: 120 POSTs per minuut per IP voor inkomende inboxen.
+    pub fn ap_inbox() -> Self {
+        Self::new(120, Duration::from_secs(60))
+    }
+
     /// `loginLimiter`: vijf mislukte pogingen per kwartier per IP.
     pub fn login() -> Self {
         RateLimiter { skip_successful: true, ..Self::new(5, Duration::from_secs(15 * 60)) }

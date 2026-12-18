@@ -10,6 +10,7 @@ pub mod auth;
 pub mod circle;
 pub mod feeds;
 pub mod guard;
+pub mod inbox;
 pub mod listings;
 pub mod music;
 pub mod nodeinfo;
@@ -200,7 +201,9 @@ pub async fn ap_gate(State(state): State<AppState>, req: Request, next: Next) ->
     } else {
         next.run(req).await
     };
-    hit.apply(res.headers_mut());
+    if !res.headers().contains_key("ratelimit-limit") {
+        hit.apply(res.headers_mut());
+    }
     res
 }
 
