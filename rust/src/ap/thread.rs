@@ -6,7 +6,8 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
 
 use super::music::sql_json;
-use crate::ap::note_id;
+use super::signers::may_read_sent_note;
+use crate::ap::{actor_id, note_id};
 use crate::row::JsRow;
 use crate::{js, sites};
 
@@ -65,16 +66,20 @@ fn local_post_exists(conn: &Connection, pap: bool, id: &str) -> bool {
         .is_some()
 }
 
-/// `getReplyUris(base, postId)`: de DIRECTE antwoorden onder een note, eerst
-/// die van andere servers, dan onze eigen. Alleen openbaar; wat friends-only
-/// is, ziet alleen een ondertekende vrager (stap 5).
-pub fn reply_uris(conn: &Connection, pap: bool, base: &str, post_id: &str) -> Vec<Value> {
+/// `getReplyUris(base, postId, { viewer })`: de DIRECTE antwoorden onder een note,
+/// eerst die van andere servers, dan onze eigen. Wat friends-only is ziet
+/// alleen de eigen schrijver of wie het mag lezen (`viewer`).
+pub fn reply_uris_for(conn: &Connection, pap: bool, base: &str, post_id: &str, viewer: Option<&str>) -> Vec<Value> {
     let mut out = Vec::new();
-    let _ = collect_replies(conn, pap, base, post_id, &mut out);
+    let _ = collect_replies(conn, pap, base, post_id, viewer, &mut out);
     // Een antwoord van een mede-gebruiker staat in allebei de tabellen (`shaer-wy1c`).
     let mut seen = std::collections::HashSet::new();
     out.retain(|v| seen.insert(v.clone()));
     out
+}
+
+pub fn reply_uris(conn: &Connection, pap: bool, base: &str, post_id: &str) -> Vec<Value> {
+    reply_uris_for(conn, pap, base, post_id, None)
 }
 
 enum Stop {
@@ -94,7 +99,14 @@ impl From<UriError> for Stop {
     }
 }
 
-fn collect_replies(conn: &Connection, pap: bool, base: &str, post_id: &str, out: &mut Vec<Value>) -> Result<(), Stop> {
+fn collect_replies(
+    conn: &Connection,
+    pap: bool,
+    base: &str,
+    post_id: &str,
+    viewer: Option<&str>,
+    out: &mut Vec<Value>,
+) -> Result<(), Stop> {
     let is_root = local_post_exists(conn, pap, post_id);
     let seg = |uri: &rusqlite::types::Value| -> Result<Option<String>, UriError> {
         match uri {
@@ -152,7 +164,13 @@ fn collect_replies(conn: &Connection, pap: bool, base: &str, post_id: &str, out:
             continue;
         }
         if r.str("visibility").as_deref() == Some("friends") {
-            continue;
+            let slug = r.str("site_slug").unwrap_or_default();
+            let allowed = viewer
+                .filter(|v| !v.is_empty())
+                .is_some_and(|v| v == actor_id(base, &slug) || may_read_sent_note(conn, &r, Some(v)));
+            if !allowed {
+                continue;
+            }
         }
         out.push(Value::String(note_id(base, &r.str("id").unwrap_or_else(|| "null".into()))));
     }

@@ -1,8 +1,10 @@
 # Klonkt in Rust
 
 > **Onaf: niet uitrollen.** Node (`npm start`) blijft de server tot de
-> big bang. Klaar zijn de stappen 1 tot en met 4;
-> federatie schrijven (stap 5), beheer en dashboard (6), achtergrondwerk (7)
+> big bang. Klaar zijn de stappen 1 tot en met 4 en van stap 5 (federatie
+> schrijven) ronde 1 (transport, HTTP-signatures, key-cache en ondertekend
+> AP-lezen); de inbox, bezorging en tijdlijn (stap 5, ronde 2+), beheer en
+> dashboard (6), achtergrondwerk (7) en het schema (8) nog niet. Zie "Stand"
 > en het schema (8) nog niet. Zie "Stand" en "Volgorde van de volgende
 > stappen". Uitrollen alleen met uitdrukkelijke toestemming van Robin. Wie
 > het werk overneemt: [rust-rewrite-handover.md](rust-rewrite-handover.md).
@@ -137,6 +139,10 @@ src/ap/text.rs                linkHashtags, linkUrls, Hashtag- en Mention-tags, 
                               welke URL een speler is (detectProvider)
 src/ap/thread.rs              de replies onder een note, en wie een verzonden note mag lezen
 src/ap/outbox.rs              outboxSlice, buildOutbox, de byline, citaat- en linkkaart voor de eigen app
+src/ap/key_cache.rs           per-actor sleutelcache (TTL 12u, LRU max 2000, refetch-limiet 60s)
+src/ap/signers.rs             ondertekenaarkeuze (keyFetchSigners, signerInAudience), acting_as en
+                              toegangspoorten (outboxAudience, mayReadNote, mayReadSentNote)
+src/ap/transport.rs           SSRF-poort (safe_fetch), RSA-SHA256 HTTP Signatures, verify_request en fetch_actor
 src/routes/mod.rs             de ActivityPub-poort (federatie aan/uit, rate limit), de 404, fouten,
                               en Express' methoden (geen 405; OPTIONS met Allow)
 src/routes/webfinger.rs       /.well-known/webfinger, host-meta, host-meta.json
@@ -622,14 +628,14 @@ Wat nog niet meekomt in ronde 4:
   (`refreshStaleDisplaysSoon`). Dat haalt actors op bij andere servers en komt
   met stap 5; het antwoord is gelijk.
 - **Ondertekende verzoeken** op `/ap/notes/:id`, de replies, de outbox en de
-  muziekcollecties behandelt Rust als onondertekend. Node controleerde de handtekening (de
-  sleutel ophalen bij de server van de vrager): een volger kreeg dan een
-  friends-only note, de friends-only antwoorden en de vriendenposts in de
-  outbox, een geblokkeerde actor een 404 of een lege outbox, de lezer de DM's
-  die aan hem gericht waren, en de instantie waar het account naartoe
-  verhuisde de rauwe inhoud en de gesloten tracks (FEP-1580). Dat komt met
-  stap 5. Zonder
-  handtekening, of met een die niet te controleren is, is het antwoord gelijk.
+  muziekcollecties (`/tracks`, `/playlists/:id`): stap 5, ronde 1 is
+  overgezet. `verify_request` haalt zo nodig de publieke sleutel op (met
+  SSRF-poort, sleutelcache en optionele 401/403-ondertekening), controleert
+  RSA-SHA256 en `Date`-venster, en laat volgers, guardians, DM-ontvangers en
+  `moved_to`-instanties (FEP-1580, inclusief rauwe inhoud en gesloten tracks)
+  door of weert geblokkeerde actors (`404` / lege outbox). Wat blijft in
+  latere rondes van stap 5: bezorging, inbox, tijdlijn, `refreshStaleDisplaysSoon`,
+  OpenWebAuth `?zid=` / `/owa/token` en WebFinger/zoek-ophaal.
 - **Een onleesbare datum** liet `buildNote` of de track-Create een RangeError
   gooien, en een citaat- of linkkaart met `media` dat geen array is een
   TypeError. Op `/ap/notes/:id`, de outbox, `/tracks` en `/playlists/:id`
@@ -825,8 +831,10 @@ Een voorstel, nog niet vastgesteld:
    een post, het archief, de bel en de wardpoort (ronde 2, klaar); de andere
    openbare pagina's (ronde 3, klaar); feeds, sitemap, manifest, favicon, sw.js,
    robots.txt, /assets, /media, /themes en de og-afbeelding (ronde 4, klaar).
-5. **Federatie schrijven**: HTTP-signatures, de inbox, bezorging met backoff,
-   de tijdlijn (`ap-inbox.js`, `ap-timeline.js`, `ActivityPubService.js`).
+5. **Federatie schrijven**: transport, HTTP-signatures, key-cache en
+   ondertekend AP-lezen (ronde 1, klaar); de inbox, bezorging met backoff,
+   en de tijdlijn (`ap-inbox.js`, `ap-timeline.js`, `ActivityPubService.js`)
+   volgen in latere rondes.
 6. **Beheer en dashboard**: de Krant, berichten, de Hub, uploads en media
    (thumbnails, ffmpeg), audio, push, de LiveSocket.
 7. **Achtergrondwerk**: scheduler, door-watch, wake-watch.

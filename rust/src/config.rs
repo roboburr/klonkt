@@ -65,6 +65,20 @@ pub struct Config {
     /// voor de cache-buster op de assets en de versie in de footer. Gezet bij
     /// het starten ([`build_revision`]); in de toetsen leeg.
     pub revision: Option<String>,
+    /// `AP_ALLOW_HOSTS`: komma-gescheiden lijst van precieze `host:port` paren
+    /// die de SSRF-poort doorlaat (voor een testkudde op dezelfde machine).
+    pub ap_allow_hosts: Vec<String>,
+    /// `AP_SIG_MAX_SKEW_MIN` in milliseconden (standaard 60 minuten).
+    pub ap_sig_max_skew_ms: i64,
+    /// `KLONKT_SIGNER_GUARD`: `log` (standaard), `enforce` of `off`.
+    pub signer_guard: SignerGuard,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SignerGuard {
+    Log,
+    Enforce,
+    Off,
 }
 
 /// `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` en `SMTP_FROM`, leeg als
@@ -116,6 +130,24 @@ impl Config {
             media_path: non_empty("MEDIA_PATH").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("./storage/media")),
             assets_dir: non_empty("ASSETS_DIR").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("src/assets")),
             revision: None,
+            ap_allow_hosts: get("AP_ALLOW_HOSTS")
+                .unwrap_or_default()
+                .split(',')
+                .map(|x| x.trim().to_ascii_lowercase())
+                .filter(|x| !x.is_empty())
+                .collect(),
+            ap_sig_max_skew_ms: {
+                let mins = get("AP_SIG_MAX_SKEW_MIN")
+                    .and_then(|v| v.trim().parse::<f64>().ok())
+                    .filter(|&n| n.is_finite() && n != 0.0)
+                    .unwrap_or(60.0);
+                (mins * 60_000.0) as i64
+            },
+            signer_guard: match get("KLONKT_SIGNER_GUARD").as_deref().map(str::to_ascii_lowercase).as_deref() {
+                Some("enforce") => SignerGuard::Enforce,
+                Some("off") => SignerGuard::Off,
+                _ => SignerGuard::Log,
+            },
             smtp: SmtpEnv {
                 host: get("SMTP_HOST").unwrap_or_default(),
                 port: get("SMTP_PORT").unwrap_or_default(),

@@ -1068,6 +1068,53 @@ function nepSmtp() {
 const smtpNode = await nepSmtp();
 const smtpRust = await nepSmtp();
 
+/** Een lokale nep-AP-server voor ondertekend lezen in stap 5 (nooit naar buiten). */
+function nepPeer() {
+  return new Promise((resolve) => {
+    const { publicKey, privateKey } = crypto.generateKeyPairSync('rsa', {
+      modulusLength: 2048,
+      publicKeyEncoding: { type: 'spki', format: 'pem' },
+      privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+    });
+    let host = '';
+    const server = http.createServer((req, res) => {
+      const name = String(req.url || '').replace(/^\/users\/([^/?#]+).*$/, '$1');
+      if (name === 'prive' && !req.headers.signature) {
+        res.writeHead(401, { 'content-type': 'text/plain' });
+        return res.end('need signature');
+      }
+      const id = `http://${host}/users/${name}`;
+      res.writeHead(200, { 'content-type': 'application/activity+json' });
+      res.end(JSON.stringify({
+        '@context': 'https://www.w3.org/ns/activitystreams',
+        id,
+        type: 'Person',
+        preferredUsername: name,
+        publicKey: { id: `${id}#main-key`, owner: id, publicKeyPem: publicKey },
+      }));
+    });
+    server.unref();
+    server.listen(0, '127.0.0.1', () => {
+      host = `127.0.0.1:${server.address().port}`;
+      resolve({
+        host,
+        base: `http://${host}`,
+        signGet(name, p, datum = new Date().toUTCString()) {
+          const actor = `http://${host}/users/${name}`;
+          const line = `(request-target): get ${p}\nhost: klonkt.test\ndate: ${datum}`;
+          const sig = crypto.sign('sha256', Buffer.from(line), privateKey).toString('base64');
+          return {
+            accept: 'application/activity+json',
+            date: datum,
+            signature: `keyId="${actor}#main-key",algorithm="rsa-sha256",headers="(request-target) host date",signature="${sig}"`,
+          };
+        },
+      });
+    });
+  });
+}
+const peer = await nepPeer();
+
 /** Een mail zoals een mens hem leest: onderwerp, en de delen (tekst, HTML)
  * gedecodeerd. nodemailer en lettre coderen anders; dit is wat erin staat. */
 function leesMail({ van, aan, bericht }) {
@@ -1657,6 +1704,54 @@ const profielen = [
       { path: '/', koek: 'sluitend:eigen' },
       { path: '/account', koek: 'sluitend:eigen' },
       { path: '/lang/en', koek: 'sluitend:eigen' },
+    ],
+  },
+  {
+    naam: 'federatie: ondertekend lezen',
+    env: { PUBLIC_BASE_URL: 'http://klonkt.test', AP_ALLOW_HOSTS: peer.host },
+    host: 'klonkt.test',
+    base: 'http://klonkt.test',
+    extra: (db) => {
+      const moved = `${peer.base}/users/verhuisd`;
+      const volger = `${peer.base}/users/volger`;
+      const prive = `${peer.base}/users/prive`;
+      const geblokt = `${peer.base}/users/geblokt`;
+      db.prepare("UPDATE sites SET moved_to = ? WHERE slug IN ('kid', 'oma')").run(moved);
+      db.prepare('INSERT INTO ap_followers (slug, actor_uri, created_at) VALUES (?, ?, ?), (?, ?, ?), (?, ?, ?)')
+        .run('kid', volger, '2026-03-01 00:00:00', 'kid', prive, '2026-03-01 00:00:00', 'oma', volger, '2026-03-01 00:00:00');
+      db.prepare("INSERT INTO ap_blocks (slug, target, kind, label, created_at) VALUES ('kid', ?, 'actor', ?, '2026-03-01 00:00:00')")
+        .run(geblokt, geblokt);
+      db.prepare(`INSERT INTO ap_outbox (id, site_slug, post_id, in_reply_to, to_actor, to_actors, content, visibility, created_at)
+        VALUES ('r-dm-peer', 'oma', 'n-oma', '', ?, ?, '<p>Voor de volger</p>', 'direct', '2026-03-02 10:00:00')`)
+        .run(volger, JSON.stringify([volger]));
+      db.prepare("INSERT INTO posts (id, site_id, author_id, slug, title, content, fan_only, ap_visibility, status, published_at) VALUES ('n-oma-fans', 's2', 'u1', 'oma-fans', 'Oma Fans', 'Alleen vrienden van oma', 1, 'public', 'published', '2026-03-05 10:00:00'), ('n-oma-direct', 's2', 'u1', 'oma-direct', 'Oma Direct', '[[track:t2]] Geheim van oma', 1, 'direct', 'published', '2026-03-06 10:00:00')").run();
+      db.prepare("INSERT INTO playlists (id, site_id, title, created_at) VALUES ('pl-oma', 's2', 'Oma Plaat', '2026-01-10 00:00:00')").run();
+      db.prepare("INSERT INTO playlist_tracks (playlist_id, track_id, position) VALUES ('pl-oma', 't2', 1)").run();
+    },
+    cases: [
+      { path: '/ap/notes/n-fans', headers: peer.signGet('vreemde', '/ap/notes/n-fans') },
+      { path: '/ap/notes/n-fans', headers: peer.signGet('geblokt', '/ap/notes/n-fans') },
+      { path: '/ap/notes/n-fans', headers: peer.signGet('volger', '/ap/notes/n-fans') },
+      // Tweede keer als volger: sleutel zit in cache.
+      { path: '/ap/notes/n-fans', headers: peer.signGet('volger', '/ap/notes/n-fans') },
+      // Authorized fetch: /users/prive geeft 401 zonder Signature, 200 zodra Klonkt tekent.
+      { path: '/ap/notes/n-fans', headers: peer.signGet('prive', '/ap/notes/n-fans') },
+      // Verlopen Date wordt geweigerd.
+      { path: '/ap/notes/n-fans', headers: peer.signGet('volger', '/ap/notes/n-fans', 'Thu, 01 Jan 1970 00:00:00 GMT') },
+      { path: '/ap/notes/n-gewoon', headers: peer.signGet('geblokt', '/ap/notes/n-gewoon') },
+      { path: '/ap/notes/n-direct', headers: peer.signGet('volger', '/ap/notes/n-direct') },
+      { path: '/ap/notes/n-direct', headers: peer.signGet('verhuisd', '/ap/notes/n-direct') },
+      { path: '/ap/notes/r-dm-peer', headers: peer.signGet('vreemde', '/ap/notes/r-dm-peer') },
+      { path: '/ap/notes/r-dm-peer', headers: peer.signGet('volger', '/ap/notes/r-dm-peer') },
+      { path: '/ap/notes/n-gewoon/replies', headers: peer.signGet('volger', '/ap/notes/n-gewoon/replies') },
+      { path: '/ap/notes/n-gewoon/replies', headers: peer.signGet('geblokt', '/ap/notes/n-gewoon/replies') },
+      { path: '/ap/users/oma/outbox', headers: peer.signGet('geblokt', '/ap/users/oma/outbox') },
+      { path: '/ap/users/oma/outbox', headers: peer.signGet('volger', '/ap/users/oma/outbox') },
+      { path: '/ap/users/oma/outbox', headers: peer.signGet('verhuisd', '/ap/users/oma/outbox') },
+      { path: '/ap/users/oma/tracks', headers: peer.signGet('volger', '/ap/users/oma/tracks') },
+      { path: '/ap/users/oma/tracks', headers: peer.signGet('verhuisd', '/ap/users/oma/tracks') },
+      { path: '/ap/users/oma/playlists/pl-oma', headers: peer.signGet('volger', '/ap/users/oma/playlists/pl-oma') },
+      { path: '/ap/users/oma/playlists/pl-oma', headers: peer.signGet('verhuisd', '/ap/users/oma/playlists/pl-oma') },
     ],
   },
   {

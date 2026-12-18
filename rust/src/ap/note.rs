@@ -30,6 +30,13 @@ const FEDI_CARD_VER: &str = "2";
 pub struct NoteEnv<'a> {
     pub base: &'a str,
     pub pap: bool,
+    pub raw_content: bool,
+}
+
+impl<'a> NoteEnv<'a> {
+    pub fn new(base: &'a str, pap: bool) -> Self {
+        Self { base, pap, raw_content: false }
+    }
 }
 
 static HTTP: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^https?:").unwrap());
@@ -446,14 +453,16 @@ pub fn build_note(conn: &Connection, env: &NoteEnv<'_>, site: &JsRow, post: &JsR
     let open_audio = music::open_audio_attachments(conn, base, site, post);
     static SHORTCODE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\[\[(track|album|playlist):[^\]]+\]\]").unwrap());
     static EMBED_CODE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\[\[embed:([^\]]+)\]\]").unwrap());
-    body = SHORTCODE.replace_all(&body, "").into_owned();
+    if !env.raw_content {
+        body = SHORTCODE.replace_all(&body, "").into_owned();
+    }
     body = EMBED_CODE
         .replace_all(&body, |c: &regex::Captures<'_>| {
             let u = esc(&js::trim(&c[1]).replace("&amp;", "&"));
             format!("<p><a href=\"{u}\">{u}</a></p>")
         })
         .into_owned();
-    if had_audio {
+    if had_audio && !env.raw_content {
         let lbl = labels
             .iter()
             .take(4)

@@ -7,12 +7,12 @@
 //! instantie waar een account naartoe verhuisde (FEP-1580) hangen aan een
 //! HTTP-signature en komen met stap 5.
 
-use rusqlite::{Connection, params_from_iter};
+use rusqlite::{Connection, OptionalExtension, params_from_iter};
 use serde_json::{Map, Value, json};
 
 use super::actor::{absolute, channel_urls, list_guardians};
 use super::music::{HostPosts, TRACK_COLUMNS, build_track_create, iso_sql, sql_json, track_host_posts};
-use super::note::{NoteEnv, build_note};
+use super::note::{NoteEnv, build_note, build_reply_note};
 use super::text::{Obj, player_url_for};
 use super::{CONTEXT, PAGE_SIZE, Paging, actor_id, is_truthy, note_id, paged_collection};
 use crate::row::JsRow;
@@ -22,13 +22,25 @@ use crate::{js, sites};
 pub struct Slice {
     pub posts: Vec<JsRow>,
     pub tracks: Vec<JsRow>,
+    pub dms: Vec<JsRow>,
     pub total: f64,
 }
 
-/// `outboxSlice(siteId, { fanOnly, metDirect, offset, limit })`. Een offset
-/// over twee tabellen kan alleen over hun UNION, met de datum als sleutel.
-/// Gaat het tellen of het snijden mis, dan is de pagina leeg, zoals in Node.
+/// `outboxSlice(siteId, { fanOnly, metDirect, offset, limit })`.
 pub fn outbox_slice(conn: &Connection, site_id: &rusqlite::types::Value, fan_only: bool, met_direct: bool, offset: f64) -> rusqlite::Result<Slice> {
+    outbox_slice_for(conn, site_id, fan_only, met_direct, None, offset)
+}
+
+/// `outboxSlice(siteId, { fanOnly, metDirect, dmVoor, offset, limit })`: één offset
+/// over de UNION van posts, open tracks en directe berichten voor `dm_voor`.
+pub fn outbox_slice_for(
+    conn: &Connection,
+    site_id: &rusqlite::types::Value,
+    fan_only: bool,
+    met_direct: bool,
+    dm_voor: Option<&str>,
+    offset: f64,
+) -> rusqlite::Result<Slice> {
     // Een vriend ziet de vriendenposts; een post voor alleen de mensen erin
     // alleen wie de maker IS (metDirect).
     let fan_clause = if !fan_only {
@@ -38,29 +50,49 @@ pub fn outbox_slice(conn: &Connection, site_id: &rusqlite::types::Value, fan_onl
     } else {
         "AND COALESCE(p.ap_visibility, '') <> 'direct'"
     };
+    let dm_slug: Option<String> = match dm_voor.filter(|v| !v.is_empty()) {
+        Some(_) => conn.query_row("SELECT slug FROM sites WHERE id = ?", [site_id], |r| r.get(0)).optional()?,
+        None => None,
+    };
+    let dm_leg = if dm_slug.is_some() {
+        format!(
+            "\n    UNION ALL\n    SELECT 'dm', o.id, {} FROM ap_outbox o WHERE o.site_slug = ? AND o.visibility = 'direct'\n      AND (o.to_actor = ? OR EXISTS (SELECT 1 FROM json_each(COALESCE(o.to_actors, '[]')) j WHERE j.value = ?))",
+            iso_sql("o.created_at")
+        )
+    } else {
+        String::new()
+    };
     let union = format!(
         "
     SELECT 'post' AS soort, p.id AS id, {} AS wanneer
       FROM posts p WHERE p.site_id = ? AND p.status = 'published' {fan_clause}
     UNION ALL
     SELECT 'track', t.id, t.created_at
-      FROM audio_tracks t WHERE t.site_id = ? AND t.fedi_open = 1",
+      FROM audio_tracks t WHERE t.site_id = ? AND t.fedi_open = 1{dm_leg}",
         iso_sql("COALESCE(p.published_at, p.created_at)")
     );
     let page = || -> rusqlite::Result<(f64, Vec<(String, rusqlite::types::Value)>)> {
-        let total: i64 = conn.query_row(&format!("SELECT COUNT(*) n FROM ({union})"), [site_id, site_id], |r| r.get(0))?;
+        let mut args: Vec<rusqlite::types::Value> = vec![site_id.clone(), site_id.clone()];
+        if let (Some(slug), Some(actor)) = (&dm_slug, dm_voor) {
+            args.push(rusqlite::types::Value::Text(slug.clone()));
+            args.push(rusqlite::types::Value::Text(actor.to_owned()));
+            args.push(rusqlite::types::Value::Text(actor.to_owned()));
+        }
+        let total: i64 = conn.query_row(&format!("SELECT COUNT(*) n FROM ({union})"), params_from_iter(args.clone()), |r| r.get(0))?;
         let mut stmt = conn.prepare(&format!("SELECT soort, id FROM ({union}) ORDER BY wanneer DESC LIMIT ? OFFSET ?"))?;
         // Getallen zoals JavaScript ze bindt: een te grote offset is voor
         // SQLite geen geheel getal meer, en dan faalt de query.
+        args.push(rusqlite::types::Value::Real(PAGE_SIZE));
+        args.push(rusqlite::types::Value::Real(offset.max(0.0)));
         let rows = stmt
-            .query_map(rusqlite::params![site_id, site_id, PAGE_SIZE, offset.max(0.0)], |r| Ok((r.get::<_, String>(0)?, r.get(1)?)))?
+            .query_map(params_from_iter(args), |r| Ok((r.get::<_, String>(0)?, r.get(1)?)))?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         Ok((total as f64, rows))
     };
-    let Ok((total, rows)) = page() else { return Ok(Slice { posts: vec![], tracks: vec![], total: 0.0 }) };
+    let Ok((total, rows)) = page() else { return Ok(Slice { posts: vec![], tracks: vec![], dms: vec![], total: 0.0 }) };
     let ids = |kind: &str| rows.iter().filter(|(k, _)| k == kind).map(|(_, id)| id.clone()).collect::<Vec<_>>();
     let holes = |n: usize| vec!["?"; n].join(",");
-    let (post_ids, track_ids) = (ids("post"), ids("track"));
+    let (post_ids, track_ids, dm_ids) = (ids("post"), ids("track"), ids("dm"));
     let fetch = |sql: String, args: Vec<rusqlite::types::Value>| -> rusqlite::Result<Vec<JsRow>> {
         if args.is_empty() {
             return Ok(vec![]);
@@ -81,7 +113,23 @@ pub fn outbox_slice(conn: &Connection, site_id: &rusqlite::types::Value, fan_onl
         ),
         track_ids,
     )?;
-    Ok(Slice { posts, tracks, total })
+    let dms = fetch(format!("SELECT * FROM ap_outbox WHERE id IN ({})", holes(dm_ids.len())), dm_ids)?;
+    Ok(Slice { posts, tracks, dms, total })
+}
+
+/// `buildSentCreate(base, site, row)`: een van onze verzonden antwoorden/DM's als Create.
+pub fn build_sent_create(conn: &Connection, env: &NoteEnv<'_>, site: &JsRow, row: &JsRow) -> rusqlite::Result<Value> {
+    let note = build_reply_note(conn, env, site, row)?;
+    let mut c = Obj::new();
+    c.set("@context", CONTEXT.clone())
+        .set("id", format!("{}#create", js::to_js_string(&note["id"])))
+        .set("type", "Create")
+        .set("actor", actor_id(env.base, &site.str("slug").unwrap_or_default()))
+        .opt("published", note.get("published").cloned())
+        .opt("to", note.get("to").cloned())
+        .opt("cc", note.get("cc").cloned())
+        .set("object", note);
+    Ok(c.build())
 }
 
 /// `buildCreate(base, site, post)`: een post als Create.
@@ -120,6 +168,9 @@ pub fn build_outbox(
 ) -> rusqlite::Result<Value> {
     let id = format!("{}/outbox", actor_id(env.base, &site.str("slug").unwrap_or_default()));
     let mut items = slice.posts.iter().map(|p| build_create(conn, env, site, p)).collect::<rusqlite::Result<Vec<_>>>()?;
+    for dm in &slice.dms {
+        items.push(build_sent_create(conn, env, site, dm)?);
+    }
     if !slice.tracks.is_empty() {
         // Eén zoekopdracht voor alle tracks samen, niet per stuk.
         let hosts: HostPosts = if site.truthy("id") { track_host_posts(conn, site.value("id"))? } else { HostPosts::new() };
@@ -360,7 +411,7 @@ pub fn decorate_for_owner(
     env: &NoteEnv<'_>,
     quote_env: &QuoteEnv<'_>,
     site: &JsRow,
-    bearer_site: &JsRow,
+    bearer_site: Option<&JsRow>,
     posts: &[JsRow],
     outbox: &mut Value,
 ) -> rusqlite::Result<()> {
@@ -374,10 +425,14 @@ pub fn decorate_for_owner(
     let own_id = actor_id(env.base, &site.str("slug").unwrap_or_default());
     let by_note: std::collections::HashMap<String, &JsRow> =
         posts.iter().map(|p| (note_id(env.base, &p.str("id").unwrap_or_else(|| "null".into())), p)).collect();
-    let bearer_slug = bearer_site.str("slug").unwrap_or_default();
-    let is_ward = list_guardians(conn, &bearer_slug).map(|g| !g.is_empty()).unwrap_or(false);
-    let playback =
-        gate_allows(bearer_site.value("external_embeds"), is_ward).then(|| gate_allows(bearer_site.value("external_playback"), is_ward));
+    let playback = bearer_site
+        .map(|bs| {
+            let bearer_slug = bs.str("slug").unwrap_or_default();
+            let is_ward = list_guardians(conn, &bearer_slug).map(|g| !g.is_empty()).unwrap_or(false);
+            gate_allows(bs.value("external_embeds"), is_ward)
+                .then(|| gate_allows(bs.value("external_playback"), is_ward))
+        })
+        .flatten();
     let Some(Value::Array(items)) = outbox.get_mut("orderedItems") else { return Ok(()) };
     for it in items {
         let Some(Value::Object(object)) = it.get_mut("object") else { continue };

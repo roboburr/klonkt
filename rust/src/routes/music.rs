@@ -22,11 +22,12 @@
 //! een account naartoe verhuist (FEP-1580) ook alles; dat hangt aan de
 //! handtekeningen van stap 5.
 
-use axum::extract::{Extension, RawQuery, State};
+use axum::extract::{Extension, OriginalUri, RawQuery, State};
 use axum::http::header::{AUTHORIZATION, VARY};
 use axum::http::{HeaderMap, HeaderName, Method, StatusCode, Uri};
 use axum::response::Response;
 use rusqlite::{Connection, OptionalExtension};
+use serde_json::Value;
 
 use super::actor::{UserSlug, prefers_enriched};
 use super::respond;
@@ -34,6 +35,8 @@ use crate::ap::music::{
     TrackOpts, build_library, build_playlist_collection, build_post_track_collection, build_track_audio,
     build_track_collection, library_id, list_playlists, open_track, playlist_open_tracks, site_open_tracks,
 };
+use crate::ap::signers::is_move_target;
+use crate::ap::transport::{SignedRequest, verify_request};
 use crate::ap::{self, Paging, paged_collection};
 use crate::app::AppState;
 use crate::http::reply::Reply;
@@ -48,6 +51,7 @@ struct Ask {
     slug: String,
     page: Option<f64>,
     authorization: Option<String>,
+    verified_actor: Option<String>,
     need: oauth::Need,
     /// Het `:id` achter de slug, gedecodeerd.
     id: String,
@@ -61,21 +65,46 @@ impl Ask {
             slug,
             page: ap::page_number(query),
             authorization: headers.get(AUTHORIZATION).and_then(|v| v.to_str().ok()).map(str::to_owned),
+            verified_actor: None,
             need: oauth::need_for(method, uri.path()).unwrap_or("read"),
             id: String::new(),
         }
     }
 }
 
+async fn resolve_verified(
+    state: &AppState,
+    method: &Method,
+    uri: &Uri,
+    orig: Option<&Extension<OriginalUri>>,
+    headers: &HeaderMap,
+) -> Option<String> {
+    if !headers.contains_key("signature") {
+        return None;
+    }
+    let target = orig.map_or(uri, |Extension(o)| &o.0);
+    let req_info = SignedRequest {
+        method: method.as_str().to_owned(),
+        original_url: target.to_string(),
+        headers: headers.clone(),
+        raw_body: Vec::new(),
+        json_body: None,
+    };
+    verify_request(state, &req_info, None).await.and_then(|d| d.get("id").and_then(Value::as_str).map(str::to_owned))
+}
+
 fn not_found() -> Reply {
     Reply::new().status(StatusCode::NOT_FOUND).end()
 }
 
-/// `magAlles(req, slug)` zonder handtekening: alleen de eigen app van de
-/// eigenaar mag ook de gesloten nummers zien.
+/// `magAlles(req, slug)`: de eigen app van de eigenaar, of de instantie waar
+/// dit account naartoe verhuisd is (FEP-1580).
 fn may_have_all(conn: &Connection, ask: &Ask) -> rusqlite::Result<bool> {
     let bearer = oauth::verify_bearer(conn, ask.pap, ask.authorization.as_deref(), &[ask.need])?;
-    Ok(bearer.is_some_and(|b| b.site.str("slug").as_deref() == Some(ask.slug.as_str())))
+    if bearer.is_some_and(|b| b.site.str("slug").as_deref() == Some(ask.slug.as_str())) {
+        return Ok(true);
+    }
+    Ok(ask.verified_actor.as_deref().is_some_and(|actor| is_move_target(conn, &ask.slug, actor)))
 }
 
 /// Een route op een openbare site: 404 als die er niet is, anders `answer`.
@@ -133,9 +162,11 @@ pub async fn tracks(
     method: Method,
     headers: HeaderMap,
     uri: Uri,
+    orig: Option<Extension<OriginalUri>>,
     RawQuery(query): RawQuery,
 ) -> Response {
-    let ask = Ask::of(&state, slug, &method, &headers, &uri, query.as_deref());
+    let mut ask = Ask::of(&state, slug, &method, &headers, &uri, query.as_deref());
+    ask.verified_actor = resolve_verified(&state, &method, &uri, orig.as_ref(), &headers).await;
     on_site(state, method, headers, ask, |conn, ask, site| {
         let has_auth = ask.authorization.as_deref().is_some_and(|a| !a.is_empty());
         let all = may_have_all(conn, ask)?;
@@ -250,12 +281,14 @@ pub async fn playlist(
     method: Method,
     headers: HeaderMap,
     uri: Uri,
+    orig: Option<Extension<OriginalUri>>,
 ) -> Response {
     let id = match path_id(&state, &uri, 5, &method, &headers) {
         Ok(id) => id,
         Err(bad) => return bad,
     };
-    let ask = Ask { id, ..Ask::of(&state, slug, &method, &headers, &uri, None) };
+    let mut ask = Ask { id, ..Ask::of(&state, slug, &method, &headers, &uri, None) };
+    ask.verified_actor = resolve_verified(&state, &method, &uri, orig.as_ref(), &headers).await;
     on_site(state, method, headers, ask, |conn, ask, site| {
         let has_auth = ask.authorization.as_deref().is_some_and(|a| !a.is_empty());
         let pl = conn

@@ -80,6 +80,22 @@ pub fn pap_actor_suspended(conn: &Connection, pap: bool, public_base_url: Option
     pap_site_suspended(conn, pap, &slug)
 }
 
+/// `papActorMuted(uri)`: alleen door een beheerder geschorst.
+pub fn pap_actor_muted(conn: &Connection, pap: bool, public_base_url: Option<&str>, uri: &str) -> rusqlite::Result<bool> {
+    let Some(slug) = pap.then(|| local_actor_slug(public_base_url, uri)).flatten() else {
+        return Ok(false);
+    };
+    pap_site_muted(conn, pap, &slug)
+}
+
+/// `papActorDeparted(uri)`: woonde hier iemand die zijn account heeft opgeheven?
+pub fn pap_actor_departed(conn: &Connection, pap: bool, public_base_url: Option<&str>, uri: &str) -> rusqlite::Result<bool> {
+    let Some(slug) = pap.then(|| local_actor_slug(public_base_url, uri)).flatten() else {
+        return Ok(false);
+    };
+    pap_departed(conn, pap, &slug)
+}
+
 /// `papSiteMuted(slug)`: alleen door een beheerder geschorst.
 pub fn pap_site_muted(conn: &Connection, pap: bool, slug: &str) -> rusqlite::Result<bool> {
     if !pap || slug.is_empty() {

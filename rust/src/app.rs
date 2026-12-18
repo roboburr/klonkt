@@ -29,6 +29,8 @@ pub struct AppState {
     pub themes: Arc<Themes>,
     /// Font voor de og-kaarten (`og.rs`), één keer geladen per AppState.
     pub og_fonts: Arc<routes::og::FontCache>,
+    /// Cache van publieke sleutels per remote actor (`ap/key_cache.rs`).
+    pub key_cache: Arc<crate::ap::key_cache::ActorKeyCache>,
     /// De templates (view.rs); in ontwikkeling ziet een render een gewijzigd
     /// bestand meteen.
     pub views: Arc<minijinja::Environment<'static>>,
@@ -38,6 +40,7 @@ impl AppState {
     pub fn new(cfg: Config, db: Db) -> Self {
         let themes = Arc::new(Themes::new(cfg.themes_dir.clone()));
         let og_fonts = Arc::new(routes::og::FontCache::new(cfg.assets_dir.clone()));
+        let key_cache = Arc::new(crate::ap::key_cache::ActorKeyCache::new());
         let views = Arc::new(crate::view::environment(&cfg.templates_dir, cfg.is_dev));
         AppState {
             cfg: Arc::new(cfg),
@@ -48,6 +51,7 @@ impl AppState {
             reset_limiter: Arc::new(RateLimiter::reset()),
             themes,
             og_fonts,
+            key_cache,
             views,
         }
     }
