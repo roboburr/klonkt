@@ -1,6 +1,6 @@
-//! OAuth-bearertokens voor C2S, uit services/OAuthService.js: tokens opzoeken
-//! en de scope nalopen. Het uitgeven van tokens (de /oauth-routes) komt met de
-//! sessies.
+//! OAuth-bearertokens en autorisaties voor C2S, uit services/OAuthService.js:
+//! publieke clients (RFC 7591), autorisatiecodes met PKCE S256, tokens
+//! opzoeken en de scope nalopen.
 //!
 //! Tokens staan gehasht in de database (sha256, base64url); het token zelf
 //! komt nooit in een tabel.
@@ -13,12 +13,20 @@ use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use regex::Regex;
 use rusqlite::{Connection, OptionalExtension, params};
-use serde_json::json;
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+use url::Url;
 
 use crate::http::reply::Reply;
+use crate::http::request::url_host;
 use crate::js;
 use crate::row::JsRow;
+
+/// Geldigheidsduur van een autorisatiecode (`CODE_TTL_MS`, 10 minuten).
+pub const CODE_TTL_MS: i64 = 10 * 60 * 1000;
+
+/// Wat een client mag vragen (`SCOPES_SUPPORTED`, RFC 8414).
+pub const SCOPES_SUPPORTED: &[&str] = &["read", "write", "c2s", "write:door"];
 
 /// Wat een route vraagt: `read`, `write` of `write:door`.
 pub type Need = &'static str;
@@ -35,6 +43,219 @@ fn grants(part: &str) -> &'static [&'static str] {
         "write:door" => &["write:door"],
         _ => &[],
     }
+}
+
+/// De rechten achter een opgeslagen scope (`grantsOf`). Een leeg veld is `c2s`.
+pub fn grants_of(scope: Option<&str>) -> Vec<&'static str> {
+    let parts: Vec<&str> = scope
+        .unwrap_or("")
+        .split(js::is_js_whitespace)
+        .filter(|p| !p.is_empty())
+        .collect();
+    let parts = if parts.is_empty() { vec!["c2s"] } else { parts };
+    let mut out = Vec::new();
+    for p in parts {
+        for g in grants(p) {
+            if !out.contains(g) {
+                out.push(*g);
+            }
+        }
+    }
+    out
+}
+
+/// `parseScope(scope)`: onbekende scope wordt geweigerd (RFC 6749 §4.1.2.1),
+/// leeg wordt `c2s`.
+pub fn parse_scope(scope: Option<&str>) -> Result<(String, Vec<String>), (&'static str, String)> {
+    let raw = scope.unwrap_or("");
+    let mut parts: Vec<String> = Vec::new();
+    for p in raw.split(js::is_js_whitespace).filter(|p| !p.is_empty()) {
+        if !parts.iter().any(|x| x == p) {
+            parts.push(p.to_owned());
+        }
+    }
+    if parts.is_empty() {
+        return Ok(("c2s".to_owned(), vec!["c2s".to_owned()]));
+    }
+    let unknown: Vec<&str> = parts
+        .iter()
+        .map(String::as_str)
+        .filter(|p| !SCOPES_SUPPORTED.contains(p))
+        .collect();
+    if !unknown.is_empty() {
+        return Err(("invalid_scope", format!("unsupported scope: {}", unknown.join(" "))));
+    }
+    Ok((parts.join(" "), parts))
+}
+
+/// `validRedirectUri(uri)` (RFC 8252 §7.1).
+pub fn valid_redirect_uri(uri: &str) -> bool {
+    static REVERSE_DNS: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?i)^[a-z0-9-]+(\.[a-z0-9-]+)+$").unwrap());
+    let Ok(u) = Url::parse(uri) else { return false };
+    match u.scheme() {
+        "https" => true,
+        "http" => {
+            matches!(u.host_str(), Some("127.0.0.1" | "localhost" | "[::1]"))
+                || url_host(&u).starts_with("127.0.0.1:")
+                || url_host(&u).starts_with("localhost:")
+                || url_host(&u).starts_with("[::1]:")
+        }
+        other => REVERSE_DNS.is_match(other),
+    }
+}
+
+/// Geregistreerde OAuth-client.
+#[derive(Clone, Debug)]
+pub struct OAuthClient {
+    pub client_id: String,
+    pub client_name: String,
+    pub redirect_uris: Vec<String>,
+}
+
+/// `registerClient({ client_name, redirect_uris })` (RFC 7591).
+pub fn register_client(conn: &Connection, client_name: Option<&Value>, redirect_uris: Option<&Value>) -> rusqlite::Result<Result<Value, Value>> {
+    let raw_name = client_name.filter(|v| !v.is_null()).map(js::to_js_string).unwrap_or_default();
+    let trimmed = js::trim(&raw_name);
+    let name: String = trimmed.chars().take(120).collect();
+    if name.is_empty() {
+        return Ok(Err(json!({
+            "error": "invalid_client_metadata",
+            "error_description": "client_name is required",
+        })));
+    }
+    let uris: Vec<String> = match redirect_uris {
+        Some(Value::Array(arr)) => arr.iter().filter(|v| crate::ap::is_truthy(v)).map(js::to_js_string).collect(),
+        Some(v) if crate::ap::is_truthy(v) => vec![js::to_js_string(v)],
+        _ => Vec::new(),
+    };
+    if uris.is_empty() || !uris.iter().all(|u| valid_redirect_uri(u)) {
+        return Ok(Err(json!({
+            "error": "invalid_redirect_uri",
+            "error_description": "redirect_uris must be https, loopback http, or a reverse-DNS custom scheme",
+        })));
+    }
+    let client_id = URL_SAFE_NO_PAD.encode(crate::random::bytes::<18>());
+    let uris_json = js::stringify(&json!(uris));
+    conn.execute(
+        "INSERT INTO oauth_clients (client_id, client_name, redirect_uris) VALUES (?,?,?)",
+        params![client_id, name, uris_json],
+    )?;
+    Ok(Ok(json!({
+        "client_id": client_id,
+        "client_name": name,
+        "redirect_uris": uris,
+        "token_endpoint_auth_method": "none",
+        "grant_types": ["authorization_code"],
+        "response_types": ["code"],
+    })))
+}
+
+/// `getClient(clientId)`.
+pub fn get_client(conn: &Connection, client_id: &str) -> rusqlite::Result<Option<OAuthClient>> {
+    let Some(row) = conn
+        .query_row("SELECT * FROM oauth_clients WHERE client_id = ?", [client_id], JsRow::from_row)
+        .optional()?
+    else {
+        return Ok(None);
+    };
+    let redirect_uris: Vec<String> = row
+        .str("redirect_uris")
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default();
+    Ok(Some(OAuthClient {
+        client_id: row.str("client_id").unwrap_or_default(),
+        client_name: row.str("client_name").unwrap_or_default(),
+        redirect_uris,
+    }))
+}
+
+/// `createCode(...)`: eenmalige autorisatiecode met PKCE S256 uitgeven (10 min geldig).
+pub fn create_code(
+    conn: &Connection,
+    client_id: &str,
+    user_id: &str,
+    site_slug: &str,
+    redirect_uri: &str,
+    code_challenge: &str,
+    scope: Option<&str>,
+) -> rusqlite::Result<Result<String, (&'static str, String)>> {
+    static PKCE_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[A-Za-z0-9_-]{43}$").unwrap());
+    if !PKCE_RE.is_match(code_challenge) {
+        return Ok(Err(("invalid_request", "PKCE S256 code_challenge is required".to_owned())));
+    }
+    let (norm_scope, _) = match parse_scope(scope) {
+        Ok(s) => s,
+        Err(e) => return Ok(Err(e)),
+    };
+    let code = URL_SAFE_NO_PAD.encode(crate::random::bytes::<24>());
+    let expires_ms = jiff::Timestamp::now().as_millisecond() + CODE_TTL_MS;
+    let expires_at = jiff::Timestamp::from_millisecond(expires_ms)
+        .ok()
+        .and_then(js::iso)
+        .unwrap_or_default();
+    conn.execute(
+        "INSERT INTO oauth_codes (code, client_id, user_id, site_slug, redirect_uri, code_challenge, scope, expires_at)
+         VALUES (?,?,?,?,?,?,?,?)",
+        params![code, client_id, user_id, site_slug, redirect_uri, code_challenge, norm_scope, expires_at],
+    )?;
+    Ok(Ok(code))
+}
+
+/// `exchangeCode(...)`: autorisatiecode + PKCE-verifier inwisselen voor een bearertoken.
+pub fn exchange_code(
+    conn: &Connection,
+    code: &str,
+    client_id: &str,
+    redirect_uri: &str,
+    code_verifier: &str,
+) -> rusqlite::Result<Result<Value, Value>> {
+    let row = conn
+        .query_row("SELECT * FROM oauth_codes WHERE code = ?", [code], JsRow::from_row)
+        .optional()?;
+    if let Some(ref r) = row {
+        let _ = conn.execute("DELETE FROM oauth_codes WHERE code = ?", params![r.value("code")]);
+    }
+    let Some(row) = row else {
+        return Ok(Err(json!({ "error": "invalid_grant" })));
+    };
+    let now_ms = jiff::Timestamp::now().as_millisecond();
+    if row
+        .str("expires_at")
+        .as_deref()
+        .and_then(js::date_parse)
+        .is_some_and(|ts| ts.as_millisecond() < now_ms)
+    {
+        return Ok(Err(json!({ "error": "invalid_grant", "error_description": "code expired" })));
+    }
+    if row.str("client_id").as_deref() != Some(client_id) {
+        return Ok(Err(json!({ "error": "invalid_grant", "error_description": "client mismatch" })));
+    }
+    if row.str("redirect_uri").as_deref() != Some(redirect_uri) {
+        return Ok(Err(json!({ "error": "invalid_grant", "error_description": "redirect_uri mismatch" })));
+    }
+    let expected = URL_SAFE_NO_PAD.encode(Sha256::digest(code_verifier.as_bytes()));
+    if row.str("code_challenge").as_deref() != Some(expected.as_str()) {
+        return Ok(Err(json!({ "error": "invalid_grant", "error_description": "PKCE verification failed" })));
+    }
+    let token = URL_SAFE_NO_PAD.encode(crate::random::bytes::<32>());
+    let hash = URL_SAFE_NO_PAD.encode(Sha256::digest(token.as_bytes()));
+    let scope = row.str("scope").unwrap_or_else(|| "c2s".to_owned());
+    conn.execute(
+        "INSERT INTO oauth_tokens (token_hash, client_id, user_id, site_slug, scope) VALUES (?,?,?,?,?)",
+        params![hash, row.value("client_id"), row.value("user_id"), row.value("site_slug"), scope],
+    )?;
+    Ok(Ok(json!({
+        "access_token": token,
+        "token_type": "Bearer",
+        "scope": scope,
+    })))
+}
+
+/// `revokeToken(token)`.
+pub fn revoke_token(conn: &Connection, token: &str) {
+    let hash = URL_SAFE_NO_PAD.encode(Sha256::digest(token.as_bytes()));
+    let _ = conn.execute("DELETE FROM oauth_tokens WHERE token_hash = ?", [hash]);
 }
 
 /// `scopeAllows(scope, need)`: dekt de scope van dit token alles wat gevraagd
@@ -142,6 +363,17 @@ pub fn verify_bearer(
     authorization: Option<&str>,
     need: &[Need],
 ) -> rusqlite::Result<Option<Bearer>> {
+    verify_bearer_opts(conn, pap, authorization, need, false)
+}
+
+/// `verifyBearer(authHeader, need, { pendingOutbox })`.
+pub fn verify_bearer_opts(
+    conn: &Connection,
+    pap: bool,
+    authorization: Option<&str>,
+    need: &[Need],
+    pending_outbox: bool,
+) -> rusqlite::Result<Option<Bearer>> {
     let Some(hash) = token_hash(authorization) else { return Ok(None) };
     let Some(token) = conn
         .query_row("SELECT * FROM oauth_tokens WHERE token_hash = ?", params![hash], JsRow::from_row)
@@ -168,7 +400,7 @@ pub fn verify_bearer(
             || user.str("pap_status").as_deref() == Some("rejected")
             || user.truthy("pap_suspended_at")
             || user.truthy("pap_closing_at")
-            || (wants_write && !can_federate(pap, &user))
+            || (!pending_outbox && wants_write && !can_federate(pap, &user))
         {
             return Ok(None);
         }

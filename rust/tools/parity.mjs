@@ -2029,6 +2029,85 @@ const profielen = [
       stuur('/shows/notify', 'email=show%40fan.example'),
     ],
   },
+  {
+    naam: 'OAuth en C2S',
+    apart: true,
+    tabellen: ['sites', 'identity_proof_clients'],
+    env: { PUBLIC_BASE_URL: 'http://klonkt.test' },
+    host: 'klonkt.test',
+    base: 'http://klonkt.test',
+    extra: (db) => {
+      db.prepare("INSERT INTO ap_mentions (slug, object_uri, actor_uri, actor_name, content, published) VALUES ('kid', 'https://m.example/m/1', 'https://m.example/users/anna', 'Anna', '<p>Hoi prive</p>', '2026-03-10T10:00:00Z')").run();
+      db.prepare("INSERT INTO ap_my_reactions (site_slug, target_uri, kind) VALUES ('kid', 'https://m.example/m/1', 'like')").run();
+      db.prepare("INSERT INTO ap_blocks (slug, target, kind, label, created_at) VALUES ('kid', 'spam.example', 'domain', 'spam.example', '2026-03-01 00:00:00')").run();
+    },
+    cases: [
+      '/.well-known/oauth-authorization-server',
+      {
+        method: 'POST',
+        path: '/oauth/register',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ client_name: 'Bad', redirect_uris: ['javascript:alert(1)'] }),
+      },
+      '/oauth/authorize?client_id=onbekend&redirect_uri=https%3A%2F%2Fapp.example%2Fcb',
+      {
+        method: 'POST',
+        path: '/oauth/token',
+        headers: FORMULIER,
+        body: 'grant_type=authorization_code&code=ongeldig&client_id=x&redirect_uri=https%3A%2F%2Fapp.example%2Fcb&code_verifier=y',
+      },
+      { path: '/ap/users/kid/inbox', headers: bearer('lezen') },
+      { path: '/ap/users/kid/inbox?changes=1&since=0', headers: bearer('lezen') },
+      { path: '/ap/users/kid/conversations', headers: bearer('lezen') },
+      { path: '/ap/users/kid/messages', headers: bearer('lezen') },
+      { path: '/ap/users/kid/messages?with=nonsens', headers: bearer('lezen') },
+      { path: '/ap/users/kid/liked', headers: bearer('lezen') },
+      { path: '/ap/users/kid/blocked', headers: bearer('lezen') },
+      { path: '/ap/users/kid/follow-requests', headers: bearer('lezen') },
+      '/ap/users/kid/follow-requests',
+      { path: '/ap/users/kid/sent-follow-requests', headers: bearer('lezen') },
+      '/ap/users/kid/sent-follow-requests',
+      { path: '/ap/users/kid/queues/offers', headers: bearer('lezen') },
+      { path: '/ap/users/kid/queues/follows', headers: bearer('lezen') },
+      { path: '/ap/users/kid/queues/outgoing-follows', headers: bearer('lezen') },
+      { path: '/ap/users/kid/queues/wards', headers: bearer('lezen') },
+      { path: '/ap/users/kid/queues/guardians', headers: bearer('lezen') },
+      { path: '/ap/users/kid/queues/help', headers: bearer('lezen') },
+      { path: '/ap/users/kid/log', headers: bearer('lezen') },
+      { path: '/ap/users/kid/openDoors', headers: bearer('lezen'), statusOnly: true },
+      { path: '/ap/users/kid/openDoors', headers: bearer('deur') },
+      {
+        method: 'POST',
+        path: '/ap/users/kid/actors/refresh',
+        headers: { ...bearer('lezen'), 'content-type': 'application/json' },
+        body: JSON.stringify({ actors: ['http://m.example/u/x', 'https://m.example/users/onbekend'] }),
+      },
+      { method: 'POST', path: '/ap/users/kid/actors/refresh', headers: { 'content-type': 'application/json' }, body: '{}' },
+      {
+        method: 'POST',
+        path: '/ap/users/kid/identityProofs',
+        headers: { ...bearer('deur'), 'content-type': 'application/json' },
+        body: JSON.stringify(verklaring(9, 'http://klonkt.test/ap/users/kid')),
+      },
+      {
+        method: 'DELETE',
+        path: `/ap/users/kid/identityProofs?subject=${encodeURIComponent(didOf(9))}`,
+        headers: bearer('deur'),
+      },
+      {
+        method: 'POST',
+        path: '/ap/users/kid/outbox',
+        headers: { ...bearer('lezen'), 'content-type': 'application/activity+json' },
+        body: JSON.stringify({ type: 'Note', content: 'x', to: [] }),
+      },
+      {
+        method: 'POST',
+        path: '/ap/users/kid/outbox',
+        headers: { ...bearer('eigenaar'), 'content-type': 'application/activity+json' },
+        body: JSON.stringify({ type: 'Follow' }),
+      },
+    ],
+  },
 ];
 
 // ── Servers ──────────────────────────────────────────────────────────

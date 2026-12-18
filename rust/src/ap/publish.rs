@@ -11,12 +11,14 @@ use tokio::sync::Notify;
 
 use super::actor::{ActorEnv, build_actor, derive_handle, get_or_create_keys, list_guardians};
 use super::cards::{resolve_external_embed, resolve_own_quote, resolve_quote_by_uri};
-use super::delivery::{deliver, deliver_now_or_queue};
+use super::conversation_key::conversation_key;
+use super::delivery::{DeliveryOutcome, deliver, deliver_now_or_queue};
 use super::following::webfinger_resolve;
 use super::guardianship::{
-    build_gated_offer, deliver_to_actor, feature_column, gated_progress, gated_record_sent, list_wards,
-    ward_gate_allowed,
+    build_gated_offer, carries_guardians, deliver_to_actor, feature_column, follows_decide, follows_get_pending,
+    follows_remove, gated_progress, gated_record_sent, list_wards, ward_gate_allowed,
 };
+use super::inbox::{accept_gated_follow, reject_gated_follow};
 use super::note::{NoteEnv, build_note, build_reply_note, normalize_emoji_story, note_audience};
 use super::outbox::{build_create, self_author};
 use super::polls::parse_poll;
@@ -25,13 +27,14 @@ use super::signers::{is_blocked_any, may_read_note, may_read_sent_note};
 use super::text::{esc, link_hashtags, link_urls, mention_tags};
 use super::thread::sent_row;
 use super::timeline::{
-    actor_info, actor_uri_of, extract_emoji_tags, find_thread_target, local_slug_of, media_from_note, note_visibility,
-    post_id_from_note_url, safe_url_str,
+    actor_info, actor_uri_of, ascii_origin, extract_emoji_tags, feed_cursor, find_thread_target, local_slug_of,
+    media_from_note, note_visibility, post_id_from_note_url, safe_url_str,
 };
 use super::transport::{ap_get_json, fetch_actor, signed_get_json};
 use super::{CONTEXT, PUBLIC, actor_id, is_truthy, new_rid, note_id};
 use crate::app::AppState;
 use crate::html_sanitize::{plain_moderation_reason, sanitize, to_plain_text};
+use crate::http::request::url_host;
 use crate::js;
 use crate::row::JsRow;
 use crate::sites::{pap_actor_suspended, pap_site_suspended};
@@ -64,6 +67,7 @@ struct PinSlot {
 pub struct PublishState {
     pin_resync: Mutex<HashMap<String, PinSlot>>,
     thread_cache: Mutex<HashMap<String, ThreadCacheEntry>>,
+    feed_waiters: Mutex<HashMap<String, usize>>,
 }
 
 struct ThreadCacheEntry {
@@ -1871,3 +1875,1070 @@ pub async fn get_chain(state: &AppState, base: &str, slug: &str, object_uri: &st
     }
     (notes, true, 200)
 }
+
+/// `getChain(slug, objectUri, { limit, keep })` met per-verzoek cirkelfilter.
+pub async fn get_chain_filtered(
+    state: &AppState,
+    base: &str,
+    slug: &str,
+    object_uri: &str,
+    limit: usize,
+    external_threads_open: bool,
+) -> (Vec<Value>, bool, u16, usize) {
+    let mut notes = Vec::new();
+    let mut seen = HashSet::new();
+    let mut hidden = 0usize;
+    let mut uri = Some(object_uri.to_owned());
+    while let Some(u) = uri.take()
+        && !seen.contains(&u)
+        && notes.len() < limit
+    {
+        seen.insert(u.clone());
+        let (note_opt, found, st) = get_object(state, base, slug, &u).await;
+        if !found || note_opt.is_none() {
+            if notes.is_empty() {
+                return (notes, false, st, hidden);
+            }
+            break;
+        }
+        let n = note_opt.unwrap();
+        if !external_threads_open {
+            let sl = slug.to_owned();
+            let n_c = n.clone();
+            let in_circle = state
+                .db
+                .run(move |conn| Ok(!filter_thread_to_circle(conn, &sl, vec![n_c]).0.is_empty()))
+                .await
+                .unwrap_or(false);
+            if !in_circle {
+                hidden = 1;
+                break;
+            }
+        }
+        if let Some(id) = n.get("id").and_then(Value::as_str) {
+            seen.insert(id.to_owned());
+        }
+        uri = n.get("inReplyTo").and_then(Value::as_str).map(str::to_owned);
+        notes.insert(0, n);
+    }
+    (notes, true, 200, hidden)
+}
+
+// ── Wachten op feed-verandering (`waitForFeedChange`) ──────────────────────
+
+const FEED_WAIT_MAX: usize = 4;
+
+struct FeedWaitGuard<'a> {
+    state: &'a AppState,
+    slug: String,
+}
+
+impl Drop for FeedWaitGuard<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut map) = self.state.publish.feed_waiters.lock() {
+            let n = map.get(&self.slug).copied().unwrap_or(1).saturating_sub(1);
+            if n > 0 {
+                map.insert(self.slug.clone(), n);
+            } else {
+                map.remove(&self.slug);
+            }
+        }
+    }
+}
+
+/// `waitForFeedChange(slug, { since, waitMs })`.
+pub async fn wait_for_feed_change(state: &AppState, slug: &str, since: &str, wait_ms: u64) -> (String, bool) {
+    let sl = slug.to_owned();
+    let mut cursor = state
+        .db
+        .run(move |conn| Ok(feed_cursor(conn, &sl)))
+        .await
+        .unwrap_or_else(|_| "0".to_owned());
+    if since.is_empty() || since != cursor || wait_ms == 0 {
+        return (cursor.clone(), !since.is_empty() && since != cursor);
+    }
+    {
+        let mut map = state.publish.feed_waiters.lock().unwrap();
+        let busy = map.get(slug).copied().unwrap_or(0);
+        if busy >= FEED_WAIT_MAX {
+            return (cursor, false);
+        }
+        map.insert(slug.to_owned(), busy + 1);
+    }
+    let _guard = FeedWaitGuard { state, slug: slug.to_owned() };
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_millis(wait_ms);
+    loop {
+        let now = tokio::time::Instant::now();
+        if now >= deadline {
+            break;
+        }
+        let step = (deadline - now).min(std::time::Duration::from_millis(1000));
+        tokio::time::sleep(step).await;
+        let sl = slug.to_owned();
+        cursor = state
+            .db
+            .run(move |conn| Ok(feed_cursor(conn, &sl)))
+            .await
+            .unwrap_or_else(|_| "0".to_owned());
+        if cursor != since {
+            return (cursor, true);
+        }
+    }
+    (cursor, false)
+}
+
+// ── Directe berichten (guardianship/delivery.js) ───────────────────────────
+
+fn str_list(v: Option<&Value>) -> Vec<String> {
+    match v {
+        Some(Value::Array(arr)) => arr.iter().filter_map(Value::as_str).map(str::to_owned).collect(),
+        Some(Value::String(s)) => vec![s.clone()],
+        _ => Vec::new(),
+    }
+}
+
+/// `c2sVisibility(object)` uit `guardianship/delivery.js`.
+pub fn c2s_visibility(object: &Value) -> &'static str {
+    let to = str_list(object.get("to"));
+    let cc = str_list(object.get("cc"));
+    let is_public = |x: &str| x == PUBLIC || x == "as:Public" || x == "Public";
+    let is_followers = |x: &str| x.trim_end_matches('/').ends_with("/followers");
+    if to.iter().any(|x| is_public(x)) {
+        return "public";
+    }
+    if cc.iter().any(|x| is_public(x)) {
+        return "quiet";
+    }
+    if to.iter().any(|x| is_followers(x)) || cc.iter().any(|x| is_followers(x)) {
+        return "friends";
+    }
+    if to.is_empty() && cc.is_empty() {
+        return "public";
+    }
+    "direct"
+}
+
+pub fn direct_note_has_content(text: &str, html: &str, attachments: &[ReplyAttachment]) -> bool {
+    !text.trim().is_empty() || !html.trim().is_empty() || !attachments.is_empty()
+}
+
+fn profile_url(u: Option<&Value>, fallback: &str) -> String {
+    let slice: Vec<&Value> = match u {
+        Some(Value::Array(a)) => a.iter().collect(),
+        Some(v) => vec![v],
+        None => Vec::new(),
+    };
+    for x in slice {
+        let h = x.as_str().or_else(|| x.get("href").and_then(Value::as_str));
+        if let Some(s) = h
+            && is_http(s)
+        {
+            return s.to_owned();
+        }
+    }
+    fallback.to_owned()
+}
+
+#[derive(Clone)]
+struct ResolvedDirect {
+    uri: String,
+    inbox: String,
+    local: bool,
+    handle: String,
+    handles: Vec<String>,
+    url: String,
+}
+
+fn link_inline_recipients(html: &str, people: &[ResolvedDirect]) -> (String, HashSet<String>) {
+    let mut out = html.to_owned();
+    let mut mentioned = HashSet::new();
+    for p in people {
+        let mut tried = HashSet::new();
+        for h_raw in &p.handles {
+            let h = h_raw.strip_prefix('@').unwrap_or(h_raw);
+            if h.is_empty() || !tried.insert(h.to_owned()) {
+                continue;
+            }
+            let pat = format!(
+                r"(?i)(^|[\s>(\[\{{])@{}(?![\p{{L}}\p{{M}}\p{{N}}_-]|\.[\p{{L}}\p{{N}}])",
+                regex::escape(h)
+            );
+            let Ok(re) = Regex::new(&pat) else { continue };
+            let anchor = mention_anchor(&p.uri, &p.url, &p.handle);
+            let anchor_trimmed = anchor.trim_end();
+            let replaced = re
+                .replace_all(&out, |caps: &regex::Captures<'_>| format!("{}{}", &caps[1], anchor_trimmed))
+                .into_owned();
+            if replaced != out {
+                out = replaced;
+                mentioned.insert(p.uri.clone());
+                break;
+            }
+        }
+    }
+    (out, mentioned)
+}
+
+#[derive(Clone, Copy)]
+pub struct HelpMark<'a> {
+    pub kind: &'a str,
+    pub note_uri: &'a str,
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn deliver_direct_note(
+    state: &AppState,
+    base: &str,
+    slug: &str,
+    recipients: &[String],
+    text: &str,
+    html: Option<&str>,
+    language: Option<&str>,
+    in_reply_to: Option<&str>,
+    attachments: &[ReplyAttachment],
+    help_request: bool,
+    away_until: Option<i64>,
+    gate_request: Option<&str>,
+    help_mark: Option<HelpMark<'_>>,
+) -> Option<(String, String, usize)> {
+    let irt = match (in_reply_to, help_mark) {
+        (None, Some(hm)) if !hm.note_uri.is_empty() => Some(hm.note_uri.to_owned()),
+        (Some(s), _) => Some(s.to_owned()),
+        _ => None,
+    };
+    if base.is_empty() || slug.is_empty() {
+        return None;
+    }
+    let mut list: Vec<String> = Vec::new();
+    for u in recipients {
+        if is_http(u) && !list.contains(u) {
+            list.push(u.clone());
+            if list.len() >= 8 {
+                break;
+            }
+        }
+    }
+    if list.is_empty() || !direct_note_has_content(text, html.unwrap_or(""), attachments) {
+        return None;
+    }
+
+    let pap = state.cfg.pap;
+    let me = actor_id(base, slug);
+    let mut resolved = Vec::new();
+    for uri in &list {
+        let u_s = uri.clone();
+        let b_s = base.to_owned();
+        let susp = state
+            .db
+            .run(move |conn| Ok(pap_actor_suspended(conn, pap, Some(&b_s), &u_s).unwrap_or(false)))
+            .await
+            .unwrap_or(false);
+        if susp {
+            continue;
+        }
+        let u_s = uri.clone();
+        let b_s = base.to_owned();
+        let local_slug: Option<String> = state
+            .db
+            .run(move |conn| Ok(local_slug_of(conn, &b_s, &u_s)))
+            .await
+            .ok()
+            .flatten();
+        let (actor_doc, is_local) = if let Some(ref ls) = local_slug {
+            let ls_s = ls.clone();
+            let b_s = base.to_owned();
+            let cfg_c = state.cfg.clone();
+            let themes_c = state.themes.clone();
+            let doc = state
+                .db
+                .run(move |conn| {
+                    let Some(site) = conn
+                        .query_row("SELECT * FROM sites WHERE slug = ?", [&ls_s], JsRow::from_row)
+                        .optional()?
+                    else {
+                        return Ok(None);
+                    };
+                    let env = ActorEnv { base: &b_s, pap: cfg_c.pap, themes: &themes_c };
+                    Ok(Some(build_actor(conn, &env, &site)?))
+                })
+                .await
+                .ok()
+                .flatten();
+            (doc, true)
+        } else {
+            (fetch_actor(state, base, uri, &[slug.to_owned()], "direct_recipient").await, false)
+        };
+        let Some(a) = actor_doc else { continue };
+        let inbox = a
+            .get("endpoints")
+            .and_then(|e| e.get("sharedInbox"))
+            .and_then(Value::as_str)
+            .or_else(|| a.get("inbox").and_then(Value::as_str))
+            .map(str::to_owned);
+        let Some(inbox) = inbox.filter(|s| !s.is_empty()) else { continue };
+        if help_request && carries_guardians(&a) {
+            continue;
+        }
+        let host = url::Url::parse(uri).ok().map(|u| url_host(&u)).unwrap_or_default();
+        let eigen = a
+            .get("preferredUsername")
+            .and_then(Value::as_str)
+            .filter(|_| !host.is_empty())
+            .map(|u| format!("@{u}@{host}"));
+        let derived = derive_handle(uri);
+        let mut handles = Vec::new();
+        if let Some(ref e) = eigen {
+            handles.push(e.clone());
+        }
+        handles.push(derived.clone());
+        let handle = eigen.unwrap_or(derived);
+        resolved.push(ResolvedDirect {
+            uri: uri.clone(),
+            inbox,
+            local: is_local,
+            handle,
+            handles,
+            url: profile_url(a.get("url"), uri),
+        });
+    }
+    if resolved.is_empty() {
+        return None;
+    }
+
+    let rich_clean = html.map(sanitize).unwrap_or_default();
+    let rich = if !to_plain_text(&rich_clean).trim().is_empty() { rich_clean } else { String::new() };
+    let body_html = esc(text.trim()).replace("\r\n", "\n").replace('\n', "<br>");
+    let base_input = if !rich.is_empty() { &rich } else { &body_html };
+    let (tekst, mentioned) = link_inline_recipients(base_input, &resolved);
+    let mention: String = resolved
+        .iter()
+        .filter(|r| !mentioned.contains(&r.uri))
+        .map(|r| mention_anchor(&r.uri, &r.url, &r.handle))
+        .collect();
+    let processed = link_urls(&link_hashtags(base, &tekst));
+    let content = if !rich.is_empty() {
+        if mention.is_empty() {
+            processed
+        } else {
+            format!("<p>{mention}</p>{processed}")
+        }
+    } else {
+        format!("<p>{mention}{processed}</p>")
+    };
+
+    static LANG_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[a-z]{2,3}(-[A-Za-z0-9-]+)?$").unwrap());
+    static MEDIA_URL_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^/media/[\w./-]+$").unwrap());
+    static MEDIA_TYPE_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(image|audio|video)/").unwrap());
+    let lang = language.filter(|l| LANG_RE.is_match(l)).map(str::to_owned);
+    let valid_media: Vec<ReplyAttachment> = attachments
+        .iter()
+        .filter(|a| MEDIA_URL_RE.is_match(&a.url) && MEDIA_TYPE_RE.is_match(&a.media_type))
+        .take(4)
+        .map(|a| ReplyAttachment {
+            url: a.url.clone(),
+            media_type: a.media_type.clone(),
+            name: a.name.chars().take(120).collect(),
+        })
+        .collect();
+    let media_json: Option<String> = (!valid_media.is_empty()).then(|| {
+        let arr: Vec<Value> = valid_media
+            .iter()
+            .map(|a| json!({ "url": a.url, "mediaType": a.media_type, "name": a.name }))
+            .collect();
+        js::stringify(&Value::Array(arr))
+    });
+
+    let id = crate::random::uuid_v4();
+    let recip_uris: Vec<String> = resolved.iter().map(|r| r.uri.clone()).collect();
+    let conv = conversation_key(&recip_uris);
+    let to_actor = resolved[0].uri.clone();
+    let to_handle = resolved[0].handle.clone();
+    let remote_reached: Vec<String> = {
+        let mut s = Vec::new();
+        let mut seen = HashSet::new();
+        for r in &resolved {
+            if !r.local && seen.insert(r.inbox.clone()) {
+                s.push(r.inbox.clone());
+            }
+        }
+        s
+    };
+
+    let slug_s = slug.to_owned();
+    let id_s = id.clone();
+    let base_s = base.to_owned();
+    let irt_s = irt.clone();
+    let c_s = content.clone();
+    let to_actors_json = js::stringify(&json!(recip_uris));
+    let reached_json = js::stringify(&json!(remote_reached));
+    let hm_kind = help_mark.map(|h| h.kind.to_owned());
+    let hm_uri = help_mark.map(|h| h.note_uri.to_owned());
+    let greq = gate_request.map(str::to_owned);
+
+    let Ok((mut note, pem)) = state
+        .db
+        .run(move |conn| {
+            let mut ctx = irt_s.as_deref().and_then(|u| {
+                let from_m: Option<String> = conn
+                    .query_row(
+                        "SELECT context FROM ap_mentions WHERE slug = ? AND object_uri = ? AND context IS NOT NULL",
+                        params![slug_s, u],
+                        |r| r.get(0),
+                    )
+                    .optional()
+                    .ok()
+                    .flatten();
+                if from_m.is_some() {
+                    return from_m;
+                }
+                let pid = post_id_from_note_url(u, &base_s)?;
+                conn.query_row(
+                    "SELECT context FROM ap_outbox WHERE site_slug = ? AND id = ? AND context IS NOT NULL",
+                    params![slug_s, pid],
+                    |r| r.get(0),
+                )
+                .optional()
+                .ok()
+                .flatten()
+            });
+            if ctx.is_none() {
+                ctx = Some(format!("{base_s}/ap/contexts/{}", crate::random::uuid_v4()));
+            }
+            conn.execute(
+                "INSERT INTO ap_outbox (id, site_slug, post_id, post_slug, in_reply_to, to_actor, to_handle, content, language, attachments, visibility, to_actors, help_request, wave, away_until, conv, context, reached, created_at)
+                 VALUES (?,?,?,?,?,?,?,?,?,?,'direct',?,?,0,?,?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now'))",
+                params![
+                    id_s,
+                    slug_s,
+                    "",
+                    Option::<String>::None,
+                    irt_s,
+                    to_actor,
+                    to_handle,
+                    c_s,
+                    lang,
+                    media_json,
+                    to_actors_json,
+                    if help_request { 1 } else { 0 },
+                    away_until,
+                    conv,
+                    ctx,
+                    reached_json
+                ],
+            )?;
+            let row = sent_row(conn, &id_s)?.ok_or_else(|| rusqlite::Error::QueryReturnedNoRows)?;
+            let site = conn.query_row("SELECT * FROM sites WHERE slug = ?", [&slug_s], JsRow::from_row)?;
+            let env = NoteEnv::new(&base_s, pap);
+            let n = build_reply_note(conn, &env, &site, &row)?;
+            let (_, pem) = get_or_create_keys(conn, &slug_s)?;
+            Ok((n, pem))
+        })
+        .await
+    else {
+        return None;
+    };
+
+    if let (Some(k), Some(nu)) = (hm_kind, hm_uri) {
+        let key = if k == "handled" { "shaer:helpHandled" } else { "shaer:helpPickup" };
+        note[key] = json!(nu);
+    }
+    if let Some(feat) = greq {
+        note["shaer:gateRequest"] = json!(feat);
+    }
+    let create = json!({
+        "@context": *CONTEXT,
+        "id": format!("{}#create", note["id"].as_str().unwrap_or("")),
+        "type": "Create",
+        "actor": me,
+        "published": note["published"],
+        "to": note["to"],
+        "cc": note["cc"],
+        "object": note,
+    });
+
+    let mut delivered = 0usize;
+    for r in resolved.iter().filter(|r| r.local) {
+        if deliver_to_actor(state, base, slug, &r.uri, create.clone()).await {
+            delivered += 1;
+        }
+    }
+    let key_id = format!("{me}#main-key");
+    for inb in remote_reached {
+        if deliver_now_or_queue(state, slug, &inb, &create, &key_id, &pem).await == DeliveryOutcome::Sent {
+            delivered += 1;
+        }
+    }
+    Some((id, content, delivered))
+}
+
+/// `deliverOutboxUpdate(site, outboxId, newText, opts)`.
+#[allow(clippy::too_many_arguments)]
+pub async fn deliver_outbox_update(
+    state: &AppState,
+    base: &str,
+    slug: &str,
+    outbox_id: &str,
+    new_text: &str,
+    html: Option<&str>,
+    language: Option<&str>,
+    mentions: Option<&[MentionPerson]>,
+    attachments: Option<&[ReplyAttachment]>,
+    emoji_story: Option<Option<&Value>>,
+) -> bool {
+    let oid_s = outbox_id.to_owned();
+    let row_opt = state.db.run(move |conn| sent_row(conn, &oid_s)).await.ok().flatten();
+    let Some(row) = row_opt else { return false };
+    if row.str("site_slug").as_deref() != Some(slug) || base.is_empty() {
+        return false;
+    }
+    let text = new_text.trim();
+    let rich_clean = html.map(sanitize).unwrap_or_default();
+    let rich = if !to_plain_text(&rich_clean).trim().is_empty() { rich_clean } else { String::new() };
+    if text.is_empty() && rich.is_empty() {
+        return false;
+    }
+    let me = actor_id(base, slug);
+    let direct = row.str("visibility").as_deref() == Some("direct");
+
+    let given: Option<Vec<MentionPerson>> = if direct {
+        None
+    } else {
+        mentions.map(|ms| {
+            ms.iter()
+                .filter(|m| is_http(&m.uri) && m.uri != me)
+                .take(8)
+                .map(|m| MentionPerson {
+                    uri: m.uri.clone(),
+                    url: if is_http(&m.url) { m.url.clone() } else { m.uri.clone() },
+                    handle: if m.handle.is_empty() {
+                        derive_handle(&m.uri).chars().take(120).collect()
+                    } else {
+                        m.handle.chars().take(120).collect()
+                    },
+                })
+                .collect()
+        })
+    };
+
+    static STRIP_LINK_RE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?i)<a\b[^>]*>\s*(@[^<\s@]+@[^<\s@]+|#[^<\s]+)\s*</a>").unwrap());
+    let raw_src = if !rich.is_empty() {
+        rich.clone()
+    } else {
+        esc(text).replace("\r\n", "\n").replace('\n', "<br>")
+    };
+    let source = STRIP_LINK_RE.replace_all(&raw_src, "$1").into_owned();
+
+    let (mres_html, mention) = if direct {
+        let old_anchors: HashMap<String, MentionPerson> = anchor_people(&row.str("content").unwrap_or_default())
+            .into_iter()
+            .map(|p| (p.uri.clone(), p))
+            .collect();
+        let mut recip_uris = Vec::new();
+        if let Some(ta) = row.str("to_actor").filter(|s| !s.is_empty()) {
+            recip_uris.push(ta);
+        }
+        if let Some(tas) = row.str("to_actors").and_then(|s| serde_json::from_str::<Vec<String>>(&s).ok()) {
+            for u in tas {
+                if !u.is_empty() && !recip_uris.contains(&u) {
+                    recip_uris.push(u);
+                }
+            }
+        }
+        let people: Vec<ResolvedDirect> = recip_uris
+            .into_iter()
+            .map(|uri| {
+                let p = old_anchors.get(&uri).cloned().unwrap_or_else(|| {
+                    let h = if Some(uri.as_str()) == row.str("to_actor").as_deref() {
+                        row.str("to_handle").unwrap_or_else(|| derive_handle(&uri))
+                    } else {
+                        derive_handle(&uri)
+                    };
+                    MentionPerson { uri: uri.clone(), url: uri.clone(), handle: h }
+                });
+                let derived = derive_handle(&p.uri);
+                ResolvedDirect {
+                    uri: p.uri,
+                    inbox: String::new(),
+                    local: false,
+                    handle: p.handle.clone(),
+                    handles: vec![p.handle, derived],
+                    url: p.url,
+                }
+            })
+            .collect();
+        let (h, mentioned) = link_inline_recipients(&source, &people);
+        let prefix: String = people
+            .iter()
+            .filter(|p| !mentioned.contains(&p.uri))
+            .map(|p| mention_anchor(&p.uri, &p.url, &p.handle))
+            .collect();
+        (h, prefix)
+    } else {
+        let (h, _) = resolve_mentions_in_text(state, base, &source).await;
+        let prefix = if let Some(ref ks) = given {
+            let inline: HashSet<String> = anchor_people(&h).into_iter().map(|p| p.uri).collect();
+            ks.iter()
+                .filter(|k| !inline.contains(&k.uri))
+                .map(|k| mention_anchor(&k.uri, &k.url, &k.handle))
+                .collect()
+        } else {
+            let old_leading = leading_mentions(&row.str("content").unwrap_or_default());
+            if !old_leading.is_empty() {
+                old_leading
+                    .iter()
+                    .map(|k| mention_anchor(&k.uri, &k.url, &k.handle))
+                    .collect()
+            } else if let Some(ta) = row.str("to_actor").filter(|s| !s.is_empty()) {
+                let doc = fetch_actor(state, base, &ta, &[slug.to_owned()], "edit_mention").await;
+                let ai = actor_info(doc.as_ref(), &ta);
+                let h_s = row.str("to_handle").unwrap_or_else(|| derive_handle(&ta));
+                mention_anchor(&ta, ai.url.as_deref().unwrap_or(""), &h_s)
+            } else {
+                String::new()
+            }
+        };
+        (h, prefix)
+    };
+
+    let processed = link_urls(&link_hashtags(base, &mres_html));
+    static BLOCK_START_RE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?i)^<(blockquote|ul|ol|pre|h[1-6]|div|hr)\b").unwrap());
+    let content = if rich.is_empty() {
+        format!("<p>{mention}{processed}</p>")
+    } else if let Some(rest) = processed.strip_prefix("<p>") {
+        format!("<p>{mention}{rest}")
+    } else if BLOCK_START_RE.is_match(&processed) {
+        if mention.is_empty() {
+            processed
+        } else {
+            format!("<p>{mention}</p>{processed}")
+        }
+    } else {
+        format!("<p>{mention}{processed}</p>")
+    };
+
+    static LANG_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[a-z]{2,3}(-[A-Za-z0-9-]+)?$").unwrap());
+    static MEDIA_URL_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^/media/[\w./-]+$").unwrap());
+    static MEDIA_TYPE_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(image|audio|video)/").unwrap());
+    let new_lang = language.filter(|l| LANG_RE.is_match(l)).map(str::to_owned);
+    let media_update: Option<Option<String>> = attachments.map(|atts| {
+        let filtered: Vec<Value> = atts
+            .iter()
+            .filter(|a| MEDIA_URL_RE.is_match(&a.url) && MEDIA_TYPE_RE.is_match(&a.media_type))
+            .take(4)
+            .map(|a| json!({ "url": a.url, "mediaType": a.media_type, "name": a.name.chars().take(120).collect::<String>() }))
+            .collect();
+        (!filtered.is_empty()).then(|| js::stringify(&Value::Array(filtered)))
+    });
+    let story_update: Option<Option<Value>> = emoji_story.map(|opt| opt.and_then(normalize_emoji_story));
+
+    let oid_s = outbox_id.to_owned();
+    let slug_s = slug.to_owned();
+    let content_s = content.clone();
+    let old_to_actor = row.str("to_actor");
+    let given_to: Option<(Option<String>, Option<String>)> = given.map(|ks| {
+        let chosen = ks
+            .iter()
+            .find(|k| Some(k.uri.as_str()) == old_to_actor.as_deref())
+            .or_else(|| ks.first());
+        (chosen.map(|k| k.uri.clone()), chosen.map(|k| k.handle.clone()))
+    });
+    let pap = state.cfg.pap;
+    let base_s = base.to_owned();
+
+    let Ok(Some((saved_row, mut note, pem))) = state
+        .db
+        .run(move |conn| {
+            let saved = conn
+                .query_row(
+                    "UPDATE ap_outbox SET content = ?, language = COALESCE(?, language) WHERE id = ? AND site_slug = ? RETURNING *",
+                    params![content_s, new_lang, oid_s, slug_s],
+                    JsRow::from_row,
+                )
+                .optional()?;
+            let Some(mut srow) = saved else { return Ok(None) };
+            if let Some((ta, th)) = given_to {
+                if let Some(updated) = conn
+                    .query_row(
+                        "UPDATE ap_outbox SET to_actor = ?, to_handle = ? WHERE id = ? RETURNING *",
+                        params![ta, th, oid_s],
+                        JsRow::from_row,
+                    )
+                    .optional()?
+                {
+                    srow = updated;
+                }
+            }
+            if let Some(mu) = media_update
+                && let Some(updated) = conn
+                    .query_row("UPDATE ap_outbox SET attachments = ? WHERE id = ? RETURNING *", params![mu, oid_s], JsRow::from_row)
+                    .optional()?
+            {
+                srow = updated;
+            }
+            if let Some(su) = story_update {
+                let final_story = match su {
+                    Some(mut st_val) => {
+                        if let Some(m) = st_val.as_object_mut()
+                            && let Some(r_url) = m.get("render").and_then(Value::as_str).map(str::to_owned)
+                        {
+                            let media: Vec<Value> = srow
+                                .str("attachments")
+                                .and_then(|s| serde_json::from_str(&s).ok())
+                                .unwrap_or_default();
+                            if !media.iter().any(|a| a.get("url").and_then(Value::as_str) == Some(r_url.as_str())) {
+                                m.shift_remove("render");
+                            }
+                        }
+                        Some(js::stringify(&st_val))
+                    }
+                    None => None,
+                };
+                if let Some(updated) = conn
+                    .query_row(
+                        "UPDATE ap_outbox SET emoji_story_json = ? WHERE id = ? RETURNING *",
+                        params![final_story, oid_s],
+                        JsRow::from_row,
+                    )
+                    .optional()?
+                {
+                    srow = updated;
+                }
+            }
+            let site = conn.query_row("SELECT * FROM sites WHERE slug = ?", [&slug_s], JsRow::from_row)?;
+            let env = NoteEnv::new(&base_s, pap);
+            let n = build_reply_note(conn, &env, &site, &srow)?;
+            let (_, pem) = get_or_create_keys(conn, &slug_s)?;
+            Ok(Some((srow, n, pem)))
+        })
+        .await
+    else {
+        return false;
+    };
+
+    if let Some(irt) = saved_row.str("in_reply_to").filter(|s| !s.is_empty()) {
+        state.publish.thread_cache.lock().unwrap().remove(&format!("{slug}|{irt}"));
+    }
+    if direct && note.get("to").and_then(Value::as_array).is_none_or(Vec::is_empty)
+        && let Some(ta) = row.str("to_actor")
+    {
+        note["to"] = json!([ta]);
+    }
+    let updated_iso = js::iso(jiff::Timestamp::now()).unwrap_or_default();
+    note["updated"] = json!(updated_iso);
+    let update = json!({
+        "@context": *CONTEXT,
+        "id": format!("{}#update-{}-{}", note["id"].as_str().unwrap_or(""), jiff::Timestamp::now().as_millisecond(), new_rid()),
+        "type": "Update",
+        "actor": me,
+        "published": note["published"],
+        "updated": updated_iso,
+        "to": note["to"],
+        "cc": note["cc"],
+        "object": note,
+    });
+
+    if !direct {
+        let mut had: HashSet<String> = HashSet::new();
+        if let Some(ta) = row.str("to_actor") {
+            had.insert(ta);
+        }
+        had.insert(me.clone());
+        for p in anchor_people(&row.str("content").unwrap_or_default()) {
+            had.insert(p.uri);
+        }
+        let mut fresh = HashSet::new();
+        for p in anchor_people(&content) {
+            if had.contains(&p.uri) {
+                continue;
+            }
+            if let Some(a) = fetch_actor(state, base, &p.uri, &[slug.to_owned()], "edit_new_mention").await
+                && let Some(inb) = a
+                    .get("endpoints")
+                    .and_then(|e| e.get("sharedInbox"))
+                    .and_then(Value::as_str)
+                    .or_else(|| a.get("inbox").and_then(Value::as_str))
+            {
+                fresh.insert(inb.to_owned());
+            }
+        }
+        for o in own_inboxes(base, slug) {
+            fresh.remove(&o);
+        }
+        let mut create = update.clone();
+        create["id"] = json!(format!("{}#create", note["id"].as_str().unwrap_or("")));
+        create["type"] = json!("Create");
+        if let Some(m) = create.as_object_mut() {
+            m.shift_remove("updated");
+        }
+        let key_id = format!("{me}#main-key");
+        for inb in &fresh {
+            let _ = deliver_now_or_queue(state, slug, inb, &create, &key_id, &pem).await;
+        }
+        let old_row = row;
+        let _ = deliver_to_reached(state, base, slug, &old_row, &update, &[]).await;
+        if !fresh.is_empty() {
+            let oid_s = outbox_id.to_owned();
+            let add: Vec<String> = fresh.into_iter().collect();
+            let _ = state
+                .db
+                .run(move |conn| {
+                    let cur: Vec<String> = conn
+                        .query_row("SELECT reached FROM ap_outbox WHERE id = ?", [&oid_s], |r| r.get::<_, Option<String>>(0))
+                        .optional()
+                        .ok()
+                        .flatten()
+                        .flatten()
+                        .and_then(|s| serde_json::from_str(&s).ok())
+                        .unwrap_or_default();
+                    let mut merged = cur;
+                    for u in add {
+                        if !merged.contains(&u) {
+                            merged.push(u);
+                        }
+                    }
+                    let _ = conn.execute("UPDATE ap_outbox SET reached = ? WHERE id = ?", params![js::stringify(&json!(merged)), oid_s]);
+                    Ok(())
+                })
+                .await;
+        }
+    } else {
+        let _ = deliver_to_reached(state, base, slug, &saved_row, &update, &[]).await;
+    }
+    true
+}
+
+/// `reportPost(site, uri, content)` uit `ActivityPubService.js`.
+pub async fn report_post(
+    state: &AppState,
+    base: &str,
+    slug: &str,
+    site_id: &str,
+    site_title: Option<&str>,
+    uri: &str,
+    content: Option<&str>,
+) -> (u16, &'static str) {
+    if ascii_origin(uri).is_none() {
+        return (400, "invalid_report");
+    }
+    let reporter = actor_id(base, slug);
+    let reason: String = content.unwrap_or("").chars().take(16000).collect();
+    let pap = state.cfg.pap;
+    let is_own = ascii_origin(uri) == ascii_origin(base);
+
+    let sl = slug.to_owned();
+    let sid = site_id.to_owned();
+    let u_s = uri.to_owned();
+    let b_s = base.to_owned();
+    let rep_s = reporter.clone();
+    let stitle = site_title.unwrap_or("").to_owned();
+    let reason_s = reason.clone();
+
+    enum Action {
+        Done(u16, &'static str),
+        Federate { actor: String, note_uri: Option<String>, text: String },
+        FetchRemote,
+    }
+    let act = state
+        .db
+        .run(move |conn| {
+            let rec: Option<(String, String)> = conn
+                .query_row(
+                    "SELECT actor_uri, content FROM ap_mentions WHERE slug = ? AND object_uri = ? AND visibility = 'direct'
+                     UNION ALL
+                     SELECT i.actor_uri, i.content FROM ap_interactions i JOIN posts p ON p.id = i.post_id
+                      WHERE p.site_id = ? AND i.object_uri = ? AND i.kind = 'reply' AND i.visibility = 'direct' LIMIT 1",
+                    params![sl, u_s, sid, u_s],
+                    |r| Ok((r.get(0)?, r.get::<_, Option<String>>(1)?.unwrap_or_default())),
+                )
+                .optional()?;
+            if let Some((actor_uri, dm_content)) = rec
+                && actor_uri != rep_s
+            {
+                let target_slug = local_slug_of(conn, &b_s, &actor_uri);
+                let clean = esc(&plain_moderation_reason(&reason_s));
+                if let Some(tsl) = target_slug {
+                    let quoted: String = to_plain_text(&dm_content).chars().take(2000).collect();
+                    let head: String = plain_moderation_reason(&reason_s).chars().take(900).collect();
+                    let full = format!("{} [Private message: “{}”]", esc(&head), quoted);
+                    let _ = conn.execute(
+                        "INSERT INTO ap_reports (slug, actor_uri, actor_name, actor_handle, actor_icon, content, objects, created_at)
+                         VALUES (?,?,?,?,?,?,?,CURRENT_TIMESTAMP)",
+                        params![tsl, rep_s, stitle, sl, Option::<String>::None, full, js::stringify(&json!([actor_uri, u_s]))],
+                    );
+                    return Ok(Action::Done(202, ""));
+                }
+                return Ok(Action::Federate { actor: actor_uri, note_uri: Some(u_s), text: clean });
+            }
+
+            if is_own {
+                let Some(id) = post_id_from_note_url(&u_s, &b_s) else {
+                    return Ok(Action::Done(404, "report_post_not_found"));
+                };
+                let Some(post) = conn
+                    .query_row("SELECT * FROM posts WHERE id = ? AND status = 'published'", [&id], JsRow::from_row)
+                    .optional()?
+                else {
+                    return Ok(Action::Done(404, "report_post_not_found"));
+                };
+                if post.str("site_id").as_deref() == Some(sid.as_str()) {
+                    return Ok(Action::Done(403, "cannot_report_own_post"));
+                }
+                let post_sid = post.str("site_id").unwrap_or_default();
+                let Some(author) = conn
+                    .query_row("SELECT * FROM sites WHERE id = ?", [&post_sid], JsRow::from_row)
+                    .optional()?
+                else {
+                    return Ok(Action::Done(404, "report_post_not_found"));
+                };
+                let auth_slug = author.str("slug").unwrap_or_default();
+                if pap_site_suspended(conn, pap, &auth_slug).unwrap_or(false)
+                    || note_audience(&post) == "direct"
+                    || !may_read_note(conn, Some(&author), &post, Some(&rep_s))
+                {
+                    return Ok(Action::Done(404, "report_post_not_found"));
+                }
+                let objs = js::stringify(&json!([actor_id(&b_s, &auth_slug), note_id(&b_s, &id)]));
+                let _ = conn.execute(
+                    "INSERT INTO ap_reports (slug, actor_uri, actor_name, actor_handle, actor_icon, content, objects, created_at)
+                     VALUES (?,?,?,?,?,?,?,CURRENT_TIMESTAMP)",
+                    params![auth_slug, rep_s, stitle, sl, Option::<String>::None, reason_s, objs],
+                );
+                return Ok(Action::Done(202, ""));
+            }
+            Ok(Action::FetchRemote)
+        })
+        .await;
+
+    match act {
+        Ok(Action::Done(st, err)) => (st, err),
+        Ok(Action::Federate { actor, note_uri, text }) => {
+            match send_report(state, base, slug, note_uri.as_deref(), Some(&actor), &text).await {
+                Ok(_) => (202, ""),
+                Err(e) => {
+                    if e == "account_suspended" {
+                        (403, "account_suspended")
+                    } else {
+                        (502, "unreachable")
+                    }
+                }
+            }
+        }
+        Ok(Action::FetchRemote) => {
+            let (_, note_opt) = signed_get_json(state, base, slug, uri).await;
+            let Some(note) = note_opt else { return (404, "report_post_not_found") };
+            let Some(note_uri) = note.get("id").and_then(Value::as_str).and_then(safe_url_str) else {
+                return (404, "report_post_not_found");
+            };
+            let Some(author) = actor_uri_of(note.get("attributedTo")).and_then(|u| safe_url_str(&u)) else {
+                return (404, "report_post_not_found");
+            };
+            if ascii_origin(&note_uri).is_none()
+                || ascii_origin(&note_uri) == ascii_origin(base)
+                || ascii_origin(&author).is_none()
+                || note_visibility(&note) == "direct"
+            {
+                return (404, "report_post_not_found");
+            }
+            if ascii_origin(&author) == ascii_origin(base) {
+                return if author == reporter {
+                    (403, "cannot_report_own_post")
+                } else {
+                    (404, "report_post_not_found")
+                };
+            }
+            let text = esc(&plain_moderation_reason(&reason));
+            match send_report(state, base, slug, Some(&note_uri), Some(&author), &text).await {
+                Ok(_) => (202, ""),
+                Err(e) => {
+                    if e == "account_suspended" {
+                        (403, "account_suspended")
+                    } else {
+                        (502, "unreachable")
+                    }
+                }
+            }
+        }
+        Err(_) => (500, "ingest_error"),
+    }
+}
+
+/// `listOwnerFollowRequests(slug)`.
+pub fn list_owner_follow_requests(conn: &Connection, pap: bool, base: &str, slug: &str) -> Vec<JsRow> {
+    if !list_guardians(conn, slug).unwrap_or_default().is_empty() {
+        return Vec::new();
+    }
+    let Ok(mut st) = conn.prepare("SELECT * FROM ap_pending_follows WHERE ward_slug = ? AND status = 'pending' ORDER BY created_at DESC") else {
+        return Vec::new();
+    };
+    st.query_map([slug], JsRow::from_row)
+        .map(|rs| {
+            rs.filter_map(Result::ok)
+                .filter(|r| {
+                    r.str("quorum").as_deref() == Some("owner")
+                        && !pap_actor_suspended(conn, pap, Some(base), &r.str("follower_uri").unwrap_or_default()).unwrap_or(false)
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// `decideOwnerFollowRequest(site, id, decision)`.
+pub async fn decide_owner_follow_request(
+    state: &AppState,
+    base: &str,
+    slug: &str,
+    id: &str,
+    decision: &str,
+) -> (u16, Option<&'static str>) {
+    if id.is_empty() || (decision != "approve" && decision != "reject") {
+        return (400, Some("invalid_follow_decision"));
+    }
+    let sl = slug.to_owned();
+    let id_s = id.to_owned();
+    let dec_s = decision.to_owned();
+    let b_s = base.to_owned();
+    let pap = state.cfg.pap;
+    enum Claim {
+        Err(u16, &'static str),
+        Ok(&'static str, JsRow),
+    }
+    let claimed = state
+        .db
+        .run(move |conn| {
+            if !list_guardians(conn, &sl).unwrap_or_default().is_empty() {
+                return Ok(Claim::Err(403, "guardian_approval_required"));
+            }
+            let Some(req) = follows_get_pending(conn, &id_s) else {
+                return Ok(Claim::Err(404, "follow_request_not_found"));
+            };
+            if req.str("ward_slug").as_deref() != Some(sl.as_str())
+                || req.str("quorum").as_deref() != Some("owner")
+                || req.str("status").as_deref() != Some("pending")
+                || pap_actor_suspended(conn, pap, Some(&b_s), &req.str("follower_uri").unwrap_or_default()).unwrap_or(false)
+            {
+                return Ok(Claim::Err(404, "follow_request_not_found"));
+            }
+            let owner = actor_id(&b_s, &sl);
+            let (outcome, _) = follows_decide(conn, &id_s, &owner, &dec_s, &[owner.clone()]);
+            Ok(Claim::Ok(outcome, req))
+        })
+        .await;
+
+    match claimed {
+        Ok(Claim::Err(st, err)) => (st, Some(err)),
+        Ok(Claim::Ok(outcome, req_row)) => {
+            if outcome == "approved" {
+                accept_gated_follow(state, base, &req_row).await;
+            } else if outcome == "rejected" {
+                reject_gated_follow(state, base, &req_row).await;
+            }
+            let id_s = id.to_owned();
+            let _ = state.db.run(move |conn| { follows_remove(conn, &id_s); Ok(()) }).await;
+            (202, None)
+        }
+        Err(_) => (500, Some("follow_decision_failed")),
+    }
+}
+

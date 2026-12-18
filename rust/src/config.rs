@@ -57,6 +57,8 @@ pub struct Config {
     pub audio_path: PathBuf,
     /// `MEDIA_PATH`: de uploads achter `/media` (standaard `storage/media`).
     pub media_path: PathBuf,
+    /// `REPLY_MEDIA_PATH`: uploads via `/ap/users/:slug/uploadMedia` (standaard `<media_path>/reply-media`).
+    pub reply_media_path: PathBuf,
     /// De eigen css, js en fonts achter `/assets`. Node vond ze naast zijn
     /// broncode (src/assets); hier `ASSETS_DIR`, anders `src/assets` vanaf de
     /// werkmap, zoals `THEMES_DIR`.
@@ -130,6 +132,14 @@ impl Config {
             premium_enabled: non_empty("KLONKT_PREMIUM_ENABLED").unwrap_or_else(|| "on".into()).to_lowercase() != "off",
             audio_path: non_empty("AUDIO_PATH").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("storage/audio")),
             media_path: non_empty("MEDIA_PATH").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("./storage/media")),
+            reply_media_path: non_empty("REPLY_MEDIA_PATH")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| {
+                    non_empty("MEDIA_PATH")
+                        .map(PathBuf::from)
+                        .unwrap_or_else(|| PathBuf::from("./storage/media"))
+                        .join("reply-media")
+                }),
             assets_dir: non_empty("ASSETS_DIR").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("src/assets")),
             revision: None,
             ap_allow_hosts: get("AP_ALLOW_HOSTS")

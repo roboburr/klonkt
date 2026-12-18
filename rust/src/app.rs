@@ -14,7 +14,7 @@ use crate::db::Db;
 use crate::http::normalize_path;
 use crate::http::rate_limit::RateLimiter;
 use crate::http::security::security_headers;
-use crate::routes::{self, actor, ap_extra, auth, guard, inbox, music, nodeinfo, notes, outbox, owa, pages, reset, signup, webfinger};
+use crate::routes::{self, actor, ap_extra, auth, c2s, guard, inbox, music, nodeinfo, notes, oauth, outbox, owa, pages, reset, signup, webfinger};
 use crate::session;
 use crate::themes::Themes;
 
@@ -114,13 +114,37 @@ pub fn router(state: AppState) -> Router {
         .route("/ap/users/{slug}", get(actor::actor))
         .route("/ap/users/{slug}/followers", get(actor::followers))
         .route("/ap/users/{slug}/following", get(actor::following))
-        .route("/ap/users/{slug}/outbox", get(outbox::outbox))
+        .route("/ap/users/{slug}/outbox", get(outbox::outbox).post(c2s::outbox_post))
         .route("/ap/users/{slug}/featured", get(notes::featured))
         .route("/ap/users/{slug}/follow", get(ap_extra::follow_page))
         .route("/ap/users/{slug}/follow-qr.png", get(ap_extra::follow_qr))
-        .route("/ap/users/{slug}/door", get(ap_extra::door_get))
+        .route("/ap/users/{slug}/door", get(ap_extra::door_get).put(c2s::door_put).delete(c2s::door_delete))
+        .route("/ap/users/{slug}/openDoors", get(c2s::open_doors_get).put(c2s::open_doors_put))
         .route("/ap/users/{slug}/migration", get(ap_extra::migration))
         .route("/ap/users/{slug}/moves", get(ap_extra::moves))
+        .route("/ap/users/{slug}/conversations", get(c2s::conversations))
+        .route("/ap/users/{slug}/messages", get(c2s::messages))
+        .route("/ap/users/{slug}/liked", get(c2s::liked))
+        .route("/ap/users/{slug}/blocked", get(c2s::blocked))
+        .route("/ap/users/{slug}/follow-requests", get(c2s::follow_requests))
+        .route("/ap/users/{slug}/sent-follow-requests", get(c2s::sent_follow_requests))
+        .route("/ap/users/{slug}/queues/offers", get(c2s::queue_offers))
+        .route("/ap/users/{slug}/queues/follows", get(c2s::queue_follows))
+        .route("/ap/users/{slug}/queues/outgoing-follows", get(c2s::queue_outgoing_follows))
+        .route("/ap/users/{slug}/queues/wards", get(c2s::queue_wards))
+        .route("/ap/users/{slug}/queues/guardians", get(c2s::queue_guardians))
+        .route("/ap/users/{slug}/queues/help", get(c2s::queue_help))
+        .route("/ap/users/{slug}/log", get(c2s::log_get))
+        .route("/ap/users/{slug}/card", get(c2s::card))
+        .route("/ap/users/{slug}/thread", get(c2s::thread))
+        .route("/ap/users/{slug}/object", get(c2s::object))
+        .route("/ap/users/{slug}/chain", get(c2s::chain))
+        .route("/ap/users/{slug}/actors/refresh", post(c2s::actors_refresh))
+        .route("/ap/users/{slug}/identityProofs", post(c2s::identity_proofs_post).delete(c2s::identity_proofs_delete))
+        .route(
+            "/ap/users/{slug}/uploadMedia",
+            post(c2s::upload_media).layer(axum::extract::DefaultBodyLimit::disable()),
+        )
         // ActivityPub: de muziek.
         .route("/ap/users/{slug}/playlists", get(music::playlists))
         .route("/ap/users/{slug}/tracks", get(music::tracks))
@@ -132,8 +156,13 @@ pub fn router(state: AppState) -> Router {
         // ActivityPub: de berichten en inboxen.
         .route("/ap/notes/{id}", get(notes::note))
         .route("/ap/notes/{id}/replies", get(notes::replies))
-        .route("/ap/users/{slug}/inbox", post(inbox::user_inbox))
+        .route("/ap/users/{slug}/inbox", get(c2s::inbox_get).post(inbox::user_inbox))
         .route("/ap/inbox", post(inbox::shared_inbox))
+        // OAuth 2.0 (routes/oauth.js).
+        .route("/.well-known/oauth-authorization-server", get(oauth::metadata))
+        .route("/oauth/register", post(oauth::register))
+        .route("/oauth/authorize", get(oauth::authorize_get).post(oauth::authorize_post))
+        .route("/oauth/token", post(oauth::token))
         // OpenWebAuth (routes/openwebauth.js): token-endpoint, aanmelden en
         // toestemming vóór `?owt=`/`?zid=` en de CSRF-poort.
         .route("/owa/token", any(owa::token))

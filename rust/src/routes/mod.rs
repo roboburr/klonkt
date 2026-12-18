@@ -8,6 +8,7 @@
 pub mod actor;
 pub mod ap_extra;
 pub mod auth;
+pub mod c2s;
 pub mod circle;
 pub mod feeds;
 pub mod guard;
@@ -16,6 +17,7 @@ pub mod listings;
 pub mod music;
 pub mod nodeinfo;
 pub mod notes;
+pub mod oauth;
 pub mod og;
 pub mod outbox;
 pub mod owa;

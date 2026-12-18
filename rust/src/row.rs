@@ -42,6 +42,16 @@ impl JsRow {
         }
     }
 
+    /// Geheel getal uit tekst of getal; `None` bij `null` of onleesbaar.
+    pub fn int(&self, col: &str) -> Option<i64> {
+        match self.value(col) {
+            Value::Integer(n) => Some(*n),
+            Value::Real(f) if f.is_finite() => Some(*f as i64),
+            Value::Text(t) => t.trim().parse::<i64>().ok(),
+            Value::Real(_) | Value::Null | Value::Blob(_) => None,
+        }
+    }
+
     /// `!!row[col]`.
     pub fn truthy(&self, col: &str) -> bool {
         match self.value(col) {

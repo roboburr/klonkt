@@ -7,6 +7,7 @@
 
 pub mod actor;
 pub mod blocklist;
+pub mod c2s;
 pub mod cards;
 pub mod conversation_key;
 pub mod delivery;
@@ -23,6 +24,7 @@ pub mod polls;
 pub mod publish;
 pub mod reactions;
 pub mod signers;
+pub mod starter;
 pub mod text;
 pub mod thread;
 pub mod timeline;

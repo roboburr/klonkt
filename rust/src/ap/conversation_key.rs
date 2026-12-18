@@ -59,6 +59,11 @@ pub fn conversation_key(others: &[String]) -> String {
     set.into_iter().collect::<Vec<_>>().join(" ")
 }
 
+/// De deelnemers uit een gesprekssleutel (`participantsOfKey`).
+pub fn participants_of_key(key: &str) -> Vec<String> {
+    key.split(' ').filter(|s| !s.is_empty()).map(str::to_owned).collect()
+}
+
 /// `contextOf(note)` (FEP-7888).
 pub fn context_of(note: &Value) -> Option<String> {
     let c = note.get("context")?;

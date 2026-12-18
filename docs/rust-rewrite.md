@@ -1,13 +1,14 @@
 # Klonkt in Rust
 
 > **Onaf: niet uitrollen.** Node (`npm start`) blijft de server tot de
-> big bang. Klaar zijn de stappen 1 tot en met 4 en van stap 5 (federatie
-> schrijven) ronde 1 tot en met 4 (transport, HTTP-signatures, key-cache,
-> ondertekend AP-lezen, OpenWebAuth, uitgaande bezorging met backoff, de
-> binnenkomende S2S-inbox, en uitgaande publicaties, reacties, blokkades,
-> follow/door/migration/moves); OAuth en C2S-endpoints (stap 5, ronde 5),
-> beheer en dashboard (6), achtergrondwerk (7) en het schema (8) nog niet. Zie "Stand" en "Volgorde van de volgende stappen". Uitrollen alleen met uitdrukkelijke toestemming van Robin. Wie
-> het werk overneemt: [rust-rewrite-handover.md](rust-rewrite-handover.md).
+> big bang. Klaar zijn de stappen 1 tot en met 5 (transport, HTTP-signatures,
+> key-cache, ondertekend AP-lezen, OpenWebAuth, uitgaande bezorging met backoff,
+> de binnenkomende S2S-inbox, uitgaande publicaties, reacties, blokkades,
+> follow/door/migration/moves, OAuth 2.0 en alle C2S-endpoints); beheer en
+> dashboard (6), achtergrondwerk (7) en het schema (8) nog niet. Zie "Stand" en
+> "Volgorde van de volgende stappen". Uitrollen alleen met uitdrukkelijke
+> toestemming van Robin. Wie het werk overneemt:
+> [rust-rewrite-handover.md](rust-rewrite-handover.md).
 
 De Node-server (Express, EJS, better-sqlite3) wordt herschreven in Rust. Dit
 document legt vast hoe, waarom zo, en hoe ver het is. Het werk staat op de
@@ -616,7 +617,7 @@ Wat nog niet meekomt in ronde 4:
 - Een bestand gaat in zijn geheel (of het gevraagde bereik) door het
   geheugen, niet gestreamd.
 
-### Stap 5, ronde 1 tot en met 4: transport, OpenWebAuth, bezorging, inbox en uitgaande acties (klaar)
+### Stap 5, ronde 1 tot en met 5: transport, federatie, OAuth en C2S (klaar)
 
 | Route of laag | Uit | Rust | Toetsen |
 |---|---|---|---|
@@ -661,8 +662,20 @@ Punten uit ronde 2, 3 en 4:
   op verrijkte `/followers`- en `/following`-antwoorden, plus de routes `/follow`,
   `/follow-qr.png` (600x600 PNG via `qrcode` + `resvg`), `/door`, `/migration`
   en `/moves`.
-- Stand na ronde 4: `parity.mjs` 1647/1647 gelijk en 35 bewust anders; Rust
-  331 tests in 28 suites geslaagd zonder waarschuwingen.
+- **OAuth 2.0 en alle C2S-eindpunten** (`oauth.rs`, `routes/oauth.rs`,
+  `templates/pages/oauth-consent.html`, `ap/conversation_key.rs`, `ap/starter.rs`,
+  `ap/c2s.rs`, `routes/c2s.rs`): OAuth-discovery, dynamische clientregistratie
+  (RFC 7591), PKCE `/oauth/authorize` (met toestemmingsformulier), `/oauth/token`
+  en herroeping, `POST /ap/users/:slug/outbox` (Note, direct bericht met
+  starter, Like, Announce, Undo, Delete, Flag, Move, Update, Follow, Question en
+  peilingstem, en guardian-acties), `GET /inbox` (met `?changes=1`, `?since`,
+  `?before` en `?random=1`), `/conversations`, `/liked`, `/messages`,
+  `/blocked`, `/follow-requests`, `/sent-follow-requests`, `/queues/*`, `/log`,
+  `/card`, `/thread`, `/object`, `/chain`, `POST /actors/refresh`,
+  `POST|DELETE /identityProofs`, `PUT|DELETE /door`, `GET|PUT /openDoors` en
+  `POST /uploadMedia`.
+- Stand na ronde 5 (stap 5 klaar): `parity.mjs` 1678/1678 gelijk en 35 bewust anders;
+  Rust 338 tests in 30 suites geslaagd zonder waarschuwingen.
 
 ### Bewuste verschillen
 
@@ -677,16 +690,13 @@ Punten uit ronde 2, 3 en 4:
   decoderen is (`/ap/users/%E0`): 400 in beide, in ontwikkeling zonder stack.
 - **Ondertekende verzoeken** op `/ap/notes/:id`, de replies, de outbox, `/migration`
   en de muziekcollecties (`/tracks`, `/playlists/:id`), plus **OpenWebAuth**,
-  **uitgaande bezorging**, **binnenkomende S2S-inbox** en de **uitgaande AP-acties**:
-  stap 5, ronde 1 tot en met 4 zijn overgezet. `verify_request`
-  haalt zo nodig de publieke sleutel op (met SSRF-poort, sleutelcache en
-  optionele 401/403-ondertekening), controleert RSA-SHA256 en `Date`-venster, en
-  laat volgers, guardians, DM-ontvangers en `moved_to`-instanties (FEP-1580,
-  inclusief rauwe inhoud en gesloten tracks) door of weert geblokkeerde actors
-  (`404` / lege outbox). Wat blijft in stap 5 (ronde 5): OAuth (`/oauth/*`) en
-  de resterende C2S Bearer-eindpunten (`POST /ap/users/:slug/outbox`, `GET /inbox`,
-  `/conversations`, `/liked`, `/messages`, `/card`, `/thread`, `/object`, `/chain`,
-  `uploadMedia`, `identityProofs`, `PUT`/`DELETE /door`, `openDoors`).
+  **uitgaande bezorging**, **binnenkomende S2S-inbox**, **uitgaande AP-acties**,
+  **OAuth 2.0** en alle **C2S Bearer-eindpunten**: stap 5 (ronde 1 tot en met 5)
+  is helemaal overgezet. `verify_request` haalt zo nodig de publieke sleutel op
+  (met SSRF-poort, sleutelcache en optionele 401/403-ondertekening), controleert
+  RSA-SHA256 en `Date`-venster, en laat volgers, guardians, DM-ontvangers en
+  `moved_to`-instanties (FEP-1580, inclusief rauwe inhoud en gesloten tracks)
+  door of weert geblokkeerde actors (`404` / lege outbox).
 - **Een onleesbare datum** liet `buildNote` of de track-Create een RangeError
   gooien, en een citaat- of linkkaart met `media` dat geen array is een
   TypeError. Op `/ap/notes/:id`, de outbox, `/tracks` en `/playlists/:id`
@@ -887,7 +897,7 @@ Een voorstel, nog niet vastgesteld:
    met wachtrij en backoff (ronde 2, klaar); de binnenkomende S2S-inbox,
    guardianship, peilingen en kaarten (ronde 3, klaar); uitgaande AP-acties,
    migratie, blokkades en `/follow`, `/door`, `/migration`, `/moves` (ronde 4,
-   klaar); OAuth en C2S-eindpunten volgen in ronde 5.
+   klaar); OAuth 2.0 en alle C2S-eindpunten (ronde 5, klaar).
 6. **Beheer en dashboard**: de Krant, berichten, de Hub, uploads en media
    (thumbnails, ffmpeg), audio, push, de LiveSocket.
 7. **Achtergrondwerk**: scheduler, door-watch, wake-watch.

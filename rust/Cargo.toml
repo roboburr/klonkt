@@ -9,7 +9,7 @@ repository = "https://github.com/roboburr/klonkt"
 publish = false
 
 [dependencies]
-axum = "0.8.9"
+axum = { version = "0.8.9", features = ["multipart"] }
 base64 = "0.23.1"
 bcrypt = "0.19.3"
 bs58 = "0.5.1"
