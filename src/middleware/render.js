@@ -11,6 +11,7 @@
 
 import { liveVersion, liveKey, livePage } from '../services/LiveState.js';
 import { buildRevision } from '../services/BuildVersion.js';
+import { assetUrl, assetHash, moduleImports } from '../services/AssetUrl.js';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -202,7 +203,9 @@ export async function renderPage(req, res, viewName, data = {}) {
   const canManageFedi = !isPap && !_isViewer && PermissionsService.canAdminSite(_u, _site);
   const federationEnabled = apEnabled();
   const assetVersion = buildRevision?.slice(0, 12) || '';
-  const fediverseCssVersion = assetVersion || '49';
+  // De dashboard-CSS: een htmx-fragment vraagt hem mee als de pagina een andere
+  // versie heeft dan de server. Die versie is nu de hash van de inhoud.
+  const fediverseCssVersion = assetHash('/assets/css/fediverse-dashboard.css') || assetVersion || '49';
 
   // Interface language: session choice (this session) → logged-in user's own preference
   // (users.lang) → admin-set default (Admin → Settings) → env → browser → nl.
@@ -295,6 +298,9 @@ export async function renderPage(req, res, viewName, data = {}) {
       || (data.site && data.site.title) || 'Klonkt',
     appVersion: APP_VERSION,
     assetVersion,
+    // asset('/assets/...') -> de URL met de hash van de inhoud (services/AssetUrl.js).
+    asset: assetUrl,
+    assetImports: moduleImports,
     fediverseCssVersion,
     fediverseCssFallback: data.dashboard && isPartial && req.get('X-Klonkt-Fediverse-CSS') !== fediverseCssVersion,
     bodyClass: data.bodyClass || 'on-home',

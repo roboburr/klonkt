@@ -9,7 +9,9 @@ Versies volgen [SemVer](https://semver.org/lang/nl/) (`1.0.0-beta.N` tijdens de 
 - **Een update bereikt ook de speler.** De audiospeler en de stylesheets werden
   een jaar gecachet onder een handnummer, dus na 2.0.5 draaide een terugkerende
   bezoeker nog de oude speler: de cassette zei 41:01, de teller telde per
-  nummer. Ze dragen nu de build-revisie, net als de modules.
+  nummer. Elke URL van een script, stylesheet of module draagt nu een hash
+  van de inhoud: alleen een bestand dat echt veranderd is krijgt een nieuwe
+  URL, dus een update laat bezoekers niet meer alles opnieuw ophalen.
 
 ## [2.0.5] · 2026-12-18
 

@@ -19,7 +19,8 @@ const partial = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 's
 
 // De helpers die de pagina normaal meegeeft. Ze geven hun invoer terug, zodat
 // wat er in het antwoord staat uit de PARTIAL komt en niet uit een stub.
-const helpers = { t: (k) => k, avatar: (u) => u, emojiName: (n) => n, formatDateTime: (d) => String(d), canMutate: false, seen: 0 };
+const { assetUrl: asset } = await import('../src/services/AssetUrl.js');
+const helpers = { asset, t: (k) => k, avatar: (u) => u, emojiName: (n) => n, formatDateTime: (d) => String(d), canMutate: false, seen: 0 };
 
 // De naam is het herkenningspunt: de inhoud loopt via note-body, dat eigen
 // velden leest. De kop draagt alleen `people`, dus deze drie namen kunnen

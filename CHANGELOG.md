@@ -9,7 +9,9 @@ Versions follow [SemVer](https://semver.org/).
 - **An update reaches the player too.** The audio player and the stylesheets were
   cached for a year under a hand-kept version number, so after 2.0.5 returning
   visitors still ran the old player: the cassette said 41:01 while the counter
-  counted per track. They now carry the build revision, like the modules.
+  counted per track. Every script, stylesheet and module URL now carries a
+  hash of the file's contents: only a file that actually changed gets a new
+  URL, so an update no longer makes visitors fetch everything again.
 
 ## [2.0.5] · 2026-12-18
 

@@ -123,26 +123,15 @@ if (typeof post !== 'undefined' && post && post.slug) {
 }
 %>
 <%
-// De cache-buster voor alles onder assets/js/mod (en de gedeelde bestanden die
-// die modules importeren). Stond alleen in de bootstrap onderaan; hij staat nu
-// hier omdat de importmap in de <head> hem OOK nodig heeft, en twee losse
-// nummers lopen gegarandeerd een keer uit elkaar.
-//
-// Ophogen bij ELKE wijziging in assets/js/mod -- /assets wordt buiten
-// ontwikkeling een jaar gecachet, dus zonder bump bereikt een reparatie
-// iedereen behalve wie de fout al heeft.
-const MOD_V = 118;
-// De build-revisie hangt ook aan de klassieke scripts en stylesheets hieronder
-// (audio-player.js, style.css, ...). Die hadden alleen een handnummer, en een
-// vergeten bump liet op 18-12 de oude speler een jaar in de cache staan terwijl
-// de modules er al nieuw naast draaiden: de cassette zei 41:01, de teller telde
-// per nummer. Het handnummer blijft voor een installatie zonder revisie.
-const assetSuffix = locals.assetVersion ? '-' + locals.assetVersion : '';
+// Elke URL onder /assets komt uit asset(): de versie is een stukje van de hash
+// van de inhoud (services/AssetUrl.js). Alleen wat echt veranderd is krijgt een
+// nieuwe URL; er is geen nummer meer om te vergeten op te hogen, en een uitrol
+// laat ongewijzigde bestanden gewoon in de cache staan (18-12).
 const fediAssets = !inPapManagement && (locals.canManageFedi || locals.isViewer || locals.dashboard);
 %><!DOCTYPE html>
 <html lang="<%- _e(lang) %>" data-palette="<%- _e((typeof palette !== 'undefined' && palette) ? palette : (safeSite.palette || 'klonkt')) %>" data-layout="<%- _e((typeof layoutTheme !== 'undefined' && layoutTheme) ? layoutTheme.id : 'top') %>">
 <head>
-<script defer src="/assets/js/live-views.js?v=<%= locals.assetVersion || '6' %>"></script>
+<script defer src="<%= asset('/assets/js/live-views.js') %>"></script>
 <%- include('partials/live-styles') %>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
@@ -245,10 +234,10 @@ const _embedUrl = _postAudio
 <link rel="preload" href="/assets/fonts/fraunces-latin-full-normal.woff2" as="font" type="font/woff2" crossorigin>
 
 <!-- v9 stylesheet (full palette system) -->
-<link rel="stylesheet" href="/assets/css/style.css?v=124<%= assetSuffix %>">
+<link rel="stylesheet" href="<%= asset('/assets/css/style.css') %>">
 <% if (fediAssets) { %>
-<link rel="stylesheet" href="/assets/css/fediverse-dashboard.css?v=<%= locals.fediverseCssVersion %>">
-<link rel="modulepreload" href="/assets/js/mod/fediverse-dashboard.js?v=<%= MOD_V %><%= assetSuffix %>">
+<link rel="stylesheet" href="<%= asset('/assets/css/fediverse-dashboard.css') %>">
+<link rel="modulepreload" href="<%= asset('/assets/js/mod/fediverse-dashboard.js') %>">
 <% } %>
 <%# De lay-outthema's (experimental/theme): de stylesheet van het thema dat de
     site koos, plus die van een voorproefje voor wie de site beheert. Hun regels
@@ -308,15 +297,15 @@ const _embedUrl = _postAudio
 <!-- Audio player styles: loaded on every page so the mini-player works
      anywhere (admin previews, post embeds, etc). The player itself is
      a singleton — see the script tag near </body>. -->
-<link rel="stylesheet" href="/assets/css/audio.css?v=30<%= assetSuffix %>">
+<link rel="stylesheet" href="<%= asset('/assets/css/audio.css') %>">
 <!-- Eigen custom media-embeds (YouTube/SoundCloud/Spotify) in huisstijl. -->
-<link rel="stylesheet" href="/assets/css/embed.css?v=9<%= assetSuffix %>">
+<link rel="stylesheet" href="<%= asset('/assets/css/embed.css') %>">
 
 <%- include('partials/shared-styles') %>
 <%- include('partials/form-styles') %>
 <% if (inPapManagement) { %>
-  <link rel="stylesheet" href="/assets/css/pap.css?v=9<%= assetSuffix %>">
-  <% if (locals.isAdmin) { %><script defer src="/assets/js/pap-dashboard.js?v=1<%= assetSuffix %>"></script><% } %>
+  <link rel="stylesheet" href="<%= asset('/assets/css/pap.css') %>">
+  <% if (locals.isAdmin) { %><script defer src="<%= asset('/assets/js/pap-dashboard.js') %>"></script><% } %>
 <% } %>
 
 <!-- v1 P55 — Inline the saved site accent. The base stylesheet only sets a
@@ -371,27 +360,15 @@ const _embedUrl = _postAudio
 </script>
 
 <!-- HTMX — bundled locally from node_modules at boot, zero third-party requests -->
-<% if (!inPapManagement) { %><script src="/assets/js/htmx.min.js"></script><% } %>
+<% if (!inPapManagement) { %><script src="<%= asset('/assets/js/htmx.min.js') %>"></script><% } %>
 
-<%# De cache-buster reikt ook tot wat de modules ONDERLING importeren (shaer-724).
-    De bootstrap hangt ?v= aan elke module die hij zelf laadt, maar een import
-    BINNEN een module is relatief, en een relatieve specifier erft de query
-    niet: `./lib.js` naast `post.js?v=63` wordt gewoon `/assets/js/mod/lib.js`.
-    Dat bestand wordt met max-age van een jaar geserveerd, dus het bleef bij
-    terugkerende bezoekers staan terwijl de modules eromheen ververst werden --
-    en juist lib.js is gedeeld, dus een fout daarin overleeft elke MOD_V-bump.
-
-    Een importmap lost dat op zonder die elf imports aan te raken: hij vertaalt
-    de OPGELOSTE URL naar zijn geversioneerde vorm. Hij moet in de head staan,
-    voor de eerste module-import. De toets bij dit bestand bewaakt dat elke
-    relatieve import onder assets/js hier een ingang heeft. %>
-<script type="importmap">
-{"imports":{
-  "/assets/js/mod/lib.js": "/assets/js/mod/lib.js?v=<%= MOD_V %><%= assetSuffix %>",
-  "/assets/js/mod/reply-editor.js": "/assets/js/mod/reply-editor.js?v=<%= MOD_V %><%= assetSuffix %>",
-  "/assets/js/shared/post-music-type.js": "/assets/js/shared/post-music-type.js?v=<%= MOD_V %><%= assetSuffix %>"
-}}
-</script>
+<%# De importmap geeft ELKE module zijn eigen versie (shaer-724, 18-12).
+    De bootstrap importeert kaal (/assets/js/mod/post.js) en een import binnen
+    een module is relatief (./lib.js), en een relatieve specifier erft geen
+    query. De map vertaalt de OPGELOSTE URL naar de vorm met de hash van de
+    inhoud, dus een gewijzigde lib.js krijgt een nieuwe URL en een ongewijzigde
+    post.js houdt de zijne. Hij moet in de head staan, voor de eerste import. %>
+<script type="importmap"><%- JSON.stringify({ imports: assetImports() }) %></script>
 
 <%# Alleen in het volledige document. HTMX kan een style in een noscript uit
     een fragment alsnog activeren, waardoor gesprekken open blijven staan. %>
@@ -473,16 +450,16 @@ const _embedUrl = _postAudio
 
      ?v=N — cache-buster: bump bij elke audio-player.js wijziging zodat
      Cloudflare (max-age=1y) niet de oude versie blijft serveren. -->
-<script src="/assets/js/audio-player.js?v=69<%= assetSuffix %>"></script>
+<script src="<%= asset('/assets/js/audio-player.js') %>"></script>
 <!-- Eigen custom media-embeds (YouTube/SoundCloud/Spotify) via de echte
      player-API's + gedeelde mutual-exclusion registry met de site-speler. -->
-<script src="/assets/js/embed-player.js?v=21<%= assetSuffix %>" defer></script>
+<script src="<%= asset('/assets/js/embed-player.js') %>" defer></script>
 <% if (site && site.enable_audio_player && audioTracks && audioTracks.length > 0) { %>
   <script>window.PCMS_SITE_TRACKS = <%- JSON.stringify(audioTracks) %>;</script>
 <% } %>
 
 <!-- Install-app button: detects platform + shows install instructions modal -->
-<script src="/assets/js/install-app.js?v=2<%= assetSuffix %>" defer></script>
+<script src="<%= asset('/assets/js/install-app.js') %>" defer></script>
 
 <!-- Service Worker registration -->
 <script>
@@ -576,15 +553,9 @@ const _embedUrl = _postAudio
   if (window.__modBoot) return;
   window.__modBoot = true;
 
-  // ?v=N — cache-buster voor ALLE modules in assets/js/mod, net als bij
-  // audio-player.js hierboven. BUMP BIJ ELKE WIJZIGING IN DIE MAP. Zonder
-  // query staat /assets op max-age=1y, en dan blijft een browser die de
-  // pagina eerder bezocht een jaar lang de oude module draaien: een
-  // reparatie bereikt precies de bezoekers die hem al hebben.
-  // Eén nummer voor de hele map. Te vaak bumpen kost één download; te weinig
-  // bumpen kost een bugfix die nooit aankomt.
-  var MOD_V = <%= MOD_V %>;   // zie de importmap in de head
-  var moduleVersion = MOD_V + <%- JSON.stringify(assetSuffix) %>;
+  // Modules worden kaal geimporteerd; de importmap in de head geeft elk zijn
+  // URL met de hash van de inhoud (services/AssetUrl.js). Zonder die versie
+  // stond een reparatie een jaar in de cache bij wie de oude al had.
 
   // name -> 1 (aan het laden) of de module-namespace (geladen). Een module
   // die `init` exporteert draait die bij ELKE paginawissel waarop hij actief
@@ -600,7 +571,8 @@ const _embedUrl = _postAudio
     if (!name || !/^[a-z0-9-]+$/.test(name)) return;
     if (loaded[name]) { start(name, loaded[name]); return; }
     loaded[name] = 1;
-    import('/assets/js/mod/' + name + '.js?v=' + moduleVersion).then(function (m) {
+    // Kaal: de importmap in de head maakt er de URL met de hash van.
+    import('/assets/js/mod/' + name + '.js').then(function (m) {
       loaded[name] = m;
       start(name, m);
     }).catch(function (e) {

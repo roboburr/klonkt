@@ -80,6 +80,7 @@ import { apWants, startDeliveryWorker, selfHealTimeline, migrateReactions } from
 import { migrateHashtagTags } from './services/hashtag-backfill.js';
 import { startDoorWorker } from './services/door-watch.js';
 import { startWakeWatch } from './services/wake.js';
+import { assetUrl, moduleImports } from './services/AssetUrl.js';
 
 // SESSION_SECRET: use the env var if set. Otherwise auto-generate a strong one
 // and persist it next to the database, so it stays stable across restarts and
@@ -112,6 +113,9 @@ const isDev = process.env.NODE_ENV !== 'production';
 const isPap = papEnabled();
 
 const app = express();
+// Ook voor views die buiten renderPage om getekend worden (res.render).
+app.locals.asset = assetUrl;
+app.locals.assetImports = moduleImports;
 const server = http.createServer(app);
 
 // Per-request CSP nonce for the strict script-src (nonce + strict-dynamic). Must be set

@@ -872,8 +872,8 @@ test('Fediverse en Connect staan in de navigatie en alleen nieuwe privéberichte
   assert.ok(shellCss, 'de stylesheet is al aanwezig voordat de beheerder de krant opent');
   const nav = connect.match(/<nav class="top-nav top-nav-desktop"[\s\S]*?<\/nav>/)?.[0];
   assert.match(nav, /<details id="nav-bell" class="user-menu nav-bell-menu">[\s\S]*?id="nav-direct-messages"[\s\S]*?<div class="user-dropdown nav-bell-dropdown" role="menu">[\s\S]*?noemde je in een post[\s\S]*?<\/details>\s*<a class="nav-btn" href="\/news\/preview"/);
-  assert.match(nav, /<a class="nav-btn" href="\/news\/preview"\s+aria-label="Fediverse"[^>]*>\s*<img src="\/assets\/img\/fediverse\.svg"[^>]*>\s*<\/a>/);
-  assert.match(nav, /<a class="nav-btn" href="\/hub"\s+aria-label="Klonkt Hub"[^>]*>\s*<img src="\/assets\/img\/klonkt-hub\.svg(?:\?v=\d+)?"[^>]*>\s*<\/a>/);
+  assert.match(nav, /<a class="nav-btn" href="\/news\/preview"\s+aria-label="Fediverse"[^>]*>\s*<img src="\/assets\/img\/fediverse\.svg(?:\?v=[0-9a-f]{10})?"[^>]*>\s*<\/a>/);
+  assert.match(nav, /<a class="nav-btn" href="\/hub"\s+aria-label="Klonkt Hub"[^>]*>\s*<img src="\/assets\/img\/klonkt-hub\.svg(?:\?v=[0-9a-f]{10})?"[^>]*>\s*<\/a>/);
   // Connect hoort niet meer in het profielmenu op desktop: het dashboard zelf brengt je er al.
   assert.match(nav, /class="user-dropdown"/);
   assert.doesNotMatch(nav, /href="\/news\/preview\?panel=connect"/);
@@ -884,8 +884,8 @@ test('Fediverse en Connect staan in de navigatie en alleen nieuwe privéberichte
   assert.match(bottom, /<span class="bottom-tab-label">Connect<\/span>/);
   const connectSheet = connect.match(/id="connect-sheet"[\s\S]*?<\/ul>/)?.[0];
   assert.ok(connectSheet);
-  assert.match(connectSheet, /href="\/news\/preview#krant"[\s\S]*?src="\/assets\/img\/fediverse\.svg"/);
-  assert.match(connectSheet, /href="\/hub"[\s\S]*?src="\/assets\/img\/klonkt-hub\.svg(?:\?v=\d+)?"/);
+  assert.match(connectSheet, /href="\/news\/preview#krant"[\s\S]*?src="\/assets\/img\/fediverse\.svg(?:\?v=[0-9a-f]{10})?"/);
+  assert.match(connectSheet, /href="\/hub"[\s\S]*?src="\/assets\/img\/klonkt-hub\.svg(?:\?v=[0-9a-f]{10})?"/);
   const profile = connect.match(/id="profile-sheet"[\s\S]*?<\/ul>/)?.[0];
   assert.doesNotMatch(profile, /href="\/news\/preview\?panel=connect"/);
   assert.doesNotMatch(nav, /href="\/notifications"/);

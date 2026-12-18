@@ -93,5 +93,5 @@
 </form>
 <%# Assets once per render, even when this partial repeats per comment. %>
 <% if (!locals.__reAssets) { locals.__reAssets = 1; %>
-<link rel="stylesheet" href="/assets/css/reply-editor.css?v=<%= locals.assetVersion || '1' %>">
+<link rel="stylesheet" href="<%= asset('/assets/css/reply-editor.css') %>">
 <% } %>
