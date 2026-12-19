@@ -627,7 +627,7 @@ fn erase(conn: &Connection, cfg: &Config, base: &str, user_id: &str, servers: &H
     Ok(true)
 }
 
-async fn remove_files(state: &AppState, slug: &str) {
+pub async fn remove_files(state: &AppState, slug: &str) {
     let sl = slug.to_owned();
     let files_raw: Option<String> = state
         .db

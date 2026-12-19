@@ -2807,7 +2807,7 @@ try {
       p.rust(d);
       d.close();
     }
-    const rust = await start('rust', binary, [], { ...env, DATABASE_PATH: dbRust });
+    const rust = await start('rust', binary, [], { ...env, DATABASE_PATH: dbRust, KLONKT_NO_BG: '1' });
     const voor = p.apart && { node: stand(db, p.tabellen), rust: stand(dbRust, p.tabellen) };
     console.log(`\n${p.naam}${p.apart ? ' (elk een eigen database)' : ''}`);
     const koeken = {};

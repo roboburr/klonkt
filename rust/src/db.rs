@@ -127,6 +127,25 @@ impl Db {
         Ok(db)
     }
 
+    /// Open de database op `path`, maak de bovenliggende map aan als die mist
+    /// en voer het Klonkt-schema en de additieve migraties uit (`stap 8`).
+    pub fn open_or_init(path: &Path, public_base_url: Option<&str>, pap: bool) -> Result<Db, DbError> {
+        if let Some(parent) = path.parent()
+            && !parent.as_os_str().is_empty()
+        {
+            std::fs::create_dir_all(parent).map_err(|e| DbError::Js(format!("kan databasemap niet aanmaken: {e}")))?;
+        }
+        let base = public_base_url.map(str::to_owned);
+        let manager = SqliteConnectionManager::file(path).with_init(move |c| init_connection(c, base.as_deref()));
+        let pool = r2d2::Pool::builder().max_size(8).build(manager)?;
+        let db = Db { pool };
+        {
+            let conn = db.conn()?;
+            crate::schema::initialize_database(&conn, pap)?;
+        }
+        Ok(db)
+    }
+
     fn has_schema(&self) -> Result<bool, DbError> {
         let conn = self.conn()?;
         let n: i64 = conn.query_row(

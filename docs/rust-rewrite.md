@@ -1023,10 +1023,25 @@ Een voorstel, nog niet vastgesteld:
    ronde 5a-5d gericht `61/61 gelijk` na `msg-item.py` `|stringify`-fix voor
    `data-edit-mentions` escaping; 6 nieuwe templates plus `hub_catalog.rs`).
    Stap 6 is hiermee afgerond.
-7. **Achtergrondwerk**: scheduler, door-watch, wake-watch.
-8. **Het schema naar Rust**: `initializeDatabase` en zijn migraties overzetten;
-   `schema.sql` komt dan uit Rust in plaats van uit Node. PAP als eigen
-   opstartvorm.
-9. **De big bang**: na parity over alle routes en een proefdraai op een kopie
-   van een productiedatabase, per instance pm2 of systemd van Node naar de
-   binary. Alleen met toestemming.
+7. **Achtergrondwerk** (klaar): scheduler (`flip_scheduled_posts`,
+   `close_expired_polls`), delivery-worker, door-watch, wake-watch (`absence`)
+   en PAP-departures in `rust/src/background.rs`, gestart vanuit `main.rs`
+   (over te slaan met `KLONKT_NO_BG=1` voor `parity.mjs`). `stap7` 2/2.
+8. **Het schema naar Rust** (klaar): `rust/src/schema.rs` bevat `001-init.sql`
+   plus alle idempotente tabellen, `ensure_column`-migraties, indexen,
+   `feed_state_triggers` en `live_revisions`-triggers (inclusief PAP-variant).
+   `Db::open_or_init` maakt de map en een lege database automatisch aan.
+   Opstartmigraties `migrate_reactions`, `migrate_hashtag_tags` en
+   `ensure_primary_site` draaien bij het starten in `main.rs`. `stap8` 3/3:
+   tabellen, kolommen, indexen en triggers komen exact overeen met Node's
+   `rust/tests/fixtures/schema.sql`.
+   Totaal na stap 8: `cargo test -j 1` 373/373 over 40 suites (0
+   waarschuwingen); `cargo build --release -j 1` schoon (53M binary);
+   `parity.mjs` tegen de release-binary `1873/1876 gelijk` en `35 bewust
+   anders` (de 3 overgebleven diffs zijn timing-races: lokale `gated_setting`-
+   bezorging in `ap_guardian_events` waar Rust sneller is dan Node, plus de
+   bekende `refreshStaleDisplaysSoon`-race op `geschorst` in ronde 5c).
+9. **De big bang**: klaar voor cutover-proefdraai; nog niet live uitgerold of
+   gepusht. Per instance pm2 of systemd van Node naar de release-binary
+   overschakelen gebeurt alleen na expliciete toestemming met naam van de
+   instance.

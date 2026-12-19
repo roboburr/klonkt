@@ -26,13 +26,29 @@ async fn main() -> ExitCode {
         eprintln!("{e}");
         return ExitCode::FAILURE;
     }
-    let db = match Db::open(&cfg.database_path, cfg.public_base_url.as_deref()) {
+    let db = match Db::open_or_init(&cfg.database_path, cfg.public_base_url.as_deref(), cfg.pap) {
         Ok(db) => db,
         Err(e) => {
             eprintln!("❌ {e}");
             return ExitCode::FAILURE;
         }
     };
+    if let Ok(conn) = db.conn() {
+        let rep = klonkt::ap::reactions::migrate_reactions(&conn, false, false);
+        if !rep.overgeslagen && (rep.hersleuteld > 0 || rep.aangevuld > 0 || rep.reacties > 0) {
+            println!(
+                "   Reacties gemigreerd: {} hersleuteld, {} aangevuld, {} uit reacties",
+                rep.hersleuteld, rep.aangevuld, rep.reacties
+            );
+        }
+        let tagged = klonkt::schema::migrate_hashtag_tags(&conn);
+        if tagged > 0 {
+            println!("   Hashtags als tags aangevuld op {tagged} post(s)");
+        }
+        if let Some((_, slug)) = klonkt::schema::ensure_primary_site(&conn, cfg.public_base_url.as_deref()) {
+            println!("   Standaard-site '{slug}' aangemaakt");
+        }
+    }
     let addr = format!("{}:{}", cfg.host, cfg.port);
     let listener = match TcpListener::bind(&addr).await {
         Ok(l) => l,
@@ -53,7 +69,11 @@ async fn main() -> ExitCode {
     println!("   Mode: {}", if cfg.is_dev { "development" } else { "PRODUCTION" });
     println!();
 
-    let app = klonkt::app(AppState::new(cfg, db));
+    let state = AppState::new(cfg, db);
+    if std::env::var("KLONKT_NO_BG").as_deref() != Ok("1") {
+        klonkt::background::start_all(state.clone());
+    }
+    let app = klonkt::app(state);
     let service = ServiceExt::<Request>::into_make_service_with_connect_info::<SocketAddr>(app);
     if let Err(e) = axum::serve(listener, service).with_graceful_shutdown(shutdown()).await {
         eprintln!("❌ {e}");
