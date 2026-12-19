@@ -92,7 +92,7 @@ fn connect_redirect(dashboard: bool, query: &str, anchor: &str, status: StatusCo
     }
 }
 
-fn hub_connect_data(conn: &Connection, cfg: &crate::config::Config, base: &str, site: Option<&Value>, ward: bool) -> Value {
+pub(crate) fn hub_connect_data(conn: &Connection, cfg: &crate::config::Config, base: &str, site: Option<&Value>, ward: bool) -> Value {
     let Some(site) = site else { return Value::Null };
     let slug = site.get("slug").map(js::to_js_string).unwrap_or_default();
     let actor_url = actor_id(base, &slug);
@@ -134,7 +134,7 @@ fn site_opt_i64(site: Option<&Value>, key: &str) -> Option<i64> {
     })
 }
 
-fn embeds_allowed_for(conn: &Connection, site: Option<&Value>) -> bool {
+pub(crate) fn embeds_allowed_for(conn: &Connection, site: Option<&Value>) -> bool {
     let Some(s) = site else { return true };
     let slug = s.get("slug").map(js::to_js_string).unwrap_or_default();
     let is_ward = !list_guardians(conn, &slug).is_empty();
@@ -673,7 +673,7 @@ fn klonkt_audio_embed(html: &str, url: &str) -> Option<(String, String, String, 
     Some((origin, src, content, iframe))
 }
 
-fn page_timeline(
+pub(crate) fn page_timeline(
     conn: &Connection,
     site: Option<&Value>,
     raw_rows: Vec<Map<String, Value>>,
@@ -692,11 +692,11 @@ fn page_timeline(
         if !embeds_ok {
             row.insert("embed_json".into(), Value::Null);
         }
-        let id = row.get("id").map(js::to_js_string).unwrap_or_default();
-        let url_s = row.get("url").map(js::to_js_string).unwrap_or_default();
-        let mut content = row.get("content").map(js::to_js_string).unwrap_or_default();
-        let media_json = row.get("media_json").map(js::to_js_string).unwrap_or_default();
-        let author_name = row.get("author_name").map(js::to_js_string).unwrap_or_default();
+        let id = row.get("id").filter(|v| !v.is_null()).map(js::to_js_string).unwrap_or_default();
+        let url_s = row.get("url").filter(|v| !v.is_null()).map(js::to_js_string).unwrap_or_default();
+        let mut content = row.get("content").filter(|v| !v.is_null()).map(js::to_js_string).unwrap_or_default();
+        let media_json = row.get("media_json").filter(|v| !v.is_null()).map(js::to_js_string).unwrap_or_default();
+        let author_name = row.get("author_name").filter(|v| !v.is_null()).map(js::to_js_string).unwrap_or_default();
         let embed_json = row.get("embed_json").filter(|v| !v.is_null()).map(js::to_js_string);
 
         let mut fedi_media: Option<Value> = None;

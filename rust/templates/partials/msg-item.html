@@ -1,0 +1,244 @@
+{% if n.type == 'thread' %}
+{% set _tseen = seen if (seen is defined and (seen is truthy)) else 0 %}{% set _tnew = n.threadNew if (n.threadNew is defined) else false %}{% set _tpeople = n.people if (n.people is truthy) else [] %}{% set _peer = n.contact if (n.contact is truthy) else (_tpeople[0] if _tpeople|length else {}) %}{% set _thandle = n.threadHandle|js_or('') %}{% set _tlabel = n.threadLabel|js_or(_peer.name)|js_or(_thandle)|js_or(n.post.title if n.post else '')|js_or(t('msg.you')) %}{% set _tid = 'msg-thread-' ~ (n.key|encodeURIComponent) %}{% set _open = (openThread is defined and openThread == n.key) %}{% set _twave = n.threadHasWave if (n.threadHasWave is defined) else false %}
+        <li class="msg-item msg-thread{{ ('' if (_open is truthy) else ' is-collapsed') }}{{ (' is-new' if (_tnew is truthy) else '') }}" data-kind="conv" data-thread="{{ n.key }}" data-who="{{ (_tlabel ~ ' ' ~ _thandle)|toLowerCase }}">
+          <div class="msg-thread-head">
+            {# In het dashboard opent de kop het gesprek als chat, die de lijst
+                vervangt (Robin, 9-12-2026). Dan hoort er een weg terug bij:
+                alleen zichtbaar in chatstand. #}
+            {% if (dashboard is truthy) %}
+              <button type="button" class="msg-chat-back" data-msg-chat-back aria-label="{{ t('msg.chat_back') }}" title="{{ t('msg.chat_back') }}">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>
+              </button>
+            {% endif %}
+            <button type="button" class="msg-thread-who" aria-expanded="{{ _open }}" aria-controls="{{ _tid }}">
+              <span class="msg-av msg-thread-avatar" aria-hidden="true">
+                {% if (_peer.icon is truthy) %}<img src="{{ avatar(_peer.icon, 96) }}" alt="" loading="lazy">
+                {% else %}{{ _tlabel|replace('@', '')|slice16(1)|toUpperCase }}{% endif %}
+              </span>
+              <span class="msg-thread-account">
+                <span class="msg-thread-name">{{ _tlabel }}</span>
+                {% if (_thandle is truthy) and _thandle != _tlabel %}<small class="msg-thread-handle">{{ _thandle }}</small>{% endif %}
+              </span>
+              {% if (_twave is truthy) %}<span class="msg-thread-wave" role="img" aria-label="{{ t('msg.waved_at_you') }}" title="{{ t('msg.waved_at_you') }}">&#128075;</span>{% endif %}
+              {% if n.count > 1 %}<span class="msg-thread-count">{{ n.count }}</span>{% endif %}
+              <svg class="msg-thread-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+            </button>
+            {# De context bij de draad: waar gaat dit gesprek over? Zonder deze
+                link is een antwoord in een lijst niet te plaatsen. #}
+            {% if (n.post is truthy) %}
+              <a class="msg-thread-post" href="/{{ n.post.slug }}">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+                {{ n.post.title|js_or(n.post.slug) }}
+              </a>
+            {% endif %}
+          </div>
+          {# shaer-r4c: precies de tak die de server ook kiest. /messages/reply
+              gaat naar deliverReply als er een interaction+post is (dat is een
+              ANTWOORD en valt onder de poort), en anders naar deliverDirectNote
+              (dat is een bericht, andere poort). Alleen de eerste verbergen. #}
+          {% set _rt = n.replyTo if (n.replyTo is truthy) else {} %}{% set _thread = (_rt.interactionId is truthy) and (_rt.postSlug is truthy) %}
+          {% set _kan = (canMutate is truthy) and (((_thread is truthy) and (mayReply is undefined or mayReply != false)) or (not (_thread is truthy) and (_rt.actorUri is truthy))) %}
+          {% set _dashboardReply = (dashboard is defined and (dashboard is truthy)) and (canMutate is truthy) and not (movedTo is defined and (movedTo is truthy)) %}
+          {% set _base = siteUrlBase|js_or('') %}
+          {% if (_tnew is truthy) %}<p class="msg-thread-unread">{{ t('msg.thread_unread') }}</p>{% endif %}
+          {# OUD BOVEN, NIEUW ONDER binnen een gesprek, zoals in elke chatapp
+              (Robin, 9-12-2026; eerst in het dashboard, op dezelfde dag ook
+              hier). Dat draait het besluit van 25-8 om, toen het nieuwste
+              bovenaan stond. De LIJST van gesprekken blijft nieuwste eerst.
+
+              groupConversations levert `messages` al oplopend, dus de partial
+              hoeft niets om te draaien -- en draait ook niets om: `_tnew` en
+              `_tto` hierboven lezen dezelfde array.
+
+              In de MARKUP en niet met column-reverse: die draait alleen het
+              beeld om, terwijl een schermlezer en het toetsenbord de oude
+              volgorde houden. #}
+          <ul class="msg-thread-msgs" id="{{ _tid }}">
+            {% for m in (n.messages if (n.messages is truthy) else []) %}{% with n = m, seen = _tseen, inThread = true, peerIcon = (_peer.icon if _tpeople|length <= 1 else none) %}{% include "partials/msg-item.html" %}{% endwith %}{% endfor %}
+          </ul>
+          {# Antwoorden vanuit de draad zelf, ONDER de berichten: daar staat
+              sinds 9-12-2026 het nieuwste, en daarop antwoord je. (Van 25-8 tot
+              toen stond dit erboven, omdat het nieuwste toen bovenaan stond.)
+
+              Ingeklapt, want een open editor onder elk gesprek maakt de lijst
+              onleesbaar -- juist het probleem dat deze weergave moest oplossen.
+              Het dashboard heeft hier de chatvoet voor (zie onder). #}
+          {% if (_kan is truthy) and not (dashboard is truthy) %}
+            {# Heette msg-thread-foot toen hij onderaan stond. Een naam die
+                zegt waar iets staat is een leugen zodra het verhuist, dus nu
+                zegt hij wat het IS. #}
+            <div class="msg-thread-actions">
+              {% if (_kan is truthy) %}
+                <details class="msg-reply">
+                  <summary>{{ t('fedi.reply') }}</summary>
+                  <div class="msg-reply-form">
+                    {% with action = (siteUrlBase|js_or('')) ~ '/messages/reply' ~ ('?dashboard=1' if (dashboard is defined and (dashboard is truthy)) else ''), hiddenFields = [{'name': 'interaction_id', 'value': _rt.interactionId|js_or('')}, {'name': 'post_slug', 'value': _rt.postSlug|js_or('')}, {'name': 'to', 'value': _rt.actorUri|js_or('')}, {'name': 'message_type', 'value': (_rt.messageType if (_rt.messageId is truthy) else '')}, {'name': 'message_id', 'value': _rt.messageId|js_or('')}], placeholder = t('fedi.reply_ph'), submitLabel = t('fedi.reply'), rows = 2 %}{% include "partials/reply-editor.html" %}{% endwith %}
+                  </div>
+                </details>
+              {% endif %}
+              {# De zwaai blijft een eigen knop: het is geen antwoord maar een
+                  seintje (FEP-633c), en die twee horen niet op een hoop. #}
+              {% if (_kan is truthy) and (_rt.actorUri is truthy) %}
+                <form method="post" action="{{ siteUrlBase|js_or('') }}/messages/quick-reply{{ ('?dashboard=1' if (dashboard is truthy) else '') }}" class="msg-wave">
+                  <input type="hidden" name="to" value="{{ _rt.actorUri }}">
+                  <button class="btn small" name="text" value="&#128075;" title="{{ t('msg.wave_back') }}">&#128075;</button>
+                </form>
+              {% endif %}
+            </div>
+          {% endif %}
+          {# De chatvoet: zichtbaar zodra het gesprek als chat open staat.
+              Het invoerveld antwoordt op het nieuwste bericht; welk bericht dat
+              is en dus of het een antwoord op een post of een direct bericht
+              wordt, vult messages.js in bij het versturen (dezelfde keuze als de
+              pijl bij een bubbel). Verborgen tot het script er een doel voor
+              vond: zonder doel kan de route er niets mee.
+
+              De zwaai staat ernaast, als eigen formulier: een seintje is geen
+              antwoord (FEP-633c). Rijke antwoorden met media lopen nog via de
+              pijl bij een bubbel. #}
+          {% if (_dashboardReply is truthy) %}
+            <div class="msg-chat-foot">
+              {% if (_kan is truthy) and (_rt.actorUri is truthy) %}
+                <form method="post" action="{{ _base }}/messages/quick-reply?dashboard=1" class="msg-wave">
+                  <input type="hidden" name="to" value="{{ _rt.actorUri }}">
+                  <button class="btn small" name="text" value="&#128075;" title="{{ t('msg.wave_back') }}" aria-label="{{ t('msg.wave_back') }}">&#128075;</button>
+                </form>
+              {% endif %}
+              <form method="post" action="{{ _base }}/messages/reply?dashboard=1" class="msg-chat-compose" data-msg-chat-compose hidden>
+                <input type="hidden" name="message_type" value="">
+                <input type="hidden" name="message_id" value="">
+                <textarea name="text" id="{{ _tid }}-text" rows="1" maxlength="5000" required
+                          placeholder="{{ t('msg.chat_ph') }}" aria-label="{{ t('msg.chat_ph') }}"></textarea>
+                <button type="submit" class="msg-chat-send" aria-label="{{ t('fedi.send') }}" title="{{ t('fedi.send') }}">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2 11 13"/><path d="m22 2-7 20-4-9-9-4z"/></svg>
+                </button>
+                <p class="msg-chat-error" role="alert" hidden>{{ t('msg.chat_failed') }}</p>
+              </form>
+            </div>
+          {% endif %}
+        </li>
+{% else %}
+{% set _seen = seen if (seen is defined and (seen is truthy)) else 0 %}{% set _t = 'boost' if n.type == 'announce' else n.type %}{% set _new = (_t != 'sent') and (not (n.readInThread is truthy)) and (tsMs(n.created_at) > _seen) %}{% set _who = n.name|js_or(n.handle)|js_or('') %}{% set _priv0 = (n.visibility == 'followers' or n.visibility == 'direct') %}{% set _kind = 'act' if (_t == 'like' or _t == 'boost' or _t == 'follow' or _t == 'poll_done') else ('mod' if _t == 'report' else 'conv') %}{% set _sub = (inThread is defined and (inThread is truthy)) %}{% set _replyId = n.interactionId if _t == 'reply' else (n.objectUri if _t == 'mention' else (n.outboxId if _t == 'sent' else none)) %}{% set _postReply = (_t == 'reply' or _t == 'sent') and not (_priv0 is truthy) and n.visibility != 'onbekend' %}{% set _mayAddress = (dashboard is defined and (dashboard is truthy)) and (_sub is truthy) and (canMutate is truthy) and not (movedTo is defined and (movedTo is truthy)) and (_replyId is truthy) and (not (_postReply is truthy) or (mayReply is undefined or mayReply != false)) %}{% set _mayEdit = (_t == 'sent') and (n.outboxId is truthy) and (canMutate is truthy) %}{% set _originalUrl = n.note_url if _t == 'mention' else (n.in_reply_to if _t == 'sent' else '') %}{% set _icon = (site.profile_photo if (site is defined and (site is truthy)) else none) if ((_t == 'sent') and (_sub is truthy)) else (n.icon if (n.icon is truthy) else (peerIcon if ((_sub is truthy) and (peerIcon is defined and (peerIcon is truthy))) else none)) %}{% set _initial = ((site.title if (site is defined and (site is truthy) and (site.title is truthy)) else t('msg.you'))) if _t == 'sent' else _who %}{% set _init = (_initial|js_or('?'))|replace('@', '')|slice16(1)|toUpperCase %}{% set _priv = (n.visibility == 'followers' or n.visibility == 'direct') %}
+        <li class="{{ ('msg-sub' if (_sub is truthy) else 'msg-item') }} msg-{{ _t }}{{ (' is-new' if (_new is truthy) else '') }}"{% if not (_sub is truthy) %} data-kind="{{ _kind }}"{% endif %} data-who="{{ _who|String|toLowerCase }}"{% if _t == 'sent' %} data-sent-id="{{ n.outboxId }}"{% endif %}>
+          {# Toon de publicatiedatum. De ontvangsttijd bepaalt nog steeds de volgorde en het ongelezen bolletje. #}
+          {% if (n.published is truthy) or (n.created_at is truthy) %}<span class="msg-time">{{ formatDateTime(n.published|js_or(n.created_at)) }}</span>{% endif %}
+          <span class="msg-av{{ (' msg-av-sent' if _t == 'sent' else '') }}" aria-hidden="true">
+            {% if (_icon is truthy) %}<img src="{{ avatar(_icon, 96) }}" alt="" loading="lazy">
+            {% elif _t == 'sent' and not (_sub is truthy) %}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+            {% elif _t == 'poll_done' %}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+            {% else %}{{ _init }}{% endif %}
+            {% if not (_sub is truthy) %}
+            <span class="msg-dot msg-dot-{{ _t }}">
+              {% if _t == 'like' %}<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.6l2.9 5.88 6.49.95-4.7 4.58 1.11 6.46L12 17.96l-5.8 3.06 1.1-6.46-4.69-4.58 6.49-.95z"/></svg>
+              {% elif _t == 'boost' %}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+              {% elif _t == 'follow' %}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/></svg>
+              {% elif _t == 'report' %}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg>
+              {% elif _t == 'mention' %}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-3.92 7.94"/></svg>
+              {% elif _t == 'sent' %}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 17 4 12 9 7"/><path d="M20 18v-2a4 4 0 0 0-4-4H4"/></svg>
+              {% elif _t == 'poll_done' %}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+              {% else %}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>{% endif %}
+            </span>
+            {% endif %}
+          </span>
+
+          <div class="msg-body">
+            <div class="msg-line">
+              {% if _t == 'sent' %}
+                <span class="msg-who">{{ t('msg.you') }}</span>
+                {% if (n.to_handle is truthy) and not (_sub is truthy) %}<span class="msg-handle">→ {{ n.to_handle }}</span>{% endif %}
+              {% else %}
+                <a class="msg-who" href="{{ n.url }}" target="_blank" rel="nofollow noopener">{{ emojiName(_who, n.actor_emoji_json) }}</a>
+                
+                {% if (n.handle is truthy) and (n.name is truthy) and not (_sub is truthy) %}<span class="msg-handle">{{ n.handle }}</span>{% endif %}
+              {% endif %}
+              {% if (_new is truthy) %}<span class="msg-new" title="{{ t('msg.new') }}"></span>{% endif %}
+            </div>
+
+            {% set _hasWhat = (not (_sub is truthy)) or (_priv is truthy) or ((_t == 'mention') and ((n.help_request is truthy) or (n.wave is truthy))) %}
+            {% if (_hasWhat is truthy) %}
+            <div class="msg-what">
+              {% if (n.count is truthy) and n.count > 1 %}
+                <strong>{{ t('msg.and_more', {'n': (n.count - 1)}) }}</strong>
+                {{ t('msg.liked_many') if _t == 'like' else t('msg.boosted_many') }}
+              {% elif _t == 'follow' %}{{ t('notif.followed') }}
+              {% elif _t == 'like' %}{{ t('notif.liked') }}
+              {% elif _t == 'boost' %}{{ t('notif.boosted') }}
+              {% elif _t == 'report' %}{{ t('notif.reported') }}
+              {% elif _t == 'mention' and (n.help_request is truthy) %}🛟 {{ t('msg.help_request') }}
+              {% elif _t == 'mention' and (n.wave is truthy) %}👋 {{ t('msg.waved_at_you') }}
+              {% elif (_sub is truthy) %}{# binnen een draad zegt de kop al dat dit een gesprek is #}
+              {% elif _t == 'mention' %}{{ t('notif.mentioned') }}
+              {% elif _t == 'sent' %}{{ t('msg.sent_reply') }}
+              {% elif _t == 'poll_done' %}<strong>{{ t('msg.poll_done') }}</strong>
+              {% else %}{{ t('notif.replied') }}{% endif %}
+              {% if (_priv is truthy) %}<span class="msg-priv" title="{{ t('msg.private_hint') }}">🔒 {{ t('msg.private') }}</span>{% endif %}
+              {% if (n.post_slug is truthy) and not (_sub is truthy) %}<a class="msg-post" href="/{{ n.post_slug }}">{{ n.post_title|js_or(n.post_slug) }}</a>{% endif %}
+            </div>
+            {% endif %}
+
+            {% if _t == 'report' and (n.content is truthy) %}<div class="msg-content">{{ n.content }}</div>
+            {% elif (_t == 'reply' or _t == 'mention' or _t == 'sent') and (n.content is truthy) %}<div class="msg-content msg-note">{% with nb = n %}{% include "partials/note-body.html" %}{% endwith %}</div>
+              {% if _t == 'mention' and (n.wave is truthy) and (n.actorUri is truthy) and (canMutate is truthy) %}
+                <form class="msg-quickreply" method="post" action="{{ siteUrlBase|js_or('') }}/messages/quick-reply{{ ('?dashboard=1' if (dashboard is truthy) else '') }}" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
+                  <input type="hidden" name="to" value="{{ n.actorUri }}">
+                  <button class="btn small" name="text" value="{{ t('msg.wave_r1') }}">{{ t('msg.wave_r1') }}</button>
+                  <button class="btn small" name="text" value="{{ t('msg.wave_r2') }}">{{ t('msg.wave_r2') }}</button>
+                  <button class="btn small" name="text" value="👋">{{ t('msg.wave_back') }}</button>
+                </form>
+              {% endif %}
+            {% elif _t == 'poll_done' and (n.poll is truthy) %}
+              <div class="msg-poll" role="group">
+                {% for o in n.poll.options %}
+                  <div class="msg-poll-opt">
+                    <div class="msg-poll-top"><span class="msg-poll-name">{{ o.name }}</span><span class="msg-poll-pct">{{ o.pct }}%</span></div>
+                    <div class="msg-poll-bar"><span style="width:{{ o.pct }}%"></span></div>
+                  </div>
+                {% endfor %}
+                <div class="msg-poll-total">{{ t('msg.poll_total', {'n': n.poll.voters}) }}</div>
+              </div>
+            {% endif %}
+
+          </div>
+          {% if (_mayEdit is truthy) or (_mayAddress is truthy) or (_originalUrl is truthy) %}
+            <div class="msg-actions">
+              {% if (_originalUrl is truthy) %}
+                <a class="msg-icon-action msg-original" href="{{ _originalUrl }}" target="_blank" rel="nofollow noopener"
+                   aria-label="{{ t('msg.view_original') }}" title="{{ t('msg.view_original') }}">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M13 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-7M15 4h5v5M20 4l-9 9"/>
+                  </svg>
+                </a>
+              {% endif %}
+              {% if (_mayAddress is truthy) %}
+                <button type="button" class="msg-icon-action fd-reply-target" data-msg-reply="{{ _t }}" data-message-id="{{ _replyId }}" id="msg-reply-{{ (_t ~ ':' ~ _replyId)|encodeURIComponent }}"
+                        aria-haspopup="dialog" aria-label="{{ t('fedi.reply') }}" title="{{ t('fedi.reply') }}" hidden>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="m9 10-5 5 5 5M4 15h12a4 4 0 0 0 4-4V5"/>
+                  </svg>
+                </button>
+              {% endif %}
+              {% if (_mayEdit is truthy) %}{% set base = (siteUrlBase|js_or('')) ~ '/fediverse/' ~ (n.outboxId|encodeURIComponent) %}{% set dashboardQuery = '?dashboard=1' if (dashboard is defined and (dashboard is truthy)) else '' %}{% set pencil = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"\n                     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">\n                     <path d="m13.5 6.5 4 4M4 20l4.8-1 11-11a2.8 2.8 0 0 0-4-4l-11 11Z"/>\n                   </svg>' %}
+                {% if (dashboard is truthy) and not (movedTo is truthy) %}
+                  <button type="button" class="msg-icon-action" data-msg-edit="{{ base ~ '/edit' ~ dashboardQuery }}" id="msg-edit-{{ n.outboxId|encodeURIComponent }}"
+                          data-edit-html="{{ n.content }}" data-edit-language="{{ n.language|js_or('') }}"{% if (n.mentions is truthy) and n.mentions|length %} data-edit-mentions="{{ n.mentions|json }}"{% endif %}
+                          aria-haspopup="dialog" aria-label="{{ t('fedi.edit') }}" title="{{ t('fedi.edit') }}" hidden>{{ pencil|raw }}</button>
+                {% else %}
+                  <details class="msg-edit">
+                    <summary class="msg-icon-action" aria-label="{{ t('fedi.edit') }}" title="{{ t('fedi.edit') }}">{{ pencil|raw }}</summary>
+                    <div class="msg-edit-form">
+                      {% with action = base ~ '/edit' ~ dashboardQuery, placeholder = t('fedi.reply_ph'), submitLabel = t('fedi.save_edit'), rows = 2, initialHtml = n.content, initialText = n.editable, defaultLang = n.language, noAttach = true, participants = n.mentions %}{% include "partials/reply-editor.html" %}{% endwith %}
+                    </div>
+                  </details>
+                {% endif %}
+                <form class="msg-delete" method="post" action="{{ base ~ '/delete' ~ dashboardQuery }}" data-confirm="{{ t('fedi.delete_confirm') }}">
+                  <button type="submit" class="msg-icon-action msg-del" aria-label="{{ t('comments.delete') }}" title="{{ t('comments.delete') }}">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M4 6h16M9 6V3h6v3m3 0-1 14H7L6 6m4 4v6m4-6v6"/>
+                    </svg>
+                  </button>
+                </form>
+              {% endif %}
+            </div>
+          {% endif %}
+        </li>
+{% endif %}

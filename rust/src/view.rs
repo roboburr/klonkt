@@ -190,6 +190,32 @@ pub fn environment(dir: &Path, reload: bool) -> Environment<'static> {
         let d = ts.to_zoned(jiff::tz::TimeZone::system());
         format!("{:02}:{:02}", d.hour(), d.minute())
     });
+    env.add_function("tsMs", |iso: Value| -> f64 {
+        let s = js_string(&iso);
+        if s.is_empty() {
+            return 0.0;
+        }
+        js::db_date_parse(&s).map_or(0.0, |t| t.as_millisecond() as f64)
+    });
+    env.add_function("lastIndexOf", |s: Value, needle: Value| -> i64 {
+        let hs = js_string(&s);
+        let nd = js_string(&needle);
+        hs.rfind(&nd).map(|byte_idx| hs[..byte_idx].encode_utf16().count() as i64).unwrap_or(-1)
+    });
+    env.add_function("sliceBefore", |s: Value, n: i64| -> String {
+        if n <= 0 {
+            return String::new();
+        }
+        js::slice_utf16(&js_string(&s), n as usize).to_owned()
+    });
+    env.add_function("sliceFrom", |s: Value, n: i64| -> String {
+        let hs = js_string(&s);
+        if n <= 0 {
+            return hs;
+        }
+        let head = js::slice_utf16(&hs, n as usize).len();
+        hs[head..].to_owned()
+    });
     env.add_function("connectDisplay", |person: Value| -> Value {
         let actor_uri = person.get_attr("actor_uri").map(|v| js_string(&v)).unwrap_or_default();
         let handle_raw = person.get_attr("handle").map(|v| js_string(&v)).unwrap_or_default();
@@ -389,7 +415,7 @@ fn media_parts(v: Value) -> Value {
         for item in items {
             let Some(url) = item.get("url").filter(|u| crate::ap::is_truthy(u)) else { continue };
             let _ = url;
-            let ty = item.get("type").and_then(serde_json::Value::as_str).unwrap_or("");
+            let ty = item.get("type").filter(|t| crate::ap::is_truthy(t)).map(js::to_js_string).unwrap_or_default();
             if ty.is_empty() || ty.starts_with("image/") {
                 imgs.push(item);
             } else if ty.starts_with("video/") {

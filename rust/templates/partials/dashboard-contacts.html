@@ -1,0 +1,33 @@
+<section id="fd-contacts" data-fd-live="contacts" data-revision="{{ revisions.contacts }}" data-live-url="{{ dashboardUrl }}">
+  {% set allPostsUrl = feedUrl({'actor': '', 'filter': 'latest', 'q': ''}) %}
+  {% set blockingUrl = moreBase ~ '/blocking' %}
+  <div class="fd-connect-head">
+    <h2>{{ t('tl.connect') }}</h2>
+    <div class="fd-connect-actions">
+      <a class="btn" href="{{ allPostsUrl }}" hx-get="{{ allPostsUrl }}" hx-target="#reader-feed" hx-sync="#reader-feed:replace" hx-swap="outerHTML scroll:#krant:top show:#krant:top"
+         data-fd-actor=""{% if not (actor is truthy) %} aria-current="true"{% endif %}>{{ t('tl.connect_all_posts') }}</a>
+      <a class="fd-connect-blocking" href="{{ blockingUrl }}" hx-get="{{ blockingUrl }}"
+         hx-target="#pcms-main" hx-swap="innerHTML" hx-push-url="{{ blockingUrl }}" hx-indicator="#pcms-loading">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m6 6 12 12"/></svg>
+        <span>{{ t('blk.list_title') }}</span>
+      </a>
+    </div>
+    {% include "partials/connect-hub-link.html" %}
+  </div>
+  {% with success = connectSuccess, error = connectError %}{% include "partials/connect-controls.html" %}{% endwith %}
+  {% set reachable = (reachableConnections if reachableConnections is defined else (connections|rejectattr('unreachable')|list)) %}{% set unreachable = (unreachableConnections if unreachableConnections is defined else (connections|selectattr('unreachable')|list)) %}
+  <ul class="fd-contacts">
+    {% for person in reachable %}{% with person = person %}{% include "partials/dashboard-contact.html" %}{% endwith %}{% endfor %}
+  </ul>
+  {% if unreachable|length %}
+    <details class="conn-unreach" data-fd-connect-key="unreachable">
+      <summary>{{ t('tl.unreachable') }} ({{ unreachable|length }})</summary>
+      <p class="conn-unreach-lead">{{ t('tl.unreachable_lead') }}</p>
+      <ul class="fd-contacts">
+        {% for person in unreachable %}{% with person = person %}{% include "partials/dashboard-contact.html" %}{% endwith %}{% endfor %}
+      </ul>
+    </details>
+  {% elif not reachable|length %}
+    <p class="conn-unreach-lead">{{ t('tl.connect_empty') }}</p>
+  {% endif %}
+</section>

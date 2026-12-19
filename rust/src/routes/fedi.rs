@@ -1206,7 +1206,7 @@ fn hub_snapshot_local(conn: &Connection, cfg: &crate::config::Config, base: &str
     let invited = hub_invite::invite_expires_at(conn, &slug) > 0;
     let ward = !list_guardians(conn, &slug).is_empty();
     let pending_follow = conn
-        .prepare("SELECT follower_uri FROM pending_follows WHERE ward_slug = ? AND status = 'pending'")
+        .prepare("SELECT follower_uri FROM ap_pending_follows WHERE ward_slug = ? AND status = 'pending'")
         .ok()
         .and_then(|mut st| st.query_map([&slug], |r| r.get::<_, String>(0)).ok().map(|it| it.filter_map(Result::ok).any(|u| hub_invite::is_hub_actor(cfg, &u))))
         .unwrap_or(false);

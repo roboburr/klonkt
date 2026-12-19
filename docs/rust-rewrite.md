@@ -1011,8 +1011,15 @@ Een voorstel, nog niet vastgesteld:
    `parity.mjs` 1848/1848 gelijk en 35 bewust anders, 13 templates plus
    `list_connections`, `vote_on_poll`, `availability_statuses_for` en
    `connectDisplay`);
-   `/news/preview*`, `/hub*` en `/messages*` met previews (ronde 5c, nog te
-   doen).
+   `/news/preview`, `/news/preview/revisions`, `/messages`, `/messages/read`,
+   `/messages/guardianship`, `/messages/quick-reply` en `/messages/reply`
+   (ronde 5c, klaar: `ronde5c` 3/3, alle 15 nieuwe parity-cases plus db-check
+   gelijk; totaal `parity.mjs` 1862/1864 gelijk en 35 bewust anders, 2
+   tijd/tie-break-flakes buiten 5c; 9 nieuwe templates plus `note-body.html`
+   witruimtefix, `media_parts` niet-string `type`-fix, `messages.rs` en
+   `ap_pending_follows`-fix in `fedi.rs`);
+   `/hub`, `/hub/audio`, `/hub/recent`, `/hub/played` en `hub-desktop` (ronde
+   5d, nog te doen).
 7. **Achtergrondwerk**: scheduler, door-watch, wake-watch.
 8. **Het schema naar Rust**: `initializeDatabase` en zijn migraties overzetten;
    `schema.sql` komt dan uit Rust in plaats van uit Node. PAP als eigen

@@ -7,7 +7,13 @@
 {% endif %}
 {% set _embedStripUrl = nb.embedStripUrl|js_or(nb.embedUrl)|js_or(_quote.embedUrl if _quote is defined and _quote else none) %}{% if (_wrapImages is truthy) %}
   <div class="fd-story-body">
-    <div class="tl-media">{% for m in _imgs %}<a class="tl-media-img" href="{{ m.url }}" target="_blank" rel="noopener"><img src="{{ thumb(m.url, 1280) }}" alt="{{ m.name|js_or('') }}" loading="lazy" decoding="async"></a>{% endfor %}</div>
+    
+    <div class="tl-media">
+      {% for m in _imgs %}
+        <a class="tl-media-img" href="{{ m.url }}" target="_blank" rel="noopener"><img src="{{ thumb(m.url, 1280) }}" alt="{{ m.name|js_or('') }}" loading="lazy" decoding="async"></a>
+      {% endfor %}
+    </div>
+
 {% endif %}
 {% if (_nsfwText is truthy) %}
   <div class="tl-content nsfw-media"><span class="nsfw-veil">{% with cw = nb.cw %}{% include "partials/nsfw-veil.html" %}{% endwith %}</span>{{ noteContentHtml(nb.content, nb.emoji_json, _embedStripUrl) }}</div>
@@ -17,7 +23,13 @@
 {% if (_wrapImages is truthy) %}</div>{% endif %}
 {% if (_quote is truthy) %}{% with q = _quote %}{% include "partials/quote-card.html" %}{% endwith %}{% endif %}
 {% if (_nsfwVisual is truthy) %}<div class="nsfw-media">{% endif %}
-{% if (_imgs|length > 0) and not (_wrapImages is truthy) %}<div class="tl-media">{% for m in _imgs %}<a class="tl-media-img" href="{{ m.url }}" target="_blank" rel="noopener"><img src="{{ thumb(m.url, 1280) }}" alt="{{ m.name|js_or('') }}" loading="lazy" decoding="async"></a>{% endfor %}</div>{% endif %}
+{% if (_imgs|length > 0) and not (_wrapImages is truthy) %}
+    <div class="tl-media">
+      {% for m in _imgs %}
+        <a class="tl-media-img" href="{{ m.url }}" target="_blank" rel="noopener"><img src="{{ thumb(m.url, 1280) }}" alt="{{ m.name|js_or('') }}" loading="lazy" decoding="async"></a>
+      {% endfor %}
+    </div>
+{% endif %}
 {% if not (_noVideo is truthy) %}{% for m in _vids %}<video class="tl-media-video" src="{{ m.url }}" poster="{{ thumb(m.url, 1280) }}" controls preload="metadata" playsinline></video>{% endfor %}{% endif %}
 {% if not (_noAudio is truthy) %}{% for m in _auds %}<audio class="tl-media-audio" src="{{ m.url }}" controls preload="none"></audio>{% endfor %}{% endif %}
 {% if (_nsfwVisual is truthy) %}<div class="nsfw-veil">{% with cw = nb.cw %}{% include "partials/nsfw-veil.html" %}{% endwith %}</div></div>{% endif %}

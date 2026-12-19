@@ -2447,6 +2447,43 @@ const profielen = [
       { ...stuur('/news/following/import', 'csv=&next=%2Fadmin%2Fmigrate', { origin: 'http://klonkt.test' }), koek: 'god:eigen' },
     ],
   },
+  {
+    naam: 'Berichten en desktopdashboard (ronde 5c)',
+    apart: true,
+    tabellen: ['app_settings', 'ap_thread_read_markers'],
+    env: {
+      PUBLIC_BASE_URL: 'http://klonkt.test',
+      KLONKT_HUB_URL: 'http://127.0.0.1:9',
+    },
+    host: 'klonkt.test',
+    base: 'http://klonkt.test',
+    extra: (db) => {
+      db.prepare("UPDATE users SET pap_suspended_at = NULL WHERE id = 'u2'").run();
+      db.prepare("INSERT INTO posts (id, site_id, slug, author_id, title, content, status, type, published_at) VALUES ('p-r5c', 's1', 'r5c-post', 'u1', 'Welkom 5c', '<p>Hoi</p>', 'published', 'post', '2026-12-10T10:00:00.000Z')").run();
+      db.prepare("INSERT INTO ap_following (slug, actor_uri, inbox, handle, name, auto_boost, status) VALUES ('kid', 'https://other.example/users/alice', 'http://127.0.0.1:9/inbox', '@alice@other.example', 'Alice', 0, 'accepted')").run();
+      db.prepare("INSERT INTO ap_followers (slug, actor_uri, inbox, handle, name, last_delivery_at) VALUES ('kid', 'https://other.example/users/alice', 'http://127.0.0.1:9/inbox', '@alice@other.example', 'Alice', '2026-12-18 10:00:00')").run();
+      db.prepare("INSERT INTO ap_timeline (id, slug, author_uri, author_handle, author_name, content, url, media_json, visibility, published) VALUES ('https://other.example/notes/r5c-1', 'kid', 'https://other.example/users/alice', '@alice@other.example', 'Alice', '<p>Hallo dashboard</p>', 'https://other.example/notes/r5c-1', '[]', 'public', '2026-12-18T11:55:00Z')").run();
+      db.prepare("INSERT INTO ap_interactions (id, post_id, kind, actor_uri, actor_handle, actor_name, object_uri, content, created_at) VALUES (501, 'p-r5c', 'reply', 'https://other.example/users/alice', '@alice@other.example', 'Alice', 'https://other.example/notes/r5c-r1', '<p>Leuke post!</p>', '2026-12-18 12:00:00')").run();
+      db.prepare("INSERT INTO ap_mentions (id, slug, actor_uri, actor_handle, actor_name, object_uri, note_url, content, visibility, wave, created_at) VALUES (501, 'kid', 'https://other.example/users/alice', '@alice@other.example', 'Alice', 'https://other.example/notes/r5c-m1', 'https://other.example/notes/r5c-m1', '<p>Hoi DM</p>', 'direct', 1, '2026-12-18 12:05:00')").run();
+    },
+    cases: [
+      { ...stuur('/auth/login', 'username=u1&password=geheim'), bewaar: 'god' },
+      { ...stuur('/auth/login', 'username=u2&password=geheim'), bewaar: 'lid' },
+      { path: '/messages', koek: 'lid:eigen' },
+      { path: '/messages?append=1&offset=0', koek: 'god:eigen', headers: { 'hx-request': 'true' } },
+      { path: '/messages', koek: 'god:eigen' },
+      { path: '/news/preview/revisions', koek: 'god:eigen' },
+      { path: '/news/preview?hub=1&hubBefore=42', koek: 'god:eigen' },
+      { path: '/news/preview', koek: 'god:eigen' },
+      { path: '/news/preview', koek: 'god:eigen', headers: { 'hx-request': 'true', 'hx-target': 'fd-contacts' } },
+      { path: '/news/preview', koek: 'god:eigen', headers: { 'hx-request': 'true', 'hx-target': 'reader-feed' } },
+      { path: '/news/preview', koek: 'god:eigen', headers: { 'hx-request': 'true', 'hx-target': 'fd-message-pane' } },
+      { ...stuur('/messages/read', '', { origin: 'http://klonkt.test' }), koek: 'god:eigen' },
+      { ...stuur('/messages/guardianship', 'answer=accept&offer=', { origin: 'http://klonkt.test' }), koek: 'god:eigen' },
+      { ...stuur('/messages/quick-reply', 'to=not-a-url&text=hoi', { origin: 'http://klonkt.test', 'x-requested-with': 'fetch' }), koek: 'god:eigen' },
+      { ...stuur('/messages/reply', 'message_type=reply&message_id=501&text=', { origin: 'http://klonkt.test', 'x-requested-with': 'fetch' }), koek: 'god:eigen' },
+    ],
+  },
 ];
 
 // ── Servers ──────────────────────────────────────────────────────────

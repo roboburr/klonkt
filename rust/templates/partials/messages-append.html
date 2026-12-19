@@ -1,0 +1,2 @@
+{% for n in items %}{% with n = n, seen = seen %}{% include "partials/msg-item.html" %}{% endwith %}{% endfor %}
+{% with hasMore = hasMore, nextOffset = nextOffset, moreBase = moreBase, moreTarget = '#msg-list', morePath = '/messages', oob = true %}{% include "partials/load-more.html" %}{% endwith %}

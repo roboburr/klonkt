@@ -1,0 +1,30 @@
+{% set profile = connectDisplay(person) %}{% set handle = profile.handle %}{% set domainAt = lastIndexOf(handle, '@') %}{% set url = feedUrl({'actor': person.actor_uri, 'filter': 'latest', 'q': ''}) %}{% set direction = '↔' if person.direction == 'mutual' else ('→' if person.direction == 'following' else '←') %}
+<li class="fd-contact-card" data-fd-recipient="{{ person.actor_uri }}" data-fd-recipient-name="{{ profile.display }}" data-fd-recipient-handle="{{ handle }}">
+  <div class="fd-contact-identity">
+    <a class="fd-contact-link" href="{{ url }}" hx-get="{{ url }}" data-fd-actor="{{ person.actor_uri }}"
+       hx-target="#reader-feed" hx-sync="#reader-feed:replace" hx-indicator="#pcms-loading" hx-swap="outerHTML scroll:#krant:top show:#krant:top"
+       title="{{ t('tl.connect_posts_by', {'name': profile.display}) }}"{% if actor == person.actor_uri %} aria-current="true"{% endif %}>
+      <span class="fd-avatar" aria-hidden="true">{% if (person.icon is truthy) %}<img src="{{ avatar(person.icon, 96) }}" alt="" loading="lazy">{% else %}{{ profile.initial }}{% endif %}</span>
+      <b>{{ profile.display }}</b>
+      <span class="fd-contact-current" aria-hidden="true">✓</span>
+    </a>
+    {% if (handle is truthy) %}<small class="fd-handle">{% if domainAt > 0 %}{{ sliceBefore(handle, domainAt) }}<wbr>{{ sliceFrom(handle, domainAt) }}{% else %}{{ handle }}{% endif %}</small>{% endif %}
+  </div>
+  <details class="fd-contact-details" data-fd-connect-key="{{ person.actor_uri }}">
+    <summary>
+      <span class="conn-dir conn-dir--{{ person.direction }}">{{ direction }} {{ t('tl.dir_' ~ person.direction) }}</span>
+      {% if person.status == 'pending' %} · {{ t('tl.pending') }}{% endif %}
+    </summary>
+    <div class="fd-contact-management">
+      {% if (profile.profileUrl is truthy) %}<a href="{{ profile.profileUrl }}" target="_blank" rel="noopener noreferrer">{{ t('fedi.view_profile') }}</a>{% endif %}
+      {% if (person.follower is truthy) %}
+        <span class="conn-sub">
+          {% if (person.last_delivery_at is truthy) %}<span>{{ t('tl.last_delivery') }}: {{ formatDateTime(person.last_delivery_at) }}</span>
+          {% else %}<span class="conn-never">{{ t('tl.never_delivered') }}</span>{% endif %}
+          {% if (person.last_error_at is truthy) %}<span class="conn-err">{{ t('tl.delivery_failed') }}: {{ formatDateTime(person.last_error_at) }}</span>{% endif %}
+        </span>
+      {% endif %}
+      {% with person = person %}{% include "partials/connect-account-actions.html" %}{% endwith %}
+    </div>
+  </details>
+</li>

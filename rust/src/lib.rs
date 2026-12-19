@@ -28,6 +28,7 @@ pub mod interactions;
 pub mod js;
 pub mod live;
 pub mod mail;
+pub mod messages;
 pub mod markdown;
 pub mod music_meta;
 pub mod musicbrainz;

@@ -1,10 +1,10 @@
 MEDIA_BLOCK = (
-    '<div class="tl-media">'
-    '{% for m in _imgs %}'
-    '<a class="tl-media-img" href="{{ m.url }}" target="_blank" rel="noopener">'
-    '<img src="{{ thumb(m.url, 1280) }}" alt="{{ m.name|js_or(\'\') }}" loading="lazy" decoding="async"></a>'
-    '{% endfor %}'
-    '</div>'
+    '\n'
+    '    <div class="tl-media">\n'
+    '      {% for m in _imgs %}\n'
+    '        <a class="tl-media-img" href="{{ m.url }}" target="_blank" rel="noopener"><img src="{{ thumb(m.url, 1280) }}" alt="{{ m.name|js_or(\'\') }}" loading="lazy" decoding="async"></a>\n'
+    '      {% endfor %}\n'
+    '    </div>\n'
 )
 
 MAP = {

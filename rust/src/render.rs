@@ -371,6 +371,18 @@ pub fn render_page(
     view_name: &str,
     data: Map<String, Value>,
 ) -> rusqlite::Result<Reply> {
+    render_page_extra(conn, state, req, status, view_name, data, Vec::new())
+}
+
+pub fn render_page_extra(
+    conn: &Connection,
+    state: &AppState,
+    req: &PageRequest,
+    status: StatusCode,
+    view_name: &str,
+    data: Map<String, Value>,
+    extra_ctx: Vec<(String, View)>,
+) -> rusqlite::Result<Reply> {
     let cfg = &state.cfg;
     let is_pap = cfg.pap;
     let pap_management = is_pap && view_name == "pages/pap-admin";
@@ -666,7 +678,7 @@ pub fn render_page(
     };
     // De body, en voor een htmx-navigatie de trigger.
     let rendered = (|| -> Result<(Option<String>, String), minijinja::Error> {
-        let page = env.get_template(&format!("{view_name}.html"))?.render(ctx(Vec::new()))?;
+        let page = env.get_template(&format!("{view_name}.html"))?.render(ctx(extra_ctx.clone()))?;
         let content = marker.clone() + &page;
         if is_partial {
             if appending || truthy("fragmentOnly") {
