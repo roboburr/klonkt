@@ -380,6 +380,32 @@ fn bind(v: &Value) -> rusqlite::Result<rusqlite::types::Value> {
     crate::db::bind_js(v).map_err(|e| rusqlite::Error::UserFunctionError(e.into()))
 }
 
+/// `setAudioFediOpen(siteId, content, open)`: eenrichtings-vlag op gehoste tracks
+/// uit [[track:]], [[album:]] en [[playlist:]] shortcodes.
+pub fn set_audio_fedi_open(conn: &Connection, site_id: &str, content: &str, open: bool) {
+    if !open || site_id.is_empty() {
+        return;
+    }
+    let _ = (|| -> rusqlite::Result<()> {
+        for c in TRACK.captures_iter(content) {
+            conn.execute("UPDATE audio_tracks SET fedi_open = 1 WHERE id = ? AND site_id = ?", [&c[1], site_id])?;
+        }
+        for c in ALBUM.captures_iter(content) {
+            conn.execute(
+                "UPDATE audio_tracks SET fedi_open = 1 WHERE site_id = ? AND album = ?",
+                [site_id, js::trim(&c[1])],
+            )?;
+        }
+        for c in PLAYLIST.captures_iter(content) {
+            conn.execute(
+                "UPDATE audio_tracks SET fedi_open = 1 WHERE site_id = ? AND id IN (SELECT track_id FROM playlist_tracks WHERE playlist_id = ?)",
+                [site_id, &c[1]],
+            )?;
+        }
+        Ok(())
+    })();
+}
+
 /// `postAudioFediOpen(siteId, content)`: verwijst de post naar gehoste audio,
 /// en staat die allemaal open voor het fediverse? Dat is de beginstand van het
 /// vinkje in de editor. Een track telt zo vaak als hij genoemd wordt; een

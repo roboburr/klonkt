@@ -2333,6 +2333,47 @@ const profielen = [
       },
     ],
   },
+  {
+    naam: 'Media, migrate, audio, playlists, listeners, paid en post-CRUD',
+    apart: true,
+    tabellen: ['posts', 'audio_tracks', 'playlists', 'playlist_tracks'],
+    env: {
+      PUBLIC_BASE_URL: 'http://klonkt.test',
+      KLONKT_AUDIO: 'on',
+      KLONKT_PREMIUM_ENABLED: 'off',
+      PAID_SECRET: 'een-heel-lang-geheim-voor-cryptobox',
+    },
+    host: 'klonkt.test',
+    base: 'http://klonkt.test',
+    extra: (db) => {
+      db.prepare("UPDATE users SET pap_suspended_at = NULL WHERE id = 'u2'").run();
+      db.prepare("INSERT INTO posts (id, site_id, slug, author_id, title, content, status, type, published_at) VALUES ('p-r4', 's1', 'r4-post', 'u1', 'R4 Post', '<p>tekst [[track:tr-r4]]</p>', 'published', 'post', '2026-01-01T00:00:00.000Z')").run();
+      db.prepare("INSERT INTO audio_tracks (id, site_id, title, artist, album, media_id, fedi_open, position) VALUES ('tr-r4', 's1', 'R4 Track', 'Artiest', 'AlbumX', NULL, 0, 0)").run();
+    },
+    cases: [
+      { ...stuur('/auth/login', 'username=u1&password=geheim'), bewaar: 'god' },
+      { ...stuur('/auth/login', 'username=u2&password=geheim'), bewaar: 'lid' },
+      { path: '/admin/media', koek: 'lid:eigen' },
+      { path: '/admin/media', koek: 'god:eigen' },
+      { path: '/admin/media/videos', koek: 'god:eigen' },
+      { path: '/admin/listeners', koek: 'god:eigen' },
+      { path: '/admin/audio', koek: 'god:eigen' },
+      { path: '/admin/audio/api/albums', koek: 'god:eigen' },
+      { path: '/admin/audio/api/tr-r4', koek: 'god:eigen' },
+      { path: '/admin/audio/cleanup', koek: 'god:eigen' },
+      { path: '/admin/playlists', koek: 'god:eigen' },
+      { path: '/admin/playlists/api/list', koek: 'god:eigen' },
+      { path: '/admin/playlists/api/tracks', koek: 'god:eigen' },
+      { path: '/admin/migrate', koek: 'god:eigen' },
+      { path: '/audio/track/tr-r4/post' },
+      { path: '/audio/track/bad$id/post' },
+      { path: '/audio/stream/niet-bestaand.mp3' },
+      { path: '/paid/link?post=r4-post' },
+      { path: '/posts/new', koek: 'god:eigen' },
+      { path: '/posts/r4-post/edit', koek: 'god:eigen' },
+      { ...stuur('/posts/r4-post/delete', '', { origin: 'http://klonkt.test' }), koek: 'lid:eigen' },
+    ],
+  },
 ];
 
 // ── Servers ──────────────────────────────────────────────────────────
@@ -2421,6 +2462,7 @@ function jsonVerschil(x, y) {
 /** Gemounte routers van Node die Rust al rendert. Zie authRelatief. */
 const GEMOUNT = [
   '/account',
+  '/admin/audio', '/admin/playlists', '/admin/listeners', '/admin/media', '/admin/migrate',
   '/admin/users', '/admin/sites', '/admin/settings', '/admin/seo', '/admin/stats',
   '/admin/updates', '/admin/patreon', '/admin/paid', '/admin/epk',
   '/admin/newsletter', '/admin/shows', '/admin/push',

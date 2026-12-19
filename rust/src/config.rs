@@ -80,6 +80,10 @@ pub struct Config {
     pub hub_url: String,
     /// `HERO_PATH`: de map met hub-hero-afbeeldingen (standaard `<media_path>/hero`).
     pub hero_path: PathBuf,
+    /// `COVER_PATH`: de map met audio- en playlist-hoezen (standaard `<media_path>/audio-covers`).
+    pub cover_path: PathBuf,
+    /// `POST_IMAGES_PATH`: geüploade post-afbeeldingen (standaard `<media_path>/post-images`).
+    pub post_images_path: PathBuf,
     /// `KLONKT_LICENSE_URL`: standaard `https://license.klonkt.com`.
     pub patreon_license_url: String,
     /// `PAID_SECRET`: geheim voor CryptoBox.
@@ -193,6 +197,18 @@ impl Config {
                     .map(PathBuf::from)
                     .unwrap_or_else(|| PathBuf::from("./storage/media"))
                     .join("hero")
+            }),
+            cover_path: non_empty("COVER_PATH").map(PathBuf::from).unwrap_or_else(|| {
+                non_empty("MEDIA_PATH")
+                    .map(PathBuf::from)
+                    .unwrap_or_else(|| PathBuf::from("./storage/media"))
+                    .join("audio-covers")
+            }),
+            post_images_path: non_empty("POST_IMAGES_PATH").map(PathBuf::from).unwrap_or_else(|| {
+                non_empty("MEDIA_PATH")
+                    .map(PathBuf::from)
+                    .unwrap_or_else(|| PathBuf::from("./storage/media"))
+                    .join("post-images")
             }),
             patreon_license_url: non_empty("KLONKT_LICENSE_URL")
                 .unwrap_or_else(|| "https://license.klonkt.com".into())

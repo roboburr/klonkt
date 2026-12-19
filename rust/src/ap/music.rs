@@ -18,6 +18,56 @@ use crate::ap::{PUBLIC, Paging, actor_id, is_mbid, is_truthy, note_id, paged_col
 use crate::js;
 use crate::row::JsRow;
 
+/// `luisteraars.lijst(slug)` uit `services/music/luisteraars.js`.
+pub fn luisteraars_lijst(conn: &Connection, slug: &str) -> Vec<Value> {
+    let Ok(mut stmt) = conn.prepare(
+        "SELECT actor_uri, inbox, shared_inbox, name, handle, icon, created_at, last_delivery_at, last_error_at
+         FROM ap_library_followers WHERE slug = ? ORDER BY created_at DESC",
+    ) else {
+        return Vec::new();
+    };
+    let Ok(rows) = stmt.query_map([slug], crate::render::row_object) else {
+        return Vec::new();
+    };
+    rows.flatten().map(Value::Object).collect()
+}
+
+/// `postsEmbeddingTrack(siteId, trackId)` uit `services/music/index.js`.
+pub fn posts_embedding_track(conn: &Connection, site_id: &str, track_id: &str) -> Vec<String> {
+    let Ok(Some((tid, album))) = conn
+        .query_row(
+            "SELECT id, album FROM audio_tracks WHERE id = ? AND site_id = ?",
+            [track_id, site_id],
+            |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?)),
+        )
+        .optional()
+    else {
+        return Vec::new();
+    };
+    let alb = album.as_deref().unwrap_or("");
+    let Ok(mut stmt) = conn.prepare(
+        "SELECT p.id FROM posts p
+         WHERE p.site_id = ? AND p.status = 'published'
+           AND p.content LIKE '%[[track:' || ? || ']]%'
+         UNION
+         SELECT p.id FROM playlist_tracks pt
+           JOIN posts p ON p.site_id = ? AND p.status = 'published'
+                       AND p.content LIKE '%[[playlist:' || pt.playlist_id || ']]%'
+          WHERE pt.track_id = ?
+         UNION
+         SELECT p.id FROM posts p
+          WHERE p.site_id = ? AND p.status = 'published'
+            AND ? <> ''
+            AND p.content LIKE '%[[album:' || ? || ']]%'",
+    ) else {
+        return Vec::new();
+    };
+    let Ok(rows) = stmt.query_map([site_id, tid.as_str(), site_id, tid.as_str(), site_id, alb, alb], |r| r.get::<_, String>(0)) else {
+        return Vec::new();
+    };
+    rows.flatten().collect()
+}
+
 /// `TRACK_KOLOMMEN`.
 pub const TRACK_COLUMNS: &str = "t.id, t.title, t.artist, t.duration, t.cover_url, t.created_at,
      t.position, t.license,

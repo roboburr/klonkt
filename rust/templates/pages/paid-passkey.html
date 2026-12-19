@@ -1,0 +1,30 @@
+<section class="pk">
+  <div class="pk-card">
+    <div class="pk-ic">🔑</div>
+    <h1 class="pk-h1">{{ t('ppk.h') }}</h1>
+    <p class="pk-sub">
+      {{ t('ppk.sub') }}
+    </p>
+    <button type="button" id="pk-go" class="pk-btn">{{ t('ppk.make') }}</button>
+    <p id="pk-status" class="pk-status" hidden></p>
+  </div>
+</section>
+
+{# Het script staat in assets/js/mod/paid-passkey.js; de gegevens via partials/page-data.ejs (shaer-bqr).
+    De WebAuthn-bibliotheek stond hier als `<script src>` en is weg (shaer-0i6):
+    deze pagina komt via een link binnen de site als htmx-fragment binnen, en
+    dan draagt zo'n tag de nonce van een ander verzoek en weigert de CSP hem.
+    De module haalt hem nu zelf op met loadWebAuthn() uit lib.js. #}
+
+<style>
+  .pk { max-width: 480px; margin: 0 auto; padding: 56px 18px; text-align: center; }
+  .pk-card { border: 1px solid color-mix(in srgb, var(--ink,#000) 16%, transparent); border-radius: 18px; padding: 34px 26px; }
+  .pk-ic { font-size: 40px; margin-bottom: 8px; }
+  .pk-h1 { font-size: 24px; margin: 0 0 6px; }
+  .pk-sub { opacity: .85; line-height: 1.6; margin: 0 0 20px; }
+  .pk-btn { padding: 12px 24px; border: none; border-radius: 10px; background: var(--accent,#6b8f71); color: #fff; font-weight: 600; font: inherit; font-weight: 600; cursor: pointer; }
+  .pk-btn:disabled { opacity: .6; cursor: default; }
+  .pk-status { margin: 14px 0 0; opacity: .9; }
+  .pk-status.is-err { color: #c0392b; }
+</style>
+{% with pageData = {'options': optionsJson|from_json, 'blob': regBlob, 'i18n': {'unsupported': t('ppk.unsupported'), 'follow': t('ppk.follow'), 'done': t('ppk.done'), 'failed': t('ppk.failed'), 'cancelled': t('ppk.cancelled'), 'error': t('pgate.error')}, 'postUrl': ((siteUrlBase if (siteUrlBase is defined and (siteUrlBase is truthy)) else '') ~ '/' ~ postSlug)} %}{% include "partials/page-data.html" %}{% endwith %}

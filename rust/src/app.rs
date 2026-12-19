@@ -15,9 +15,10 @@ use crate::http::normalize_path;
 use crate::http::rate_limit::RateLimiter;
 use crate::http::security::security_headers;
 use crate::routes::{
-    self, account, actor, admin, admin_extras, admin_paid, admin_patreon, admin_seo, admin_settings, admin_sites, admin_stats,
-    admin_updates, admin_users, ap_extra, auth, c2s, guard, inbox, music, nodeinfo, notes, oauth, outbox, owa, pages, pap_actor,
-    pap_admin, pap_departure, push, reset, signup, webfinger,
+    self, account, actor, admin, admin_audio, admin_extras, admin_listeners, admin_media, admin_migrate, admin_paid,
+    admin_patreon, admin_playlists, admin_seo, admin_settings, admin_sites, admin_stats, admin_updates, admin_users, ap_extra,
+    audio, auth, c2s, guard, inbox, music, nodeinfo, notes, oauth, outbox, owa, pages, paid, pap_actor, pap_admin,
+    pap_departure, posts, push, reset, signup, webfinger,
 };
 use crate::session;
 use crate::themes::Themes;
@@ -157,9 +158,43 @@ pub fn router(state: AppState) -> Router {
             .route("/admin/updates", get(pap_admin::updates))
             .route("/admin/manual", get(pap_admin::manual));
     } else {
+        if state.cfg.audio {
+            rest = rest
+                .route("/admin/audio", get(admin_audio::list))
+                .route("/admin/audio/upload", post(admin_audio::upload).layer(axum::extract::DefaultBodyLimit::disable()))
+                .route("/admin/audio/cleanup", get(admin_audio::cleanup_get).post(admin_audio::cleanup_post))
+                .route("/admin/audio/create-link", post(admin_audio::create_link))
+                .route("/admin/audio/api/albums", get(admin_audio::api_albums))
+                .route("/admin/audio/api/{id}", get(admin_audio::api_get).post(admin_audio::api_update))
+                .route("/admin/audio/api/{id}/cover", post(admin_audio::api_cover).layer(axum::extract::DefaultBodyLimit::disable()))
+                .route("/admin/audio/api/{id}/replace-audio", post(admin_audio::api_replace_audio).layer(axum::extract::DefaultBodyLimit::disable()))
+                .route("/admin/audio/{id}/downloadable", post(admin_audio::toggle_downloadable))
+                .route("/admin/audio/{id}/fedi-open", post(admin_audio::fedi_open))
+                .route("/admin/audio/{id}/delete", post(admin_audio::delete_track))
+                .route("/admin/playlists", get(admin_playlists::page))
+                .route("/admin/playlists/api/list", get(admin_playlists::api_list))
+                .route("/admin/playlists/api/tracks", get(admin_playlists::api_tracks))
+                .route("/admin/playlists/api", post(admin_playlists::api_create))
+                .route("/admin/playlists/api/{id}", get(admin_playlists::api_get).post(admin_playlists::api_update))
+                .route("/admin/playlists/api/{id}/delete", post(admin_playlists::api_delete))
+                .route("/admin/playlists/api/{id}/cover", post(admin_playlists::api_cover).layer(axum::extract::DefaultBodyLimit::disable()))
+                .route("/admin/listeners", get(admin_listeners::list))
+                .route("/audio/stream/{filename}", get(audio::stream))
+                .route("/audio/track/{id}/post", get(audio::track_post));
+        }
         rest = rest
             .route("/admin", get(admin::index))
             .route("/admin/handleiding", get(admin::handleiding))
+            .route("/admin/media", get(admin_media::images))
+            .route("/admin/media/videos", get(admin_media::videos))
+            .route("/admin/media/videos/delete", post(admin_media::delete_video))
+            .route("/admin/media/delete", post(admin_media::delete_image))
+            .route("/admin/media/cleanup", post(admin_media::cleanup))
+            .route("/admin/migrate", get(admin_migrate::page))
+            .route("/admin/migrate/pull", post(admin_migrate::pull))
+            .route("/admin/migrate/aliases", post(admin_migrate::aliases))
+            .route("/admin/migrate/export", get(admin_migrate::export))
+            .route("/admin/migrate/import", post(admin_migrate::import).layer(axum::extract::DefaultBodyLimit::disable()))
             .route("/admin/users", get(admin_users::list))
             .route("/admin/users/{id}/role", post(admin_users::set_role))
             .route("/admin/users/{id}/delete", post(admin_users::delete))
@@ -196,6 +231,18 @@ pub fn router(state: AppState) -> Router {
             .route("/admin/shows/toggle", post(admin_extras::shows_toggle))
             .route("/admin/shows/{id}/delete", post(admin_extras::shows_delete))
             .route("/admin/push", get(admin_extras::push_page))
+            .route("/paid/link", get(paid::link))
+            .route("/paid/callback", get(paid::callback))
+            .route("/paid/register", post(paid::register))
+            .route("/paid/challenge", get(paid::challenge))
+            .route("/paid/unlock", post(paid::unlock))
+            .route("/posts/upload-image", post(posts::upload_image).layer(axum::extract::DefaultBodyLimit::disable()))
+            .route("/posts/upload-reply-media", post(posts::upload_reply_media).layer(axum::extract::DefaultBodyLimit::disable()))
+            .route("/posts/new", get(posts::new_form))
+            .route("/posts/create", post(posts::create))
+            .route("/posts/{slug}/edit", get(posts::edit_form))
+            .route("/posts/{slug}/save", post(posts::save))
+            .route("/posts/{slug}/delete", post(posts::delete))
             .route("/push/vapid", get(push::vapid))
             .route("/push/subscribe", post(push::subscribe))
             .route("/push/unsubscribe", post(push::unsubscribe))

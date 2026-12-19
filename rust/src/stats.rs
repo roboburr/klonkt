@@ -152,6 +152,14 @@ pub fn record_post_view(conn: &Connection, cfg: &crate::config::Config, post: &s
     record_pageview(conn, cfg, &site_id, req);
 }
 
+/// `recordPlay(trackId)`: play counter voor audiotracks. Best-effort.
+pub fn record_play(conn: &Connection, track_id: &str) {
+    if track_id.is_empty() {
+        return;
+    }
+    let _ = conn.execute("UPDATE audio_tracks SET play_count = COALESCE(play_count, 0) + 1 WHERE id = ?", [track_id]);
+}
+
 /// `currentIp(req)`.
 pub fn current_ip(cfg: &crate::config::Config, headers: &axum::http::HeaderMap, peer: Option<std::net::SocketAddr>) -> String {
     let raw = crate::http::request::request_ip(cfg, headers, peer);

@@ -1536,3 +1536,18 @@ pub fn zip_plan(files: &BTreeMap<String, ExportEntry>) -> (Vec<ZipPiece>, u64) {
     pieces.push(ZipPiece::Bytes(tail));
     (pieces, total)
 }
+
+/// Bouwt de complete store-only zip in geheugen (voor `/admin/migrate/export`).
+pub fn zip_bytes(files: &BTreeMap<String, ExportEntry>) -> std::io::Result<Vec<u8>> {
+    let (pieces, total) = zip_plan(files);
+    let mut out = Vec::with_capacity(usize::try_from(total).unwrap_or(0));
+    for p in pieces {
+        match p {
+            ZipPiece::Bytes(b) => out.extend_from_slice(&b),
+            ZipPiece::File { path, .. } => {
+                out.extend_from_slice(&std::fs::read(&path)?);
+            }
+        }
+    }
+    Ok(out)
+}

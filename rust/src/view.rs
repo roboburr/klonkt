@@ -104,6 +104,18 @@ pub fn environment(dir: &Path, reload: bool) -> Environment<'static> {
         let b = f64::try_from(bytes).unwrap_or(0.0);
         format_mib_locale(b, &js_string(&lang))
     });
+    env.add_function("mb", |bytes: Value| -> String {
+        let n = f64::try_from(bytes).unwrap_or(0.0);
+        if n < 1024.0 * 1024.0 {
+            format!("{} kB", ((n / 1024.0).round() as i64).max(1))
+        } else {
+            format!("{} MB", js_to_fixed(n / (1024.0 * 1024.0), 1))
+        }
+    });
+    env.add_function("isFuture", |v: Value| -> bool {
+        let s = js_string(&v).replace(' ', "T");
+        js::date_parse(&s).map(|ts| ts > jiff::Timestamp::now()).unwrap_or(false)
+    });
     env.add_function("papViewUrl", |view: Value, account: Value, status: Value, category: Value, before: Value| -> String {
         let v = js_string(&view);
         let mut ser = url::form_urlencoded::Serializer::new(String::new());

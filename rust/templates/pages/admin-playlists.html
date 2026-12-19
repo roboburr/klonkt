@@ -1,0 +1,82 @@
+{% set _csrf = csrfToken if (csrfToken is defined and (csrfToken is truthy)) else '' %}
+{# De gedeelde ax-*-primitieven. MOET boven het eigen style-blok van deze
+    pagina staan: wat hieronder blijft staan wijkt bewust af en hoort dus
+    later te komen, anders wint de partial ervan. #}
+{% include "partials/admin-styles.html" %}
+<div class="container ax-page">
+
+  {% include "partials/admin-back.html" %}
+  {% with active = 'playlists', audioOn = true %}{% include "partials/media-tabs.html" %}{% endwith %}
+  <header class="ax-header">
+    <div>
+      <h1>{{ t('apl.title') }}</h1>
+      <p class="ax-tagline">
+        {{ t('apl.tagline_pre') }} <code>[[playlist:&lt;id&gt;]]</code>{{ t('apl.tagline_post') }}
+      </p>
+    </div>
+  </header>
+
+  {# Sticky-on-mobile create button — easier reach than a header button. #}
+  <div class="ax-actions-bar">
+    <button type="button" class="ax-btn ax-btn-primary" id="pl-new-btn">
+      ＋ {{ t('apl.new_playlist') }}
+    </button>
+  </div>
+
+  {% if not playlists|length %}
+    <div class="ax-card">
+      <div class="ax-empty">
+        <div class="ax-empty-icon">📃</div>
+        <p>{{ t('apl.none') }}</p>
+        <p class="ax-empty-sub">{{ t('apl.none_sub') }}</p>
+      </div>
+    </div>
+  {% else %}
+    {% set _aplPlaylist = t('apl.pill_playlist') %}{% set _aplAlbum = t('apl.pill_album') %}{% set _aplMixtape = t('apl.pill_mixtape') %}{% set _aplTeken = {'album': '💿', 'playlist': '📃', 'mixtape': '📼'} %}{% set _aplWoord = {'album': _aplAlbum, 'playlist': _aplPlaylist, 'mixtape': _aplMixtape} %}{% set _aplTrack = t('apl.track') %}{% set _aplTracks = t('apl.tracks') %}{% set _aplCopy = t('apl.copy_click') %}{% set _aplEdit = t('apl.edit') %}{% set _aplDelete = t('apl.delete') %}
+    <ul class="ax-list">
+      {% for p in playlists %}
+        <li class="ax-track" data-id="{{ p.id }}">
+          <div class="ax-track-cover" {% if (p.cover is truthy) %}style="background-image:url('{{ p.cover }}'); background-size:cover; background-position:center"{% endif %}>
+            {% if not (p.cover is truthy) %}<span>{{ _aplTeken[p.kind]|js_or(_aplTeken.album) }}</span>{% endif %}
+          </div>
+
+          <div class="ax-track-meta">
+            <div class="ax-track-title">
+              {{ p.title }}
+              <span class="ax-pill">{{ (_aplTeken[p.kind]|js_or(_aplTeken.album)) ~ ' ' ~ (_aplWoord[p.kind]|js_or(_aplAlbum)) }}</span>
+            </div>
+            <div class="ax-track-sub">
+              <span>{{ p.track_count }} {{ (_aplTrack if p.track_count == 1 else _aplTracks) }}</span>
+              {% if (p.artist is truthy) %}<span class="ax-track-sep">·</span><span>{{ p.artist }}</span>{% endif %}
+              {% if (p.year is truthy) %}<span class="ax-track-sep">·</span><span>{{ p.year }}</span>{% endif %}
+            </div>
+            <code class="ax-embed" data-copy="[[playlist:{{ p.id }}]]" title="{{ _aplCopy }}">[[playlist:{{ p.id }}]]</code>
+          </div>
+
+          <div class="ax-track-actions">
+            <button type="button" class="ax-icon-btn" data-pl-edit data-id="{{ p.id }}" aria-label="{{ _aplEdit }}" title="{{ _aplEdit }}">✎</button>
+            <button type="button" class="ax-icon-btn ax-icon-btn-danger" data-pl-delete data-id="{{ p.id }}" data-title="{{ p.title }}" aria-label="{{ _aplDelete }}" title="{{ _aplDelete }}">🗑</button>
+          </div>
+        </li>
+      {% endfor %}
+    </ul>
+  {% endif %}
+
+</div>
+
+{# Editor modal lives in its own partial so the post-editor can include it too #}
+{% with csrfToken = _csrf %}{% include "partials/playlist-editor.html" %}{% endwith %}
+
+<style>
+/* Re-use the admin-audio (.ax-*) primitives. Define them here too so this
+   page is self-contained — both pages get refreshed independently. */
+
+.ax-page { max-width: 880px; margin: 1.5rem auto 4rem; padding: 0 1rem; }
+
+/* ─── Mobile ──────────────────────────────────────────────────── */
+@media (max-width: 480px) {
+}
+</style>
+
+{# Het script staat in assets/js/mod/admin-playlists.js; de gegevens via partials/page-data.ejs (shaer-bqr). #}
+{% with pageData = {'csrf': _csrf, 'copied': t('apl.copied'), 'delConfirm': t('apl.delete_confirm'), 'delFailed': t('apl.delete_failed')} %}{% include "partials/page-data.html" %}{% endwith %}

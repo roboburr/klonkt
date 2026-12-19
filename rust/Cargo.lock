@@ -988,6 +988,7 @@ dependencies = [
  "bs58",
  "dotenvy",
  "ed25519-dalek",
+ "flate2",
  "getrandom 0.4.4",
  "http-body-util",
  "hyper",

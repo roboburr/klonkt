@@ -993,8 +993,12 @@ Een voorstel, nog niet vastgesteld:
    `/account/delete*`, `/account/download/*` en PAP `/admin/*` (ronde 2, klaar);
    `/admin` (basis, gebruikers, sites, instellingen, SEO, stats, updates,
    Patreon/paid, EPK, nieuwsbrief, shows) en `/push/*` (ronde 3, klaar);
-   media/migrate/audio/playlists/listeners, post-CRUD en Krant/Connect/Messages
-   (ronde 4, nog te doen).
+   `/admin/media/*`, `/admin/migrate/*`, `/admin/audio/*`, `/admin/playlists/*`,
+   `/admin/listeners`, `/audio/*`, `/paid/*` en post-CRUD `/posts/*` (ronde 4,
+   klaar: `cargo test` 357/357, `parity.mjs` 1815/1815 gelijk en 35 bewust
+   anders, 12 nieuwe templates en `passkey.rs` voor ES256/EdDSA/RS256);
+   Krant/Connect/Messages/blocks/activity-log/authorize-interaction en previews
+   (ronde 5, nog te doen).
 7. **Achtergrondwerk**: scheduler, door-watch, wake-watch.
 8. **Het schema naar Rust**: `initializeDatabase` en zijn migraties overzetten;
    `schema.sql` komt dan uit Rust in plaats van uit Node. PAP als eigen

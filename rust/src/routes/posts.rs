@@ -12,7 +12,8 @@
 
 use std::sync::LazyLock;
 
-use axum::http::StatusCode;
+use axum::extract::State;
+use axum::http::{HeaderName, StatusCode};
 use regex::Regex;
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::{Map, Value, json};
@@ -633,4 +634,858 @@ fn paid_open_audio_html(conn: &Connection, state: &AppState, req: &PageRequest, 
     }
     let is_admin = req.user.as_ref().and_then(|u| u.get("role")).and_then(Value::as_str) == Some("god");
     crate::post_body::render_post_body_html(conn, state.cfg.audio, site, &p, is_admin).unwrap_or_default()
+}
+
+// ── Post-CRUD (src/routes/posts.js) ─────────────────────────────────────────
+
+const KEUZE_TYPES: [&str; 6] = ["post", "foto", "video", "album", "playlist", "mixtape"];
+const POST_TYPES: [&str; 7] = ["post", "foto", "video", "album", "playlist", "mixtape", "audio"];
+const POLL_DURATIONS: [i64; 8] = [300, 1800, 3600, 21600, 43200, 86400, 259200, 604800];
+
+fn is_reserved_slug(slug: &str) -> bool {
+    RESERVED_SLUGS.contains(&slug)
+}
+
+fn slugify(raw: &str) -> String {
+    static NON_ALNUM: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[^a-z0-9]+").unwrap());
+    NON_ALNUM.replace_all(&raw.to_ascii_lowercase(), "-").trim_matches('-').to_owned()
+}
+
+fn unique_slug(conn: &Connection, site_id: &str, base: &str, except_id: Option<&str>) -> rusqlite::Result<String> {
+    let mut candidate = base.to_owned();
+    let mut n = 2usize;
+    loop {
+        let taken: Option<String> = match except_id {
+            Some(eid) => conn
+                .query_row(
+                    "SELECT id FROM posts WHERE site_id = ? AND slug = ? AND id != ?",
+                    rusqlite::params![site_id, candidate, eid],
+                    |r| r.get(0),
+                )
+                .optional()?,
+            None => conn
+                .query_row(
+                    "SELECT id FROM posts WHERE site_id = ? AND slug = ?",
+                    rusqlite::params![site_id, candidate],
+                    |r| r.get(0),
+                )
+                .optional()?,
+        };
+        if taken.is_none() {
+            return Ok(candidate);
+        }
+        candidate = format!("{base}-{n}");
+        n += 1;
+    }
+}
+
+fn parse_pinned_rank(raw: Option<&Value>) -> i64 {
+    raw.map(js::to_js_string)
+        .and_then(|s| s.trim().parse::<i64>().ok())
+        .filter(|&n| n >= 0)
+        .unwrap_or(0)
+}
+
+fn parse_poll_form(body: &Map<String, Value>) -> Option<String> {
+    if !body.get("poll_enabled").is_some_and(crate::ap::is_truthy) {
+        return None;
+    }
+    let raw_opts: Vec<String> = match body.get("poll_option") {
+        None | Some(Value::Null) => Vec::new(),
+        Some(Value::Array(arr)) => arr.iter().map(js::to_js_string).collect(),
+        Some(v) => vec![js::to_js_string(v)],
+    };
+    let mut options = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for o in raw_opts {
+        let name: String = o.trim().chars().take(100).collect();
+        if name.is_empty() {
+            continue;
+        }
+        let key = name.to_lowercase();
+        if !seen.insert(key) {
+            continue;
+        }
+        options.push(json!({ "name": name }));
+        if options.len() >= 8 {
+            break;
+        }
+    }
+    if options.len() < 2 {
+        return None;
+    }
+    let dur = body.get("poll_duration").map(js::to_js_string).and_then(|s| s.trim().parse::<i64>().ok()).unwrap_or(86400);
+    let secs = if POLL_DURATIONS.contains(&dur) { dur } else { 86400 };
+    let end = jiff::Timestamp::from_millisecond(jiff::Timestamp::now().as_millisecond() + secs * 1000).ok()?;
+    let end_iso = js::iso(end)?;
+    Some(
+        json!({
+            "multiple": body.get("poll_multiple").is_some_and(crate::ap::is_truthy),
+            "options": options,
+            "endTime": end_iso,
+            "closed": false,
+        })
+        .to_string(),
+    )
+}
+
+fn valid_bcp47(raw: Option<&Value>, fallback: &str) -> String {
+    static LANG_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[a-z]{2,3}(-[A-Za-z]{2,4})?$").unwrap());
+    let s = raw.map(js::to_js_string).unwrap_or_default();
+    if LANG_RE.is_match(&s) { s } else { fallback.to_owned() }
+}
+
+fn tags_json(raw: Option<&Value>) -> String {
+    let list: Vec<String> = raw
+        .map(js::to_js_string)
+        .unwrap_or_default()
+        .split(',')
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty())
+        .collect();
+    serde_json::to_string(&list).unwrap_or_else(|_| "[]".into())
+}
+
+fn post_base_url(state: &AppState, headers: &axum::http::HeaderMap) -> String {
+    state
+        .cfg
+        .public_base_url
+        .as_deref()
+        .filter(|s| !s.is_empty())
+        .map(|b| b.trim_end_matches('/').to_owned())
+        .unwrap_or_else(|| crate::http::request::Origin::of(&state.cfg, headers).base_url)
+}
+
+fn spawn_bake_mentions(state: AppState, post_id: String, raw_content: String) {
+    tokio::spawn(async move {
+        let html = crate::ap::publish::bake_post_content_with_mentions(&state, &raw_content).await;
+        let _ = state
+            .db
+            .run(move |conn| {
+                let _ = conn.execute("UPDATE posts SET content_rendered = ? WHERE id = ?", rusqlite::params![html, post_id]);
+                Ok(())
+            })
+            .await;
+    });
+}
+
+fn load_full_site(conn: &Connection, site_id: &str) -> rusqlite::Result<Option<Value>> {
+    conn.query_row("SELECT * FROM sites WHERE id = ?", [site_id], row_object)
+        .optional()
+        .map(|o| o.map(Value::Object))
+}
+
+/// `POST /posts/upload-image`.
+pub async fn upload_image(
+    State(state): State<AppState>,
+    axum::extract::Extension(session): axum::extract::Extension<crate::session::Session>,
+    req: axum::extract::Request,
+) -> axum::response::Response {
+    use super::admin_common::{Gate, access, json_reply, read_image_multipart};
+    let (page, _site, parts, raw_body) = match access(&state, &session, req, Gate::Auth).await {
+        Ok(x) => x,
+        Err(r) => return r,
+    };
+    let method = page.method.clone();
+    let hdrs = page.headers.clone();
+    let dir = state.cfg.post_images_path.clone();
+    let (_, uploaded) = match read_image_multipart(&state, parts, raw_body, "image", "", &dir, "Only image files allowed").await {
+        Ok(x) => x,
+        Err(e) => return json_reply(StatusCode::BAD_REQUEST, json!({ "error": e }), &method, &hdrs),
+    };
+    let Some((name, size, mime)) = uploaded else {
+        return json_reply(StatusCode::BAD_REQUEST, json!({ "error": "No file" }), &method, &hdrs);
+    };
+    let url = format!("/media/post-images/{name}");
+    let src = dir.join(&name);
+    let mut video: Option<String> = None;
+    if crate::audio_transcode::is_animated_webp(&src) {
+        let stem = std::path::Path::new(&name).file_stem().and_then(|s| s.to_str()).unwrap_or(&name);
+        let base_name = format!("{stem}-v");
+        if let Some(vp) = crate::audio_transcode::animated_webp_to_video(&src, &dir, &base_name).await
+            && let Some(vname) = vp.file_name().and_then(|s| s.to_str())
+        {
+            video = Some(format!("/media/post-images/{vname}"));
+        }
+    }
+    json_reply(StatusCode::OK, json!({ "url": url, "video": video, "size": size, "mime": mime }), &method, &hdrs)
+}
+
+/// `POST /posts/upload-reply-media`.
+pub async fn upload_reply_media(
+    State(state): State<AppState>,
+    axum::extract::Extension(session): axum::extract::Extension<crate::session::Session>,
+    req: axum::extract::Request,
+) -> axum::response::Response {
+    use axum::extract::FromRequest;
+    use super::admin_common::{Gate, access, json_reply};
+    let (page, _site, parts, raw_body) = match access(&state, &session, req, Gate::SiteManager).await {
+        Ok(x) => x,
+        Err(r) => return r,
+    };
+    let method = page.method.clone();
+    let hdrs = page.headers.clone();
+    let req = axum::extract::Request::from_parts(parts, raw_body);
+    let mut mp = match axum::extract::Multipart::from_request(req, &state).await {
+        Ok(m) => m,
+        Err(e) => return json_reply(StatusCode::BAD_REQUEST, json!({ "error": e.to_string() }), &method, &hdrs),
+    };
+    let mut picked: Option<(String, String, Vec<u8>)> = None;
+    while let Ok(Some(mut field)) = mp.next_field().await {
+        if field.name() != Some("media") || field.file_name().is_none() {
+            continue;
+        }
+        let orig = field.file_name().unwrap_or("").to_owned();
+        let mime = field.content_type().unwrap_or("").to_owned();
+        let mut buf = Vec::new();
+        while let Ok(Some(chunk)) = field.chunk().await {
+            if buf.len() + chunk.len() > 25 * 1024 * 1024 {
+                return json_reply(StatusCode::BAD_REQUEST, json!({ "error": "File too large" }), &method, &hdrs);
+            }
+            buf.extend_from_slice(&chunk);
+        }
+        if !buf.is_empty() {
+            picked = Some((orig, mime, buf));
+            break;
+        }
+    }
+    let Some((orig, mime, bytes)) = picked else {
+        return json_reply(StatusCode::BAD_REQUEST, json!({ "error": "No file" }), &method, &hdrs);
+    };
+    if !(mime.starts_with("image/") || mime.starts_with("audio/") || mime.starts_with("video/")) {
+        return json_reply(
+            StatusCode::BAD_REQUEST,
+            json!({ "error": "Media must be an image, audio or video file" }),
+            &method,
+            &hdrs,
+        );
+    }
+    let ext = std::path::Path::new(&orig)
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| format!(".{}", s.to_ascii_lowercase()))
+        .unwrap_or_default();
+    let filename = format!("{}{ext}", crate::random::uuid_v4());
+    let dir = state.cfg.reply_media_path.clone();
+    if let Err(e) = std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(dir.join(&filename), &bytes)) {
+        return json_reply(StatusCode::INTERNAL_SERVER_ERROR, json!({ "error": e.to_string() }), &method, &hdrs);
+    }
+    let short_name: String = orig.chars().take(120).collect();
+    json_reply(
+        StatusCode::OK,
+        json!({ "url": format!("/media/reply-media/{filename}"), "mediaType": mime, "name": short_name }),
+        &method,
+        &hdrs,
+    )
+}
+
+/// `GET /posts/new`.
+pub async fn new_form(
+    State(state): State<AppState>,
+    axum::extract::Extension(session): axum::extract::Extension<crate::session::Session>,
+    req: axum::extract::Request,
+) -> axum::response::Response {
+    use super::admin_common::{Gate, access};
+    let (page, site_ref, _parts, _body) = match access(&state, &session, req, Gate::Auth).await {
+        Ok(x) => x,
+        Err(r) => return r,
+    };
+    let st = state.clone();
+    let p = page.clone();
+    let method = page.method.clone();
+    let hdrs = page.headers.clone();
+    let user = page.user.clone();
+
+    let res = state
+        .db
+        .run(move |conn| {
+            let Some(sid) = site_ref.as_ref().and_then(|s| s.get("id")).and_then(Value::as_str) else {
+                return Ok(Reply::new().status(StatusCode::NOT_FOUND).send("Site required"));
+            };
+            let Some(site) = load_full_site(conn, sid)? else {
+                return Ok(Reply::new().status(StatusCode::NOT_FOUND).send("Site required"));
+            };
+            if !crate::render::can_create_post(conn, user.as_ref(), Some(&site))? {
+                return Ok(Reply::new().status(StatusCode::FORBIDDEN).send("No permission"));
+            }
+            let post_obj = json!({
+                "id": crate::random::uuid_v4(),
+                "title": "", "slug": "", "content": "", "excerpt": "",
+                "status": "draft", "pinned": 0, "tags": [],
+                "cover_image_url": "",
+            });
+            let data = page_data! {
+                "pageJs": "post-edit playlist-editor",
+                "post": post_obj,
+                "isNew": true,
+                "keuzeTypes": KEUZE_TYPES,
+                "pageTitle": "New post",
+                "bodyClass": "on-special",
+            };
+            render_page(conn, &st, &p, StatusCode::OK, "pages/post-edit", data)
+        })
+        .await;
+    super::respond(&state, res, &method, &hdrs)
+}
+
+/// `POST /posts/create`.
+pub async fn create(
+    State(state): State<AppState>,
+    axum::extract::Extension(session): axum::extract::Extension<crate::session::Session>,
+    req: axum::extract::Request,
+) -> axum::response::Response {
+    use super::admin_common::{Gate, access};
+    let (page, site_ref, _parts, raw_body) = match access(&state, &session, req, Gate::Auth).await {
+        Ok(x) => x,
+        Err(r) => return r,
+    };
+    let method = page.method.clone();
+    let hdrs = page.headers.clone();
+    let body = match super::read_body(&state, &method, &hdrs, raw_body).await {
+        Ok(b) => b,
+        Err(r) => return r,
+    };
+    let lang_fallback = crate::i18n::resolve_lang(Some(&session), &state.cfg.default_lang, &hdrs);
+    let user = page.user.clone();
+    let base = post_base_url(&state, &hdrs);
+    let hx = hdrs.contains_key("hx-request");
+    let st = state.clone();
+    let h_c = hdrs.clone();
+
+    enum Outcome {
+        Forbidden,
+        Locked(String),
+        BadSlug,
+        Ok { post_id: String, slug: String, site_slug: String, clean_content: String, federate: bool },
+    }
+
+    let res = state
+        .db
+        .run(move |conn| -> rusqlite::Result<Outcome> {
+            let Some(sid) = site_ref.as_ref().and_then(|s| s.get("id")).and_then(Value::as_str) else {
+                return Ok(Outcome::Forbidden);
+            };
+            let Some(site) = load_full_site(conn, sid)? else {
+                return Ok(Outcome::Forbidden);
+            };
+            if !crate::render::can_create_post(conn, user.as_ref(), Some(&site))? {
+                return Ok(Outcome::Forbidden);
+            }
+            if let Some(m) = crate::ap::publish::moved_lock(site.get("moved_to").and_then(Value::as_str)) {
+                return Ok(Outcome::Locked(m));
+            }
+            let title = body.get("title").map(js::to_js_string).unwrap_or_default();
+            let raw_slug = body.get("slug").map(js::to_js_string).filter(|s| !s.is_empty()).unwrap_or_else(|| title.clone());
+            let mut final_slug = slugify(&raw_slug);
+            if final_slug.is_empty() {
+                return Ok(Outcome::BadSlug);
+            }
+            if is_reserved_slug(&final_slug) {
+                final_slug = format!("{final_slug}-post");
+            }
+            let final_slug = unique_slug(conn, sid, &final_slug, None)?;
+            let raw_type = body.get("type").map(js::to_js_string).unwrap_or_default();
+            let final_type = if POST_TYPES.contains(&raw_type.as_str()) { raw_type.as_str() } else { "post" };
+            let content = body.get("content").map(js::to_js_string).unwrap_or_default();
+            let clean_content = crate::html_sanitize::sanitize(&content);
+            let excerpt = body.get("excerpt").map(js::to_js_string).unwrap_or_default();
+            let cover_image_url = body.get("cover_image_url").map(js::to_js_string).filter(|s| !s.is_empty());
+            let cover_video_url = body.get("cover_video_url").map(js::to_js_string).filter(|s| !s.is_empty());
+            let cover_alt: Option<String> = body
+                .get("cover_alt")
+                .map(js::to_js_string)
+                .map(|s| s.trim().chars().take(1500).collect::<String>())
+                .filter(|s| !s.is_empty());
+            let language = valid_bcp47(body.get("language"), lang_fallback);
+            let pinned = parse_pinned_rank(body.get("pinned"));
+            let tags = tags_json(body.get("tags"));
+            let noindex = if body.get("noindex").is_some_and(crate::ap::is_truthy) { 1i64 } else { 0 };
+            let fan_only = if body.get("fan_only").is_some_and(crate::ap::is_truthy) { 1i64 } else { 0 };
+            let premium = crate::render::premium_unlocked(conn, &st.cfg)?;
+            let paid = if premium && body.get("paid").is_some_and(crate::ap::is_truthy) { 1i64 } else { 0 };
+            let paid_eur = body.get("paid_min_eur").map(js::to_js_string).unwrap_or_default().replace(',', ".");
+            let paid_min_cents = if paid != 0 && !paid_eur.trim().is_empty() {
+                paid_eur.trim().parse::<f64>().ok().map(|f| (f * 100.0).round() as i64)
+            } else {
+                None
+            };
+            let nsfw = if body.get("nsfw").is_some_and(crate::ap::is_truthy) { 1i64 } else { 0 };
+            let cw: String = body.get("content_warning").map(js::to_js_string).unwrap_or_default().trim().chars().take(200).collect();
+            let poll_json = parse_poll_form(&body);
+            let post_id = crate::random::uuid_v4();
+            let now_ts = jiff::Timestamp::now();
+            let now = js::iso(now_ts).unwrap_or_default();
+            let raw_status = body.get("status").map(js::to_js_string).filter(|s| !s.is_empty()).unwrap_or_else(|| "draft".into());
+            let mut final_status = raw_status.clone();
+            let mut published_at = (final_status == "published").then(|| now.clone());
+            let mut publish_at: Option<String> = None;
+            if body.get("schedule_enabled").is_some_and(crate::ap::is_truthy)
+                && final_status == "published"
+                && let Some(pa_raw) = body.get("publish_at").map(js::to_js_string)
+                && let Some(pa) = js::date_parse(&pa_raw)
+                && pa > now_ts
+            {
+                final_status = "scheduled".into();
+                publish_at = js::iso(pa);
+                published_at = None;
+            }
+            let author_id = user.as_ref().and_then(|u| u.get("id")).map(js::to_js_string).unwrap_or_default();
+            let author_name = user.as_ref().and_then(|u| u.get("username")).map(js::to_js_string).unwrap_or_default();
+            let stored_title = if title.is_empty() { final_slug.clone() } else { title.clone() };
+            let baked = crate::ap::publish::bake_post_content(&clean_content);
+
+            conn.execute(
+                "INSERT INTO posts (
+                    id, site_id, slug, author_id, title, content, content_rendered, excerpt,
+                    status, cover_image_url, cover_video_url, cover_alt, language, pinned, tags, type,
+                    noindex, fan_only, paid, paid_min_cents, nsfw, content_warning, poll_json, publish_at,
+                    created_at, updated_at, published_at
+                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                rusqlite::params![
+                    post_id, sid, final_slug, author_id, stored_title, clean_content, baked, excerpt,
+                    final_status, cover_image_url, cover_video_url, cover_alt, language, pinned, tags, final_type,
+                    noindex, fan_only, paid, paid_min_cents, nsfw, cw, poll_json, publish_at,
+                    now, now, published_at,
+                ],
+            )?;
+            if body.get("fedi_open_audio").is_some_and(crate::ap::is_truthy) {
+                crate::paid::set_audio_fedi_open(conn, sid, &clean_content, true);
+            }
+            if final_status == "published" {
+                let plain = crate::html_sanitize::to_plain_text(&clean_content);
+                let _ = conn.execute(
+                    "INSERT INTO posts_fts(content, title, author, post_id) VALUES (?, ?, ?, ?)",
+                    rusqlite::params![plain, title, author_name, post_id],
+                );
+            }
+            let site_slug = site.get("slug").map(js::to_js_string).unwrap_or_default();
+            Ok(Outcome::Ok {
+                post_id,
+                slug: final_slug,
+                site_slug,
+                clean_content,
+                federate: final_status == "published" && raw_status == "published",
+            })
+        })
+        .await;
+
+    match res {
+        Ok(Outcome::Forbidden) => Reply::new().status(StatusCode::FORBIDDEN).send("No permission").finish(&method, &hdrs),
+        Ok(Outcome::Locked(m)) => Reply::new()
+            .status(StatusCode::CONFLICT)
+            .send(format!(
+                "Dit account is verhuisd naar {m}. Nieuwe berichten maak je daar. Wil je terug? Maak het verhuisadres leeg bij Uiterlijk."
+            ))
+            .finish(&method, &hdrs),
+        Ok(Outcome::BadSlug) => Reply::new().status(StatusCode::BAD_REQUEST).send("Title or slug required").finish(&method, &hdrs),
+        Ok(Outcome::Ok { post_id, slug, site_slug, clean_content, federate }) => {
+            spawn_bake_mentions(state.clone(), post_id.clone(), clean_content);
+            if federate {
+                let st_c = state.clone();
+                tokio::spawn(async move {
+                    crate::ap::publish::deliver_create(&st_c, &base, &site_slug, &post_id).await;
+                });
+            }
+            let target = format!("/{slug}");
+            if hx {
+                Reply::new().set(HeaderName::from_static("hx-redirect"), &target).send("OK").finish(&method, &hdrs)
+            } else {
+                Reply::redirect(StatusCode::FOUND, &target, &h_c).finish(&method, &hdrs)
+            }
+        }
+        Err(e) => super::respond(&state, Err(e), &method, &hdrs),
+    }
+}
+
+/// `GET /posts/{slug}/edit`.
+pub async fn edit_form(
+    State(state): State<AppState>,
+    axum::extract::Extension(session): axum::extract::Extension<crate::session::Session>,
+    axum::extract::Path(raw_slug): axum::extract::Path<String>,
+    req: axum::extract::Request,
+) -> axum::response::Response {
+    use super::admin_common::{Gate, access};
+    let (page, site_ref, _parts, _body) = match access(&state, &session, req, Gate::Auth).await {
+        Ok(x) => x,
+        Err(r) => return r,
+    };
+    let method = page.method.clone();
+    let hdrs = page.headers.clone();
+    let Ok(slug) = percent_encoding::percent_decode_str(&raw_slug).decode_utf8().map(|c| c.into_owned()) else {
+        return super::bad_param(&state.cfg, &raw_slug).finish(&method, &hdrs);
+    };
+    let st = state.clone();
+    let p = page.clone();
+    let user = page.user.clone();
+
+    let res = state
+        .db
+        .run(move |conn| {
+            let Some(sid) = site_ref.as_ref().and_then(|s| s.get("id")).and_then(Value::as_str) else {
+                return Ok(Reply::new().status(StatusCode::NOT_FOUND).send("Site required"));
+            };
+            let Some(site) = load_full_site(conn, sid)? else {
+                return Ok(Reply::new().status(StatusCode::NOT_FOUND).send("Site required"));
+            };
+            let Some(mut post) = conn
+                .query_row(
+                    "SELECT * FROM posts WHERE site_id = ? AND slug = ?",
+                    rusqlite::params![sid, slug],
+                    row_object,
+                )
+                .optional()?
+            else {
+                return Ok(Reply::new().status(StatusCode::NOT_FOUND).send("Post not found"));
+            };
+            let post_val = Value::Object(post.clone());
+            if !crate::access::can_edit_post(conn, user.as_ref(), &post_val, Some(&site))? {
+                return Ok(Reply::new().status(StatusCode::FORBIDDEN).send("No permission"));
+            }
+            let tags_parsed: Value = post
+                .get("tags")
+                .and_then(Value::as_str)
+                .and_then(|s| serde_json::from_str(s).ok())
+                .unwrap_or_else(|| json!([]));
+            post.insert("tags".into(), tags_parsed);
+            let pid = post.get("id").map(js::to_js_string).unwrap_or_default();
+            let poll_locked = post.get("poll_json").is_some_and(crate::ap::is_truthy)
+                && conn
+                    .query_row("SELECT 1 FROM poll_votes WHERE post_id = ? LIMIT 1", [&pid], |_| Ok(()))
+                    .optional()
+                    .ok()
+                    .flatten()
+                    .is_some();
+            let content = post.get("content").map(js::to_js_string).unwrap_or_default();
+            let fedi_open = crate::paid::post_audio_fedi_open(conn, &Value::String(sid.to_owned()), &content);
+            let title = format!(
+                "Edit: {}",
+                post.get("title").map(js::to_js_string).filter(|s| !s.is_empty()).unwrap_or_else(|| "Untitled".into())
+            );
+            let data = page_data! {
+                "pageJs": "post-edit playlist-editor",
+                "post": Value::Object(post),
+                "isNew": false,
+                "keuzeTypes": KEUZE_TYPES,
+                "pollLocked": poll_locked,
+                "fediOpenAudio": fedi_open,
+                "pageTitle": title,
+                "bodyClass": "on-special",
+            };
+            render_page(conn, &st, &p, StatusCode::OK, "pages/post-edit", data)
+        })
+        .await;
+    super::respond(&state, res, &method, &hdrs)
+}
+
+/// `POST /posts/{slug}/save`.
+pub async fn save(
+    State(state): State<AppState>,
+    axum::extract::Extension(session): axum::extract::Extension<crate::session::Session>,
+    axum::extract::Path(raw_slug): axum::extract::Path<String>,
+    req: axum::extract::Request,
+) -> axum::response::Response {
+    use super::admin_common::{Gate, access};
+    let (page, site_ref, _parts, raw_body) = match access(&state, &session, req, Gate::Auth).await {
+        Ok(x) => x,
+        Err(r) => return r,
+    };
+    let method = page.method.clone();
+    let hdrs = page.headers.clone();
+    let Ok(slug) = percent_encoding::percent_decode_str(&raw_slug).decode_utf8().map(|c| c.into_owned()) else {
+        return super::bad_param(&state.cfg, &raw_slug).finish(&method, &hdrs);
+    };
+    let body = match super::read_body(&state, &method, &hdrs, raw_body).await {
+        Ok(b) => b,
+        Err(r) => return r,
+    };
+    let lang_fallback = crate::i18n::resolve_lang(Some(&session), &state.cfg.default_lang, &hdrs);
+    let user = page.user.clone();
+    let base = post_base_url(&state, &hdrs);
+    let st = state.clone();
+    let h_c = hdrs.clone();
+
+    enum Outcome {
+        NoSite,
+        NotFound,
+        Forbidden,
+        Locked(String),
+        Ok {
+            post_id: String,
+            final_slug: String,
+            site_slug: String,
+            clean_content: String,
+            fedi_action: Option<bool>,
+            resync_pins: Option<Vec<String>>,
+        },
+    }
+
+    let res = state
+        .db
+        .run(move |conn| -> rusqlite::Result<Outcome> {
+            let Some(sid) = site_ref.as_ref().and_then(|s| s.get("id")).and_then(Value::as_str) else {
+                return Ok(Outcome::NoSite);
+            };
+            let Some(site) = load_full_site(conn, sid)? else {
+                return Ok(Outcome::NoSite);
+            };
+            let Some(post_map) = conn
+                .query_row(
+                    "SELECT * FROM posts WHERE site_id = ? AND slug = ?",
+                    rusqlite::params![sid, slug],
+                    row_object,
+                )
+                .optional()?
+            else {
+                return Ok(Outcome::NotFound);
+            };
+            let post = Value::Object(post_map);
+            if !crate::access::can_edit_post(conn, user.as_ref(), &post, Some(&site))? {
+                return Ok(Outcome::Forbidden);
+            }
+            let old_status = post.get("status").map(js::to_js_string).unwrap_or_default();
+            let req_status = body.get("status").map(js::to_js_string).unwrap_or_default();
+            if old_status != "published"
+                && req_status == "published"
+                && let Some(m) = crate::ap::publish::moved_lock(site.get("moved_to").and_then(Value::as_str))
+            {
+                return Ok(Outcome::Locked(m));
+            }
+            let post_id = post.get("id").map(js::to_js_string).unwrap_or_default();
+            let old_slug = post.get("slug").map(js::to_js_string).unwrap_or_default();
+            let old_pinned = post.get("pinned").and_then(Value::as_i64).unwrap_or(0);
+            let old_vis = post.get("ap_visibility").map(js::to_js_string).unwrap_or_default();
+            let old_poll = post.get("poll_json").and_then(Value::as_str).map(str::to_owned);
+            let old_type = post.get("type").map(js::to_js_string).filter(|s| !s.is_empty()).unwrap_or_else(|| "post".into());
+
+            let has_votes = old_poll.is_some()
+                && conn
+                    .query_row("SELECT 1 FROM poll_votes WHERE post_id = ? LIMIT 1", [&post_id], |_| Ok(()))
+                    .optional()
+                    .ok()
+                    .flatten()
+                    .is_some();
+            let poll_json = if has_votes { old_poll } else { parse_poll_form(&body) };
+
+            let title = body.get("title").map(js::to_js_string).unwrap_or_default();
+            let content = body.get("content").map(js::to_js_string).unwrap_or_default();
+            let clean_content = crate::html_sanitize::sanitize(&content);
+            let excerpt = body.get("excerpt").map(js::to_js_string).unwrap_or_default();
+            let cover_image_url = body.get("cover_image_url").map(js::to_js_string).filter(|s| !s.is_empty());
+            let cover_video_url = body.get("cover_video_url").map(js::to_js_string).filter(|s| !s.is_empty());
+            let cover_alt: Option<String> = body
+                .get("cover_alt")
+                .map(js::to_js_string)
+                .map(|s| s.trim().chars().take(1500).collect::<String>())
+                .filter(|s| !s.is_empty());
+            let language = valid_bcp47(body.get("language"), lang_fallback);
+            let new_pinned = parse_pinned_rank(body.get("pinned"));
+            let tags = tags_json(body.get("tags"));
+            let raw_type = body.get("type").map(js::to_js_string).unwrap_or_default();
+            let final_type = if POST_TYPES.contains(&raw_type.as_str()) { raw_type } else { old_type };
+            let noindex = if body.get("noindex").is_some_and(crate::ap::is_truthy) { 1i64 } else { 0 };
+            let fan_only = if body.get("fan_only").is_some_and(crate::ap::is_truthy) { 1i64 } else { 0 };
+            let premium = crate::render::premium_unlocked(conn, &st.cfg)?;
+            let paid = if premium && body.get("paid").is_some_and(crate::ap::is_truthy) { 1i64 } else { 0 };
+            let paid_eur = body.get("paid_min_eur").map(js::to_js_string).unwrap_or_default().replace(',', ".");
+            let paid_min_cents = if paid != 0 && !paid_eur.trim().is_empty() {
+                paid_eur.trim().parse::<f64>().ok().map(|f| (f * 100.0).round() as i64)
+            } else {
+                None
+            };
+            let nsfw = if body.get("nsfw").is_some_and(crate::ap::is_truthy) { 1i64 } else { 0 };
+            let cw: String = body.get("content_warning").map(js::to_js_string).unwrap_or_default().trim().chars().take(200).collect();
+
+            let mut final_slug = old_slug.clone();
+            if let Some(ns) = body.get("slug").map(js::to_js_string).filter(|s| !s.is_empty() && *s != old_slug) {
+                let cleaned = slugify(&ns);
+                let safe = if is_reserved_slug(&cleaned) { format!("{cleaned}-post") } else { cleaned };
+                final_slug = unique_slug(conn, sid, &safe, Some(&post_id))?;
+            }
+
+            let now_ts = jiff::Timestamp::now();
+            let now = js::iso(now_ts).unwrap_or_default();
+            let action = body.get("action").map(js::to_js_string).unwrap_or_else(|| "save".into());
+            let mut final_status = if req_status.is_empty() { old_status.clone() } else { req_status };
+            let mut published_at = post.get("published_at").and_then(Value::as_str).map(str::to_owned);
+            if action == "publish" {
+                final_status = "published".into();
+                if published_at.is_none() {
+                    published_at = Some(now.clone());
+                }
+            }
+            let mut publish_at: Option<String> = None;
+            if body.get("schedule_enabled").is_some_and(crate::ap::is_truthy)
+                && final_status == "published"
+                && let Some(pa_raw) = body.get("publish_at").map(js::to_js_string)
+                && let Some(pa) = js::date_parse(&pa_raw)
+                && pa > now_ts
+            {
+                final_status = "scheduled".into();
+                publish_at = js::iso(pa);
+                published_at = None;
+            }
+            let baked = crate::ap::publish::bake_post_content(&clean_content);
+
+            conn.execute(
+                "UPDATE posts SET
+                    title = ?, content = ?, content_rendered = ?, excerpt = ?, status = ?,
+                    cover_image_url = ?, cover_video_url = ?, cover_alt = ?, language = ?, pinned = ?, tags = ?,
+                    type = ?, noindex = ?, fan_only = ?, paid = ?, paid_min_cents = ?, nsfw = ?, content_warning = ?,
+                    poll_json = ?, publish_at = ?, slug = ?, published_at = ?, updated_at = ?
+                 WHERE id = ?",
+                rusqlite::params![
+                    title, clean_content, baked, excerpt, final_status,
+                    cover_image_url, cover_video_url, cover_alt, language, new_pinned, tags,
+                    final_type, noindex, fan_only, paid, paid_min_cents, nsfw, cw,
+                    poll_json, publish_at, final_slug, published_at, now, post_id,
+                ],
+            )?;
+            if body.get("fedi_open_audio").is_some_and(crate::ap::is_truthy) {
+                crate::paid::set_audio_fedi_open(conn, sid, &clean_content, true);
+            }
+            let _ = conn.execute("DELETE FROM posts_fts WHERE post_id = ?", [&post_id]);
+            if final_status == "published" {
+                let plain = crate::html_sanitize::to_plain_text(&clean_content);
+                let author_name = user.as_ref().and_then(|u| u.get("username")).map(js::to_js_string).unwrap_or_default();
+                let _ = conn.execute(
+                    "INSERT INTO posts_fts(content, title, author, post_id) VALUES (?, ?, ?, ?)",
+                    rusqlite::params![plain, title, author_name, post_id],
+                );
+            }
+            let fedi_action = if final_status == "published" && old_vis != "direct" {
+                Some(old_status != "published")
+            } else {
+                None
+            };
+            let resync_pins = if old_pinned != new_pinned {
+                Some(if old_pinned > 0 && new_pinned == 0 { vec![post_id.clone()] } else { Vec::new() })
+            } else {
+                None
+            };
+            let site_slug = site.get("slug").map(js::to_js_string).unwrap_or_default();
+            Ok(Outcome::Ok { post_id, final_slug, site_slug, clean_content, fedi_action, resync_pins })
+        })
+        .await;
+
+    match res {
+        Ok(Outcome::NoSite) => Reply::new().status(StatusCode::NOT_FOUND).send("Site required").finish(&method, &hdrs),
+        Ok(Outcome::NotFound) => Reply::new().status(StatusCode::NOT_FOUND).send("Post not found").finish(&method, &hdrs),
+        Ok(Outcome::Forbidden) => Reply::new().status(StatusCode::FORBIDDEN).send("No permission").finish(&method, &hdrs),
+        Ok(Outcome::Locked(m)) => Reply::new()
+            .status(StatusCode::CONFLICT)
+            .send(format!("Dit account is verhuisd. Publiceren doe je op {m}. Bestaande berichten bewerken kan hier wel."))
+            .finish(&method, &hdrs),
+        Ok(Outcome::Ok { post_id, final_slug, site_slug, clean_content, fedi_action, resync_pins }) => {
+            spawn_bake_mentions(state.clone(), post_id.clone(), clean_content);
+            if let Some(is_create) = fedi_action {
+                let st_c = state.clone();
+                let b_c = base.clone();
+                let sl_c = site_slug.clone();
+                let pid_c = post_id.clone();
+                tokio::spawn(async move {
+                    if is_create {
+                        crate::ap::publish::deliver_create(&st_c, &b_c, &sl_c, &pid_c).await;
+                    } else {
+                        crate::ap::publish::deliver_update(&st_c, &b_c, &sl_c, &pid_c).await;
+                    }
+                });
+            }
+            if let Some(unpinned) = resync_pins {
+                let st_c = state.clone();
+                tokio::spawn(async move {
+                    crate::ap::publish::resync_featured_pins(&st_c, &base, &site_slug, unpinned).await;
+                });
+            }
+            Reply::redirect(StatusCode::FOUND, &format!("/{final_slug}"), &h_c).finish(&method, &hdrs)
+        }
+        Err(e) => super::respond(&state, Err(e), &method, &hdrs),
+    }
+}
+
+/// `POST /posts/{slug}/delete`.
+pub async fn delete(
+    State(state): State<AppState>,
+    axum::extract::Extension(session): axum::extract::Extension<crate::session::Session>,
+    axum::extract::Path(raw_slug): axum::extract::Path<String>,
+    req: axum::extract::Request,
+) -> axum::response::Response {
+    use super::admin_common::{Gate, access};
+    let (page, site_ref, _parts, _body) = match access(&state, &session, req, Gate::Auth).await {
+        Ok(x) => x,
+        Err(r) => return r,
+    };
+    let method = page.method.clone();
+    let hdrs = page.headers.clone();
+    let Ok(slug) = percent_encoding::percent_decode_str(&raw_slug).decode_utf8().map(|c| c.into_owned()) else {
+        return super::bad_param(&state.cfg, &raw_slug).finish(&method, &hdrs);
+    };
+    let user = page.user.clone();
+    let base = post_base_url(&state, &hdrs);
+    let hx = hdrs.contains_key("hx-request");
+    let h_c = hdrs.clone();
+
+    enum PreOut {
+        NoSite,
+        NotFound,
+        Forbidden,
+        Ok { post_id: String, site_slug: String, was_published: bool },
+    }
+
+    let pre = match state
+        .db
+        .run(move |conn| -> rusqlite::Result<PreOut> {
+            let Some(sid) = site_ref.as_ref().and_then(|s| s.get("id")).and_then(Value::as_str) else {
+                return Ok(PreOut::NoSite);
+            };
+            let Some(site) = load_full_site(conn, sid)? else {
+                return Ok(PreOut::NoSite);
+            };
+            let Some(post_map) = conn
+                .query_row(
+                    "SELECT * FROM posts WHERE site_id = ? AND slug = ?",
+                    rusqlite::params![sid, slug],
+                    row_object,
+                )
+                .optional()?
+            else {
+                return Ok(PreOut::NotFound);
+            };
+            let post = Value::Object(post_map);
+            let is_god = user.as_ref().and_then(|u| u.get("role")).and_then(Value::as_str) == Some("god");
+            let uid = user.as_ref().and_then(|u| u.get("id")).map(js::to_js_string);
+            let owner = site.get("owner_id").map(js::to_js_string);
+            let author = post.get("author_id").map(js::to_js_string);
+            let can_del = is_god || (uid.is_some() && (uid == owner || uid == author));
+            if !can_del {
+                return Ok(PreOut::Forbidden);
+            }
+            let post_id = post.get("id").map(js::to_js_string).unwrap_or_default();
+            let site_slug = site.get("slug").map(js::to_js_string).unwrap_or_default();
+            let was_published = post.get("status").and_then(Value::as_str) == Some("published");
+            Ok(PreOut::Ok { post_id, site_slug, was_published })
+        })
+        .await
+    {
+        Ok(x) => x,
+        Err(e) => return super::respond(&state, Err(e), &method, &hdrs),
+    };
+
+    let (post_id, site_slug, was_published) = match pre {
+        PreOut::NoSite => return Reply::new().status(StatusCode::NOT_FOUND).send("Site required").finish(&method, &hdrs),
+        PreOut::NotFound => return Reply::new().status(StatusCode::NOT_FOUND).send("Not found").finish(&method, &hdrs),
+        PreOut::Forbidden => return Reply::new().status(StatusCode::FORBIDDEN).send("No permission").finish(&method, &hdrs),
+        PreOut::Ok { post_id, site_slug, was_published } => (post_id, site_slug, was_published),
+    };
+
+    if was_published {
+        crate::ap::publish::deliver_delete(&state, &base, &site_slug, &post_id).await;
+    }
+    if let Err(e) = state.db.run(move |conn| crate::pap::delete_post(conn, &post_id)).await {
+        return super::respond(&state, Err(e), &method, &hdrs);
+    }
+    if hx {
+        Reply::new().set(HeaderName::from_static("hx-redirect"), "/").send("OK").finish(&method, &hdrs)
+    } else {
+        Reply::redirect(StatusCode::FOUND, "/", &h_c).finish(&method, &hdrs)
+    }
 }

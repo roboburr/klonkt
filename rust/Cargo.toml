@@ -15,6 +15,7 @@ bcrypt = "0.19.3"
 bs58 = "0.5.1"
 dotenvy = "0.15.7"
 ed25519-dalek = "3.0.0"
+flate2 = "1.1"
 getrandom = "0.4.4"
 http-body-util = "0.1.5"
 hyper = { version = "1", features = ["client", "http1"] }
@@ -45,7 +46,7 @@ serde = "1.0.230"
 serde_json = { version = "1.0.157", features = ["preserve_order"] }
 sha1 = "0.11.0"
 sha2 = "0.11.3"
-tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "net", "process", "signal", "sync", "time", "io-util"] }
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "fs", "net", "process", "signal", "sync", "time", "io-util"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["tls12"] }
 tower = { version = "0.5.3", features = ["util"] }
 tracing = "0.1.44"

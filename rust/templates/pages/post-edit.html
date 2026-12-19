@@ -1,0 +1,1209 @@
+{% set _hasCover = (post.cover_image_url is truthy) %}{% set _base = siteUrlBase if (siteUrlBase is defined and (siteUrlBase is truthy)) else '' %}
+<div class="container post-edit-page">
+  <h1>{{ t('pedit.title_new') if (isNew is truthy) else t('pedit.title_edit') }}</h1>
+
+  <form method="post" action="{{ _base }}{{ '/posts/create' if (isNew is truthy) else ('/posts/' ~ post.slug ~ '/save') }}" class="post-edit-form">
+
+    {# ── TYPE (segmented) + type-specific inputs ────────────────
+        Post type lives at the TOP (above the body), and the selected type
+        reveals its own input: Audio → inline upload, Video → embed URL,
+        Foto → cover/insert hint. #}
+    {% set ptype = post.type|js_or('post') %}
+    {% set TYPE_ICONS = {'post': '📝', 'foto': '📷', 'video': '🎬', 'album': '💿', 'playlist': '📃', 'mixtape': '📼', 'audio': '🎵'} %}
+    {# Audio is geen keuze meer (shaer-cyg): alles wat muziek is landt op Album
+        of Playlist. De knop blijft alleen staan zolang deze post nog audio IS,
+        zodat een oude post niet stilzwijgend van type verandert bij het openen. #}
+    {% set _baseTypes = keuzeTypes if (keuzeTypes is defined and (keuzeTypes|length)) else ['post', 'foto', 'video', 'album', 'playlist', 'mixtape'] %}
+    {% set TYPES = (_baseTypes + ['audio']) if (ptype == 'audio' and ('audio' not in _baseTypes)) else _baseTypes %}
+    <section class="pe-card pe-type-card">
+      <div class="pe-section-title">{{ t('pedit.s_type') }}</div>
+      <input type="hidden" name="type" id="pe-type-input" value="{{ ptype }}">
+      <div class="pe-typeseg" role="radiogroup" aria-label="{{ t('pedit.s_type') }}">
+        {% for tt in TYPES %}
+          <button type="button" class="pe-typeseg-btn{{ ' is-active' if ptype == tt else '' }}"
+                  data-type="{{ tt }}" role="radio" aria-checked="{{ 'true' if ptype == tt else 'false' }}">
+            <span class="pe-typeseg-ic" aria-hidden="true">{{ TYPE_ICONS[tt] }}</span>
+            <span>{{ t('pedit.type_' ~ tt) }}</span>
+          </button>
+        {% endfor %}
+      </div>
+
+      {# Muziek: inline upload (transcodes + drops [[track]] into the post).
+          Album, Playlist en Mixtape delen dit paneel -- het verschil zit in de
+          playlist die je insluit, niet in wat je hier uploadt. Audio staat er
+          alleen nog voor oude posts. #}
+      <div class="pe-type-panel" data-panel="album playlist mixtape audio" hidden>
+        <div class="pe-audio-up" id="pe-audio-drop" tabindex="0" role="button" aria-label="{{ t('pedit.audio_up_drop') }}">
+          <input type="file" id="pe-audio-file" accept="audio/*,.mp3,.m4a,.ogg,.opus,.flac,.wav" multiple hidden>
+          <span class="pe-audio-up-ic" aria-hidden="true">🎵</span>
+          <strong>{{ t('pedit.audio_up_drop') }}</strong>
+          <small>{{ t('pedit.audio_up_hint') }}</small>
+        </div>
+        <ul class="pe-audio-list" id="pe-audio-list"></ul>
+      </div>
+
+      {# Video: paste a URL → embed chip #}
+      <div class="pe-type-panel" data-panel="video" hidden>
+        <label class="pe-field">
+          <span>{{ t('pedit.video_up_title') }}</span>
+          <div class="pe-video-row">
+            <input type="url" id="pe-video-url" inputmode="url" autocapitalize="none" spellcheck="false"
+                   placeholder="{{ t('pedit.video_up_ph') }}">
+            <button type="button" class="pe-btn pe-btn-secondary" id="pe-video-insert">{{ t('pedit.video_up_btn') }}</button>
+          </div>
+        </label>
+      </div>
+
+      {# Foto: light hint toward cover + insert-image #}
+      <div class="pe-type-panel" data-panel="foto" hidden>
+        <p class="pe-foto-hint">🖼 {{ t('pedit.foto_up_hint') }}</p>
+      </div>
+    </section>
+
+    {# ── IDENTITY ─────────────────────────────────────────────── #}
+    <section class="pe-card">
+      <label class="pe-field">
+        <span>{{ t('pedit.f_title') }}</span>
+        <input type="text" name="title" value="{{ post.title }}" required>
+      </label>
+      <div class="pe-row pe-row-2">
+        <label class="pe-field">
+          <span>{{ t('pedit.f_slug') }}</span>
+          <input type="text" name="slug" value="{{ post.slug }}" placeholder="{{ t('pedit.slug_placeholder') }}">
+        </label>
+        <label class="pe-field">
+          <span>{{ t('pedit.f_tags') }} <small>{{ t('pedit.tags_hint') }}</small></span>
+          <input type="text" name="tags" value="{{ post.tags|join(', ') if (post.tags is sequence and post.tags is not string) else '' }}">
+        </label>
+      </div>
+      <label class="pe-field">
+        <span>{{ t('pedit.f_excerpt') }}</span>
+        <textarea name="excerpt" rows="2">{{ post.excerpt }}</textarea>
+        <small class="pe-hint" style="opacity:.7">{{ t('pedit.excerpt_hint')|raw }}</small>
+      </label>
+      {% set _postLang = post.language if (post.language is defined and (post.language is truthy)) else (lang if lang is defined else 'en') %}
+      <label class="pe-field">
+        <span>{{ t('pedit.f_language') }} <small>{{ t('pedit.language_hint') }}</small></span>
+        <select name="language" id="pe-language" style="max-width:220px">
+          {% for l in [['en','English'],['nl','Nederlands'],['de','Deutsch'],['fr','Français'],['es','Español'],['it','Italiano'],['pt','Português'],['pl','Polski'],['ru','Русский'],['uk','Українська'],['sv','Svenska'],['da','Dansk'],['nb','Norsk'],['fi','Suomi'],['tr','Türkçe'],['ja','日本語'],['zh','中文'],['ar','العربية']] %}
+            <option value="{{ l[0] }}" {{ 'selected' if l[0] == _postLang else '' }}>{{ l[1] }}</option>
+          {% endfor %}
+        </select>
+      </label>
+    </section>
+
+    {# ── COVER ────────────────────────────────────────────────── #}
+    <section class="pe-card">
+      <div class="pe-section-title">{{ t('pedit.s_cover') }}</div>
+      <div class="pe-cover-row">
+        <div class="pe-cover-thumb" id="cover-preview-wrap" {{ ('' if (_hasCover is truthy) else 'data-empty') }}>
+          <img src="{{ (post.cover_image_url if (_hasCover is truthy) else '') }}" alt="" id="cover-preview-img" {{ ('' if (_hasCover is truthy) else 'hidden') }}>
+          {% if not (_hasCover is truthy) %}<span class="pe-cover-empty">🖼</span>{% endif %}
+        </div>
+        <div class="pe-cover-actions">
+          <label class="pe-field">
+            <span>{{ t('pedit.f_cover_url') }}</span>
+            <input type="text" name="cover_image_url" id="cover-url-field"
+                   value="{{ post.cover_image_url|js_or('') }}"
+                   inputmode="url" autocapitalize="none" spellcheck="false"
+                   placeholder="{{ t('pedit.cover_url_placeholder') }}">
+          </label>
+          <label class="pe-field">
+            <span>{{ t('pedit.f_cover_alt') }}</span>
+            <input type="text" name="cover_alt" id="cover-alt-field" maxlength="1500"
+                   value="{{ post.cover_alt|js_or('') }}"
+                   placeholder="{{ t('pedit.cover_alt_placeholder') }}">
+          </label>
+          {# Muted loop MP4 for an animated cover (auto-made from an animated WebP). Hidden — set by the uploader. #}
+          <input type="hidden" name="cover_video_url" id="cover-video-field" value="{{ post.cover_video_url|js_or('') }}">
+          <div class="pe-cover-upload">
+            <button type="button" class="pe-btn pe-btn-secondary" id="cover-upload-trigger">
+              📷 {{ t('pedit.cover_upload_btn') }}
+            </button>
+            <input type="file" id="cover-upload-field" accept="image/jpeg,image/png,image/webp,image/gif" hidden>
+            <small id="cover-upload-status" class="pe-status"></small>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    {# ── CONTENT ──────────────────────────────────────────────── #}
+    <section class="pe-card pe-card-content">
+      <div class="pe-section-title">
+        {{ t('pedit.s_content') }}
+        <small class="pe-content-hint">{{ t('pedit.content_hint') }}</small>
+      </div>
+      <div class="pe-editor-frame">
+        <div class="pe-toolbar" id="pe-toolbar" role="toolbar" aria-label="Format">
+          <button type="button" id="pe-fs-done" class="pe-fs-done" title="{{ t('pedit.tb_done_title') }}">✓ {{ t('pedit.tb_done') }}</button>
+          <button type="button" data-cmd="bold" title="{{ t('pedit.tb_bold_title') }}" aria-label="{{ t('pedit.tb_bold') }}">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4h8a4 4 0 0 1 0 8H6z"/><path d="M6 12h9a4 4 0 0 1 0 8H6z"/></svg>
+          </button>
+          <button type="button" data-cmd="italic" title="{{ t('pedit.tb_italic_title') }}" aria-label="{{ t('pedit.tb_italic') }}">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="19" y1="4" x2="10" y2="4"/><line x1="14" y1="20" x2="5" y2="20"/><line x1="15" y1="4" x2="9" y2="20"/></svg>
+          </button>
+          <button type="button" data-cmd="underline" title="{{ t('pedit.tb_underline') }}" aria-label="{{ t('pedit.tb_underline') }}">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4v6a6 6 0 0 0 12 0V4"/><line x1="4" y1="20" x2="20" y2="20"/></svg>
+          </button>
+          <span class="pe-toolbar-sep" aria-hidden="true"></span>
+          <button type="button" class="pe-tb-text" data-cmd="formatBlock" data-arg="h2" title="{{ t('pedit.tb_h2') }}">H2</button>
+          <button type="button" class="pe-tb-text" data-cmd="formatBlock" data-arg="h3" title="{{ t('pedit.tb_h3') }}">H3</button>
+          <button type="button" class="pe-tb-text" data-cmd="formatBlock" data-arg="p"  title="{{ t('pedit.tb_p') }}">¶</button>
+          <span class="pe-toolbar-sep" aria-hidden="true"></span>
+          <button type="button" data-cmd="insertUnorderedList" title="{{ t('pedit.tb_ul') }}" aria-label="{{ t('pedit.tb_ul') }}">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="9" y1="6" x2="20" y2="6"/><line x1="9" y1="12" x2="20" y2="12"/><line x1="9" y1="18" x2="20" y2="18"/><circle cx="4.5" cy="6" r="1.2"/><circle cx="4.5" cy="12" r="1.2"/><circle cx="4.5" cy="18" r="1.2"/></svg>
+          </button>
+          <button type="button" data-cmd="insertOrderedList" title="{{ t('pedit.tb_ol') }}" aria-label="{{ t('pedit.tb_ol') }}">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="10" y1="6" x2="21" y2="6"/><line x1="10" y1="12" x2="21" y2="12"/><line x1="10" y1="18" x2="21" y2="18"/><path d="M4 6h1v4"/><path d="M4 10h2"/><path d="M6 18H4c0-1 2-2 2-3s-1-1.5-2-1"/></svg>
+          </button>
+          <button type="button" data-cmd="formatBlock" data-arg="blockquote" title="{{ t('pedit.tb_quote') }}" aria-label="{{ t('pedit.tb_quote') }}">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21c3 0 7-1 7-8V5c0-1.25-.75-2-2-2H4c-1.25 0-2 .75-2 2v6c0 1.25.75 2 2 2h2.5C6 17.5 4 19 3 19v2z"/><path d="M14 21c3 0 7-1 7-8V5c0-1.25-.75-2-2-2h-4c-1.25 0-2 .75-2 2v6c0 1.25.75 2 2 2h2.5c-.5 4.5-2.5 6-3.5 6v2z"/></svg>
+          </button>
+          <button type="button" data-cmd="link-prompt" title="{{ t('pedit.tb_link_title') }}" aria-label="{{ t('pedit.tb_link') }}">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+          </button>
+          <button type="button" data-cmd="code-wrap" title="{{ t('pedit.tb_code_title') }}" aria-label="{{ t('pedit.tb_code') }}">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+          </button>
+          <span class="pe-toolbar-sep" aria-hidden="true"></span>
+          <button type="button" id="insert-image-btn" title="{{ t('pedit.tb_image_title') }}" aria-label="{{ t('pedit.tb_image') }}">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
+          </button>
+          <button type="button" id="insert-track-btn" title="{{ t('pedit.tb_track_title') }}" aria-label="{{ t('pedit.tb_track') }}">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+          </button>
+          <button type="button" id="insert-playlist-btn" title="{{ t('pedit.tb_playlist_title') }}" aria-label="{{ t('pedit.tb_playlist') }}">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="15" y2="18"/><polygon points="3 5 3 13 9 9"/></svg>
+          </button>
+          <button type="button" id="insert-embed-btn" title="{{ t('pedit.tb_embed_title') }}" aria-label="{{ t('pedit.tb_embed') }}">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><polygon points="10 9 15.5 12 10 15"/></svg>
+          </button>
+          <span class="pe-toolbar-spacer"></span>
+          <button type="button" data-cmd="removeFormat" title="{{ t('pedit.tb_clear') }}" aria-label="{{ t('pedit.tb_clear') }}">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7V4h16v3"/><path d="M9 20h6"/><path d="M5 5l14 14" stroke-linecap="round"/></svg>
+          </button>
+          <button type="button" id="pe-fullscreen-btn" title="{{ t('pedit.tb_fullscreen') }}" aria-label="{{ t('pedit.tb_fullscreen') }}" aria-pressed="false">
+            <svg class="fs-icon-expand" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+            <svg class="fs-icon-compress" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+          </button>
+        </div>
+
+        <div id="content-editor"
+             class="pe-editor"
+             contenteditable="true"
+             role="textbox"
+             aria-multiline="true"
+             aria-label="{{ t('pedit.editor_aria') }}"></div>
+
+        {# Sticky "tap to edit" hint (only visible on touch + non-fullscreen
+            via CSS). Purely visual (pointer-events:none); tapping the field opens fullscreen. #}
+        <div class="pe-edit-hint" aria-hidden="true">✎ {{ t('pedit.tap_to_edit') }}</div>
+
+        {# Hidden field is what actually submits to the server. The visible
+            contenteditable's serialized HTML is copied here on submit. #}
+        {# value = de BESTAANDE inhoud: laadt de module niet (oude cache, js uit),
+    dan slaat het formulier de post ongewijzigd op in plaats van hem te wissen. #}
+        <input type="hidden" name="content" id="content-hidden" value="{{ post.content|js_or('') }}">
+
+        {# Initial content is injected as a JSON string in a script tag so we
+            can set innerHTML safely from JS. EJS-escaping HTML directly into
+            the editor would render entity-escaped tags as text. #}
+        <script id="initial-content" type="application/json">{{ post.content|js_or('')|json_script|safe }}</script>
+
+        <div class="pe-editor-status">
+          <small id="content-upload-status" class="pe-status"></small>
+          <span class="pe-char-count"><span id="char-count">0</span> {{ t('pedit.chars') }}</span>
+        </div>
+
+        <input type="file" id="content-upload-field" accept="image/jpeg,image/png,image/webp,image/gif" hidden>
+      </div>
+    </section>
+
+    {# ── META ─────────────────────────────────────────────────── #}
+    <section class="pe-card">
+      <div class="pe-section-title">{{ t('pedit.s_publication') }}</div>
+      <label class="pe-field">
+        <span>{{ t('pedit.f_status') }}</span>
+        {% set _st = 'published' if (isNew is truthy) else post.status|js_or('draft') %}
+        <select name="status">
+          <option value="published" {{ ('selected' if _st == 'published' else '') }}>{{ t('pedit.status_published') }}</option>
+          <option value="draft"     {{ ('selected' if _st == 'draft' else '') }}>{{ t('pedit.status_draft') }}</option>
+          <option value="archived"  {{ ('selected' if _st == 'archived' else '') }}>{{ t('pedit.status_archived') }}</option>
+        </select>
+      </label>
+      <div class="pe-checkboxes">
+        <div class="pe-pin">
+          <label class="pe-checkbox">
+            <input type="checkbox" id="pin-toggle" {{ 'checked' if (post.pinned|js_or(0)|float > 0) else '' }}>
+            <span>📌 {{ t('pedit.pin_label') }}</span>
+          </label>
+          <input type="hidden" name="pinned" id="pin-rank" value="{{ post.pinned|js_or(0) }}">
+          <div class="pe-pin-pos" id="pin-pos" {{ '' if (post.pinned|js_or(0)|float > 0) else 'hidden' }}>
+            <span class="pe-pin-steps">
+              <button type="button" class="pe-pin-btn" id="pin-up" aria-label="{{ t('pedit.pin_up') }}">▲</button>
+              <button type="button" class="pe-pin-btn" id="pin-down" aria-label="{{ t('pedit.pin_down') }}">▼</button>
+            </span>
+            <span class="pe-pin-label" id="pin-label"></span>
+          </div>
+        </div>
+        <label class="pe-checkbox">
+          <input type="checkbox" name="noindex" value="1" {{ ('checked' if (post.noindex is truthy) else '') }}>
+          <span>🚫 {{ t('pedit.noindex_label') }}</span>
+        </label>
+        <label class="pe-checkbox">
+          <input type="checkbox" name="nsfw" value="1" id="pe-nsfw" {{ ('checked' if (post.nsfw is truthy) else '') }}>
+          <span>🔞 {{ t('pedit.nsfw_label') }}</span>
+        </label>
+        <input type="text" name="content_warning" id="pe-cw" value="{{ post.content_warning|js_or('') }}" maxlength="200"
+               placeholder="{{ t('pedit.nsfw_cw_ph') }}"
+               style="width:100%;box-sizing:border-box;margin:6px 0 2px;font-size:13px;padding:7px 9px">
+        {% set _fediOpen = (fediOpenAudio is defined and (fediOpenAudio is truthy)) %}
+        <label class="pe-checkbox">
+          {# One-way: once opened, the file has federated — re-gating would be false security, so the box locks. #}
+          <input type="checkbox" name="fedi_open_audio" value="1" id="pe-fedi-audio" {{ ('checked disabled' if (_fediOpen is truthy) else '') }}>
+          <span>🌐 {{ t('pedit.fedi_audio_label') }}</span>
+        </label>
+        {% if (_fediOpen is truthy) %}
+          <p style="font-size:12px;opacity:.7;margin:2px 0 0 26px">{{ t('pedit.fedi_audio_locked') }}</p>
+        {% else %}
+          <p id="pe-fedi-audio-warn" style="font-size:12px;color:#c0392b;margin:2px 0 0 26px" hidden>⚠️ {{ t('pedit.fedi_audio_oneway') }}</p>
+          {# De scripts van deze pagina staan in assets/js/mod/post-edit.js; de gegevens via partials/page-data.ejs (shaer-bqr). #}
+        {% endif %}
+        
+        {% set _poll = (post.poll_json|from_json) if (post.poll_json is truthy) else none %}{% set _pollLocked = (pollLocked is defined and (pollLocked is truthy)) %}{% set _pollOpts = _poll.options if (_poll and (_poll.options is sequence) and (_poll.options|length)) else [{'name': ''}, {'name': ''}] %}
+        <label class="pe-checkbox" style="margin-top:8px">
+          <input type="checkbox" name="poll_enabled" value="1" id="pe-poll-toggle" {{ ('checked' if (_poll is truthy) else '') }} {{ ('disabled' if (_pollLocked is truthy) else '') }}>
+          <span>📊 {{ t('pedit.poll_label') }}</span>
+        </label>
+        <style>
+          .pe-poll { margin-top: 6px; }
+          .pe-poll-locked { font-size: 12px; opacity: .7; margin: 0 0 6px; }
+          .pe-poll-row { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
+          .pe-poll-opt { flex: 1; min-width: 0; box-sizing: border-box; font-size: 13px; padding: 7px 9px; border-radius: 7px; border: 1px solid var(--rule, rgba(128,128,128,.35)); background: transparent; color: inherit; }
+          .pe-poll-opt:focus { outline: none; border-color: var(--accent); }
+          .pe-poll-del { flex: 0 0 auto; width: 30px; height: 32px; display: inline-flex; align-items: center; justify-content: center; font-size: 18px; line-height: 1; border: 1px solid var(--rule, rgba(128,128,128,.35)); border-radius: 7px; background: transparent; color: var(--ink-muted, #999); cursor: pointer; transition: color .12s, border-color .12s; }
+          .pe-poll-del:hover { border-color: #c0392b; color: #c0392b; }
+          .pe-poll-del[hidden] { display: none; }
+          .pe-poll-add { display: block; width: fit-content; font-size: 12.5px; padding: 6px 12px; border-radius: 7px; border: 1px dashed var(--rule, rgba(128,128,128,.45)); background: transparent; color: inherit; cursor: pointer; margin: 0 0 10px; transition: color .12s, border-color .12s; }
+          .pe-poll-add:hover { border-color: var(--accent); color: var(--accent); }
+          .pe-poll-add:disabled { opacity: .4; cursor: default; border-style: dashed; }
+          .pe-poll-durlabel { display: block; font-size: 12.5px; opacity: .8; margin: 8px 0 4px; }
+          .pe-poll-dur { padding: 7px 9px; border-radius: 7px; border: 1px solid var(--rule, rgba(128,128,128,.35)); background: transparent; color: inherit; font-size: 13px; }
+        </style>
+        {# NB: keep the condition INSIDE the quoted attribute — escaped output (equals-tag)
+            turns a whole emitted style attribute into entity soup (fields showed always). #}
+        <div id="pe-poll-fields" class="pe-poll" style="{{ ('' if (_poll is truthy) else 'display:none') }}">
+          {% if (_pollLocked is truthy) %}<p class="pe-poll-locked">{{ t('pedit.poll_locked') }}</p>{% endif %}
+          <div id="pe-poll-opts" data-ph="{{ t('pedit.poll_option_ph') }}" data-del="{{ t('pedit.poll_remove') }}">
+            {% for o in _pollOpts %}
+              <div class="pe-poll-row">
+                <input type="text" name="poll_option" class="pe-poll-opt" maxlength="100" value="{{ (o.name if (o is truthy and o.name is defined) else '')|js_or('') }}" placeholder="{{ t('pedit.poll_option_ph') }}" {{ ('disabled' if (_pollLocked is truthy) else '') }}>
+                {% if not (_pollLocked is truthy) %}<button type="button" class="pe-poll-del" aria-label="{{ t('pedit.poll_remove') }}" title="{{ t('pedit.poll_remove') }}">&times;</button>{% endif %}
+              </div>
+            {% endfor %}
+          </div>
+          {% if not (_pollLocked is truthy) %}<button type="button" id="pe-poll-add" class="pe-poll-add">+ {{ t('pedit.poll_add') }}</button>{% endif %}
+          <label class="pe-checkbox">
+            <input type="checkbox" name="poll_multiple" value="1" {{ ('checked' if (_poll is truthy) and (_poll.multiple is truthy) else '') }} {{ ('disabled' if (_pollLocked is truthy) else '') }}>
+            <span>{{ t('pedit.poll_multiple') }}</span>
+          </label>
+          <label class="pe-poll-durlabel">{{ t('pedit.poll_duration') }}</label>
+          <select name="poll_duration" class="pe-poll-dur" {{ ('disabled' if (_pollLocked is truthy) else '') }}>
+            {% for d in [['300','5m'],['1800','30m'],['3600','1h'],['21600','6h'],['43200','12h'],['86400','1d'],['259200','3d'],['604800','7d']] %}
+              <option value="{{ d[0] }}" {{ 'selected' if d[0] == '86400' else '' }}>{{ t('pedit.poll_dur_' ~ d[1]) }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        
+        {% if premiumUnlocked is undefined or (premiumUnlocked is truthy) %}
+          <label class="pe-checkbox">
+            <input type="checkbox" name="fan_only" value="1" {{ ('checked' if (post.fan_only is truthy) else '') }}>
+            <span>🔒 {{ t('pedit.fan_only_label') }}</span>
+          </label>
+          <label class="pe-checkbox" style="margin-top:8px">
+            <input type="checkbox" name="paid" value="1" id="pe-paid" {{ ('checked' if (post.paid is truthy) else '') }}>
+            <span>💶 Betaalde post (supporters ontgrendelen met Patreon)</span>
+          </label>
+          <div id="pe-paid-price" style="margin:6px 0 0 26px;{{ ('' if (post.paid is truthy) else 'display:none') }}">
+            <label style="font-size:.85rem;opacity:.8">Vereist steunbedrag (euro, leeg = standaard)
+              <input type="text" name="paid_min_eur" inputmode="decimal" style="width:100px"
+                     value="{{ ((post.paid_min_cents / 100)|toFixed(2)) if (post.paid_min_cents is truthy) else '' }}">
+            </label>
+          </div>
+          
+          {% set _scheduled = ((post.publish_at is truthy) and (post.status == 'scheduled' or isFuture(post.publish_at))) %}
+          <label class="pe-checkbox" style="margin-top:8px">
+            <input type="checkbox" name="schedule_enabled" value="1" id="pe-sched-toggle" {{ ('checked' if (_scheduled is truthy) else '') }}>
+            <span>📅 {{ t('pedit.schedule_label') }}</span>
+          </label>
+          <div id="pe-sched-fields" style="margin-top:6px;{{ ('' if (_scheduled is truthy) else 'display:none') }}">
+            <label style="display:block;font-size:12.5px;opacity:.8;margin-bottom:4px">{{ t('pedit.publish_at_label') }}</label>
+            <input type="datetime-local" id="pe-publish-at" name="publish_at" {{ ('' if (_scheduled is truthy) else 'disabled') }} data-iso="{{ post.publish_at|js_or('') }}" value="" style="padding:8px 10px;border-radius:8px;border:1px solid var(--rule,rgba(128,128,128,.4));background:transparent;color:inherit">
+            {% if post.status == 'scheduled' and (post.publish_at is truthy) %}<div style="font-size:12px;opacity:.7;margin-top:4px"><span id="pe-sched-when" data-iso="{{ post.publish_at }}" data-label="{{ t('pedit.scheduled_prefix') }}">⏳ {{ t('pedit.scheduled_for', {'d': post.publish_at}) }}</span></div>{% endif %}
+            <div style="font-size:11.5px;opacity:.65;margin-top:4px">{{ t('pedit.schedule_hint') }}</div>
+          </div>
+          
+        {% endif %}
+      </div>
+    </section>
+
+    {# ── ACTIONS (sticky at bottom) ──────────────────────────── #}
+    <div class="pe-actions">
+      <a href="{{ _base }}{{ '/' if (isNew is truthy) else ('/' ~ post.slug) }}" class="pe-btn">{{ t('pedit.cancel') }}</a>
+      <div class="pe-actions-spacer"></div>
+      {% if not (isNew is truthy) and post.status != 'published' %}
+        <button type="submit" name="action" value="publish" class="pe-btn pe-btn-success">📤 {{ t('pedit.publish') }}</button>
+      {% endif %}
+      <button type="submit" class="pe-btn pe-btn-primary">💾 {{ t('pedit.save') }}</button>
+    </div>
+  </form>
+</div>
+
+<style>
+/* ─── Page wrapper ──────────────────────────────────────────────── */
+.post-edit-page {
+  max-width: 880px;
+  margin: 1.5rem auto 6rem;   /* extra bottom for sticky-actions clearance */
+  padding: 0 1rem;
+}
+.post-edit-page h1 {
+  font-family: var(--font-display, serif);
+  margin: 0 0 1.25rem;
+  font-size: 1.75rem;
+}
+
+.post-edit-form {
+  display: flex; flex-direction: column;
+  gap: 1rem;
+}
+
+/* ─── Card sections ─────────────────────────────────────────────── */
+.pe-card {
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  padding: 1.25rem;
+  display: flex; flex-direction: column;
+  gap: 0.85rem;
+}
+.pe-card-content { padding-bottom: 0; overflow: hidden; }  /* editor flush to bottom */
+.pe-section-title {
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--ink-soft);
+  display: flex; align-items: baseline; gap: 0.5rem;
+  flex-wrap: wrap;
+}
+.pe-section-title small {
+  font-size: 0.75rem; font-weight: 400;
+  letter-spacing: 0; text-transform: none;
+  color: var(--ink-muted, var(--ink-soft));
+}
+
+/* ─── Field primitives ──────────────────────────────────────────── */
+.pe-field {
+  display: flex; flex-direction: column;
+  gap: 0.35rem;
+  min-width: 0;       /* allow grid items to shrink */
+}
+.pe-field > span {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--ink-soft);
+  display: flex; align-items: baseline; gap: 0.4rem;
+}
+.pe-field > span small {
+  font-weight: 400; color: var(--ink-muted);
+}
+.pe-field input,
+.pe-field textarea,
+.pe-field select {
+  width: 100%;
+  box-sizing: border-box;
+  display: block;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: var(--paper-2);
+  color: var(--ink);
+  font-family: var(--font-ui, system-ui), sans-serif;
+  font-size: 0.95rem;
+  -webkit-appearance: none;
+  appearance: none;
+  transition: border-color 120ms;
+}
+.pe-field input:focus,
+.pe-field textarea:focus,
+.pe-field select:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+  border-color: var(--accent);
+}
+.pe-field textarea {
+  font-family: var(--font-mono, monospace);
+  resize: vertical;
+}
+.pe-field select {
+  /* Restore the dropdown arrow we removed with appearance:none */
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23999' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><polyline points='6 9 12 15 18 9'/></svg>");
+  background-repeat: no-repeat;
+  background-position: right 0.75rem center;
+  padding-right: 2rem;
+}
+
+.pe-row {
+  display: grid;
+  gap: 0.75rem;
+}
+.pe-row-2 { grid-template-columns: 1fr 1fr; }
+@media (max-width: 600px) {
+  .pe-row-2 { grid-template-columns: 1fr; }
+}
+
+/* ─── Cover field ───────────────────────────────────────────────── */
+.pe-cover-row {
+  display: grid;
+  grid-template-columns: 120px 1fr;
+  gap: 1rem;
+  align-items: start;
+}
+.pe-cover-thumb {
+  width: 120px; height: 120px;
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--paper-2);
+  border: 1px solid var(--rule);
+  display: flex; align-items: center; justify-content: center;
+  position: relative;
+}
+.pe-cover-thumb[data-empty] {
+  border-style: dashed;
+}
+.pe-cover-thumb img {
+  width: 100%; height: 100%;
+  object-fit: cover; display: block;
+}
+/* Honor HTML hidden — our display:block above otherwise renders an empty
+   broken-image icon when no cover is set. */
+.pe-cover-thumb img[hidden] { display: none; }
+.pe-cover-empty {
+  font-size: 2rem;
+  color: var(--ink-muted, var(--ink-soft));
+  opacity: 0.5;
+}
+.pe-cover-actions {
+  display: flex; flex-direction: column;
+  gap: 0.6rem;
+  min-width: 0;
+}
+.pe-cover-upload {
+  display: flex; align-items: center; gap: 0.6rem;
+  flex-wrap: wrap;
+}
+@media (max-width: 600px) {
+  .pe-cover-row { grid-template-columns: 88px 1fr; }
+  .pe-cover-thumb { width: 88px; height: 88px; }
+}
+
+/* ─── Post type: segmented control + type-aware panels ──────────── */
+.pe-typeseg {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0.4rem;
+}
+.pe-typeseg-btn {
+  display: flex; flex-direction: column; align-items: center; gap: 0.25rem;
+  padding: 0.7rem 0.4rem;
+  border: 1px solid var(--rule);
+  border-radius: 9px;
+  background: var(--paper-2);
+  color: var(--ink-soft);
+  font-size: 0.85rem; font-weight: 600;
+  cursor: pointer;
+  transition: border-color 120ms, background 120ms, color 120ms;
+}
+.pe-typeseg-btn:hover { border-color: var(--accent); color: var(--ink); }
+.pe-typeseg-btn .pe-typeseg-ic { font-size: 1.3rem; line-height: 1; }
+.pe-typeseg-btn.is-active {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, var(--paper-2));
+  color: var(--ink);
+}
+.pe-typeseg-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+@media (max-width: 480px) {
+  .pe-typeseg-btn { font-size: 0.78rem; padding: 0.6rem 0.25rem; }
+  .pe-typeseg-btn .pe-typeseg-ic { font-size: 1.15rem; }
+}
+
+.pe-type-panel { margin-top: 0.2rem; }
+
+/* Audio drop/upload zone */
+.pe-audio-up {
+  display: flex; flex-direction: column; align-items: center; gap: 0.3rem;
+  text-align: center;
+  padding: 1.4rem 1rem;
+  border: 2px dashed var(--rule);
+  border-radius: 10px;
+  background: var(--paper-2);
+  color: var(--ink-soft);
+  cursor: pointer;
+  transition: border-color 120ms, background 120ms;
+}
+.pe-audio-up:hover,
+.pe-audio-up:focus-visible { border-color: var(--accent); outline: none; }
+.pe-audio-up.is-drag {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--paper-2));
+}
+.pe-audio-up .pe-audio-up-ic { font-size: 1.7rem; line-height: 1; }
+.pe-audio-up strong { color: var(--ink); font-size: 0.95rem; }
+.pe-audio-up small { font-size: 0.78rem; color: var(--ink-muted, var(--ink-soft)); max-width: 42ch; }
+
+.pe-audio-list { list-style: none; margin: 0.7rem 0 0; padding: 0; display: flex; flex-direction: column; gap: 0.35rem; }
+.pe-audio-item {
+  display: flex; align-items: center; justify-content: space-between; gap: 0.75rem;
+  padding: 0.5rem 0.7rem;
+  border: 1px solid var(--rule);
+  border-radius: 7px;
+  background: var(--paper-2);
+  font-size: 0.85rem;
+}
+.pe-audio-item-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pe-audio-item-state { flex: none; font-size: 0.8rem; color: var(--ink-soft); }
+.pe-audio-item.is-done { border-color: color-mix(in srgb, var(--accent) 50%, var(--rule)); }
+.pe-audio-item.is-done .pe-audio-item-state { color: var(--accent); }
+.pe-audio-item.is-fail .pe-audio-item-state { color: #d9534f; }
+
+/* Video URL row */
+.pe-video-row { display: flex; gap: 0.5rem; }
+.pe-video-row input { flex: 1 1 auto; min-width: 0; }
+.pe-video-row input {
+  box-sizing: border-box; padding: 0.6rem 0.75rem;
+  border: 1px solid var(--rule); border-radius: 6px;
+  background: var(--paper-2); color: var(--ink); font-size: 0.95rem;
+}
+.pe-video-row input:focus { outline: 2px solid var(--accent); outline-offset: -1px; border-color: var(--accent); }
+.pe-video-row .pe-btn { flex: none; }
+
+.pe-foto-hint { margin: 0; font-size: 0.88rem; color: var(--ink-soft); }
+
+/* ─── Editor frame (WYSIWYG: top toolbar, contenteditable body, status bar) ─── */
+.pe-editor-frame {
+  margin: 0 -1.25rem -1.25rem;   /* break out of card padding for flush edges */
+  border-top: 1px solid var(--rule);
+  background: var(--paper);
+  display: flex; flex-direction: column;
+}
+
+/* Top toolbar — sticks to the top of the viewport while editing */
+.pe-toolbar {
+  display: flex; align-items: center; gap: .15rem;
+  flex-wrap: wrap;
+  padding: .4rem .75rem;
+  background: color-mix(in srgb, var(--paper) 92%, transparent);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--rule);
+  position: sticky;
+  top: 0;
+  z-index: 10;
+}
+.pe-toolbar button {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 32px; height: 32px;
+  padding: 0;
+  touch-action: manipulation; /* snappy taps on mobile, no double-tap zoom */
+  -webkit-user-select: none; user-select: none;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: var(--ink);
+  cursor: pointer;
+  font-family: var(--font-ui, system-ui), sans-serif;
+  font-weight: 600; font-size: .85rem;
+  transition: background var(--transition), color var(--transition), border-color var(--transition);
+  -webkit-tap-highlight-color: transparent;
+}
+/* Hover only on real hover-capable devices — on touch :hover otherwise "sticks"
+   after a tap, making the active/inactive state unreadable. */
+@media (hover: hover) {
+  .pe-toolbar button:hover {
+    background: var(--paper-2);
+    color: var(--accent);
+  }
+}
+.pe-toolbar button:active { transform: scale(.94); }
+/* Active formatting = unmistakably filled with the accent colour. On mobile
+   it's immediately clear when e.g. bold is ON (tap again = off). */
+.pe-toolbar button.is-active {
+  background: var(--accent);
+  color: #fff;
+  border-color: var(--accent);
+}
+.pe-toolbar button.is-active svg { color: #fff; }
+.pe-toolbar button svg { width: 16px; height: 16px; }
+.pe-toolbar button.pe-tb-text { font-family: var(--font-display, serif); font-weight: 700; }
+.pe-toolbar-sep {
+  width: 1px; height: 18px;
+  background: var(--rule);
+  margin: 0 .35rem;
+  flex-shrink: 0;
+}
+.pe-toolbar-spacer { flex: 1; }
+
+/* ─── Full-screen writing mode ─── */
+.fs-icon-compress { display: none; }
+.pe-editor-frame.pe-fs .fs-icon-expand { display: none; }
+.pe-editor-frame.pe-fs .fs-icon-compress { display: inline; }
+.pe-editor-frame.pe-fs {
+  position: fixed; inset: 0; z-index: 1000;
+  margin: 0; border-top: 0;
+  height: 100dvh;
+  background: var(--paper);
+  overflow: hidden;   /* only the text field scrolls, not the frame itself */
+}
+/* In fullscreen the writing field fills the remaining space and scrolls itself
+   (max-height: none overrides the mobile box limit below). */
+.pe-editor-frame.pe-fs .pe-editor {
+  flex: 1 1 auto; min-height: 0; height: auto; max-height: none;
+}
+/* iOS: in fullscreen the toolbar sits at the very top → push it below the
+   camera / Dynamic Island with the top safe-area inset. */
+.pe-editor-frame.pe-fs .pe-toolbar { padding-top: calc(.4rem + env(safe-area-inset-top, 0px)); }
+/* NB: deliberately NO overflow:hidden on html/body in fullscreen — that could get
+   stuck (e.g. leaving fullscreen via navigation) and would block scrolling on the
+   whole page. The fullscreen frame (position:fixed, inset:0) already covers the page,
+   and on touch scrollbars are hidden → no double bar needed. */
+
+/* "Done" button: only visible in fullscreen (left side of toolbar), clear
+   accent-pill instead of a square icon. */
+/* Hide rule more specific than ".pe-toolbar button" (otherwise that wins and the
+   Done button also shows inline as a small button). Only shown in fullscreen → large. */
+.pe-toolbar button.pe-fs-done { display: none; }
+.pe-editor-frame.pe-fs .pe-fs-done {
+  display: inline-flex; align-items: center; gap: .35rem;
+  width: auto !important; height: auto !important; min-height: 40px;
+  padding: .55rem 1.3rem !important; margin-right: .5rem;
+  background: var(--accent); color: #fff;
+  font-weight: 700; font-size: 1.05rem; border-radius: 999px;
+}
+.pe-editor-frame.pe-fs .pe-fs-done:hover { background: var(--accent); color: #fff; }
+
+/* Editor body — looks like prose, behaves like a textarea */
+.pe-editor {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 420px;
+  padding: 1.25rem 1.5rem;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--font-body, system-ui), serif;
+  font-size: 1.0625rem;
+  line-height: 1.65;
+  outline: none;
+  overflow-y: auto;
+}
+.pe-editor:focus { outline: none; }
+/* Inline (non-fullscreen) the writing field simply grows with the content — no
+   internal scroll-box (scroll-within-scroll is confusing). On mobile/tablet typing
+   always goes fullscreen (see JS), where the field fills the page and is the sole
+   scroller. */
+.pe-editor-frame:not(.pe-fs) .pe-editor { overflow: visible; }
+
+/* Touch: the inline content field is not a text field but a tap target → fullscreen
+   editing. A "✎ Tap to edit" pill sticks to the bottom of the container,
+   so the hint is always visible without sitting in the middle of the text. */
+.pe-editor.pe-tap-to-edit { cursor: pointer; }
+.pe-edit-hint { display: none; }
+@media (pointer: coarse) {
+  .pe-editor-frame:not(.pe-fs) .pe-edit-hint {
+    display: block;
+    position: sticky;
+    bottom: 4.5rem;   /* above the sticky Save/Cancel bar */
+    width: max-content;
+    max-width: calc(100% - 2rem);
+    margin: .4rem auto;
+    background: var(--accent); color: #fff;
+    font-size: .9rem; font-weight: 700; padding: .5rem 1.1rem; border-radius: 999px;
+    box-shadow: 0 4px 14px rgba(0,0,0,.35);
+    pointer-events: none; text-align: center; white-space: nowrap;
+  }
+  /* Not relevant on touch (drag/select belongs to inline editing on desktop). */
+  .pe-content-hint { display: none; }
+  /* Inline (non-fullscreen) on touch: keep it simple — you don't edit here anyway,
+     so no formatting toolbar and no border. Just the content preview + the
+     "tap to edit" pill. The toolbar only appears in fullscreen. */
+  .pe-editor-frame:not(.pe-fs) .pe-toolbar { display: none; }
+  .pe-editor-frame:not(.pe-fs) { border-top: 0; }
+  .pe-editor-frame:not(.pe-fs) .pe-editor { min-height: 8rem; }
+}
+.pe-editor.is-dragover {
+  outline: 2px dashed var(--accent);
+  outline-offset: -10px;
+}
+/* Inline prose styles inside the editor — match the public post styling so
+   what you see is roughly what you'll get. Margins are tighter than on the
+   live site since this is a confined writing space. */
+.pe-editor h1, .pe-editor h2, .pe-editor h3, .pe-editor h4 {
+  font-family: var(--font-display, serif);
+  line-height: 1.2;
+  margin: 1.1rem 0 .35rem;
+}
+.pe-editor h1 { font-size: 1.85rem; }
+.pe-editor h2 { font-size: 1.45rem; }
+.pe-editor h3 { font-size: 1.2rem; }
+.pe-editor p { margin: 0 0 .85em; }
+.pe-editor ul, .pe-editor ol { margin: 0 0 .85em 1.4em; padding: 0; }
+.pe-editor li { margin: .15em 0; }
+.pe-editor blockquote {
+  margin: 1em 0;
+  padding: .15em 0 .15em 1em;
+  border-left: 3px solid var(--accent);
+  color: var(--ink-soft, var(--ink));
+  font-style: italic;
+}
+.pe-editor code {
+  background: var(--paper-2);
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  padding: .1em .35em;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: .92em;
+}
+.pe-editor a { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
+.pe-editor img {
+  max-width: 100%; height: auto;
+  border-radius: 6px;
+  display: block;
+  margin: 1em auto;
+}
+
+/* Shortcode chips — visible inline placeholder in the editor for
+   [[track:UUID]] / [[album:Name]] / [[playlist:slug]]. They serialize back
+   to plain shortcode text on submit. */
+.sc-chip {
+  display: inline-flex; align-items: center; gap: .3rem;
+  padding: .15em .5em;
+  margin: 0 .15em;
+  background: color-mix(in srgb, var(--accent) 10%, var(--paper-2));
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--rule));
+  border-radius: 999px;
+  color: var(--accent);
+  font-family: var(--font-ui, system-ui), sans-serif;
+  font-size: .85em;
+  font-weight: 600;
+  font-style: normal;
+  white-space: nowrap;
+  user-select: none;
+  cursor: default;
+  vertical-align: baseline;
+}
+.sc-chip-icon { display: inline-flex; opacity: .8; }
+.sc-chip-icon svg { width: 12px; height: 12px; }
+
+/* Status bar below the editor */
+.pe-editor-status {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: .75rem;
+  padding: .45rem 1rem;
+  border-top: 1px solid var(--rule);
+  background: var(--paper-2);
+  color: var(--ink-muted, var(--ink-soft));
+  font-size: .78rem;
+}
+.pe-char-count { font-variant-numeric: tabular-nums; }
+
+/* ─── Track picker modal (P59) ─────────────────────────────────
+   Mobile-first: full-screen bottom-sheet on phones, centered card
+   on desktop. Lock body scroll while open via .tp-locked on body. */
+.tp-modal {
+  position: fixed; inset: 0;
+  z-index: 1000;
+  display: flex; align-items: stretch; justify-content: center;
+  /* Avoid the iOS home-indicator + the keyboard when search is focused */
+  padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+}
+.tp-modal[hidden] { display: none; }
+.tp-backdrop {
+  position: absolute; inset: 0;
+  background: color-mix(in srgb, var(--ink) 55%, transparent);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  animation: tp-bd-in .18s ease-out;
+}
+@keyframes tp-bd-in { from { opacity: 0 } to { opacity: 1 } }
+
+/* Mobile: sheet docks to the bottom and fills viewport almost completely */
+.tp-sheet {
+  position: relative;
+  margin-top: auto;
+  width: 100%;
+  max-height: calc(100dvh - env(safe-area-inset-top) - 1rem);
+  background: var(--paper);
+  border-top: 1px solid var(--rule);
+  border-radius: 16px 16px 0 0;
+  box-shadow:
+    0 -2px 8px color-mix(in srgb, var(--ink) 8%, transparent),
+    0 -16px 48px color-mix(in srgb, var(--ink) 18%, transparent);
+  display: flex; flex-direction: column;
+  animation: tp-sheet-up .22s cubic-bezier(.2, .8, .25, 1);
+  overflow: hidden;
+}
+@keyframes tp-sheet-up {
+  from { transform: translateY(100%); opacity: .8; }
+  to   { transform: translateY(0);    opacity: 1;  }
+}
+
+/* Header — title + close, with a small grab-handle bar on mobile */
+.tp-header {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: .75rem;
+  padding: .85rem 1rem .65rem;
+  border-bottom: 1px solid var(--rule);
+  position: relative;
+}
+.tp-header::before {
+  /* Grab-handle: visible on mobile only */
+  content: '';
+  position: absolute;
+  top: .35rem; left: 50%;
+  transform: translateX(-50%);
+  width: 38px; height: 4px;
+  background: var(--rule-2, var(--rule));
+  border-radius: 2px;
+}
+.tp-h2 {
+  margin: .35rem 0 0;
+  font-family: var(--font-display, serif);
+  font-size: 1.15rem; font-weight: 600;
+  color: var(--ink);
+  line-height: 1.1;
+}
+.tp-close {
+  width: 32px; height: 32px; border-radius: 8px;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: transparent; border: 1px solid transparent;
+  color: var(--ink-muted, var(--ink-soft));
+  cursor: pointer;
+  transition: background var(--transition), color var(--transition), border-color var(--transition);
+  -webkit-tap-highlight-color: transparent;
+  margin-top: .35rem;
+}
+.tp-close:hover, .tp-close:focus-visible {
+  background: var(--paper-2);
+  color: var(--ink);
+  outline: none;
+}
+.tp-close svg { width: 18px; height: 18px; }
+
+/* Search row — sticky just below header so list scrolls underneath */
+.tp-search-row {
+  position: relative;
+  padding: .65rem 1rem;
+  border-bottom: 1px solid var(--rule);
+  background: var(--paper);
+}
+.tp-search-icon {
+  position: absolute;
+  top: 50%; left: 1.65rem;
+  transform: translateY(-50%);
+  color: var(--ink-muted, var(--ink-soft));
+  pointer-events: none;
+  display: inline-flex;
+}
+.tp-search-icon svg { width: 16px; height: 16px; }
+.tp-search {
+  width: 100%; box-sizing: border-box;
+  padding: .65rem .85rem .65rem 2.4rem;
+  font-family: var(--font-ui, system-ui), sans-serif;
+  font-size: 1rem;
+  background: var(--paper-2);
+  color: var(--ink);
+  border: 1px solid var(--rule);
+  border-radius: 9px;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.tp-search:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+/* List — vertically scrollable, takes remaining sheet height */
+.tp-list {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: .35rem .35rem 1rem;
+}
+.tp-empty {
+  padding: 1.5rem 1rem;
+  text-align: center;
+  color: var(--ink-muted, var(--ink-soft));
+  font-size: .9rem;
+}
+
+/* Track row — tap target ≥ 56px for mobile */
+.tp-row {
+  display: grid;
+  grid-template-columns: 44px 1fr auto;
+  align-items: center;
+  gap: .75rem;
+  width: 100%;
+  padding: .55rem .65rem;
+  border: 0; background: transparent;
+  border-radius: 10px;
+  text-align: left;
+  cursor: pointer;
+  color: inherit;
+  font: inherit;
+  transition: background var(--transition);
+  -webkit-tap-highlight-color: transparent;
+}
+.tp-row:hover, .tp-row:focus-visible {
+  background: color-mix(in srgb, var(--accent) 8%, var(--paper-2));
+  outline: none;
+}
+.tp-row:active { transform: scale(.98); }
+.tp-row[aria-disabled="true"] { opacity: .55; cursor: not-allowed; }
+
+.tp-cover {
+  width: 44px; height: 44px;
+  border-radius: 6px;
+  background-size: cover; background-position: center;
+  background-color: var(--rule);
+  display: inline-flex; align-items: center; justify-content: center;
+  flex-shrink: 0;
+}
+.tp-cover-empty {
+  background: linear-gradient(135deg,
+    color-mix(in srgb, var(--accent) 30%, var(--paper-2)),
+    color-mix(in srgb, var(--accent) 8%, var(--paper-2)));
+  color: var(--accent);
+}
+.tp-cover-empty svg { width: 18px; height: 18px; opacity: .8; }
+
+.tp-meta {
+  display: flex; flex-direction: column;
+  min-width: 0;
+  line-height: 1.25;
+}
+.tp-row-title {
+  font-weight: 600; font-size: .94rem;
+  color: var(--ink);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.tp-row-artist {
+  font-size: .8rem;
+  color: var(--ink-muted, var(--ink-soft));
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  margin-top: .1rem;
+}
+.tp-duration {
+  font-variant-numeric: tabular-nums;
+  font-size: .8rem;
+  color: var(--ink-muted, var(--ink-soft));
+  flex-shrink: 0;
+}
+
+/* Body lock when modal open */
+body.tp-locked { overflow: hidden; touch-action: none; }
+
+/* Desktop: centered card, max-width ~520px */
+@media (min-width: 640px) {
+  .tp-modal {
+    align-items: center;
+    padding: 1.5rem;
+  }
+  .tp-sheet {
+    margin-top: 0;
+    width: 100%;
+    max-width: 520px;
+    max-height: 80dvh;
+    border-radius: 14px;
+    border: 1px solid var(--rule);
+    animation: tp-sheet-pop .2s cubic-bezier(.2, .8, .25, 1);
+  }
+  .tp-header::before { display: none; }   /* hide grab-handle on desktop */
+  .tp-header { padding: 1rem 1.25rem .75rem; }
+  .tp-h2 { margin-top: 0; font-size: 1.25rem; }
+  .tp-close { margin-top: 0; }
+  @keyframes tp-sheet-pop {
+    from { transform: translateY(-8px) scale(.97); opacity: 0; }
+    to   { transform: translateY(0)     scale(1);   opacity: 1; }
+  }
+}
+
+/* ─── Buttons ───────────────────────────────────────────────────── */
+.pe-btn {
+  display: inline-flex; align-items: center; gap: 0.4rem;
+  padding: 0.55rem 1rem;
+  border: 1px solid var(--rule);
+  background: var(--paper-2);
+  color: var(--ink);
+  font-family: var(--font-ui, system-ui), sans-serif;
+  font-size: 0.9rem; font-weight: 500;
+  text-decoration: none;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background 120ms, border-color 120ms;
+  min-height: 40px;
+  -webkit-tap-highlight-color: transparent;
+}
+.pe-btn:hover { border-color: var(--accent); }
+.pe-btn:active { transform: scale(0.97); }
+.pe-btn-tiny {
+  padding: 0.35rem 0.7rem;
+  font-size: 0.85rem;
+  min-height: 32px;
+}
+.pe-btn-secondary { background: var(--paper-2); }
+.pe-btn-primary {
+  background: var(--accent); color: white;
+  border-color: var(--accent);
+}
+.pe-btn-primary:hover { opacity: 0.92; border-color: var(--accent); }
+.pe-btn-success {
+  background: #16a34a; color: white;
+  border-color: #16a34a;
+}
+.pe-btn-success:hover { opacity: 0.92; border-color: #16a34a; }
+
+.pe-status {
+  color: var(--ink-muted, var(--ink-soft));
+  font-size: 0.8rem;
+}
+.pe-status.is-error { color: #dc2626; }
+
+/* ─── Checkboxes (clean inline row) ─────────────────────────────── */
+.pe-checkboxes {
+  display: flex; flex-direction: column;
+  gap: 0.5rem;
+  padding-top: 0.25rem;
+}
+.pe-checkbox {
+  display: inline-flex; align-items: center; gap: 0.5rem;
+  cursor: pointer;
+  font-size: 0.95rem;
+  color: var(--ink);
+  user-select: none;
+}
+.pe-checkbox input[type="checkbox"] {
+  width: 18px; height: 18px;
+  margin: 0;
+  cursor: pointer;
+  accent-color: var(--accent);
+}
+
+/* Pin: checkbox + ▲▼-stepper with description (instead of a raw rank number). */
+.pe-pin { display: flex; flex-direction: column; gap: 0.45rem; }
+.pe-pin-pos { display: flex; align-items: center; gap: 0.55rem; padding-left: 1.65rem; }
+.pe-pin-pos[hidden] { display: none; }
+.pe-pin-steps { display: inline-flex; border: 1px solid var(--rule); border-radius: 6px; overflow: hidden; }
+.pe-pin-btn {
+  width: 30px; height: 28px; padding: 0;
+  border: none; background: var(--paper-2); color: var(--ink);
+  cursor: pointer; font-size: 0.68rem; line-height: 1;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.pe-pin-btn + .pe-pin-btn { border-left: 1px solid var(--rule); }
+.pe-pin-btn:hover { background: color-mix(in srgb, var(--accent) 14%, var(--paper-2)); color: var(--accent); }
+.pe-pin-btn:disabled { opacity: 0.35; cursor: default; }
+.pe-pin-label { font-size: 0.85rem; color: var(--accent); font-weight: 600; }
+
+/* ─── Sticky action footer ──────────────────────────────────────── */
+.pe-actions {
+  position: sticky;
+  bottom: 0;
+  display: flex; align-items: center;
+  gap: 0.5rem;
+  padding: 0.85rem 1rem;
+  margin: 0.5rem -1rem 0;   /* extend to viewport edges on a narrow container */
+  background: color-mix(in srgb, var(--paper) 94%, transparent);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  border-top: 1px solid var(--rule);
+  z-index: 10;
+}
+.pe-actions-spacer { flex: 1; }
+
+/* The editor is a focus screen: hide the mobile site tab bar (Home/Search/…)
+   so two bars don't stack at the bottom (Save bar + tab bar). The
+   Save/Cancel bar then becomes the only bottom bar → plain bottom:0,
+   no tab offset needed. On desktop the tab bar is already hidden. */
+body:has(.post-edit-page) .bottom-tab { display: none; }
+/* Audio player (if playing) no longer lifted 56px for the now-hidden
+   tab bar, otherwise it would float above the action bar. */
+body:has(.post-edit-page) .audio-player { bottom: 0; }
+
+/* ── Image editor (rotate / crop / mirror) ── */
+.imed-backdrop {
+  position: fixed; inset: 0; z-index: 9999;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(0,0,0,.62); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);
+  padding: 14px;
+}
+.imed-modal {
+  display: flex; flex-direction: column; gap: 12px;
+  width: 100%; max-width: 640px; max-height: 92vh;
+  background: var(--paper, #fff); color: var(--ink, #111);
+  border: 1px solid var(--rule, rgba(128,128,128,.3)); border-radius: 14px;
+  padding: 14px; box-sizing: border-box;
+}
+.imed-stage {
+  height: 58vh; flex: 0 0 auto;
+  background: var(--paper-2, rgba(128,128,128,.08)); border-radius: 10px; overflow: hidden;
+}
+.imed-stage img { display: block; max-width: 100%; }
+/* Cropper's container must fill the full stage height — otherwise it collapses
+   in a flex column without an explicit height → empty edit window (no image). */
+.imed-stage .cropper-container { width: 100% !important; height: 100% !important; }
+.imed-tools {
+  display: flex; flex-wrap: wrap; gap: 6px; justify-content: center;
+}
+.imed-tools button {
+  width: 42px; height: 42px; font-size: 18px; line-height: 1;
+  border: 1px solid var(--rule, rgba(128,128,128,.4)); border-radius: 10px;
+  background: var(--paper-2, transparent); color: inherit; cursor: pointer;
+}
+.imed-tools button:hover { border-color: var(--accent); }
+.imed-actions { display: flex; gap: 8px; justify-content: flex-end; }
+</style>
+
+
+
+{# ── Track picker modal (P59). Mobile-first: full-screen sheet on small
+    viewports, centered modal on ≥640px. Populated lazily on first open. #}
+{% if user is defined and (user is truthy) %}
+<div id="track-picker" class="tp-modal" hidden aria-hidden="true">
+  <div class="tp-backdrop" data-tp-close></div>
+  <div class="tp-sheet" role="dialog" aria-modal="true" aria-labelledby="tp-title">
+    <header class="tp-header">
+      <h2 id="tp-title" class="tp-h2">{{ t('pedit.tp_title') }}</h2>
+      <button type="button" class="tp-close" data-tp-close aria-label="{{ t('pedit.tp_close') }}">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </header>
+    <div class="tp-search-row">
+      <span class="tp-search-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+      </span>
+      <input type="search" class="tp-search" id="tp-search" placeholder="{{ t('pedit.tp_search_placeholder') }}" autocomplete="off" inputmode="search">
+    </div>
+    <div class="tp-list" id="tp-list" role="listbox" aria-label="{{ t('pedit.tp_list_aria') }}">
+      <div class="tp-empty" id="tp-empty">{{ t('pedit.js_tracks_loading') }}</div>
+    </div>
+  </div>
+</div>
+{% endif %}
+
+{# Playlist editor modal — included so its global window.openPlaylistEditor
+    is available when the toolbar button fires. Only renders if user can post. #}
+{% if user is defined and (user is truthy) %}
+  {% with csrfToken = (csrfToken if csrfToken is defined else '') %}{% include "partials/playlist-editor.html" %}{% endwith %}
+{% endif %}
+{% with pageData = {'_timezone': (timezone if timezone is defined else ''), 'apply': t('imed.apply'), 'audio_up_busy': t('pedit.audio_up_busy'), 'audio_up_done': t('pedit.audio_up_done'), 'audio_up_fail': t('pedit.audio_up_fail'), 'cancel': t('imed.cancel'), 'chip_album': t('pedit.chip_album'), 'chip_playlist': t('pedit.chip_playlist'), 'chip_track': t('pedit.chip_track'), 'flip_h': t('imed.flip_h'), 'flip_v': t('imed.flip_v'), 'js_embed_invalid': t('pedit.js_embed_invalid'), 'js_embed_prompt': t('pedit.js_embed_prompt'), 'js_failed': t('pedit.js_failed'), 'js_inserted': t('pedit.js_inserted'), 'js_link_prompt': t('pedit.js_link_prompt'), 'js_no_tracks_found': t('pedit.js_no_tracks_found'), 'js_no_tracks_yet': t('pedit.js_no_tracks_yet'), 'js_playlist_choose': t('pedit.js_playlist_choose'), 'js_playlist_editor_missing': t('pedit.js_playlist_editor_missing'), 'js_playlist_existing': t('pedit.js_playlist_existing'), 'js_tracks_load_fail': t('pedit.js_tracks_load_fail'), 'js_tracks_loading': t('pedit.js_tracks_loading'), 'js_uploaded': t('pedit.js_uploaded'), 'js_uploading': t('pedit.js_uploading'), 'pin_nth_suffix': t('pedit.pin_nth_suffix'), 'pin_top': t('pedit.pin_top'), 'reset': t('imed.reset'), 'rotate_left': t('imed.rotate_left'), 'rotate_right': t('imed.rotate_right'), 'tb_done': t('pedit.tb_done'), 'tb_fullscreen': t('pedit.tb_fullscreen'), 'title': t('imed.title'), 'zoom_in': t('imed.zoom_in'), 'zoom_out': t('imed.zoom_out')} %}{% include "partials/page-data.html" %}{% endwith %}
