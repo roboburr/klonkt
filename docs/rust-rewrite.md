@@ -1005,8 +1005,14 @@ Een voorstel, nog niet vastgesteld:
    `/follow-requests/:decision` (ronde 5a, klaar: `ronde5a` 3/3, `parity.mjs`
    1834/1834 gelijk en 35 bewust anders, 7 templates en `frame-src 'self'`
    aanscherping op `/authorize_interaction`);
-   `/connect`, `/news/*`, `/hub*` en `/messages*` met previews (ronde 5b/5c,
-   nog te doen).
+   `/connect`, `/news`, `/news/follow`, `/news/unfollow`, `/news/autoboost`,
+   `/news/like`, `/news/boost`, `/news/vote`, `/news/following.csv`,
+   `/news/following/import` en `/news/media` (ronde 5b, klaar: `ronde5b` 3/3,
+   `parity.mjs` 1848/1848 gelijk en 35 bewust anders, 13 templates plus
+   `list_connections`, `vote_on_poll`, `availability_statuses_for` en
+   `connectDisplay`);
+   `/news/preview*`, `/hub*` en `/messages*` met previews (ronde 5c, nog te
+   doen).
 7. **Achtergrondwerk**: scheduler, door-watch, wake-watch.
 8. **Het schema naar Rust**: `initializeDatabase` en zijn migraties overzetten;
    `schema.sql` komt dan uit Rust in plaats van uit Node. PAP als eigen

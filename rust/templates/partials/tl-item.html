@@ -1,0 +1,122 @@
+{% set _fediQ = p.fediQueueJson|js_or('') %}{% set _fediM = p.fediMedia if (p.fediMedia is truthy) else none %}
+<li class="tl-item"{% if (_fediQ is truthy) %} data-hub-queue="{{ _fediQ }}"{% endif %}>
+          {% set stamp = p.published|js_or(p.created_at) %}
+          {% if (stamp is truthy) or (p.reblog_name is truthy) or (p.is_reply is truthy) %}
+            <div class="tl-post-meta">
+              {% if (p.reblog_name is truthy) %}
+                <span class="tl-boost-by">
+                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+                  <span><strong>{{ emojiName(p.reblog_name, p.reblog_emoji_json) }}</strong> {{ t('tl.boosted') }}</span>
+                </span>
+              {% elif (p.is_reply is truthy) %}
+                <span class="tl-reply-by">
+                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 17 4 12 9 7"/><path d="M20 18v-2a4 4 0 0 0-4-4H4"/></svg>
+                  <span>{{ t('tl.reply_to') }}</span>
+                </span>
+              {% endif %}
+              {% if (stamp is truthy) %}<time class="tl-time">{{ formatDateTime(stamp) }}</time>{% endif %}
+            </div>
+          {% endif %}
+          <div class="tl-head">
+            <span class="tl-avatar">{% if (p.author_icon is truthy) %}<img src="{{ avatar(p.author_icon, 96) }}" alt="" loading="lazy">{% else %}{{ (p.author_name|js_or('?'))|slice16(1)|toUpperCase }}{% endif %}</span>
+            <span class="tl-id">
+              <a class="tl-author" href="{{ p.author_url|js_or(p.author_uri) }}" target="_blank" rel="nofollow noopener">{{ emojiName(p.author_name, p.author_emoji_json) }}</a>
+              <span class="tl-handle">{{ p.author_handle }}</span>
+            </span>
+          </div>
+
+          
+          {% with nb = p, wrapTimelineImages = (dashboard is defined and (dashboard is truthy)) %}{% include "partials/note-body.html" %}{% endwith %}
+
+          {% if (_fediQ is truthy) and (_fediM is truthy) %}{% set _badge = _fediM.badge|js_or('') %}{% set _tracks = _fediM.tracks if (_fediM.tracks is truthy) else [] %}
+            {% if not (_fediM.mixtape is truthy) and (_tracks|length) > 1 %}
+              <div class="post-album fd-hub-album">
+                <div class="post-album-header">
+                  <button type="button" class="post-album-cover-btn" data-hub-play="{{ _tracks[0].index }}" aria-label="{{ t('tl.hub_play') }} {{ _fediM.album|js_or(_fediM.title)|js_or('') }}">
+                    {% if (_fediM.cover is truthy) %}
+                      <span class="post-album-cover" style="background-image:url('{{ thumb(_fediM.cover, 256) }}')"></span>
+                    {% else %}
+                      <span class="post-album-cover post-album-cover-empty">
+                        <svg class="audio-default-art" viewBox="0 0 120 120" fill="none" aria-hidden="true"><circle cx="60" cy="60" r="46" fill="currentColor" fill-opacity="0.14" stroke="currentColor" stroke-opacity="0.34" stroke-width="1.6"/><circle cx="60" cy="60" r="37" stroke="currentColor" stroke-opacity="0.22" stroke-width="1.2"/><circle cx="60" cy="60" r="29" stroke="currentColor" stroke-opacity="0.18" stroke-width="1"/><path d="M27 42 A38 38 0 0 1 78 27" stroke="currentColor" stroke-opacity="0.48" stroke-width="2.2" stroke-linecap="round"/><path d="M93 78 A38 38 0 0 1 42 93" stroke="currentColor" stroke-opacity="0.26" stroke-width="1.6" stroke-linecap="round"/><circle cx="60" cy="60" r="18" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-opacity="0.58" stroke-width="1.5"/><path d="M58 66 V51 L68 49 V62" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="55" cy="66" r="3.3" fill="currentColor"/><circle cx="65" cy="63.5" r="3.3" fill="currentColor"/></svg>
+                      </span>
+                    {% endif %}
+                    <span class="post-album-cover-play" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 4l12 8-12 8z" fill="currentColor"/></svg></span>
+                  </button>
+                  <div class="post-album-info">
+                    <p class="post-album-label">{{ _badge|js_or('Album') }}</p>
+                    <h3 class="post-album-title">{{ _fediM.album|js_or(_fediM.title)|js_or(p.author_name)|js_or('Album') }}</h3>
+                    {% if (p.author_name is truthy) %}<p class="post-album-artist">{{ p.author_name }}</p>{% endif %}
+                    <p class="post-album-meta">{{ t('tl.hub_tracks_many', {'n': _tracks|length}) }}</p>
+                  </div>
+                </div>
+                <ol class="post-album-tracks post-album-tracks-compact" data-album-kind="album">
+                  {% for track in _tracks %}{% set i = loop.index0 %}
+                    <li class="post-album-track-compact">
+                      <button type="button" class="pat-row" data-hub-play="{{ track.index }}" aria-label="{{ t('tl.hub_play') }} {{ track.title|js_or('') }}">
+                        <span class="pat-num">{{ i + 1 }}</span>
+                        <span class="pat-meta">
+                          <span class="pat-title">{{ track.title|js_or('Track ' ~ (i + 1)) }}</span>
+                          {% if (track.artist is truthy) and track.artist != p.author_name %}<span class="pat-artist">{{ track.artist }}</span>{% endif %}
+                        </span>
+                      </button>
+                    </li>
+                  {% endfor %}
+                </ol>
+              </div>
+            {% elif (_fediM.mixtape is truthy) and (_tracks|length) %}
+              <div class="post-album fd-hub-album fd-hub-mixtape">
+                <div class="post-album-header">
+                  <button type="button" class="pat-play fd-hub-tape-play" data-hub-play="{{ _tracks[0].index }}" aria-label="{{ t('tl.hub_play_tape') }}">
+                    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 4l12 8-12 8z"/></svg>
+                  </button>
+                  <div class="post-album-info">
+                    <p class="post-album-label">{{ _badge|js_or(t('tl.hub_type_mixtape')) }}</p>
+                    <h3 class="post-album-title">{{ _fediM.album|js_or(_fediM.title)|js_or(t('tl.hub_play_tape')) }}</h3>
+                    {% if (_fediM.artist is truthy) or _tracks|length %}
+                      <p class="post-album-meta">{{ _fediM.artist }}{% if (_fediM.artist is truthy) and _tracks|length %} &middot; {% endif %}{% if _tracks|length %}{{ t('tl.hub_tracks_many', {'n': _tracks|length}) }}{% endif %}</p>
+                    {% endif %}
+                  </div>
+                </div>
+                <ol class="post-album-tracks post-album-tracks-compact" data-album-kind="mixtape">
+                  {% for track in _tracks %}{% set i = loop.index0 %}
+                    <li class="post-album-track-compact">
+                      <button type="button" class="pat-row" data-hub-play="{{ track.index }}" aria-label="{{ t('tl.hub_play') }} {{ track.title|js_or('') }}">
+                        <span class="pat-num">{{ i + 1 }}</span>
+                        <span class="pat-meta"><span class="pat-title">{{ track.title|js_or('Track ' ~ (i + 1)) }}</span></span>
+                      </button>
+                    </li>
+                  {% endfor %}
+                </ol>
+              </div>
+            {% elif (_tracks|length) or (_fediM.embed is truthy) %}{% set _single = _tracks[0] if (_tracks|length) else {} %}{% set _singleIdx = _single.index if (_single.index is defined and _single.index is number) else 0 %}{% set _singleTitle = _single.title|js_or(_fediM.title)|js_or(_badge)|js_or(t('tl.hub_play')) %}{% set _singleArtist = _single.artist|js_or(_fediM.artist)|js_or(p.author_name)|js_or('') %}
+              <div class="post-audio-track fd-hub-track">
+                <button type="button" class="pat-play" data-hub-play="{{ _singleIdx }}" aria-label="{{ t('tl.hub_play') }} {{ _singleTitle }}">
+                  <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 4l12 8-12 8z"/></svg>
+                </button>
+                <div class="pat-info">
+                  <div class="pat-title">{{ _singleTitle }}</div>
+                  {% if (_singleArtist is truthy) %}<div class="pat-artist">{{ _singleArtist }}</div>{% endif %}
+                </div>
+                {% if (_badge is truthy) %}<span class="hub-media-badge">{{ _badge }}</span>{% endif %}
+              </div>
+            {% endif %}
+          {% else %}
+            {% if (p.embedHtml is truthy) %}<div class="tl-embed">{{ p.embedHtml|raw }}</div>{% endif %}
+            {% if (p.embedUrl is truthy) %}<a class="tl-embed-open" href="{{ p.embedUrl }}" target="_blank" rel="noopener">▶ {{ t('tl.open_player') }}</a>{% endif %}
+          {% endif %}
+
+          {% if (p.poll is truthy) %}{% set _pl = p.poll %}{% set _tot = _pl.options|map(attribute='count')|select('number')|sum %}{% set _voteable = (not (_pl.closed is truthy)) and (not (_pl.voted is truthy)) and (canMutate is undefined or canMutate != false) %}
+          <div class="tl-poll">
+            {% if (_voteable is truthy) %}
+              <form method="post" action="/news/vote" class="tl-poll-form">
+                <input type="hidden" name="note" value="{{ p.id }}">
+                {% for o in _pl.options %}<label class="tl-poll-choice"><input type="{{ 'checkbox' if (_pl.multiple is truthy) else 'radio' }}" name="choice" value="{{ o.name }}"><span>{{ o.name }}</span></label>{% endfor %}
+                <button type="submit" class="btn btn-primary tl-poll-btn">{{ t('poll.vote') }}</button>
+              </form>
+            {% else %}{% for o in _pl.options %}{% set _pct = (((o.count|js_or(0)) * 100 / _tot)|round|int) if (_tot is truthy) else 0 %}{% set _mine = (_pl.voted is truthy) and ((o.name in _pl.voted) if (_pl.voted is sequence and _pl.voted is not string) else (_pl.voted == o.name)) %}<div class="tl-poll-res{{ (' is-mine' if (_mine is truthy) else '') }}"><span class="tl-poll-fill" style="width:{{ _pct }}%"></span><span class="tl-poll-name">{{ ('✓ ' if (_mine is truthy) else '') }}{{ o.name }}</span><span class="tl-poll-pct">{{ _pct }}%</span></div>{% endfor %}{% endif %}
+            <div class="tl-poll-foot">{{ _pl.voters if (_pl.voters is defined and _pl.voters is not none) else _tot }} {{ t('poll.votes') }}{% if (_pl.closed is truthy) %} · {{ t('poll.closed') }}{% endif %}</div>
+          </div>
+          {% endif %}
+
+          {% with note = p.id, author = p.author_uri, liked = p.liked, boosted = p.boosted, url = p.url, mutate = (canMutate is undefined or canMutate != false) %}{% include "partials/tl-actions.html" %}{% endwith %}
+        </li>

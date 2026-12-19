@@ -190,6 +190,39 @@ pub fn environment(dir: &Path, reload: bool) -> Environment<'static> {
         let d = ts.to_zoned(jiff::tz::TimeZone::system());
         format!("{:02}:{:02}", d.hour(), d.minute())
     });
+    env.add_function("connectDisplay", |person: Value| -> Value {
+        let actor_uri = person.get_attr("actor_uri").map(|v| js_string(&v)).unwrap_or_default();
+        let handle_raw = person.get_attr("handle").map(|v| js_string(&v)).unwrap_or_default();
+        let handle = if !handle_raw.is_empty() {
+            handle_raw
+        } else {
+            crate::ap::actor::derive_handle(&actor_uri)
+        };
+        let name_raw = person.get_attr("name").map(|v| js_string(&v)).unwrap_or_default();
+        let display = if !name_raw.is_empty() {
+            name_raw
+        } else if !handle.is_empty() {
+            handle.clone()
+        } else {
+            actor_uri.clone()
+        };
+        let initial = display
+            .strip_prefix('@')
+            .unwrap_or(&display)
+            .chars()
+            .next()
+            .map(|c| c.to_uppercase().to_string())
+            .unwrap_or_default();
+        let url_raw = person.get_attr("url").map(|v| js_string(&v)).unwrap_or_default();
+        let profile_src = if !url_raw.is_empty() { url_raw } else { actor_uri };
+        let profile_url = crate::ap::timeline::safe_url_str(&profile_src).unwrap_or_default();
+        value(serde_json::json!({
+            "handle": handle,
+            "display": display,
+            "initial": initial,
+            "profileUrl": profile_url,
+        }))
+    });
     env.add_function("papViewUrl", |view: Value, account: Value, status: Value, category: Value, before: Value| -> String {
         let v = js_string(&view);
         let mut ser = url::form_urlencoded::Serializer::new(String::new());

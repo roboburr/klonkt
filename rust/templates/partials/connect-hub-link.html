@@ -1,0 +1,15 @@
+{% if (dashboard is truthy) and ((canMutate is truthy) and not myGuardians|length) %}
+  <details class="conn-settings" data-fd-connect-key="settings">
+    <summary>{{ t('tl.connect_settings') }}</summary>
+{% endif %}
+
+{# De eigenaarspoort (Robins wens, 18-8): volgverzoeken die wachten op
+    een beslissing van de eigenaar. Alleen buiten voogdij — een ward ziet
+    dit nooit, want daar beslissen de guardians. De poort zelf zit hier
+    ook: aan/uit op de plek waar de verzoeken staan. #}
+{% if (canMutate is truthy) and not myGuardians|length %}
+  <form method="post" action="{{ (connectPrefix|js_or('')) ~ '/connect/approve-followers' ~ (connectSuffix|js_or('')) }}" class="tl-foll-ab"
+        title="{{ t('tl.approve_toggle_hint') }}" {{ connectFormAttrs|raw }}>
+    <label><input type="checkbox" name="on" value="1" {{ ('checked' if approveFollowers is defined and (approveFollowers is truthy) else '') }} data-autosubmit> &#128737; {{ t('tl.approve_toggle') }}</label>
+  </form>
+{% endif %}

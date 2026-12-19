@@ -35,6 +35,7 @@ pub mod guardian;
 pub mod inbox;
 pub mod listings;
 pub mod music;
+pub mod news;
 pub mod nodeinfo;
 pub mod notes;
 pub mod oauth;

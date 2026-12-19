@@ -2412,6 +2412,41 @@ const profielen = [
       { ...stuur('/connect/approve-followers', '', { origin: 'http://klonkt.test' }), koek: 'god:eigen' },
     ],
   },
+  {
+    naam: 'Connect en News tijdlijn (ronde 5b)',
+    apart: true,
+    tabellen: ['ap_following', 'ap_followers', 'ap_timeline'],
+    env: {
+      PUBLIC_BASE_URL: 'http://klonkt.test',
+      KLONKT_HUB_URL: 'http://127.0.0.1:9',
+    },
+    host: 'klonkt.test',
+    base: 'http://klonkt.test',
+    extra: (db) => {
+      db.prepare("UPDATE users SET pap_suspended_at = NULL WHERE id = 'u2'").run();
+      db.prepare("INSERT INTO ap_following (slug, actor_uri, inbox, handle, name, auto_boost, status) VALUES ('kid', 'https://other.example/users/alice', 'http://127.0.0.1:9/inbox', '@alice@other.example', 'Alice', 0, 'accepted')").run();
+      db.prepare("INSERT INTO ap_following (slug, actor_uri, inbox, handle, name, auto_boost, status, follow_id) VALUES ('kid', 'https://other.example/users/carol', 'http://127.0.0.1:9/inbox', '@carol@other.example', 'Carol', 0, 'pending', 'https://klonkt.test/f/1')").run();
+      db.prepare("INSERT INTO ap_followers (slug, actor_uri, inbox, handle, name, last_delivery_at) VALUES ('kid', 'https://other.example/users/alice', 'http://127.0.0.1:9/inbox', '@alice@other.example', 'Alice', '2026-12-18 10:00:00')").run();
+      db.prepare("INSERT INTO ap_followers (slug, actor_uri, inbox, handle, name, last_delivery_at, last_error_at) VALUES ('kid', 'https://other.example/users/bob', 'http://127.0.0.1:9/inbox', '@bob@other.example', 'Bob', '2026-12-17 10:00:00', '2026-12-18 09:00:00')").run();
+      db.prepare("INSERT INTO ap_timeline (id, slug, author_uri, author_handle, author_name, content, url, media_json, embed_json, poll_json, visibility, published) VALUES ('https://other.example/notes/1', 'kid', 'https://other.example/users/alice', '@alice@other.example', 'Alice', '<p>Hallo wereld <a href=\"https://www.youtube.com/watch?v=dQw4w9WgXcQ\">video</a></p>', 'https://other.example/notes/1', '[]', '{\"url\":\"https://www.youtube.com/watch?v=dQw4w9WgXcQ\",\"kind\":\"oembed\",\"provider\":\"YouTube\",\"title\":\"Demo video\",\"author\":{\"name\":\"Alice\",\"handle\":\"YouTube\",\"icon\":null},\"media\":[]}', NULL, 'public', '2026-12-18T11:55:00Z')").run();
+      db.prepare("INSERT INTO ap_timeline (id, slug, author_uri, author_handle, author_name, content, url, media_json, poll_json, visibility, published) VALUES ('https://other.example/notes/poll', 'kid', 'https://other.example/users/alice', '@alice@other.example', 'Alice', '<p>Wat kies je?</p>', 'https://other.example/notes/poll', '[]', '{\"multiple\":false,\"options\":[{\"name\":\"A\",\"count\":2},{\"name\":\"B\",\"count\":1}],\"closed\":false,\"voters\":3,\"voted\":null}', 'public', '2026-12-18T11:45:00Z')").run();
+    },
+    cases: [
+      { ...stuur('/auth/login', 'username=u1&password=geheim'), bewaar: 'god' },
+      { ...stuur('/auth/login', 'username=u2&password=geheim'), bewaar: 'lid' },
+      { path: '/connect', koek: 'lid:eigen' },
+      { path: '/connect', koek: 'god:eigen' },
+      { path: '/news', koek: 'lid:eigen' },
+      { path: '/news', koek: 'god:eigen' },
+      { path: '/news?append=1&offset=0', koek: 'god:eigen' },
+      { path: '/news/following.csv', koek: 'god:eigen' },
+      { path: '/news/media', koek: 'god:eigen' },
+      { path: '/news/media?note=https%3A%2F%2Fother.example%2Fnotes%2F1&track=0', koek: 'god:eigen' },
+      { ...stuur('/news/autoboost', 'actor_uri=https%3A%2F%2Fother.example%2Fusers%2Falice&auto_boost=1', { origin: 'http://klonkt.test' }), koek: 'god:eigen' },
+      { ...stuur('/news/autoboost', 'actor_uri=https%3A%2F%2Fother.example%2Fusers%2Falice', { origin: 'http://klonkt.test' }), koek: 'god:eigen' },
+      { ...stuur('/news/following/import', 'csv=&next=%2Fadmin%2Fmigrate', { origin: 'http://klonkt.test' }), koek: 'god:eigen' },
+    ],
+  },
 ];
 
 // ── Servers ──────────────────────────────────────────────────────────

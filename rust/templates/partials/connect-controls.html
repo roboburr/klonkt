@@ -1,0 +1,149 @@
+  {% if (success is truthy) %}<div class="alert alert-success" role="status">{{ success }}</div>{% endif %}
+  {% if (error is truthy) %}<div class="alert alert-error" role="alert">{{ error }}</div>{% endif %}
+
+  {# FEP-633c §2 + §3.6: who guards this account, and how available each of
+      them is. Connect is the "who am I connected to" page, and a guardian is
+      the one connection a ward should never have to hunt for. Availability in
+      buddy-list language on the responsibility axis; the labels are UI, the
+      wire keeps the spec terms. Never public: this page is the owner's. #}
+  {% if myGuardians is defined and myGuardians|length %}
+    <section class="conn-guardians">
+      <h2 class="conn-gtitle">&#128737; {{ t('msg.guardians_label') }}</h2>
+      <ul class="conn-glist">
+        {% for g in myGuardians %}{% set _st = 'away' if g.availability == 'away' else ('dormant' if g.availability == 'dormant' else 'active') %}{% set _lbl = t('msg.g_away', {'date': (formatDate(g.awayUntil) if (g.awayUntil is truthy) else '?')}) if _st == 'away' else (t('msg.g_offline') if _st == 'dormant' else t('msg.g_available')) %}
+          <li class="conn-guardian">
+            <span class="conn-gdot conn-gdot--{{ _st }}" aria-hidden="true"></span>
+            <span class="conn-ghandle">{{ g.handle }}</span>
+            <span class="conn-gstate">{{ _lbl }}</span>
+          </li>
+        {% endfor %}
+      </ul>
+    </section>
+  {% endif %}
+
+  {% set _moved = movedTo if (movedTo is defined and (movedTo is truthy)) else none %}
+  {% if (_moved is truthy) %}
+    {# De uitgaande kant staat op slot (FEP-7628). Dat hoort te blijken voordat
+        je op een knop drukt, niet daarna uit een foutmelding. Lezen blijft wel
+        gewoon werken, dus de lijst hieronder staat er nog. #}
+    <div class="alert alert-error tl-moved">
+      <strong>{{ t('tl.moved_title') }}</strong>
+      <p>{{ t('tl.moved_lead') }} <a href="{{ _moved }}">{{ _moved }}</a></p>
+      <p class="form-hint">{{ t('tl.moved_hint') }}</p>
+    </div>
+  {% elif (canMutate is truthy) %}
+  <form method="post" action="{{ (connectPrefix|js_or('')) ~ '/news/follow' ~ (connectSuffix|js_or('')) }}" class="tl-follow" {{ connectFormAttrs|raw }}>
+    <input type="text" name="handle" aria-label="{{ t('tl.connect_handle') }}" placeholder="{{ t('tl.connect_handle') }}" autocomplete="off" spellcheck="false" required>
+    <button type="submit" class="btn btn-primary">{{ t('tl.follow_btn') }}</button>
+    <label class="tl-follow-ab" title="{{ t('tl.autoboost_hint') }}"><input type="checkbox" name="auto_boost" value="1"> &#10024; {{ t('tl.autoboost_follow') }}</label>
+  </form>
+  {% endif %}
+
+  {# Je volglijst meenemen staat sinds 14-8 op /admin/migrate, bij de rest van
+      de verhuizing (Robin: alle migratie-opties op de migrate-pagina). Hier
+      stond hij bovendien zonder enige opmaak: labels als losse tekst naast hun
+      invoerveld. Op die pagina erft hij de kaartopmaak. #}
+
+  {% if not (dashboard is truthy) %}{% include "partials/connect-hub-link.html" %}{% endif %}
+
+  {% if (dashboard is truthy) and (canMutate is truthy) and not myGuardians|length %}</details>{% endif %}
+  {% if followRequests|length %}
+    {% if (dashboard is truthy) %}
+      <details class="conn-requests" data-fd-connect-key="incoming">
+        <summary>{{ t('tl.folreq_title') }} ({{ followRequests|length }})</summary>
+    {% else %}<h2 class="conn-h">{{ t('tl.folreq_title') }}</h2>{% endif %}
+    <p class="conn-unreach-lead">{{ t('tl.folreq_sub') }}</p>
+    <ul class="tl-foll-list">
+      {% for f in followRequests %}{% set disp = f.follower_name|js_or(f.follower_handle)|js_or(f.follower_uri) %}
+        <li class="tl-foll">
+          <span class="tl-foll-av">{% if (f.follower_icon is truthy) %}<img src="{{ avatar(f.follower_icon, 96) }}" alt="">{% else %}{{ (disp|js_or('?'))|replace('@', '')|slice16(1)|toUpperCase }}{% endif %}</span>
+          <span class="tl-foll-meta">
+            <a href="{{ f.follower_uri }}" target="_blank" rel="nofollow noopener">{{ disp }}</a>
+            {% if (f.follower_handle is truthy) and (f.follower_name is truthy) %}<span class="conn-sub">{{ f.follower_handle }}</span>{% endif %}
+          </span>
+          {% if (canMutate is truthy) %}
+          <div class="conn-row-actions">
+          <form method="post" action="{{ (connectPrefix|js_or('')) ~ '/follow-requests/approve' ~ (connectSuffix|js_or('')) }}" {{ connectFormAttrs|raw }}><input type="hidden" name="id" value="{{ f.id }}"><button type="submit" class="btn btn-primary">{{ t('tl.folreq_accept') }}</button></form>
+          <form method="post" action="{{ (connectPrefix|js_or('')) ~ '/follow-requests/deny' ~ (connectSuffix|js_or('')) }}" {{ connectFormAttrs|raw }}><input type="hidden" name="id" value="{{ f.id }}"><button type="submit" class="tl-unfollow">{{ t('tl.folreq_deny') }}</button></form>
+          </div>
+          {% endif %}
+        </li>
+      {% endfor %}
+    </ul>
+    {% if (dashboard is truthy) %}</details>{% endif %}
+  {% endif %}
+
+  {% if sentFollowRequests is defined and sentFollowRequests|length %}
+    {% if (dashboard is truthy) %}
+      <details id="sent-follow-requests" class="conn-requests" data-fd-connect-key="sent">
+        <summary>{{ t('tl.folreq_sent_title') }} ({{ sentFollowRequests|length }})</summary>
+    {% else %}<section id="sent-follow-requests"><h2 class="conn-h">{{ t('tl.folreq_sent_title') }}</h2>{% endif %}
+      <ul class="tl-foll-list">
+        {% for request in sentFollowRequests %}{% set v = connectDisplay(request) %}
+          <li class="tl-foll">
+            <span class="tl-foll-av">{% if (request.icon is truthy) %}<img src="{{ avatar(request.icon, 96) }}" alt="">{% else %}{{ v.initial }}{% endif %}</span>
+            <span class="tl-foll-meta">
+              <a href="{{ v.profileUrl }}" target="_blank" rel="nofollow noopener">{{ v.display }}</a>
+              {% if v.display != v.handle %}<span class="conn-sub">{{ v.handle }}</span>{% endif %}
+            </span>
+            {% if (canMutate is truthy) %}
+            <form method="post" action="{{ (connectPrefix|js_or('')) ~ '/sent-follow-requests/retract' ~ (connectSuffix|js_or('')) }}" {{ connectFormAttrs|raw }}>
+              <input type="hidden" name="actor_uri" value="{{ request.actor_uri }}">
+              <input type="hidden" name="id" value="{{ request.follow_id }}">
+              <button type="submit" class="tl-unfollow">{{ t('tl.folreq_retract') }}</button>
+            </form>
+            {% endif %}
+          </li>
+        {% endfor %}
+      </ul>
+    {% if (dashboard is truthy) %}</details>{% else %}</section>{% endif %}
+  {% endif %}
+
+
+<style>
+  /* Guardians (FEP-633c 3.6): the buddy-list dot on the responsibility axis.
+     Green available, yellow declared away with an end, grey observed dormant
+     (one answer restores). Set apart from the follow list on purpose: these
+     are not people you chose to follow, they are the ones looking after you. */
+  .conn-guardians { margin: 0 0 1.25rem; padding: .8rem 1rem; border-radius: 12px;
+    border: 1px solid color-mix(in srgb, var(--ink, #000) 10%, transparent);
+    background: color-mix(in srgb, var(--ink, #000) 2.5%, transparent);
+    border-left: 3px solid #35a2ff; }
+  .conn-gtitle { margin: 0 0 .5rem; font-size: .95rem; }
+  .conn-glist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .35rem; }
+  .conn-guardian { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
+  .conn-gdot { width: 8px; height: 8px; border-radius: 50%; flex: 0 0 auto; }
+  .conn-gdot--active { background: #4caf7d; }
+  .conn-gdot--away { background: #e0a83a; }
+  .conn-gdot--dormant { background: #8a93a3; }
+  .conn-ghandle { font-weight: 600; }
+  .conn-gstate { color: var(--ink-soft, #888); font-size: .82rem; }
+  .tl-wrap { max-width: 640px; margin: 1rem auto; padding: 0 1rem; }
+  .tl-title { margin: 0 0 .75rem; }
+  .tl-empty { color: var(--ink-soft, #888); }
+  .tl-follow { display: flex; gap: .5rem; margin: 0 0 1.25rem; flex-wrap: wrap; align-items: center; }
+  .tl-follow input[type="text"] { flex: 1; min-inline-size: min(100%, 12rem); height: 2.4rem; padding: 0 .9rem; border-radius: 999px; font: inherit;
+    border: 1px solid color-mix(in srgb, var(--ink, #000) 18%, transparent); background: color-mix(in srgb, var(--ink, #000) 4%, transparent); color: var(--ink, #000); }
+  .tl-follow-ab { font-size: .85rem; color: var(--ink-soft, #888); display: inline-flex; align-items: center; gap: .3rem; cursor: pointer; }
+  .tl-foll-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: .4rem; }
+  .tl-foll { display: flex; align-items: center; gap: .6rem; padding: .45rem .6rem; border-radius: 12px; background: color-mix(in srgb, var(--ink, #000) 4%, transparent); }
+  .tl-foll.is-stale { background: color-mix(in srgb, #c0392b 10%, transparent); }
+  .tl-foll-av { flex: 0 0 36px; width: 36px; height: 36px; border-radius: 50%; overflow: hidden; display: inline-flex; align-items: center; justify-content: center; font-weight: 700; background: color-mix(in srgb, var(--accent, #888) 20%, transparent); color: var(--accent, #555); }
+  .tl-foll-av img { width: 100%; height: 100%; object-fit: cover; background: #fff; }
+  .tl-foll-meta { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.3; }
+  .tl-foll-meta a { color: var(--ink, inherit); text-decoration: none; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tl-foll-meta a:hover { text-decoration: underline; }
+  .conn-sub { font-size: .78rem; color: var(--ink-soft, #888); display: inline-flex; flex-wrap: wrap; gap: .35rem; align-items: baseline; }
+  .conn-dir { font-weight: 600; }
+  .conn-dir--mutual   { color: var(--accent, #06c); }
+  .conn-dir--following { color: color-mix(in srgb, var(--ink, #000) 62%, transparent); }
+  .conn-dir--follower  { color: color-mix(in srgb, var(--ink, #000) 62%, transparent); }
+  .conn-never, .conn-err { color: #c0392b; }
+  .tl-foll-ab { margin: 0; font-size: .8rem; color: var(--ink-soft, #888); cursor: pointer; }
+  .tl-foll-ab label { display: inline-flex; align-items: center; gap: .25rem; cursor: pointer; }
+  .tl-unfollow { background: none; border: 1px solid color-mix(in srgb, var(--ink, #000) 18%, transparent); border-radius: 8px; padding: .25rem .6rem; font-size: .8rem; color: var(--ink-soft, #888); cursor: pointer; white-space: nowrap; }
+  .tl-unfollow:hover { color: var(--ink, #000); }
+  .conn-unreach { margin: 1.25rem 0 0; border-top: 1px solid color-mix(in srgb, var(--ink, #000) 10%, transparent); padding-top: .75rem; }
+  .conn-unreach summary { cursor: pointer; font-weight: 600; color: #c0392b; }
+  .conn-unreach-lead { font-size: .8rem; color: var(--ink-soft, #888); margin: .5rem 0 .75rem; }
+</style>

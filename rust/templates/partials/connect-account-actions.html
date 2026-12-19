@@ -1,0 +1,26 @@
+{% if (canMutate is truthy) %}{% set canUnfollow = (person.following is truthy) and person.status != 'pending' and ((dashboard is defined and (dashboard is truthy)) or not (person.unreachable is truthy)) %}{% set canRemove = (person.follower_id is truthy) and ((dashboard is defined and (dashboard is truthy)) or (person.unreachable is truthy)) %}
+  {% if (canUnfollow is truthy) %}
+    <form method="post" action="{{ (connectPrefix|js_or('')) ~ '/news/autoboost' ~ (connectSuffix|js_or('')) }}" class="tl-foll-ab"
+          title="{{ t('tl.autoboost_hint') }}" {{ connectFormAttrs|raw }}>
+      <input type="hidden" name="actor_uri" value="{{ person.actor_uri }}">
+      <label><input type="checkbox" name="auto_boost" value="1" {% if (person.auto_boost is truthy) %}checked{% endif %} data-autosubmit> ✨ {{ t('tl.autoboost') }}</label>
+    </form>
+  {% endif %}
+  {% if (canUnfollow is truthy) or (canRemove is truthy) %}
+    <div class="conn-row-actions conn-account-actions">
+      {% if (canUnfollow is truthy) %}
+        <form method="post" action="{{ (connectPrefix|js_or('')) ~ '/news/unfollow' ~ (connectSuffix|js_or('')) }}" {{ connectFormAttrs|raw }}>
+          <input type="hidden" name="actor_uri" value="{{ person.actor_uri }}">
+          <button type="submit" class="tl-unfollow">{{ t('tl.unfollow') }}</button>
+        </form>
+      {% endif %}
+      {% if (canRemove is truthy) %}
+        <form method="post" action="{{ (connectPrefix|js_or('')) ~ '/followers/' ~ person.follower_id ~ '/remove' ~ (connectSuffix|js_or('')) }}"
+              {% if (dashboard is truthy) %}hx-confirm="{{ t('tl.remove_confirm') }}"{% else %}data-confirm="{{ t('tl.remove_confirm') }}"{% endif %}
+              {{ connectFormAttrs|raw }}>
+          <button type="submit" class="tl-unfollow">{{ t('tl.remove_follower') }}</button>
+        </form>
+      {% endif %}
+    </div>
+  {% endif %}
+{% endif %}

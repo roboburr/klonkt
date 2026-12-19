@@ -99,6 +99,109 @@ pub fn list_sent_follow_requests(conn: &Connection, pap: bool, slug: &str) -> Ve
         .unwrap_or_default()
 }
 
+pub fn list_followers(conn: &Connection, slug: &str) -> Vec<JsRow> {
+    let Ok(mut stmt) = conn.prepare(
+        "SELECT id, actor_uri, inbox, shared_inbox, created_at, last_delivery_at, last_error_at, name, handle, icon
+         FROM ap_followers WHERE slug = ?
+         ORDER BY (last_delivery_at IS NULL) DESC, last_delivery_at ASC, created_at ASC",
+    ) else {
+        return vec![];
+    };
+    stmt.query_map([slug], JsRow::from_row)
+        .map(|rows| rows.filter_map(Result::ok).collect())
+        .unwrap_or_default()
+}
+
+/// `listConnections(slug, { includePending })` uit `ActivityPubService.js`.
+pub fn list_connections(conn: &Connection, slug: &str, include_pending: bool) -> Vec<Value> {
+    let mut entries: Vec<serde_json::Map<String, Value>> = Vec::new();
+    let mut index: HashMap<String, usize> = HashMap::new();
+
+    for f in list_following(conn, slug) {
+        let status = f.str("status");
+        if status.as_deref() == Some("pending") && !include_pending {
+            continue;
+        }
+        let Some(actor_uri) = f.str("actor_uri") else { continue };
+        let auto_boost = if f.truthy("auto_boost") { 1 } else { 0 };
+        let mut m = serde_json::Map::new();
+        m.insert("actor_uri".into(), Value::String(actor_uri.clone()));
+        m.insert("name".into(), f.str("name").map_or(Value::Null, Value::String));
+        m.insert("handle".into(), f.str("handle").map_or(Value::Null, Value::String));
+        m.insert("icon".into(), f.str("icon").map_or(Value::Null, Value::String));
+        m.insert("url".into(), f.str("url").map_or(Value::Null, Value::String));
+        m.insert("auto_boost".into(), json!(auto_boost));
+        m.insert("status".into(), status.map_or(Value::Null, Value::String));
+        m.insert("following".into(), Value::Bool(true));
+        m.insert("follower".into(), Value::Bool(false));
+        m.insert("last_delivery_at".into(), Value::Null);
+        m.insert("last_error_at".into(), Value::Null);
+        m.insert("follower_id".into(), Value::Null);
+        if let Some(&idx) = index.get(&actor_uri) {
+            entries[idx] = m;
+        } else {
+            index.insert(actor_uri, entries.len());
+            entries.push(m);
+        }
+    }
+
+    for fo in list_followers(conn, slug) {
+        let Some(actor_uri) = fo.str("actor_uri") else { continue };
+        let last_deliv = fo.str("last_delivery_at").map_or(Value::Null, Value::String);
+        let last_err = fo.str("last_error_at").map_or(Value::Null, Value::String);
+        let fo_id = fo.int("id").map_or(Value::Null, |n| json!(n));
+        if let Some(&idx) = index.get(&actor_uri) {
+            let e = &mut entries[idx];
+            e.insert("follower".into(), Value::Bool(true));
+            e.insert("last_delivery_at".into(), last_deliv);
+            e.insert("last_error_at".into(), last_err);
+            e.insert("follower_id".into(), fo_id);
+        } else {
+            let mut m = serde_json::Map::new();
+            m.insert("actor_uri".into(), Value::String(actor_uri.clone()));
+            m.insert("name".into(), fo.str("name").map_or(Value::Null, Value::String));
+            m.insert("handle".into(), fo.str("handle").map_or(Value::Null, Value::String));
+            m.insert("icon".into(), fo.str("icon").map_or(Value::Null, Value::String));
+            m.insert("url".into(), Value::Null);
+            m.insert("auto_boost".into(), json!(0));
+            m.insert("status".into(), Value::Null);
+            m.insert("following".into(), Value::Bool(false));
+            m.insert("follower".into(), Value::Bool(true));
+            m.insert("last_delivery_at".into(), last_deliv);
+            m.insert("last_error_at".into(), last_err);
+            m.insert("follower_id".into(), fo_id);
+            index.insert(actor_uri, entries.len());
+            entries.push(m);
+        }
+    }
+
+    entries
+        .into_iter()
+        .map(|mut e| {
+            let following = e.get("following").and_then(Value::as_bool).unwrap_or(false);
+            let follower = e.get("follower").and_then(Value::as_bool).unwrap_or(false);
+            let direction = if following && follower {
+                "mutual"
+            } else if following {
+                "following"
+            } else {
+                "follower"
+            };
+            let ld = e.get("last_delivery_at").filter(|v| super::is_truthy(v)).map(js::to_js_string);
+            let le = e.get("last_error_at").filter(|v| super::is_truthy(v)).map(js::to_js_string);
+            let unreachable = follower
+                && (ld.is_none()
+                    || le.as_deref().is_some_and(|err_s| match ld.as_deref() {
+                        None => true,
+                        Some(deliv_s) => err_s > deliv_s,
+                    }));
+            e.insert("direction".into(), Value::String(direction.to_owned()));
+            e.insert("unreachable".into(), Value::Bool(unreachable));
+            Value::Object(e)
+        })
+        .collect()
+}
+
 pub fn set_auto_boost_flag(conn: &Connection, slug: &str, actor_uri: &str, on: bool) {
     let _ = conn.execute(
         "UPDATE ap_following SET auto_boost = ? WHERE slug = ? AND actor_uri = ?",

@@ -124,6 +124,143 @@ pub fn record_poll_ballot(conn: &Connection, post_id: &str, actor_uri: &str, raw
     true
 }
 
+/// `voteOnPoll(site, questionId, choices)` uit `services/ap-polls.js`.
+pub async fn vote_on_poll(
+    state: &crate::app::AppState,
+    base: &str,
+    slug: &str,
+    question_id: &str,
+    choices: &[String],
+) -> Result<(), &'static str> {
+    if base.is_empty() || slug.is_empty() || question_id.is_empty() {
+        return Err("config");
+    }
+    let slug_c = slug.to_owned();
+    let qid_c = question_id.to_owned();
+    let row: Option<(Option<String>, Option<String>)> = state
+        .db
+        .run(move |conn| {
+            Ok(conn
+                .query_row(
+                    "SELECT author_uri, poll_json FROM ap_timeline WHERE id = ? AND slug = ? LIMIT 1",
+                    params![qid_c, slug_c],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()?)
+        })
+        .await
+        .ok()
+        .flatten();
+    let Some((author_uri, Some(poll_raw))) = row else { return Err("not_found") };
+    let Ok(mut poll) = serde_json::from_str::<Value>(&poll_raw) else { return Err("not_found") };
+    if poll.get("closed").is_some_and(is_truthy) {
+        return Err("closed");
+    }
+    if poll.get("voted").is_some_and(is_truthy) {
+        return Err("already");
+    }
+    let valid: std::collections::HashSet<String> = poll
+        .get("options")
+        .and_then(Value::as_array)
+        .map(|arr| arr.iter().filter_map(|o| o.get("name").and_then(Value::as_str).map(str::to_owned)).collect())
+        .unwrap_or_default();
+    let mut picks: Vec<String> = choices.iter().filter(|c| valid.contains(c.as_str())).cloned().collect();
+    if picks.is_empty() {
+        return Err("invalid");
+    }
+    let multiple = poll.get("multiple").is_some_and(is_truthy);
+    let chosen: Vec<String> = if multiple {
+        let mut seen = std::collections::HashSet::new();
+        picks.into_iter().filter(|c| seen.insert(c.clone())).collect()
+    } else {
+        vec![picks.remove(0)]
+    };
+    let Some(author_uri) = author_uri.filter(|s| !s.is_empty()) else { return Err("unreachable") };
+    let Some(author) = super::transport::fetch_actor(state, base, &author_uri, &[], "poll").await else {
+        return Err("unreachable");
+    };
+    let Some(inbox) = author
+        .get("inbox")
+        .and_then(Value::as_str)
+        .or_else(|| author.pointer("/endpoints/sharedInbox").and_then(Value::as_str))
+        .map(str::to_owned)
+    else {
+        return Err("unreachable");
+    };
+    let me = super::actor_id(base, slug);
+    let slug_k = slug.to_owned();
+    let private_pem = match state.db.run(move |conn| super::actor::get_or_create_keys(conn, &slug_k).map(|k| k.1)).await {
+        Ok(p) => p,
+        Err(_) => return Err("config"),
+    };
+    for name in &chosen {
+        let now_ms = jiff::Timestamp::now().as_millisecond();
+        let nid = format!("{me}/votes/{now_ms}-{}", super::new_rid());
+        let published = js::iso(jiff::Timestamp::now()).unwrap_or_default();
+        let note = json!({
+            "id": nid,
+            "type": "Note",
+            "attributedTo": me,
+            "to": [author_uri],
+            "name": name,
+            "inReplyTo": question_id,
+            "published": published,
+        });
+        let create = json!({
+            "@context": (*super::CONTEXT).clone(),
+            "id": format!("{nid}/activity"),
+            "type": "Create",
+            "actor": me,
+            "to": [author_uri],
+            "object": note,
+        });
+        let st_c = state.clone();
+        let sl_c = slug.to_owned();
+        let in_c = inbox.clone();
+        let kid = format!("{me}#main-key");
+        let pem = private_pem.clone();
+        tokio::spawn(async move {
+            super::delivery::deliver_now_or_queue(&st_c, &sl_c, &in_c, &create, &kid, &pem).await;
+        });
+    }
+    if let Some(obj) = poll.as_object_mut() {
+        obj.insert(
+            "voted".into(),
+            if multiple { json!(chosen) } else { Value::String(chosen[0].clone()) },
+        );
+        if let Some(Value::Array(opts)) = obj.get_mut("options") {
+            for o in opts {
+                if let Some(name) = o.get("name").and_then(Value::as_str)
+                    && chosen.iter().any(|c| c == name)
+                {
+                    let c = o.get("count").and_then(Value::as_i64).unwrap_or(0) + 1;
+                    if let Some(om) = o.as_object_mut() {
+                        om.insert("count".into(), json!(c));
+                    }
+                }
+            }
+        }
+        if let Some(Value::Number(v)) = obj.get("voters") {
+            let next = v.as_i64().unwrap_or(0) + 1;
+            obj.insert("voters".into(), json!(next));
+        }
+    }
+    let slug_u = slug.to_owned();
+    let qid_u = question_id.to_owned();
+    let updated_json = serde_json::to_string(&poll).unwrap_or_default();
+    let _ = state
+        .db
+        .run(move |conn| {
+            let _ = conn.execute(
+                "UPDATE ap_timeline SET poll_json = ? WHERE id = ? AND slug = ?",
+                params![updated_json, qid_u, slug_u],
+            );
+            Ok(())
+        })
+        .await;
+    Ok(())
+}
+
 /// `voteOnRemotePoll(site, questionUrl, choices)` uit `services/ap-polls.js`.
 pub async fn vote_on_remote_poll(
     state: &crate::app::AppState,

@@ -17,7 +17,7 @@ use crate::http::security::security_headers;
 use crate::routes::{
     self, account, actor, admin, admin_audio, admin_extras, admin_listeners, admin_media, admin_migrate, admin_paid,
     admin_patreon, admin_playlists, admin_seo, admin_settings, admin_sites, admin_stats, admin_updates, admin_users, ap_extra,
-    audio, auth, c2s, fedi, guard, inbox, music, nodeinfo, notes, oauth, outbox, owa, pages, paid, pap_actor, pap_admin,
+    audio, auth, c2s, fedi, guard, inbox, music, news, nodeinfo, notes, oauth, outbox, owa, pages, paid, pap_actor, pap_admin,
     pap_departure, posts, push, reset, signup, webfinger,
 };
 use crate::session;
@@ -255,6 +255,17 @@ pub fn router(state: AppState) -> Router {
             .route("/notifications", get(fedi::redirect_messages))
             .route("/following", get(fedi::redirect_connect))
             .route("/followers", get(fedi::redirect_connect))
+            .route("/connect", get(news::connect_page))
+            .route("/news", get(news::news_page))
+            .route("/news/follow", post(news::news_follow))
+            .route("/news/unfollow", post(news::news_unfollow))
+            .route("/news/autoboost", post(news::news_autoboost))
+            .route("/news/like", post(news::news_like))
+            .route("/news/boost", post(news::news_boost))
+            .route("/news/vote", post(news::news_vote))
+            .route("/news/following.csv", get(news::following_csv_get))
+            .route("/news/following/import", post(news::following_import).layer(axum::extract::DefaultBodyLimit::disable()))
+            .route("/news/media", get(news::news_media))
             .route("/fediverse/{id}/delete", post(fedi::fediverse_delete))
             .route("/fediverse/{id}/edit", post(fedi::fediverse_edit))
             .route("/interactions/{id}/remove", post(fedi::interaction_remove))

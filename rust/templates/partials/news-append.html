@@ -1,0 +1,2 @@
+{% for p in timeline %}{% with p = p %}{% include "partials/tl-item.html" %}{% endwith %}{% endfor %}
+{% with hasMore = hasMore, nextOffset = nextOffset, moreBase = moreBase, moreTarget = '#tl-feed', morePath = '/news', oob = true %}{% include "partials/load-more.html" %}{% endwith %}

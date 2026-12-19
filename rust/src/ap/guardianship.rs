@@ -487,6 +487,32 @@ pub fn availability_effective(conn: &Connection, ward_slug: &str, guardian_uri: 
     }
 }
 
+pub fn availability_statuses_for(
+    conn: &Connection,
+    ward_slug: &str,
+    guardian_uris: &[String],
+    now_ms: i64,
+) -> std::collections::HashMap<String, (String, Option<i64>)> {
+    let mut out = std::collections::HashMap::new();
+    for g in guardian_uris {
+        availability_observe(conn, ward_slug, g, now_ms);
+        let eff = availability_effective(conn, ward_slug, g, now_ms);
+        let away_until = conn
+            .query_row(
+                "SELECT state, away_until FROM ap_guardian_attention WHERE ward_slug = ? AND guardian_uri = ?",
+                params![ward_slug, g],
+                |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<i64>>(1)?)),
+            )
+            .optional()
+            .ok()
+            .flatten()
+            .and_then(|(s, u)| (s == "away").then_some(u).flatten())
+            .filter(|&u| now_ms < u);
+        out.insert(g.clone(), (eff, away_until));
+    }
+    out
+}
+
 pub fn declare_away(conn: &Connection, ward_slug: &str, guardian_uri: &str, until_ms: i64) {
     let _ = conn.execute(
         "DELETE FROM ap_attention_requests WHERE ward_slug = ? AND guardian_uri = ?",

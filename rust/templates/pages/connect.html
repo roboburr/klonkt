@@ -1,0 +1,49 @@
+<div class="tl-wrap">
+  {% with active = 'connect' %}{% include "partials/fedi-tabs.html" %}{% endwith %}
+  <h1 class="tl-title">{{ t('tl.connect') }}</h1>
+  {% with success = success, error = error %}{% include "partials/connect-controls.html" %}{% endwith %}
+  {% set conns = connections if (connections is truthy) else [] %}{% set reachable = conns|rejectattr('unreachable')|list %}{% set unreachable = conns|selectattr('unreachable')|list %}
+
+  {% if reachable|length %}
+    <ul class="tl-foll-list">
+      {% for c in reachable %}{% set v = connectDisplay(c) %}
+        <li class="tl-foll">
+          <span class="tl-foll-av">{% if (c.icon is truthy) %}<img src="{{ avatar(c.icon, 96) }}" alt="">{% else %}{{ v.initial }}{% endif %}</span>
+          <span class="tl-foll-meta">
+            <a href="{{ v.profileUrl }}" target="_blank" rel="nofollow noopener">{{ v.display }}</a>
+            <span class="conn-sub">
+              <span class="conn-dir conn-dir--{{ c.direction }}">{{ '↔' if c.direction == 'mutual' else ('→' if c.direction == 'following' else '←') }} {{ t('tl.dir_' ~ c.direction) }}</span>
+              {% if (c.follower is truthy) and (c.last_delivery_at is truthy) %}<span class="conn-deliv">&middot; {{ t('tl.last_delivery') }}: {{ formatDateTime(c.last_delivery_at) }}</span>{% endif %}
+            </span>
+          </span>
+          {% with person = c %}{% include "partials/connect-account-actions.html" %}{% endwith %}
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p class="tl-empty">{{ t('tl.connect_empty') }}</p>
+  {% endif %}
+
+  {% if unreachable|length %}
+    <details class="conn-unreach">
+      <summary>&#9888; {{ t('tl.unreachable') }} ({{ unreachable|length }})</summary>
+      <p class="conn-unreach-lead">{{ t('tl.unreachable_lead') }}</p>
+      <ul class="tl-foll-list">
+        {% for c in unreachable %}{% set v = connectDisplay(c) %}
+          <li class="tl-foll is-stale">
+            <span class="tl-foll-av">{% if (c.icon is truthy) %}<img src="{{ avatar(c.icon, 96) }}" alt="">{% else %}{{ v.initial }}{% endif %}</span>
+            <span class="tl-foll-meta">
+              <a href="{{ v.profileUrl }}" target="_blank" rel="nofollow noopener">{{ v.display }}</a>
+              <span class="conn-sub">
+                <span class="conn-dir conn-dir--{{ c.direction }}">{{ '↔' if c.direction == 'mutual' else ('→' if c.direction == 'following' else '←') }} {{ t('tl.dir_' ~ c.direction) }}</span>
+                {% if (c.last_delivery_at is truthy) %}<span class="conn-deliv">&middot; {{ t('tl.last_delivery') }}: {{ formatDateTime(c.last_delivery_at) }}</span>{% else %}<span class="conn-never">&middot; {{ t('tl.never_delivered') }}</span>{% endif %}
+                {% if (c.last_error_at is truthy) %}<span class="conn-err">&middot; {{ t('tl.delivery_failed') }}: {{ formatDateTime(c.last_error_at) }}</span>{% endif %}
+              </span>
+            </span>
+            {% with person = c %}{% include "partials/connect-account-actions.html" %}{% endwith %}
+          </li>
+        {% endfor %}
+      </ul>
+    </details>
+  {% endif %}
+</div>
