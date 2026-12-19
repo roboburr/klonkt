@@ -1019,7 +1019,10 @@ Een voorstel, nog niet vastgesteld:
    witruimtefix, `media_parts` niet-string `type`-fix, `messages.rs` en
    `ap_pending_follows`-fix in `fedi.rs`);
    `/hub`, `/hub/audio`, `/hub/recent`, `/hub/played` en `hub-desktop` (ronde
-   5d, nog te doen).
+   5d, klaar: `ronde5d` 2/2, alle 11 nieuwe parity-cases plus db-check gelijk;
+   ronde 5a-5d gericht `61/61 gelijk` na `msg-item.py` `|stringify`-fix voor
+   `data-edit-mentions` escaping; 6 nieuwe templates plus `hub_catalog.rs`).
+   Stap 6 is hiermee afgerond.
 7. **Achtergrondwerk**: scheduler, door-watch, wake-watch.
 8. **Het schema naar Rust**: `initializeDatabase` en zijn migraties overzetten;
    `schema.sql` komt dan uit Rust in plaats van uit Node. PAP als eigen

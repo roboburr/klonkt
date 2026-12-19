@@ -1,0 +1,158 @@
+<div id="reader-feed" class="tl-wrap fd-hub-feed" data-fd-hub-feed data-fd-selected-actor="{{ actor|js_or('') }}">
+  <div class="fd-hub-brand">
+    <img src="/assets/img/klonkt-hub.svg?v=2" width="56" height="56" alt="">
+  </div>
+  <div class="fd-hub-heading">
+    <div>
+      <h1 class="tl-title">{{ (selectedChannel.name|js_or(selectedChannel.handle)) if (selectedChannel is truthy) else t('tl.hub_news') }}</h1>
+      {% if (selectedChannel is truthy) and (selectedChannel.url is truthy) %}
+        <a href="{{ selectedChannel.url }}" target="_blank" rel="noopener noreferrer">{{ t('tl.hub_open') }}</a>
+      {% elif (hub is truthy) and (hub.url is truthy) %}
+        <a href="{{ hub.url }}" target="_blank" rel="noopener noreferrer">{{ t('tl.hub_open') }}</a>
+      {% endif %}
+    </div>
+    {% if (hub is truthy) and not (hub.onHub is truthy) and (canMutate is truthy) and not (movedTo is truthy) %}{% include "partials/hub-consent.html" %}{% endif %}
+  </div>
+  {% set _verifiedActors = verifiedActors if (verifiedActors is defined and (verifiedActors is truthy)) else [] %}{% if (selectedChannel is truthy) %}{% set _selVerified = (selectedChannel.verified is truthy) or (selectedChannel.actor in _verifiedActors) %}
+    <div class="fd-actor-heading">
+      <span class="fd-avatar" aria-hidden="true">
+        {% if (selectedChannel.icon is truthy) %}<img src="{{ avatar(selectedChannel.icon, 96) }}" alt="">{% else %}{{ (selectedChannel.name|js_or('?'))|replace('@', '')|slice16(1)|toUpperCase }}{% endif %}
+      </span>
+      <div>
+        <h2>{% if (selectedChannel.url is truthy) %}<a href="{{ selectedChannel.url }}" target="_blank" rel="noopener noreferrer">{{ selectedChannel.name }}</a>{% else %}{{ selectedChannel.name }}{% endif %}{% if (_selVerified is truthy) %}{% include "partials/hub-verified-badge.html" %}{% endif %}</h2>
+        {% if (selectedChannel.handle is truthy) %}<small class="fd-handle">@{{ (selectedChannel.handle|js_or(''))|replace('@', '') }}</small>{% endif %}
+      </div>
+    </div>
+  {% endif %}
+  {% set _isFocusedPost = ((focusedPost is defined and (focusedPost is truthy)) or (hubPost is defined and (hubPost is truthy))) %}{% set _focusedUserActor = (selectedChannel.actor if (selectedChannel is truthy and selectedChannel.actor is truthy) else (focusedPost.author.url if (focusedPost is defined and (focusedPost is truthy) and (focusedPost.author is truthy) and (focusedPost.author.url is truthy)) else (actor|js_or('')))) %}{% set _fq = fq|js_or('') %}{% set _chQ = q|js_or('') %}{% if (selectedChannel is truthy) or (_isFocusedPost is truthy) %}{% set allKlonktsHref = hubFeedUrl({'actor': '', 'post': '', 'fq': '', 'hubBefore': ''}) %}{% set userKlonktsHref = hubFeedUrl({'actor': _focusedUserActor, 'post': '', 'fq': '', 'hubBefore': ''}) if (_focusedUserActor is truthy) else '' %}
+    <div class="fd-hub-back-wrap">
+      <a class="fd-hub-back-btn" href="{{ allKlonktsHref }}"
+         hx-get="{{ allKlonktsHref }}" hx-target="#reader-feed" hx-sync="#reader-feed:replace"
+         hx-swap="outerHTML scroll:#hub-feed:top show:#hub-feed:top"
+         data-fd-hub-actor="">&larr; {{ t('tl.hub_back_all_channels') }}</a>
+      {% if (_isFocusedPost is truthy) and (userKlonktsHref is truthy) %}
+        <a class="fd-hub-back-btn fd-hub-back-btn--user" href="{{ userKlonktsHref }}"
+           hx-get="{{ userKlonktsHref }}" hx-target="#reader-feed" hx-sync="#reader-feed:replace"
+           hx-swap="outerHTML scroll:#hub-feed:top show:#hub-feed:top"
+           data-fd-hub-actor="{{ _focusedUserActor }}">&larr; {{ t('tl.hub_back_user') }}</a>
+      {% endif %}
+    </div>
+  {% endif %}
+  <form class="fd-search search-bar-form" role="search" method="get" action="{{ hubUrl }}"
+        hx-get="{{ hubUrl }}" hx-target="#reader-feed" hx-swap="outerHTML scroll:#hub-feed:top" hx-sync="#reader-feed:replace">
+    {% set _previewLayout = previewLayout|js_or('') %}
+    {% if (_previewLayout is truthy) %}<input type="hidden" name="layout" value="{{ _previewLayout }}">{% endif %}
+    {% if (actor is truthy) %}<input type="hidden" name="actor" value="{{ actor }}">{% endif %}
+    {% if (_chQ is truthy) %}<input type="hidden" name="q" value="{{ _chQ }}">{% endif %}
+    <input type="search" id="fd-hub-q" name="fq" value="{{ _fq }}" aria-label="{{ t('tl.hub_feed_search') }}" placeholder="{{ t('tl.hub_feed_search') }}" maxlength="250">
+    <button type="submit" class="search-bar-btn" aria-label="{{ t('search.button') }}" title="{{ t('search.button') }}">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m16 16 5 5"/></svg>
+    </button>
+  </form>
+  {% if (_fq is truthy) %}{% set _resetHref = hubFeedUrl({'fq': '', 'post': '', 'hubBefore': ''}) %}
+    <p class="fd-reset"><a href="{{ _resetHref }}" hx-get="{{ _resetHref }}" hx-target="#reader-feed" hx-swap="outerHTML scroll:#hub-feed:top" hx-sync="#reader-feed:replace">{{ t('tl.dashboard_reset') }}</a></p>
+  {% endif %}
+  {% if not (hubNews is truthy) %}<p role="status">{{ t('tl.hub_unavailable') }}</p>{% elif not (hubNews.items|length) %}<p>{{ t('tl.hub_search_empty') if (_fq is truthy) else t('tl.hub_empty') }}</p>{% endif %}
+  {# Dezelfde kaart als de Krant (tl-item, shaer-zemu): kop, tijd, note-body met
+      het beeld naast de tekst en dezelfde actiebalk. Alles speelt via de ene
+      Klonkt-speler (pcmsAudioPlayer). #}
+  <ol class="tl-feed">
+  {% for item in (hubNews.items if (hubNews is truthy and hubNews.items is truthy) else []) %}{% set queueAttr = item.queueAttr|js_or('') %}{% set badge = item.badge|js_or('') %}
+    <li class="tl-item fd-hub-item" data-hub-post="{{ item.id|js_or('') }}"{% if (queueAttr is truthy) %} data-hub-queue="{{ queueAttr }}"{% endif %}>
+      {% if (item.date is truthy) or (badge is truthy) %}<div class="tl-post-meta">{% if (badge is truthy) %}<span class="hub-media-badge">{{ badge }}</span>{% endif %}{% if (item.date is truthy) %}<time class="tl-time" datetime="{{ item.date }}">{{ formatDateTime(item.date) }}</time>{% endif %}</div>{% endif %}
+      {% if (item.author.name is truthy) %}
+        <div class="tl-head">
+          <span class="tl-avatar">{% if (item.author.icon is truthy) %}<img src="{{ avatar(item.author.icon, 96) }}" alt="" loading="lazy">{% else %}{{ item.author.name|charAt(0)|toUpperCase }}{% endif %}</span>
+          <span class="tl-id">
+            {% set _authorVerified = (item.author.url is truthy) and (item.author.url in _verifiedActors) %}
+            {% if (item.author.url is truthy) %}<a class="tl-author" href="{{ item.author.url }}" target="_blank" rel="noopener noreferrer">{{ item.author.name }}{% if (_authorVerified is truthy) %}{% include "partials/hub-verified-badge.html" %}{% endif %}</a>
+              <span class="tl-handle">{{ item.author.url|urlHost }}</span>
+            {% else %}<span class="tl-author">{{ item.author.name }}</span>{% endif %}
+          </span>
+        </div>
+      {% endif %}
+      {% if (item.title is truthy) %}<h2 class="fd-hub-title">{{ item.title }}</h2>{% endif %}
+      {% with nb = {'content': item.content|js_or(''), 'media_json': ((item.images if (item.images|length) else ([{'url': item.image}] if (item.image is truthy) else []))|json), 'nsfw': ((item.sensitive is truthy) or (item.warning is truthy)), 'cw': item.warning}, wrapTimelineImages = true %}{% include "partials/note-body.html" %}{% endwith %}
+      {% if (queueAttr is truthy) and not (item.mixtape is truthy) and item.tracks|length > 1 %}
+        <div class="post-album fd-hub-album">
+          <div class="post-album-header">
+            <button type="button" class="post-album-cover-btn" data-hub-play="{{ item.tracks[0].index }}" aria-label="{{ t('tl.hub_play') }} {{ item.album|js_or(item.title)|js_or('') }}">
+              {% if (item.image is truthy) %}
+                <span class="post-album-cover" style="background-image:url('{{ thumb(item.image, 256) }}')"></span>
+              {% else %}
+                <span class="post-album-cover post-album-cover-empty">
+                  <svg class="audio-default-art" viewBox="0 0 120 120" fill="none" aria-hidden="true"><circle cx="60" cy="60" r="46" fill="currentColor" fill-opacity="0.14" stroke="currentColor" stroke-opacity="0.34" stroke-width="1.6"/><circle cx="60" cy="60" r="37" stroke="currentColor" stroke-opacity="0.22" stroke-width="1.2"/><circle cx="60" cy="60" r="29" stroke="currentColor" stroke-opacity="0.18" stroke-width="1"/><path d="M27 42 A38 38 0 0 1 78 27" stroke="currentColor" stroke-opacity="0.48" stroke-width="2.2" stroke-linecap="round"/><path d="M93 78 A38 38 0 0 1 42 93" stroke="currentColor" stroke-opacity="0.26" stroke-width="1.6" stroke-linecap="round"/><circle cx="60" cy="60" r="18" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-opacity="0.58" stroke-width="1.5"/><path d="M58 66 V51 L68 49 V62" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="55" cy="66" r="3.3" fill="currentColor"/><circle cx="65" cy="63.5" r="3.3" fill="currentColor"/></svg>
+                </span>
+              {% endif %}
+              <span class="post-album-cover-play" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 4l12 8-12 8z" fill="currentColor"/></svg></span>
+            </button>
+            <div class="post-album-info">
+              <p class="post-album-label">{{ badge|js_or('Album') }}</p>
+              <h3 class="post-album-title">{{ item.album|js_or(item.title)|js_or(item.author.name)|js_or('Album') }}</h3>
+              {% if (item.author.name is truthy) %}<p class="post-album-artist">{{ item.author.name }}</p>{% endif %}
+              <p class="post-album-meta">{{ t('tl.hub_tracks_many', {'n': item.tracks|length}) }}</p>
+            </div>
+          </div>
+          <ol class="post-album-tracks post-album-tracks-compact" data-album-kind="album">
+            {% for track in item.tracks %}{% set i = loop.index0 %}
+              <li class="post-album-track-compact">
+                <button type="button" class="pat-row" data-hub-play="{{ track.index }}" aria-label="{{ t('tl.hub_play') }} {{ track.title|js_or('') }}">
+                  <span class="pat-num">{{ i + 1 }}</span>
+                  <span class="pat-meta">
+                    <span class="pat-title">{{ track.title|js_or('Track ' ~ (i + 1)) }}</span>
+                    {% if (track.artist is truthy) and track.artist != item.author.name %}<span class="pat-artist">{{ track.artist }}</span>{% endif %}
+                  </span>
+                </button>
+              </li>
+            {% endfor %}
+          </ol>
+        </div>
+      {% elif (queueAttr is truthy) and (item.mixtape is truthy) and (item.tracks|length) %}
+        <div class="post-album fd-hub-album fd-hub-mixtape">
+          <div class="post-album-header">
+            <button type="button" class="pat-play fd-hub-tape-play" data-hub-play="{{ item.tracks[0].index }}" aria-label="{{ t('tl.hub_play_tape') }}">
+              <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 4l12 8-12 8z"/></svg>
+            </button>
+            <div class="post-album-info">
+              <p class="post-album-label">{{ badge|js_or(t('tl.hub_type_mixtape')) }}</p>
+              <h3 class="post-album-title">{{ item.album|js_or(item.title)|js_or(t('tl.hub_play_tape')) }}</h3>
+              {% if (item.author.name is truthy) or item.tracks|length %}
+                <p class="post-album-meta">{{ item.author.name }}{% if (item.author.name is truthy) and item.tracks|length %} &middot; {% endif %}{% if item.tracks|length %}{{ t('tl.hub_tracks_many', {'n': item.tracks|length}) }}{% endif %}</p>
+              {% endif %}
+            </div>
+          </div>
+          <ol class="post-album-tracks post-album-tracks-compact" data-album-kind="mixtape">
+            {% for track in item.tracks %}{% set i = loop.index0 %}
+              <li class="post-album-track-compact">
+                <button type="button" class="pat-row" data-hub-play="{{ track.index }}" aria-label="{{ t('tl.hub_play') }} {{ track.title|js_or('') }}">
+                  <span class="pat-num">{{ i + 1 }}</span>
+                  <span class="pat-meta"><span class="pat-title">{{ track.title|js_or('Track ' ~ (i + 1)) }}</span></span>
+                </button>
+              </li>
+            {% endfor %}
+          </ol>
+        </div>
+      {% elif (queueAttr is truthy) and ((item.tracks|length) or (item.embed is truthy)) %}{% set single = item.tracks[0] if (item.tracks|length) else {} %}{% set singleIdx = single.index if (single.index is defined and single.index is number) else 0 %}{% set singleTitle = single.title|js_or(item.title)|js_or(badge)|js_or(t('tl.hub_play')) %}{% set singleArtist = single.artist|js_or(item.author.name)|js_or('') %}
+        <div class="post-audio-track fd-hub-track">
+          <button type="button" class="pat-play" data-hub-play="{{ singleIdx }}" aria-label="{{ t('tl.hub_play') }} {{ singleTitle }}">
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 4l12 8-12 8z"/></svg>
+          </button>
+          <div class="pat-info">
+            <div class="pat-title">{{ singleTitle }}</div>
+            {% if (singleArtist is truthy) %}<div class="pat-artist">{{ singleArtist }}</div>{% endif %}
+          </div>
+          {% if (badge is truthy) %}<span class="hub-media-badge">{{ badge }}</span>{% endif %}
+        </div>
+      {% endif %}
+      {% with note = item.id, author = item.author.url, liked = item.liked, boosted = item.boosted, url = item.url, mutate = ((item.id is truthy) and (canMutate is truthy)) %}{% include "partials/tl-actions.html" %}{% endwith %}
+    </li>
+  {% endfor %}
+  </ol>
+  {% if (hubBefore is truthy) or ((hubNews is truthy) and (hubNews.before is truthy)) %}<nav class="fd-hub-pagination" aria-label="{{ t('tl.hub_title') }}">
+    {% for row in (([('', t('tl.hub_latest'))] if (hubBefore is truthy) else []) + ([(hubNews.before, t('feed.load_more'))] if ((hubNews is truthy) and (hubNews.before is truthy)) else [])) %}{% set cursor = row[0] %}{% set label = row[1] %}{% set link = hubFeedUrl({'hubBefore': cursor}) %}
+      <a class="btn fd-load-more-btn" href="{{ link }}" hx-get="{{ link }}" hx-target="#reader-feed" hx-sync="#reader-feed:replace" hx-swap="outerHTML scroll:#hub-feed:top">{{ label }}</a>
+    {% endfor %}
+  </nav>{% endif %}
+  {% include "partials/tl-styles.html" %}
+  {% with pageData = {'readMore': t('tl.read_more'), 'showLess': t('tl.show_less')} %}{% include "partials/page-data.html" %}{% endwith %}
+</div>

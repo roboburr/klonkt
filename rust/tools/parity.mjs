@@ -2484,6 +2484,33 @@ const profielen = [
       { ...stuur('/messages/reply', 'message_type=reply&message_id=501&text=', { origin: 'http://klonkt.test', 'x-requested-with': 'fetch' }), koek: 'god:eigen' },
     ],
   },
+  {
+    naam: 'Klonkt Hub pagina en proxies (ronde 5d)',
+    apart: true,
+    tabellen: [],
+    env: {
+      PUBLIC_BASE_URL: 'http://klonkt.test',
+      KLONKT_HUB_URL: 'http://127.0.0.1:9',
+    },
+    host: 'klonkt.test',
+    base: 'http://klonkt.test',
+    extra: (db) => {
+      db.prepare("UPDATE users SET pap_suspended_at = NULL WHERE id = 'u2'").run();
+    },
+    cases: [
+      { ...stuur('/auth/login', 'username=u1&password=geheim'), bewaar: 'god' },
+      { ...stuur('/auth/login', 'username=u2&password=geheim'), bewaar: 'lid' },
+      { path: '/hub', koek: 'lid:eigen' },
+      { path: '/hub', koek: 'god:eigen' },
+      { path: '/hub', koek: 'god:eigen', headers: { 'hx-request': 'true', 'hx-target': 'fd-hub-channels' } },
+      { path: '/hub', koek: 'god:eigen', headers: { 'hx-request': 'true', 'hx-target': 'reader-feed' } },
+      { path: '/hub/recent', koek: 'god:eigen' },
+      { path: '/hub/audio', koek: 'god:eigen' },
+      { path: '/hub/audio?post=https%3A%2F%2Fother.example%2Fp1&track=0', koek: 'god:eigen' },
+      { ...stuur('/hub/played', JSON.stringify({ post: '', track: 0 }), { origin: 'http://klonkt.test', 'content-type': 'application/json' }), koek: 'god:eigen' },
+      { ...stuur('/hub/played', JSON.stringify({ post: 'https://other.example/p1', track: 0 }), { origin: 'http://klonkt.test', 'content-type': 'application/json' }), koek: 'god:eigen' },
+    ],
+  },
 ];
 
 // ── Servers ──────────────────────────────────────────────────────────

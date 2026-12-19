@@ -32,6 +32,7 @@ pub mod fedi;
 pub mod feeds;
 pub mod guard;
 pub mod guardian;
+pub mod hub;
 pub mod inbox;
 pub mod listings;
 pub mod messages;

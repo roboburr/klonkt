@@ -17,7 +17,7 @@ use crate::http::security::security_headers;
 use crate::routes::{
     self, account, actor, admin, admin_audio, admin_extras, admin_listeners, admin_media, admin_migrate, admin_paid,
     admin_patreon, admin_playlists, admin_seo, admin_settings, admin_sites, admin_stats, admin_updates, admin_users, ap_extra,
-    audio, auth, c2s, fedi, guard, inbox, messages, music, news, nodeinfo, notes, oauth, outbox, owa, pages, paid, pap_actor, pap_admin,
+    audio, auth, c2s, fedi, guard, hub, inbox, messages, music, news, nodeinfo, notes, oauth, outbox, owa, pages, paid, pap_actor, pap_admin,
     pap_departure, posts, push, reset, signup, webfinger,
 };
 use crate::session;
@@ -268,6 +268,10 @@ pub fn router(state: AppState) -> Router {
             .route("/news/media", get(news::news_media))
             .route("/news/preview", get(messages::preview_page))
             .route("/news/preview/revisions", get(messages::preview_revisions))
+            .route("/hub", get(hub::hub_page))
+            .route("/hub/audio", get(hub::hub_audio))
+            .route("/hub/recent", get(hub::hub_recent))
+            .route("/hub/played", post(hub::hub_played))
             .route("/messages", get(messages::messages_page))
             .route("/messages/read", post(messages::messages_read))
             .route("/messages/guardianship", post(messages::messages_guardianship))

@@ -1,0 +1,16 @@
+MAP = {
+    '#54bf45cfb83f': "{% set allChannelsUrl = hubFeedUrl({'actor': '', 'fq': '', 'hubBefore': ''}) %}",
+    '#d3005f87c5ba': "{{ t('tl.hub_channel_count_one' if hubChannelsData.total == 1 else 'tl.hub_channel_count', {'n': hubChannelsData.total}) }}",
+    '#b8803f38d79e': "{{ ' is-live' if (hub.onHub is truthy) else (' is-checking' if (hub.checking is truthy) else '') }}",
+    '#acc314c358ab': "{% else %}",
+    '#7db9d3961927': "{{ t('tl.hub_on_btn') if (hub.onHub is truthy) else t('tl.hub_add_btn') }}",
+    '#7bd90e24655a': "{% set list = hubChannelsData.channels if (hubChannelsData is truthy and hubChannelsData.channels is truthy) else [] %}",
+    '#57aaefab507f': "{% elif not list|length %}",
+    '#0c3940017bf5': "{% for ch in list %}{% set chUrl = hubFeedUrl({'actor': ch.actor, 'fq': '', 'hubBefore': ''}) %}",
+    '#ca0b0a1dd72e': "{{ (ch.name|js_or(ch.domain)|js_or('?'))|slice16(1)|toUpperCase }}",
+    '#0477d52c3497': "{{ t('tl.hub_tracks_one' if ch.track_count == 1 else 'tl.hub_tracks_many', {'n': ch.track_count}) }}",
+    '#f38016fe995b': "{% set hasPrev = hubOffset > 0 %}{% set hasMore = (hubChannelsData.offset + (list|length)) < hubChannelsData.total %}{% if (hasPrev is truthy) or (hasMore is truthy) %}",
+    '#03587a5db6b1': "{% if (hasPrev is truthy) %}{% set prevUrl = hubFeedUrl({'hubOffset': (hubOffset - 50) if hubOffset > 50 else 0}) %}",
+    '#8b31473a7dd6': "{% if (hasMore is truthy) %}{% set nextUrl = hubFeedUrl({'hubOffset': hubChannelsData.offset + (list|length), 'hubSeed': hubChannelsData.seed}) %}",
+    '#ddde85afe9cd': "{% if actor == ch.actor %}",
+}

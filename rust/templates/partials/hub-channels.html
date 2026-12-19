@@ -1,0 +1,77 @@
+<section id="fd-hub-channels">
+  {% set allChannelsUrl = hubFeedUrl({'actor': '', 'fq': '', 'hubBefore': ''}) %}
+  <div class="fd-connect-head">
+    <h2>{{ t('tl.hub_channels') }}</h2>
+    {% if (hubChannelsData is truthy) %}
+      <small class="fd-handle">{{ t('tl.hub_channel_count_one' if hubChannelsData.total == 1 else 'tl.hub_channel_count', {'n': hubChannelsData.total}) }}</small>
+    {% endif %}
+    <div class="fd-connect-actions fd-hub-connect-actions">
+      <a class="btn fd-hub-all-btn" href="{{ allChannelsUrl }}"
+         hx-get="{{ allChannelsUrl }}" hx-target="#reader-feed" hx-sync="#reader-feed:replace"
+         hx-swap="outerHTML scroll:#hub-feed:top show:#hub-feed:top"
+         data-fd-hub-actor=""{% if not (actor is truthy) %} aria-current="true"{% endif %}>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+        <span>{{ t('tl.hub_all_channels') }}</span>
+      </a>
+      {% if (hub is truthy) and (canMutate is truthy) and not (movedTo is truthy) %}
+        <button type="button"
+                class="btn conn-hub-flashy{{ ' is-live' if (hub.onHub is truthy) else (' is-checking' if (hub.checking is truthy) else '') }}"
+                data-hub-status-open
+                aria-haspopup="dialog">
+          <span class="conn-hub-flashy-icon" aria-hidden="true">
+            {% if (hub.onHub is truthy) %}
+              <span class="conn-hub-live-dot"></span>
+            {% else %}
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l2.1 5.9L20 10l-5.9 2.1L12 18l-2.1-5.9L4 10l5.9-2.1z"/></svg>
+            {% endif %}
+          </span>
+          <span class="conn-hub-flashy-label">{{ t('tl.hub_on_btn') if (hub.onHub is truthy) else t('tl.hub_add_btn') }}</span>
+        </button>
+      {% endif %}
+    </div>
+  </div>
+  <form class="fd-search search-bar-form fd-hub-channel-search" role="search" method="get" action="{{ hubUrl }}"
+        hx-get="{{ hubUrl }}" hx-target="#fd-hub-channels" hx-swap="outerHTML"
+        hx-trigger="input changed delay:300ms from:find input, search from:find input, submit">
+    {% if (actor is truthy) %}<input type="hidden" name="actor" value="{{ actor }}">{% endif %}
+    <input type="search" name="q" value="{{ q|js_or('') }}" placeholder="{{ t('tl.hub_channels_search') }}" aria-label="{{ t('tl.hub_channels_search') }}">
+  </form>
+  {% set list = hubChannelsData.channels if (hubChannelsData is truthy and hubChannelsData.channels is truthy) else [] %}
+  {% if not (hubChannelsData is truthy) %}
+    <p class="conn-unreach-lead">{{ t('tl.hub_unavailable') }}</p>
+  {% elif not list|length %}
+    <p class="conn-unreach-lead">{{ t('tl.hub_channels_empty') }}</p>
+  {% else %}
+    <ul class="fd-contacts">
+      {% for ch in list %}{% set chUrl = hubFeedUrl({'actor': ch.actor, 'fq': '', 'hubBefore': ''}) %}
+        <li class="fd-contact-card{{ (' is-stale' if (ch.detached is truthy) else '') }}">
+          <div class="fd-contact-identity">
+            <a class="fd-contact-link" href="{{ chUrl }}"
+               hx-get="{{ chUrl }}" hx-target="#reader-feed" hx-sync="#reader-feed:replace"
+               hx-swap="outerHTML scroll:#hub-feed:top show:#hub-feed:top"
+               data-fd-hub-actor="{{ ch.actor }}"{% if actor == ch.actor %} aria-current="true"{% endif %}>
+              <span class="fd-avatar" aria-hidden="true">
+                {% if (ch.icon is truthy) %}<img src="{{ avatar(ch.icon, 96) }}" alt="" loading="lazy">{% else %}{{ (ch.name|js_or(ch.domain)|js_or('?'))|slice16(1)|toUpperCase }}{% endif %}
+              </span>
+              <b>{{ ch.name }}{% if (ch.verified is truthy) %}{% include "partials/hub-verified-badge.html" %}{% endif %}</b>
+              <span class="fd-contact-current" aria-hidden="true">✓</span>
+            </a>
+            <small class="fd-handle">
+              {{ ch.domain }}{% if ch.track_count > 0 %} · {{ t('tl.hub_tracks_one' if ch.track_count == 1 else 'tl.hub_tracks_many', {'n': ch.track_count}) }}{% endif %}
+            </small>
+          </div>
+        </li>
+      {% endfor %}
+    </ul>
+    {% set hasPrev = hubOffset > 0 %}{% set hasMore = (hubChannelsData.offset + (list|length)) < hubChannelsData.total %}{% if (hasPrev is truthy) or (hasMore is truthy) %}
+      <nav class="fd-pager" aria-label="{{ t('tl.hub_channels') }}" hx-target="#fd-hub-channels" hx-swap="outerHTML">
+        {% if (hasPrev is truthy) %}{% set prevUrl = hubFeedUrl({'hubOffset': (hubOffset - 50) if hubOffset > 50 else 0}) %}
+          <a href="{{ prevUrl }}" hx-get="{{ prevUrl }}">← {{ t('tl.hub_channels_prev') }}</a>
+        {% endif %}
+        {% if (hasMore is truthy) %}{% set nextUrl = hubFeedUrl({'hubOffset': hubChannelsData.offset + (list|length), 'hubSeed': hubChannelsData.seed}) %}
+          <a href="{{ nextUrl }}" hx-get="{{ nextUrl }}">{{ t('tl.hub_channels_more') }} →</a>
+        {% endif %}
+      </nav>
+    {% endif %}
+  {% endif %}
+</section>

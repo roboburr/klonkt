@@ -141,7 +141,7 @@ pub(crate) fn embeds_allowed_for(conn: &Connection, site: Option<&Value>) -> boo
     external_embeds_allowed(site_opt_i64(Some(s), "external_embeds"), is_ward)
 }
 
-fn playback_allowed_for(conn: &Connection, site: Option<&Value>) -> bool {
+pub(crate) fn playback_allowed_for(conn: &Connection, site: Option<&Value>) -> bool {
     let Some(s) = site else { return true };
     let slug = s.get("slug").map(js::to_js_string).unwrap_or_default();
     let is_ward = !list_guardians(conn, &slug).is_empty();
@@ -154,7 +154,7 @@ fn playback_allowed_for(conn: &Connection, site: Option<&Value>) -> bool {
 
 // ── Timeline media & embeds (src/routes/posts.js) ────────────────────────────
 
-fn clip_media_text(raw: &str, max: usize) -> String {
+pub(crate) fn clip_media_text(raw: &str, max: usize) -> String {
     let s = raw.split_whitespace().collect::<Vec<_>>().join(" ");
     let chars: Vec<char> = s.chars().collect();
     if chars.len() <= max {
@@ -411,7 +411,7 @@ fn extract_timeline_media(media_json: &str, author_name_raw: &str, content_html:
     TimelineMedia { mixtape: false, title, album, artist: author_name, cover, tracks }
 }
 
-fn hub_provider_label(provider: &str) -> String {
+pub(crate) fn hub_provider_label(provider: &str) -> String {
     match provider.to_ascii_lowercase().as_str() {
         "youtube" => "YouTube · Video".into(),
         "vimeo" => "Vimeo · Video".into(),
@@ -1485,7 +1485,7 @@ fn lookup_timeline_media_row(conn: &Connection, slug: &str, note_id: &str) -> Op
     .flatten()
 }
 
-fn send_status(status: StatusCode, method: &Method, hdrs: &HeaderMap) -> Response {
+pub(crate) fn send_status(status: StatusCode, method: &Method, hdrs: &HeaderMap) -> Response {
     let text = status.canonical_reason().unwrap_or("");
     Reply::new()
         .status(status)

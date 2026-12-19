@@ -220,7 +220,7 @@
               {% if (_mayEdit is truthy) %}{% set base = (siteUrlBase|js_or('')) ~ '/fediverse/' ~ (n.outboxId|encodeURIComponent) %}{% set dashboardQuery = '?dashboard=1' if (dashboard is defined and (dashboard is truthy)) else '' %}{% set pencil = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"\n                     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">\n                     <path d="m13.5 6.5 4 4M4 20l4.8-1 11-11a2.8 2.8 0 0 0-4-4l-11 11Z"/>\n                   </svg>' %}
                 {% if (dashboard is truthy) and not (movedTo is truthy) %}
                   <button type="button" class="msg-icon-action" data-msg-edit="{{ base ~ '/edit' ~ dashboardQuery }}" id="msg-edit-{{ n.outboxId|encodeURIComponent }}"
-                          data-edit-html="{{ n.content }}" data-edit-language="{{ n.language|js_or('') }}"{% if (n.mentions is truthy) and n.mentions|length %} data-edit-mentions="{{ n.mentions|json }}"{% endif %}
+                          data-edit-html="{{ n.content }}" data-edit-language="{{ n.language|js_or('') }}"{% if (n.mentions is truthy) and n.mentions|length %} data-edit-mentions="{{ n.mentions|stringify }}"{% endif %}
                           aria-haspopup="dialog" aria-label="{{ t('fedi.edit') }}" title="{{ t('fedi.edit') }}" hidden>{{ pencil|raw }}</button>
                 {% else %}
                   <details class="msg-edit">

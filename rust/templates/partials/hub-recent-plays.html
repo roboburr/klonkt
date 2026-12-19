@@ -1,0 +1,29 @@
+<section id="hub-recent-plays" class="hub-recent-plays" aria-labelledby="hub-recent-title" data-hub-recent-url="{{ hubUrl }}/recent">
+  <h2 id="hub-recent-title">{{ t('tl.hub_recent') }}</h2>
+  {% set recentItems = hubRecent.items if (hubRecent is defined and (hubRecent is truthy) and (hubRecent.items is truthy)) else [] %}
+  {% if not recentItems|length %}
+    <p class="conn-unreach-lead">{{ t('tl.hub_recent_empty') }}</p>
+  {% else %}
+    <ul class="hub-recent-list">
+      {% for item in recentItems %}{% set queueAttr = item.queueAttr|js_or('') %}{% set badge = item.badge|js_or('') %}
+        <li class="hub-recent-item" data-hub-post="{{ item.id|js_or('') }}"{% if (queueAttr is truthy) %} data-hub-queue="{{ queueAttr }}"{% endif %}>
+          {% if (queueAttr is truthy) %}
+            <button type="button" class="btn hub-recent-play" data-hub-play="0" aria-label="{{ t('tl.hub_play') }}"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4l12 8-12 8z" fill="currentColor"/></svg></button>
+          {% endif %}
+          <div class="hub-recent-meta">
+            <span class="hub-recent-title">{{ item.title|js_or(item.author.name)|js_or('Audio') }}</span>
+            <small class="fd-handle">
+              {{ item.author.name }}{% if (item.album is truthy) %} — {{ item.album }}{% elif item.tracks|length > 1 %} — {{ t('tl.hub_tracks_many', {'n': item.tracks|length}) }}{% endif %}
+            </small>
+          </div>
+          {% if (badge is truthy) or item.playCount > 0 %}
+            <div class="hub-recent-aside">
+              {% if (badge is truthy) %}<span class="hub-media-badge">{{ badge }}</span>{% endif %}
+              {% if item.playCount > 0 %}<span class="hub-recent-count">{{ item.playCount }}&times;</span>{% endif %}
+            </div>
+          {% endif %}
+        </li>
+      {% endfor %}
+    </ul>
+  {% endif %}
+</section>

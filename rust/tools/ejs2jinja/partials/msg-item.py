@@ -29,7 +29,7 @@ MAP = {
     '#4a695f012e8f': "{{ (_t ~ ':' ~ _replyId)|encodeURIComponent }}",
     '#60cb6cdb9a3f': "{% if (_mayEdit is truthy) %}{% set base = (siteUrlBase|js_or('')) ~ '/fediverse/' ~ (n.outboxId|encodeURIComponent) %}{% set dashboardQuery = '?dashboard=1' if (dashboard is defined and (dashboard is truthy)) else '' %}{% set pencil = '<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"\\n                     stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\">\\n                     <path d=\"m13.5 6.5 4 4M4 20l4.8-1 11-11a2.8 2.8 0 0 0-4-4l-11 11Z\"/>\\n                   </svg>' %}",
     '#63557041d6e2': "{{ base ~ '/edit' ~ dashboardQuery }}",
-    '#fa35f15986fb': "{{ n.mentions|json }}",
+    '#fa35f15986fb': "{{ n.mentions|stringify }}",
     '#c94981e2189c': "{{ pencil|raw }}",
     '#3021021f05c5': "{% with action = base ~ '/edit' ~ dashboardQuery, placeholder = t('fedi.reply_ph'), submitLabel = t('fedi.save_edit'), rows = 2, initialHtml = n.content, initialText = n.editable, defaultLang = n.language, noAttach = true, participants = n.mentions %}{% include \"partials/reply-editor.html\" %}{% endwith %}",
     '#120ad295f641': "{{ base ~ '/delete' ~ dashboardQuery }}",
