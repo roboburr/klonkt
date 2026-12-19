@@ -116,6 +116,80 @@ pub fn environment(dir: &Path, reload: bool) -> Environment<'static> {
         let s = js_string(&v).replace(' ', "T");
         js::date_parse(&s).map(|ts| ts > jiff::Timestamp::now()).unwrap_or(false)
     });
+    env.add_function("actUrl", |base: Value, tab: Value, q: Value, offset: Value, partial: Value| -> String {
+        let mut ser = url::form_urlencoded::Serializer::new(String::new());
+        let t = js_string(&tab);
+        let qs_q = js_string(&q);
+        let off = i64::try_from(offset).unwrap_or(0);
+        if !t.is_empty() && t != "all" {
+            ser.append_pair("tab", &t);
+        }
+        if !qs_q.is_empty() {
+            ser.append_pair("q", &qs_q);
+        }
+        if off > 0 {
+            ser.append_pair("offset", &off.to_string());
+        }
+        let mut u = format!("{}/boosts", js_string(&base));
+        let qs = ser.finish();
+        if !qs.is_empty() {
+            u.push('?');
+            u.push_str(&qs);
+        }
+        if truthy(&partial) {
+            u.push_str(if u.contains('?') { "&partial=1" } else { "?partial=1" });
+        }
+        u
+    });
+    env.add_function("actDayKey", |iso: Value| -> String {
+        let s = js_string(&iso);
+        if s.is_empty() {
+            return String::new();
+        }
+        js::date_parse(&s).and_then(js::iso).map(|i| i.chars().take(10).collect()).unwrap_or_default()
+    });
+    env.add_function("actDayLabel", |iso: Value, lang: Value| -> String {
+        let s = js_string(&iso);
+        let Some(ts) = js::date_parse(&s) else { return String::new() };
+        let k: String = js::iso(ts).map(|i| i.chars().take(10).collect()).unwrap_or_default();
+        let now = jiff::Timestamp::now();
+        let today: String = js::iso(now).map(|i| i.chars().take(10).collect()).unwrap_or_default();
+        let yest: String = jiff::Timestamp::from_millisecond(now.as_millisecond() - 86_400_000)
+            .ok()
+            .and_then(js::iso)
+            .map(|i| i.chars().take(10).collect())
+            .unwrap_or_default();
+        let l = match js_string(&lang).as_str() {
+            "en" => "en",
+            "de" => "de",
+            _ => "nl",
+        };
+        if k == today {
+            return crate::i18n::t(l, "act.today", &[]);
+        }
+        if k == yest {
+            return crate::i18n::t(l, "act.yesterday", &[]);
+        }
+        let d = ts.to_zoned(jiff::tz::TimeZone::system());
+        let m = match (l, d.month()) {
+            ("en", 1) => "Jan", ("en", 2) => "Feb", ("en", 3) => "Mar", ("en", 4) => "Apr", ("en", 5) => "May", ("en", 6) => "Jun",
+            ("en", 7) => "Jul", ("en", 8) => "Aug", ("en", 9) => "Sep", ("en", 10) => "Oct", ("en", 11) => "Nov", ("en", 12) => "Dec",
+            ("de", 1) => "Jan.", ("de", 2) => "Feb.", ("de", 3) => "März", ("de", 4) => "Apr.", ("de", 5) => "Mai", ("de", 6) => "Juni",
+            ("de", 7) => "Juli", ("de", 8) => "Aug.", ("de", 9) => "Sept.", ("de", 10) => "Okt.", ("de", 11) => "Nov.", ("de", 12) => "Dez.",
+            (_, 1) => "jan", (_, 2) => "feb", (_, 3) => "mrt", (_, 4) => "apr", (_, 5) => "mei", (_, 6) => "jun",
+            (_, 7) => "jul", (_, 8) => "aug", (_, 9) => "sep", (_, 10) => "okt", (_, 11) => "nov", _ => "dec",
+        };
+        match l {
+            "de" => format!("{}. {m} {}", d.day(), d.year()),
+            _ => format!("{} {m} {}", d.day(), d.year()),
+        }
+    });
+    env.add_function("actTimeShort", |iso: Value| -> String {
+        let s = js_string(&iso);
+        let Some(ts) = js::date_parse(&s) else { return String::new() };
+        let d = ts.to_zoned(jiff::tz::TimeZone::system());
+        format!("{:02}:{:02}", d.hour(), d.minute())
+    });
     env.add_function("papViewUrl", |view: Value, account: Value, status: Value, category: Value, before: Value| -> String {
         let v = js_string(&view);
         let mut ser = url::form_urlencoded::Serializer::new(String::new());

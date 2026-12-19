@@ -1,0 +1,112 @@
+<div class="auth-interact">
+  {% if (replyOnly is truthy) %}
+    <div data-post-reply-content>
+      {% if (target is truthy) %}
+        {% with target = target, uri = uri, siteTitle = siteTitle, replyOnly = true, replyOpen = true %}{% include "partials/remote-object.html" %}{% endwith %}
+      {% else %}
+        <p class="auth-interact-note" role="status">{{ t('fedi.remote_notfound') }}</p>
+      {% endif %}
+    </div>
+  {% elif manage is defined and (manage is truthy) %}
+    {% with active = 'reacties' %}{% include "partials/fedi-tabs.html" %}{% endwith %}
+    <h1 class="auth-interact-title">{{ t('fedi.manage_title') }}</h1>
+
+    {# Interact bookmarklet — drag to bookmarks bar, then click on any fediverse post. #}
+    <div class="fedi-bm">
+      <a class="fedi-bm-btn" id="fedi-bm-btn" href="#" draggable="true" title="{{ t('fedi.bm_help') }}">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
+        {{ t('fedi.bm_label') }}
+      </a>
+      <p class="fedi-bm-help">{{ t('fedi.bm_help') }}</p>
+    </div>
+    {# Het script van deze pagina staat in assets/js/mod/authorize-interaction.js (shaer-bqr). #}
+    {% if not manage|length %}
+      <p class="auth-interact-note">{{ t('fedi.manage_empty') }}</p>
+    {% else %}
+      <ul class="fedi-manage">
+        {% for m in manage %}
+          <li class="fedi-manage-item">
+            <div class="fedi-manage-head">
+              <span class="fedi-manage-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 17 4 12 9 7"/><path d="M20 18v-2a4 4 0 0 0-4-4H4"/></svg></span>
+              {% if (m.to_handle is truthy) %}<span class="fedi-manage-to">{{ m.to_handle }}</span>{% endif %}
+              {% if (m.created_at is truthy) and (formatDateTime is defined) %}<span class="fedi-manage-time">{{ formatDateTime(m.created_at) }}</span>{% endif %}
+            </div>
+            <div class="fedi-manage-content">{{ m.content|raw }}</div>
+            <div class="fedi-manage-foot">
+              <button type="button" class="fedi-edit-btn" aria-expanded="false"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg> {{ t('fedi.edit') }}</button>
+              {% if (m.in_reply_to is truthy) %}
+              <a class="fedi-goto-btn" href="{{ m.in_reply_to }}" target="_blank" rel="nofollow noopener"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg> {{ t('fedi.goto_post') }}</a>
+              {% endif %}
+              <form method="post" action="/fediverse/{{ m.id }}/delete" class="fedi-del-form" data-confirm="{{ t('fedi.delete_confirm') }}">
+                <button type="submit" class="fedi-del-btn"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg> {{ t('comments.delete') }}</button>
+              </form>
+            </div>
+            <div class="fedi-edit-form">
+              {% with action = '/fediverse/' ~ m.id ~ '/edit', placeholder = t('fedi.reply_ph'), submitLabel = t('fedi.save_edit'), rows = 3, initialHtml = m.content, initialText = m.editable, defaultLang = m.language, noAttach = true, participants = m.mentions %}{% include "partials/reply-editor.html" %}{% endwith %}
+            </div>
+          </li>
+        {% endfor %}
+      </ul>
+      
+    {% endif %}
+    <p class="auth-interact-note"><a href="/">{{ t('fedi.remote_back') }}</a></p>
+  {% elif liked is defined and (liked is truthy) %}
+    <h1 class="auth-interact-title">★ {{ t('fedi.liked_title') }}</h1>
+    <p class="auth-interact-note">{{ t('fedi.liked_done') }}</p>
+    <p class="auth-interact-actions">
+      {% if (uri is truthy) %}<a class="btn" href="{{ uri }}" rel="nofollow noopener">{{ t('fedi.remote_view_original') }}</a>{% endif %}
+      <a class="btn btn-primary" href="/">{{ t('fedi.remote_back') }}</a>
+    </p>
+  {% elif boosted is defined and (boosted is truthy) %}
+    <h1 class="auth-interact-title">🔁 {{ t('fedi.boosted_title') }}</h1>
+    <p class="auth-interact-note">{{ t('fedi.boosted_done') }}</p>
+    <p class="auth-interact-actions">
+      {% if (uri is truthy) %}<a class="btn" href="{{ uri }}" rel="nofollow noopener">{{ t('fedi.remote_view_original') }}</a>{% endif %}
+      <a class="btn btn-primary" href="/">{{ t('fedi.remote_back') }}</a>
+    </p>
+  {% elif followed is defined and (followed is truthy) %}
+    <h1 class="auth-interact-title">{{ t('fedi.followed_title') }}</h1>
+    <p class="auth-interact-note">{{ t('fedi.followed_done') }}</p>
+    <p class="auth-interact-actions">
+      {% if (uri is truthy) %}<a class="btn" href="{{ uri }}" rel="nofollow noopener">{{ t('fedi.view_profile') }}</a>{% endif %}
+      <a class="btn btn-primary" href="/">{{ t('fedi.remote_back') }}</a>
+    </p>
+  {% elif sent is defined and (sent is truthy) %}
+    <h1 class="auth-interact-title">{{ t('fedi.remote_sent_title') }}</h1>
+    <p class="auth-interact-note">{{ t('fedi.remote_sent') }}</p>
+    <p class="auth-interact-actions">
+      {% if (uri is truthy) %}<a class="btn btn-primary" href="{{ uri }}" rel="nofollow noopener">{{ t('fedi.remote_view_original') }}</a>{% endif %}
+      <a class="btn" href="/">{{ t('fedi.remote_back') }}</a>
+    </p>
+  {% elif reported is defined and (reported is truthy) %}
+    <h1 class="auth-interact-title">🚩 {{ t('fedi.reported_title') }}</h1>
+    <p class="auth-interact-note">{{ t('fedi.reported_done') }}</p>
+    <p class="auth-interact-actions">
+      <a class="btn" href="/">{{ t('fedi.remote_back') }}</a>
+    </p>
+  {% elif voted is defined and (voted is truthy) %}
+    <h1 class="auth-interact-title">📊 {{ t('poll.voted_title') }}</h1>
+    <p class="auth-interact-note">{{ t('poll.voted_done') }}</p>
+    <p class="auth-interact-actions">
+      {% if (uri is truthy) %}<a class="btn btn-primary" href="{{ uri }}" rel="nofollow noopener">{{ t('fedi.remote_view_original') }}</a>{% endif %}
+      <a class="btn" href="/">{{ t('fedi.remote_back') }}</a>
+    </p>
+  {% elif followTarget is defined and (followTarget is truthy) %}
+  <h1 class="auth-interact-title">{{ t('fedi.follow_heading') }}</h1>
+  {% with actor = followTarget, cancelUrl = '/', siteTitle = siteTitle %}{% include "partials/remote-actor.html" %}{% endwith %}
+  {% else %}
+  <h1 class="auth-interact-title">{{ t('fedi.remote_title') }}</h1>
+
+  {% if not (target is truthy) %}
+    <p class="auth-interact-note">{{ t('fedi.remote_notfound') }}</p>
+    <form method="get" action="/authorize_interaction" class="auth-interact-form">
+      <input type="url" name="uri" placeholder="https://…/een-post" value="{{ uri|js_or('') }}" required>
+      <button type="submit" class="btn btn-primary">{{ t('fedi.remote_load') }}</button>
+    </form>
+  {% else %}
+    {% with target = target, uri = uri, reacted = (reacted if reacted is defined else {'liked': false, 'boosted': false}), siteTitle = siteTitle, replyOpen = (replyOpen is defined and (replyOpen is truthy)), reportOpen = (reportOpen is defined and (reportOpen is truthy)) %}{% include "partials/remote-object.html" %}{% endwith %}
+  {% endif %}
+  {% endif %}
+</div>
+
+{% include "partials/fedi-interact-styles.html" %}

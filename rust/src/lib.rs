@@ -7,6 +7,7 @@
 //! docs/rust-rewrite.md.
 
 pub mod access;
+pub mod activity_log;
 pub mod ap;
 pub mod app;
 pub mod archive_export;
@@ -19,6 +20,7 @@ pub mod db;
 pub mod embed;
 pub mod html_sanitize;
 pub mod http;
+pub mod hub_invite;
 pub mod identity_proof;
 pub mod i18n;
 pub mod inbox;

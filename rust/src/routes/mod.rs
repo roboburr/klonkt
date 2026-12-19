@@ -28,6 +28,7 @@ pub mod audio;
 pub mod auth;
 pub mod c2s;
 pub mod circle;
+pub mod fedi;
 pub mod feeds;
 pub mod guard;
 pub mod guardian;

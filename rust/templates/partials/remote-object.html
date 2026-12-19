@@ -1,0 +1,141 @@
+{#
+  Een post van een andere server: hoe hij eruit ziet, en wat je ermee kunt.
+
+  EEN PLEK, DRIE INGANGEN: de live-preview onder de zoekbalk, de zoekpagina en
+  /authorize_interaction. Eén render, zodat een poort, een sanitizer of een knop
+  niet op één plek vergeten kan worden. De formulieren posten overal naar
+  /authorize_interaction/..., want daar zit het werk en de rechtencontrole.
+
+  Hij ziet eruit als een POST, niet als een formulier over een post: kop met
+  gezicht, de inhoud, en één rij knoppen eronder. Wat daar vroeger omheen stond
+  (een zin "je reageert op", een aparte knop naar het origineel, twee grote
+  pillen, "of reageer:" en een altijd open antwoordvenster) is teruggebracht tot
+  die ene rij. Antwoorden klapt pas open als je erom vraagt, melden staat
+  onderaan en niet in de weg.
+
+  Verwacht: target (uit resolveRemoteNote), uri, reacted {liked,boosted}.
+  Optioneel:
+    compact    de live-preview: geen antwoordvenster en geen meldformulier; die
+               twee staan een tik verder op de volle pagina. Een editor in een
+               uitklaplijst is op een telefoon geen plek om te schrijven.
+    mayReply   false = alleen lezen en reageren, geen antwoordknop
+    replyOpen  het antwoordvenster staat al open (?reply=1, de terugval zonder JS)
+    reportOpen idem voor melden (?report=1)
+    cancelUrl  waar Annuleren heen gaat zonder JS, standaard de volle pagina
+    siteTitle
+#}
+{% set _compact = (compact is defined and (compact is truthy)) %}{% set _replyOnly = (replyOnly is defined and (replyOnly is truthy)) %}{% set _mayReply = (mayReply is undefined or mayReply != false) %}{% set _full = '/authorize_interaction?uri=' ~ (uri|encodeURIComponent) %}{% set _cancel = cancelUrl if (cancelUrl is defined and (cancelUrl is truthy)) else _full %}{% set _liked = (reacted is defined and (reacted is truthy) and (reacted.liked is truthy)) %}{% set _boosted = (reacted is defined and (reacted is truthy) and (reacted.boosted is truthy)) %}{% set _src = target.url|js_or(uri) %}{% set _warn = target.cw|js_or(t('fedi.sensitive') if (target.sensitive is truthy) else '') %}{% set _imgs = (target.images if (target.images is truthy) else [])[:4] %}{% set _initial = (target.actor_name|js_or(target.actor_handle)|js_or('?')|replace('@', '')|slice16(1)|toUpperCase) %}
+<article class="rp-card{{ (' rp-compact' if (_compact is truthy) else '') }}">
+  <header class="rp-head">
+    {% if (target.actor_icon is truthy) %}
+      <img class="rp-avatar" src="{{ target.actor_icon }}" alt="" width="40" height="40" loading="lazy">
+    {% else %}
+      <span class="rp-avatar rp-avatar-empty" aria-hidden="true">{{ _initial }}</span>
+    {% endif %}
+    <div class="rp-who">
+      <a class="rp-name" href="{{ target.actor_url|js_or(target.actor_uri) }}" rel="nofollow noopener" target="_blank">{{ target.actor_name|js_or(target.actor_handle) }}</a>
+      <span class="rp-handle">{{ target.actor_handle }}</span>
+    </div>
+  </header>
+
+  {% if (_warn is truthy) %}
+  <details class="rp-cw">
+    <summary><span class="rp-cw-text">{{ _warn }}</span><span class="rp-cw-open">{{ t('fedi.cw_open') }}</span></summary>
+  {% endif %}
+    {% if (target.content is truthy) %}
+      <div class="rp-body">{{ target.content|raw }}</div>
+    {% elif (target.preview is truthy) %}
+      <div class="rp-body"><p>{{ target.preview }}</p></div>
+    {% endif %}
+    {% if _imgs|length %}
+      <div class="rp-media rp-media-{{ _imgs|length }}">
+        {% for im in _imgs %}
+          <a href="{{ im }}" target="_blank" rel="nofollow noopener"><img src="{{ im }}" alt="" loading="lazy"></a>
+        {% endfor %}
+      </div>
+    {% endif %}
+  {% if (_warn is truthy) %}
+  </details>
+  {% endif %}
+
+  {% if (target.poll is truthy) %}{% set _pl = target.poll %}{% set _tot = _pl.options|map(attribute='count')|select('number')|sum %}{% set _vn = _pl.voters if (_pl.voters is defined and _pl.voters is not none) else _tot %}
+    {% if not (_pl.closed is truthy) and not (_replyOnly is truthy) %}
+      <form method="post" action="/authorize_interaction/vote" class="rp-poll">
+        <input type="hidden" name="uri" value="{{ uri }}">
+        {% for o in _pl.options %}
+          <label class="rp-poll-choice"><input type="{{ 'checkbox' if (_pl.multiple is truthy) else 'radio' }}" name="choice" value="{{ o.name }}"><span>{{ o.name }}</span></label>
+        {% endfor %}
+        <div class="rp-poll-foot">
+          <span>{{ _vn }} {{ t('poll.voter_one') if _vn == 1 else t('poll.voter_many') }}{% if (_pl.endTime is truthy) %} · {{ t('poll.closes') }} {{ _pl.endTime|toLocaleString }}{% endif %}{% if (_pl.multiple is truthy) %} · {{ t('poll.multiple') }}{% endif %}</span>
+          <button type="submit" class="rp-act rp-primary">{{ t('poll.vote') }}</button>
+        </div>
+      </form>
+    {% else %}
+      <div class="rp-poll">
+        {% for o in _pl.options %}{% set _pct = (((o.count|js_or(0)) * 100 / _tot)|round|int) if (_tot is truthy) else 0 %}
+          <div class="rp-poll-res"><span class="rp-poll-fill" style="width:{{ _pct }}%"></span><span class="rp-poll-name">{{ o.name }}</span><span class="rp-poll-pct">{{ _pct }}%</span></div>
+        {% endfor %}
+        <div class="rp-poll-foot"><span>{{ _vn }} {{ t('poll.voter_one') if _vn == 1 else t('poll.voter_many') }} · {{ t('poll.closed') }}</span></div>
+      </div>
+    {% endif %}
+  {% endif %}
+
+  {# Eén rij. Op een smalle telefoon vallen de woorden weg en blijven de
+      tekens staan, elk minstens 44 punten groot: een duim is geen muis. De
+      woorden blijven voor een schermlezer wel gewoon bestaan. #}
+  {% if not (_replyOnly is truthy) %}
+  <footer class="rp-actions">
+    {% if (_mayReply is truthy) %}
+      <a class="rp-act rp-reply-btn" href="{{ _full }}&amp;reply=1#rp-reply" data-rp-reply{% if not (_compact is truthy) %} aria-controls="rp-reply" aria-expanded="{{ ('true' if (replyOpen is truthy) else 'false') }}"{% endif %}>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+        <span class="rp-act-label">{{ t('fedi.reply_short') }}</span>
+      </a>
+    {% endif %}
+    <form method="post" action="/authorize_interaction/like" class="fedi-react-form">
+      <input type="hidden" name="uri" value="{{ uri }}">
+      <button type="submit" class="rp-act rp-like{{ (' is-on' if (_liked is truthy) else '') }}" aria-pressed="{{ _liked }}" data-on="{{ t('fedi.unlike_short') }}" data-off="{{ t('fedi.like_short') }}">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.6l2.9 5.88 6.49.95-4.7 4.58 1.11 6.46L12 17.96l-5.8 3.06 1.1-6.46-4.69-4.58 6.49-.95z"/></svg>
+        <span class="rp-act-label">{{ t('fedi.unlike_short') if (_liked is truthy) else t('fedi.like_short') }}</span>
+      </button>
+    </form>
+    <form method="post" action="/authorize_interaction/boost" class="fedi-react-form">
+      <input type="hidden" name="uri" value="{{ uri }}">
+      <button type="submit" class="rp-act rp-boost{{ (' is-on' if (_boosted is truthy) else '') }}" aria-pressed="{{ _boosted }}" data-on="{{ t('tl.unboost') }}" data-off="{{ t('fedi.boost_short') }}">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+        <span class="rp-act-label">{{ t('tl.unboost') if (_boosted is truthy) else t('fedi.boost_short') }}</span>
+      </button>
+    </form>
+    <a class="rp-act rp-src" href="{{ _src }}" target="_blank" rel="nofollow noopener" title="{{ t('fedi.remote_view_original') }}">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg>
+      <span class="rp-act-label">{{ t('fedi.src_short') }}</span>
+    </a>
+  </footer>
+  {% endif %}
+</article>
+
+{% if (_compact is truthy) %}
+  <a class="rp-open" href="{{ _full }}">{{ t('fedi.open_full') }} →</a>
+{% else %}
+  {% if (_mayReply is truthy) %}
+  {# Dicht tot je op Reageer tikt. Zonder JS opent ?reply=1 hem, zodat de
+      knop ook dan ergens heen gaat. #}
+  <section class="rp-reply" id="rp-reply"{{ ('' if (replyOpen is truthy) else ' hidden') }}>
+    <p class="rp-reply-where">{{ t('fedi.reply_where') }}</p>
+    {% with action = ((siteUrlBase if (siteUrlBase is defined and (siteUrlBase is truthy)) else '') if (_replyOnly is truthy) else '') ~ '/authorize_interaction', hiddenFields = [{'name': 'uri', 'value': uri}], placeholder = t('fedi.reply_ph'), submitLabel = t('fedi.send'), rows = 4, participants = ([{'uri': target.actor_uri, 'url': target.actor_url|js_or(target.actor_uri), 'handle': target.actor_handle|js_or('')}] if (target and (target.actor_uri is truthy)) else []) %}{% include "partials/reply-editor.html" %}{% endwith %}
+    {% if not (_replyOnly is truthy) %}<div class="rp-reply-foot"><a href="{{ _cancel }}" class="rp-act" data-rp-reply-close>{{ t('comments.cancel') }}</a></div>{% endif %}
+  </section>
+  {% endif %}
+  <p class="rp-as">{{ t('fedi.remote_as', {'site': siteTitle}) }}</p>
+  {% if not (_replyOnly is truthy) %}
+  <details class="rp-report" id="rp-report"{{ (' open' if (reportOpen is truthy) else '') }}>
+    <summary>{{ t('fedi.report_open') }}</summary>
+    <form method="post" action="/authorize_interaction/report" class="rp-report-form">
+      <input type="hidden" name="uri" value="{{ uri }}">
+      <input type="hidden" name="actor_uri" value="{{ target.actor_uri }}">
+      <p class="rp-report-note">{{ t('fedi.report_where') }}</p>
+      <textarea name="reason" rows="3" maxlength="3000" placeholder="{{ t('fedi.report_ph') }}"></textarea>
+      <div><button type="submit" class="btn btn-danger">{{ t('fedi.report_send') }}</button></div>
+    </form>
+  </details>
+  {% endif %}
+{% endif %}

@@ -1,0 +1,18 @@
+MAP = {
+    '#9ac7652e3ec5': "{% set _compact = (compact is defined and (compact is truthy)) %}{% set _replyOnly = (replyOnly is defined and (replyOnly is truthy)) %}{% set _mayReply = (mayReply is undefined or mayReply != false) %}{% set _full = '/authorize_interaction?uri=' ~ (uri|encodeURIComponent) %}{% set _cancel = cancelUrl if (cancelUrl is defined and (cancelUrl is truthy)) else _full %}{% set _liked = (reacted is defined and (reacted is truthy) and (reacted.liked is truthy)) %}{% set _boosted = (reacted is defined and (reacted is truthy) and (reacted.boosted is truthy)) %}{% set _src = target.url|js_or(uri) %}{% set _warn = target.cw|js_or(t('fedi.sensitive') if (target.sensitive is truthy) else '') %}{% set _imgs = (target.images if (target.images is truthy) else [])[:4] %}{% set _initial = (target.actor_name|js_or(target.actor_handle)|js_or('?')|replace('@', '')|slice16(1)|toUpperCase) %}",
+    '#c395cd96ad94': "{{ target.actor_url|js_or(target.actor_uri) }}",
+    '#82ef57bdcf28': "{{ target.actor_name|js_or(target.actor_handle) }}",
+    '#6c38bafd5674': "{% if (target.poll is truthy) %}{% set _pl = target.poll %}{% set _tot = _pl.options|map(attribute='count')|select('number')|sum %}{% set _vn = _pl.voters if (_pl.voters is defined and _pl.voters is not none) else _tot %}",
+    '#716e4672f184': "{{ t('poll.voter_one') if _vn == 1 else t('poll.voter_many') }}",
+    '#a87244a0e777': "{{ _pl.endTime|toLocaleString }}",
+    '#16710156522b': "{% for o in _pl.options %}{% set _pct = (((o.count|js_or(0)) * 100 / _tot)|round|int) if (_tot is truthy) else 0 %}",
+    '#30281bc9e4d7': "{{ t('fedi.unlike_short') if (_liked is truthy) else t('fedi.like_short') }}",
+    '#46a0507e52f3': "{{ t('tl.unboost') if (_boosted is truthy) else t('fedi.boost_short') }}",
+    '#1223d5b81f3f': "{% with action = ((siteUrlBase if (siteUrlBase is defined and (siteUrlBase is truthy)) else '') if (_replyOnly is truthy) else '') ~ '/authorize_interaction', hiddenFields = [{'name': 'uri', 'value': uri}], placeholder = t('fedi.reply_ph'), submitLabel = t('fedi.send'), rows = 4, participants = ([{'uri': target.actor_uri, 'url': target.actor_url|js_or(target.actor_uri), 'handle': target.actor_handle|js_or('')}] if (target and (target.actor_uri is truthy)) else []) %}{% include \"partials/reply-editor.html\" %}{% endwith %}",
+    ' if (!_replyOnly) { ': "{% if not (_replyOnly is truthy) %}",
+    ' if (!_compact) { ': "{% if not (_compact is truthy) %}",
+    ' if (_pl.multiple) { ': "{% if (_pl.multiple is truthy) %}",
+    ' if (!_pl.closed && !_replyOnly) { ': "{% if not (_pl.closed is truthy) and not (_replyOnly is truthy) %}",
+    "= _pl.multiple ? 'checkbox' : 'radio' ": "{{ 'checkbox' if (_pl.multiple is truthy) else 'radio' }}",
+    '= _imgs.length ': "{{ _imgs|length }}",
+}

@@ -2374,6 +2374,44 @@ const profielen = [
       { ...stuur('/posts/r4-post/delete', '', { origin: 'http://klonkt.test' }), koek: 'lid:eigen' },
     ],
   },
+  {
+    naam: 'Fediverse redirects, blokkades, activiteitenlog en interacties (ronde 5a)',
+    apart: true,
+    tabellen: ['sites', 'ap_blocks', 'ap_my_reactions', 'ap_followers'],
+    env: {
+      PUBLIC_BASE_URL: 'http://klonkt.test',
+      KLONKT_HUB_URL: 'http://127.0.0.1:9',
+    },
+    host: 'klonkt.test',
+    base: 'http://klonkt.test',
+    extra: (db) => {
+      db.prepare("UPDATE users SET pap_suspended_at = NULL WHERE id = 'u2'").run();
+      db.prepare("INSERT INTO posts (id, site_id, slug, author_id, title, content, status, type, published_at) VALUES ('p-r5a', 's1', 'r5a-post', 'u1', 'R5a Post', '<p>hallo</p>', 'published', 'post', '2026-12-10T10:00:00.000Z')").run();
+      db.prepare("INSERT INTO ap_blocks (slug, kind, target, label) VALUES ('kid', 'domain', 'blok.example', 'blok.example')").run();
+      db.prepare("INSERT INTO ap_my_reactions (site_slug, target_uri, kind, created_at) VALUES ('kid', 'https://other.example/notes/9', 'boost', '2026-12-18 12:00:00')").run();
+      db.prepare("INSERT INTO ap_timeline (id, slug, author_uri, author_handle, author_name, content, url, visibility, published) VALUES ('https://other.example/notes/9', 'kid', 'https://other.example/users/a', '@a@other.example', 'Alice', '<p>gedeeld</p>', 'https://other.example/notes/9', 'public', '2026-12-18T11:55:00.000Z')").run();
+    },
+    cases: [
+      { ...stuur('/auth/login', 'username=u1&password=geheim'), bewaar: 'god' },
+      { ...stuur('/auth/login', 'username=u2&password=geheim'), bewaar: 'lid' },
+      { path: '/fediverse', koek: 'lid:eigen' },
+      { path: '/fediverse', koek: 'god:eigen' },
+      { path: '/notifications', koek: 'god:eigen' },
+      { path: '/following', koek: 'god:eigen' },
+      { path: '/followers', koek: 'god:eigen' },
+      { path: '/blocking', koek: 'god:eigen' },
+      { path: '/boosts', koek: 'god:eigen' },
+      { path: '/boosts?tab=boosts&q=gedeeld', koek: 'god:eigen' },
+      { path: '/boosts?tab=blocks', koek: 'god:eigen' },
+      { path: '/authorize_interaction', koek: 'god:eigen' },
+      { path: '/authorize_interaction?sent=1&uri=https%3A%2F%2Fother.example%2Fnotes%2F9', koek: 'god:eigen' },
+      { path: '/authorize_interaction?voted=1&uri=https%3A%2F%2Fother.example%2Fnotes%2F9', koek: 'god:eigen' },
+      { path: '/authorize_interaction?reported=1&uri=https%3A%2F%2Fother.example%2Fnotes%2F9', koek: 'god:eigen' },
+      { path: '/authorize_interaction?followed=1&uri=https%3A%2F%2Fother.example%2Fusers%2Fa', koek: 'god:eigen' },
+      { ...stuur('/connect/approve-followers', 'on=1', { origin: 'http://klonkt.test' }), koek: 'god:eigen' },
+      { ...stuur('/connect/approve-followers', '', { origin: 'http://klonkt.test' }), koek: 'god:eigen' },
+    ],
+  },
 ];
 
 // ── Servers ──────────────────────────────────────────────────────────

@@ -997,8 +997,16 @@ Een voorstel, nog niet vastgesteld:
    `/admin/listeners`, `/audio/*`, `/paid/*` en post-CRUD `/posts/*` (ronde 4,
    klaar: `cargo test` 357/357, `parity.mjs` 1815/1815 gelijk en 35 bewust
    anders, 12 nieuwe templates en `passkey.rs` voor ES256/EdDSA/RS256);
-   Krant/Connect/Messages/blocks/activity-log/authorize-interaction en previews
-   (ronde 5, nog te doen).
+   Krant/Connect/Messages/blocks/activity-log/authorize-interaction en previews:
+   redirects, `/blocking/*`, `/boosts/*`, `/authorize_interaction/*`,
+   `/posts/:slug/fedi-*`, `/interactions/*`, `/fediverse/*`,
+   `/followers/:id/remove`, `/connect/{approve-followers,add-to-hub}`,
+   `/hub/{status,join,leave}`, `/sent-follow-requests/retract` en
+   `/follow-requests/:decision` (ronde 5a, klaar: `ronde5a` 3/3, `parity.mjs`
+   1834/1834 gelijk en 35 bewust anders, 7 templates en `frame-src 'self'`
+   aanscherping op `/authorize_interaction`);
+   `/connect`, `/news/*`, `/hub*` en `/messages*` met previews (ronde 5b/5c,
+   nog te doen).
 7. **Achtergrondwerk**: scheduler, door-watch, wake-watch.
 8. **Het schema naar Rust**: `initializeDatabase` en zijn migraties overzetten;
    `schema.sql` komt dan uit Rust in plaats van uit Node. PAP als eigen

@@ -123,3 +123,112 @@ pub fn record_poll_ballot(conn: &Connection, post_id: &str, actor_uri: &str, raw
     );
     true
 }
+
+/// `voteOnRemotePoll(site, questionUrl, choices)` uit `services/ap-polls.js`.
+pub async fn vote_on_remote_poll(
+    state: &crate::app::AppState,
+    base: &str,
+    slug: &str,
+    question_url: &str,
+    choices: &[String],
+) -> Result<(), &'static str> {
+    let ql = question_url.to_ascii_lowercase();
+    if base.is_empty() || slug.is_empty() || !(ql.starts_with("http://") || ql.starts_with("https://")) {
+        return Err("config");
+    }
+    let slug_c = slug.to_owned();
+    let moved = state
+        .db
+        .run(move |conn| {
+            Ok(conn
+                .query_row("SELECT moved_to FROM sites WHERE slug = ?", [&slug_c], |r| r.get::<_, Option<String>>(0))
+                .optional()?
+                .flatten())
+        })
+        .await
+        .ok()
+        .flatten();
+    if super::publish::moved_lock(moved.as_deref()).is_some() {
+        return Err("moved");
+    }
+    let Some(q) = super::transport::fetch_actor(state, base, question_url, &[], "poll").await else {
+        return Err("not_found");
+    };
+    if q.get("type").and_then(Value::as_str) != Some("Question") {
+        return Err("not_found");
+    }
+    let Some(qid) = q.get("id").and_then(Value::as_str).filter(|s| !s.is_empty()) else {
+        return Err("not_found");
+    };
+    let Some(poll) = parse_poll(&q) else { return Err("not_found") };
+    if poll.get("closed").is_some_and(is_truthy) {
+        return Err("closed");
+    }
+    let valid: std::collections::HashSet<String> = poll
+        .get("options")
+        .and_then(Value::as_array)
+        .map(|arr| arr.iter().filter_map(|o| o.get("name").and_then(Value::as_str).map(str::to_owned)).collect())
+        .unwrap_or_default();
+    let mut picks: Vec<String> = choices.iter().filter(|c| valid.contains(c.as_str())).cloned().collect();
+    if picks.is_empty() {
+        return Err("invalid");
+    }
+    let multiple = poll.get("multiple").is_some_and(is_truthy);
+    let chosen: Vec<String> = if multiple {
+        let mut seen = std::collections::HashSet::new();
+        picks.into_iter().filter(|c| seen.insert(c.clone())).collect()
+    } else {
+        vec![picks.remove(0)]
+    };
+    let Some(author_uri) = super::timeline::actor_uri_of(q.get("attributedTo")) else {
+        return Err("unreachable");
+    };
+    let Some(author) = super::transport::fetch_actor(state, base, &author_uri, &[], "poll").await else {
+        return Err("unreachable");
+    };
+    let Some(inbox) = author
+        .get("inbox")
+        .and_then(Value::as_str)
+        .or_else(|| author.pointer("/endpoints/sharedInbox").and_then(Value::as_str))
+        .map(str::to_owned)
+    else {
+        return Err("unreachable");
+    };
+    let me = super::actor_id(base, slug);
+    let slug_k = slug.to_owned();
+    let private_pem = match state.db.run(move |conn| super::actor::get_or_create_keys(conn, &slug_k).map(|k| k.1)).await {
+        Ok(p) => p,
+        Err(_) => return Err("config"),
+    };
+    for name in chosen {
+        let now_ms = jiff::Timestamp::now().as_millisecond();
+        let nid = format!("{me}/votes/{now_ms}-{}", super::new_rid());
+        let published = js::iso(jiff::Timestamp::now()).unwrap_or_default();
+        let note = json!({
+            "id": nid,
+            "type": "Note",
+            "attributedTo": me,
+            "to": [author_uri],
+            "name": name,
+            "inReplyTo": qid,
+            "published": published,
+        });
+        let create = json!({
+            "@context": (*super::CONTEXT).clone(),
+            "id": format!("{nid}/activity"),
+            "type": "Create",
+            "actor": me,
+            "to": [author_uri],
+            "object": note,
+        });
+        let st_c = state.clone();
+        let sl_c = slug.to_owned();
+        let in_c = inbox.clone();
+        let kid = format!("{me}#main-key");
+        let pem = private_pem.clone();
+        tokio::spawn(async move {
+            super::delivery::deliver_now_or_queue(&st_c, &sl_c, &in_c, &create, &kid, &pem).await;
+        });
+    }
+    Ok(())
+}
