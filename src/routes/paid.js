@@ -4,7 +4,8 @@
  * signed blobs (CryptoBox), never a session.
  *
  * GET  /paid/link?post=<slug>  -> redirect to Patreon authorize
- * GET  /paid/callback          -> verify patron, render the passkey page
+ * GET  /paid/callback          -> verify patron, render the passkey page; or the
+ *                                 owner back from connecting their campaign
  * POST /paid/register          -> verify the passkey, store the entitlement
  */
 import express from 'express';
@@ -16,7 +17,6 @@ import PaidPatreon from '../services/PaidPatreonService.js';
 import Passkey from '../services/PasskeyService.js';
 
 const router = express.Router();
-const AUTHORIZE = 'https://www.patreon.com/oauth2/authorize';
 
 const baseUrl = (req) => (process.env.PUBLIC_BASE_URL || `${req.protocol}://${req.get('host')}`).replace(/\/+$/, '');
 
@@ -39,18 +39,38 @@ router.get('/link', (req, res) => {
   if (!post || !post.paid) return res.redirect((res.locals.siteUrlBase || '') + '/' + (slug || ''));
   const cents = PaidPatreon.requiredCents(r.site.id, post);
   const state = signBlob({ purpose: 'patron', siteId: r.site.id, cents, post: post.slug }, 900);
-  const url = `${AUTHORIZE}?response_type=code&client_id=${encodeURIComponent(r.cfg.clientId)}`
-    + `&redirect_uri=${encodeURIComponent(baseUrl(req) + '/paid/callback')}`
-    + `&scope=${encodeURIComponent('identity identity.memberships')}`
-    + `&state=${encodeURIComponent(state)}`;
-  res.redirect(url);
+  res.redirect(PaidPatreon.authorizeUrl({
+    clientId: r.cfg.clientId, redirectUri: baseUrl(req) + '/paid/callback',
+    scope: 'identity identity.memberships', state,
+  }));
 });
+
+// The owner back from connecting their campaign (shaer-bfa8). It is the same
+// redirect URI as the patrons', so the owner whitelists one line, not two. The
+// signed state says which god started it, and the session must still be that
+// god: a state that leaked cannot connect someone else's campaign.
+async function ownerCallback(req, res, payload) {
+  const site = res.locals.site;
+  const u = req.session && req.session.user;
+  if (!site || payload.siteId !== site.id || !u || u.role !== 'god' || String(u.id) !== payload.user) {
+    return res.status(403).send('God role required');
+  }
+  if (!premiumUnlocked() || !cryptoBoxReady()) return res.status(404).end();
+  const back = (q) => res.redirect('/admin/paid?' + q);
+  const code = String(req.query.code || '');
+  if (req.query.error || !code) return back('fail=declined');
+  const r = await PaidPatreon.connectOwner(site.id, code, baseUrl(req) + '/paid/callback')
+    .catch(() => ({ error: 'token' }));
+  if (r.error) return back('fail=' + encodeURIComponent(r.error));
+  back('connected=1');
+}
 
 // Step 2: Patreon returns. Verify the patron; if a supporter at the right tier,
 // render the passkey-creation page.
 router.get('/callback', async (req, res) => {
-  const r = ready(req, res); if (!r) return;
   const payload = verifyBlob(String(req.query.state || ''));
+  if (payload && payload.purpose === 'owner') return ownerCallback(req, res, payload);
+  const r = ready(req, res); if (!r) return;
   if (!payload || payload.purpose !== 'patron' || payload.siteId !== r.site.id) {
     return renderPage(req, res, 'pages/paid-result', {
       pageTitleKey: 'pres.t', bodyClass: 'on-post', ok: false, reason: 'expired',

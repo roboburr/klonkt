@@ -13,6 +13,15 @@ Versionen folgen [SemVer](https://semver.org/lang/de/) (`1.0.0-beta.N` während 
   Knopf aufleuchtet, und lässt los. Weiterhin kein endloses Scrollen: es lädt
   nur, wenn du es willst.
 
+### Geändert
+- **Bezahlte Beiträge: deine Patreon-Kampagne verbindest du mit einem Knopf.**
+  Verwaltung → Bezahlte Beiträge fragt nur noch nach Client-ID und Secret deines
+  Patreon-Clients, dazu einem Standardbetrag. „Mit Patreon verbinden“ schickt
+  dich einmal zu Patreon; das Creator-Token, deine Kampagne und ihre öffentliche
+  Seite kommen von selbst zurück, die Kampagnen-ID und die zwei Tokens musst du
+  nicht mehr abtippen. Bestehende Verbindungen funktionieren weiter. Speicherst
+  du eine andere Client-ID, vergessen wir das alte Token: verbinde danach neu.
+
 ## [2.0.7] · 2026-12-18
 
 ### Behoben

@@ -119,9 +119,13 @@ Encryption helper is new (the codebase has none): `aes-256-gcm`, key =
 ## Flows
 
 Owner link (slice 1, premium-gated in Beheer):
-1. Owner pastes Patreon client id + secret (or does a one-time creator OAuth),
-   sets the campaign and a default price.
-2. We store the (encrypted) creator token + campaign id in `paid_patreon`.
+1. Owner pastes Patreon client id + secret and sets a default price.
+2. "Connect with Patreon" (`/admin/paid/connect`, god only) is a one-time
+   creator OAuth with scope `identity campaigns`, through the SAME redirect URI
+   as the patrons (`/paid/callback`); a signed state with `purpose: 'owner'` and
+   the god's user id tells the two apart, and the callback still demands that
+   god's session. We store the (encrypted) creator token, and from `/campaigns`
+   the campaign id and its public page (the page only when the owner set none).
 3. A refresh path renews the creator token before `token_exp`, and a de-auth
    clears the row.
 
@@ -161,9 +165,10 @@ delivery. Touches `buildNote`. Decide the exact teaser at slice 2.
 
 ## Open items to settle while building
 
-- Owner setup: creator-token-paste vs one-time creator OAuth. Paste is simplest
-  (Patreon hands the token on client registration); OAuth is friendlier. Pick in
-  slice 1.
+- ~~Owner setup: creator-token-paste vs one-time creator OAuth.~~ Settled
+  21-12 (shaer-bfa8): one-time creator OAuth. Pasting asked for the campaign id
+  and two tokens, and a mistyped campaign id was a failure mode of its own.
+  Saving a different client id forgets the old token: it would not refresh.
 - WebAuthn RP id: the site host. In hub mode each site is a subpath, not a
   subdomain, so one RP id per instance host, scoped by `site_id` in the row.
   Confirm hub behavior in slice 3.

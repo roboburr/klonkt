@@ -13,6 +13,15 @@ Versies volgen [SemVer](https://semver.org/lang/nl/) (`1.0.0-beta.N` tijdens de 
   laat je los. Nog steeds geen eindeloze scroller: het laadt alleen als je het
   vraagt.
 
+### Gewijzigd
+- **Betaalde posts: je Patreon-campagne koppel je met één knop.** Beheer →
+  Betaalde posts vraagt alleen nog je Patreon client id en secret, plus een
+  standaardbedrag. "Koppel met Patreon" stuurt je één keer naar Patreon; het
+  creator-token, je campagne en de openbare pagina komen vanzelf terug, dus het
+  campagne-id en de twee tokens hoef je niet meer over te tikken. Bestaande
+  koppelingen blijven werken. Sla je een andere client id op, dan vergeten we
+  het oude token: koppel daarna opnieuw.
+
 ## [2.0.7] · 2026-12-18
 
 ### Opgelost

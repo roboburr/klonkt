@@ -12,6 +12,15 @@ Versions follow [SemVer](https://semver.org/).
   right after a load. On a touchscreen, pull up past the end until the button lights up, then
   let go. Still no endless scrolling: it only loads when you ask.
 
+### Changed
+- **Paid posts: connect your Patreon campaign with one button.** Admin → Paid
+  posts now asks only for your Patreon client id and secret, plus a default
+  amount. "Connect with Patreon" takes you to Patreon once; the creator token,
+  your campaign and its public page come back by themselves, so the campaign id
+  and the two tokens no longer have to be copied over. Existing connections keep
+  working. Saving a different client id forgets the old token: connect again
+  after that.
+
 ## [2.0.7] · 2026-12-18
 
 ### Fixed
