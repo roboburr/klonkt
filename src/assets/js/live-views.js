@@ -70,60 +70,51 @@
       if (name === 'feed' ? feedPaused(pane) : paneOccupied(pane)) continue;
       const url = paneUrl(pane);
       if (!url) continue;
-      // Berichten en Connect houden hun staat in de pagina (open gesprek,
-      // concepten, uitgeklapte draden): die vervangen hun vak zelf, zonder hub.
+      // Berichten en Connect vervangen hun hele vak en houden daarbij hun staat
+      // (open gesprek, concepten, uitgeklapte draden); de Krant voegt per item in.
       if (name === 'feed') updateFeed(pane, url, due ? revision : Number(pane.dataset.revision) || 0);
       else swapPane(pane, url);
     }
   }
 
-  // Alleen voor de Krant: de service worker beslist of de wijziging voor deze
-  // weergave telt en haalt het vak een keer op voor alle tabbladen
-  // (assets/js/sw-live.js). Zonder
-  // worker, of als hij niet antwoordt, is het antwoord ja: dan gaat het zoals
-  // voorheen.
-  function askHub(message) {
-    const worker = navigator.serviceWorker?.controller;
-    if (!worker || !window.MessageChannel) return Promise.resolve({ relevant: true });
-    return new Promise(resolve => {
-      const channel = new MessageChannel();
-      const timer = setTimeout(() => resolve({ relevant: true }), 1500);
-      channel.port1.onmessage = ({ data }) => {
-        clearTimeout(timer);
-        resolve({ relevant: data?.relevant !== false });
-      };
-      try { worker.postMessage({ klonkt: 'live-hub', ...message }, [channel.port2]); }
-      catch { clearTimeout(timer); resolve({ relevant: true }); }
+  // Kan deze wijziging in de Krant die hier openstaat terechtkomen? Dan pas
+  // ophalen. Bij twijfel ja: een overbodige ophaalbeurt kost een verzoek, een
+  // gemiste een Krant die achterloopt. Op zichzelf staand, zonder variabelen
+  // van buiten: de toets tilt hem eruit (test/live-feed-events.test.js).
+  function feedRelevant(view, events, overflow) {
+    if (overflow || !Array.isArray(events) || !events.length) return true;
+    const shown = new Set(Array.isArray(view?.keys) ? view.keys : []);
+    const offset = Number(view?.offset) || 0;
+    const filter = view?.filter || 'latest';
+    return events.some(event => {
+      if (!event || typeof event !== 'object') return true;
+      if (event.kind === 'change' || event.kind === 'remove') return shown.has(event.id);
+      if (event.kind === 'reaction') return shown.has(event.id) || filter === 'likes' && !offset;
+      if (event.kind !== 'post') return true;
+      // Bladeren blijft staan: een nieuwe post schuift de oudere pagina's niet op.
+      if (offset > 0) return false;
+      if (view.actor && event.author !== view.actor) return false;
+      const media = Array.isArray(event.media) ? event.media : [];
+      if (filter === 'audio' || filter === 'video') return media.includes(filter);
+      if (filter === 'post') return !media.includes('audio') && !media.includes('video');
+      if (filter === 'likes' || filter === 'yesterday') return false;
+      return true;
     });
   }
 
-  async function updateFeed(pane, url, revision) {
+  function updateFeed(pane, url, revision) {
     const events = feedEvents.splice(0);
     const overflow = feedOverflow;
     feedOverflow = false;
     feedStale.clear();
-    const request = { automatic: true, pane };
-    paneRequests.set(pane.id, request);
-    const answer = await askHub({
-      pane: 'feed', target: pane.id, url: url.href, revision, events, overflow, view: feedView(pane, url),
-    });
-    if (paneRequests.get(pane.id) !== request) return;
-    paneRequests.delete(pane.id);
-    if (!pane.isConnected) return;
-    if (!answer.relevant) {
-      if (revision > Number(pane.dataset.revision)) pane.dataset.revision = revision;
-      return schedulePanes();
-    }
-    mergeFeed(pane, url, revision);
+    if (feedRelevant(feedView(pane, url), events, overflow)) return mergeFeed(pane, url, revision);
+    if (revision > Number(pane.dataset.revision)) pane.dataset.revision = revision;
   }
 
-  // Het hele vak, zoals htmx het altijd deed. Met een revisie (alleen de Krant,
-  // als samenvoegen niet kan) mag de service worker zijn klaargelegde kopie geven.
-  function swapPane(pane, url, revision) {
-    const headers = { 'X-Klonkt-Live': '1' };
-    if (revision !== undefined) headers['X-Klonkt-Live-Rev'] = String(revision);
+  function swapPane(pane, url) {
     window.htmx.ajax('GET', url.pathname + url.search, {
-      source: pane, target: pane, swap: 'outerHTML show:none', headers,
+      source: pane, target: pane, swap: 'outerHTML show:none',
+      headers: { 'X-Klonkt-Live': '1' },
     }).catch(() => schedulePanes(1500));
   }
 
@@ -226,7 +217,7 @@
     try {
       const response = await fetch(url.href, {
         credentials: 'same-origin', cache: 'no-store', signal: controller.signal,
-        headers: { 'HX-Request': 'true', 'HX-Target': pane.id, 'X-Klonkt-Live': '1', 'X-Klonkt-Live-Rev': String(revision) },
+        headers: { 'HX-Request': 'true', 'HX-Target': pane.id, 'X-Klonkt-Live': '1' },
       });
       if (response.ok && response.headers.get('X-Klonkt-Pane') === 'feed') html = await response.text();
     } catch { /* hieronder opnieuw */ }
@@ -239,7 +230,7 @@
     if (!fresh) return schedulePanes(1500);
     if (feedPaused(pane)) return;
     // Iets anders dan een lijst items (leeg, een ander filter): het hele vak.
-    if (!applyFeed(pane, fresh)) return swapPane(pane, url, revision);
+    if (!applyFeed(pane, fresh)) return swapPane(pane, url);
     const rendered = Number(fresh.dataset.revision);
     const next = Math.max(Number.isSafeInteger(rendered) ? rendered : revision, revision);
     if (next > Number(pane.dataset.revision)) pane.dataset.revision = next;

@@ -5,6 +5,13 @@ Versions follow [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- **The News feed decides for itself which updates matter.** The check that
+  skips updates that can't affect the open view (another account in a filtered
+  feed, posts without sound under Audio, likes on posts not on screen) now runs
+  in the page instead of the service worker. It works the same, with fewer
+  moving parts; two tabs with the same view each fetch their own update.
+
 ## [2.0.9] · 2026-12-22
 
 ### Changed

@@ -607,9 +607,6 @@ if (isPap) {
     res.set('Content-Type', 'application/javascript');
     res.set('Cache-Control', 'no-cache');
   res.send(`
-// De live-hub (shaer-1lt4) staat in een eigen bestand. Lukt het laden niet,
-// dan installeert de worker zonder: het dashboard haalt zijn vakken dan zelf op.
-try { importScripts(${JSON.stringify(assetUrl('/assets/js/sw-live.js'))}); } catch (err) { /* zonder hub */ }
 const CACHE_VERSION = 'pcms-v22-' + new Date().toISOString().split('T')[0];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE_VERSION).then(c => c.addAll(['/'])));

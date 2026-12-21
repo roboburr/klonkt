@@ -1,5 +1,5 @@
-// De Krant per item (shaer-1lt4): de server zegt wat er gebeurde, de service
-// worker beslist of het in een open weergave hoort en haalt een vak een keer op.
+// De Krant per item (shaer-1lt4, shaer-510y): de server zegt wat er gebeurde,
+// de pagina beslist zelf of het in haar open weergave hoort.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -55,24 +55,26 @@ test('oude gebeurtenissen verdwijnen; de teller blijft', () => {
   assert.ok(db.prepare('SELECT max(seq) FROM live_events').pluck().get() > before - 1);
 });
 
-function loadHub(fetchImpl) {
-  const listeners = {};
-  const scope = {
-    location: { origin: 'https://site.test' },
-    addEventListener: (type, fn) => { listeners[type] = fn; },
-  };
-  vm.runInNewContext(fs.readFileSync(new URL('../src/assets/js/sw-live.js', import.meta.url), 'utf8'), {
-    self: scope, fetch: fetchImpl, URL, Map, Set, Date, Number, Array, Error, Promise,
-  });
-  return { hub: scope.klonktLiveHub, listeners };
+// De functie woont in de pagina (live-views.js, een gewoon script zonder
+// exports); hij staat op zichzelf, dus de toets tilt hem er letterlijk uit.
+function pageFunction(name) {
+  const source = fs.readFileSync(new URL('../src/assets/js/live-views.js', import.meta.url), 'utf8');
+  const begin = source.indexOf(`function ${name}(`);
+  assert.ok(begin >= 0, `${name} staat in live-views.js`);
+  let depth = 0;
+  for (let i = source.indexOf('{', begin); i < source.length; i++) {
+    if (source[i] === '{') depth++;
+    else if (source[i] === '}' && --depth === 0) return vm.runInNewContext(`(${source.slice(begin, i + 1)})`, {});
+  }
+  throw new Error(`${name} is niet af`);
 }
 
 test('relevant voor de Krant: alleen wat in deze weergave kan staan', () => {
-  const { hub } = loadHub(() => { throw new Error('geen fetch'); });
+  const feedRelevant = pageFunction('feedRelevant');
   const post = (author = 'https://a.test/alice', media = []) => ({ kind: 'post', id: 'https://a.test/' + Math.random(), author, media });
   const view = (extra = {}) => ({ filter: 'latest', actor: '', q: '', offset: 0, keys: ['https://a.test/shown'], ...extra });
-  const yes = (v, events, overflow) => assert.equal(hub.feedRelevant(v, events, overflow), true);
-  const no = (v, events) => assert.equal(hub.feedRelevant(v, events), false);
+  const yes = (v, events, overflow) => assert.equal(feedRelevant(v, events, overflow), true);
+  const no = (v, events) => assert.equal(feedRelevant(v, events), false);
 
   yes(view(), [post()]);
   yes(view(), []);                                   // revisie zonder gebeurtenissen: onbekend
@@ -93,56 +95,14 @@ test('relevant voor de Krant: alleen wat in deze weergave kan staan', () => {
   no(view(), [{ kind: 'reaction', id: 'https://a.test/elders' }]);
   yes(view({ filter: 'likes' }), [{ kind: 'reaction', id: 'https://a.test/elders' }]);
   yes(view(), [{ kind: 'onbekend' }]);
+  yes(view(), [null]);
   no(view({ actor: 'https://a.test/bob' }), [post(), { kind: 'change', id: 'https://a.test/elders' }]);
   yes(view({ actor: 'https://a.test/bob' }), [post(), post('https://a.test/bob')]);
 });
 
-test('dezelfde weergave bij dezelfde revisie wordt een keer opgehaald', async () => {
-  const calls = [];
-  const { listeners } = loadHub((url, init) => {
-    calls.push({ url, headers: init.headers });
-    return Promise.resolve(new Response('<div id="reader-feed"></div>', { headers: { 'X-Klonkt-Pane': 'feed' } }));
-  });
-  const ask = (data) => new Promise(resolve => {
-    const waits = [];
-    listeners.message({
-      data: { klonkt: 'live-hub', pane: 'feed', target: 'reader-feed', revision: 7, events: [], ...data },
-      ports: [{ postMessage: (reply) => resolve(JSON.parse(JSON.stringify(reply))) }],
-      waitUntil: (p) => waits.push(p),
-    });
-  });
-  assert.deepEqual(await ask({ url: '/news/preview?filter=audio' }), { relevant: true });
-  assert.deepEqual(await ask({ url: 'https://site.test/news/preview?filter=audio' }), { relevant: true });
-  assert.equal(calls.length, 1, 'het tweede tabblad deelt de eerste ophaalbeurt');
-  assert.equal(calls[0].url, 'https://site.test/news/preview?filter=audio');
-  assert.equal(calls[0].headers['HX-Target'], 'reader-feed');
-  assert.deepEqual(await ask({ url: '/news/preview?filter=audio', revision: 8 }), { relevant: true });
-  assert.equal(calls.length, 2, 'een nieuwe revisie haalt opnieuw op');
-  assert.deepEqual(await ask({ url: '/news/preview', view: { actor: 'https://a.test/bob' },
-    events: [{ kind: 'post', author: 'https://a.test/alice' }] }), { relevant: false });
-  assert.equal(calls.length, 2, 'wat niet telt, wordt niet opgehaald');
-  assert.deepEqual(await ask({ url: 'https://elders.test/news/preview' }), { relevant: true });
-  assert.equal(calls.length, 2, 'nooit een ander domein');
-  for (const pane of ['messages', 'contacts']) {
-    assert.deepEqual(await ask({ pane, target: 'fd-message-pane', url: '/news/preview?messageCount=3' }), { relevant: true });
-  }
-  assert.equal(calls.length, 2, 'Berichten en Connect lopen niet via de hub');
-
-  const answer = (url, headers) => new Promise(resolve => {
-    let responded = false;
-    listeners.fetch({
-      request: new Request(url, { headers }),
-      respondWith: (p) => { responded = true; resolve(p); },
-    });
-    if (!responded) resolve(null);
-  });
-  const hit = await answer('https://site.test/news/preview?filter=audio', { 'X-Klonkt-Live': '1', 'X-Klonkt-Live-Rev': '7' });
-  assert.ok(hit, 'het live-verzoek krijgt de klaargelegde kopie');
-  assert.equal(hit.headers.get('X-Klonkt-Pane'), 'feed');
-  assert.equal(await hit.text(), '<div id="reader-feed"></div>');
-  const again = await answer('https://site.test/news/preview?filter=audio', { 'X-Klonkt-Live': '1', 'X-Klonkt-Live-Rev': '7' });
-  assert.equal(await again.text(), '<div id="reader-feed"></div>', 'elk tabblad zijn eigen kopie');
-  assert.equal(await answer('https://site.test/news/preview?filter=audio', { 'X-Klonkt-Live': '1', 'X-Klonkt-Live-Rev': '6' }), null);
-  assert.equal(await answer('https://site.test/news/preview?filter=audio', {}), null, 'een gewoon verzoek blijft ongemoeid');
-  assert.equal(calls.length, 2);
+test('de service worker doet niets meer met live-updates', () => {
+  const server = fs.readFileSync(new URL('../src/server.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(server, /importScripts/);
+  assert.equal(fs.existsSync(new URL('../src/assets/js/sw-live.js', import.meta.url)), false);
+  assert.doesNotMatch(fs.readFileSync(new URL('../src/assets/js/live-views.js', import.meta.url), 'utf8'), /serviceWorker\?\.controller|X-Klonkt-Live-Rev/);
 });

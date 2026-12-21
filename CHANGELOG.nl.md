@@ -5,6 +5,14 @@ Versies volgen [SemVer](https://semver.org/lang/nl/) (`1.0.0-beta.N` tijdens de 
 
 ## [Unreleased]
 
+### Gewijzigd
+- **De Krant beslist zelf welke updates tellen.** De controle die updates
+  overslaat die de open weergave niet kunnen raken (een ander account in een
+  gefilterde Krant, posts zonder geluid bij Audio, likes op posts buiten
+  beeld) draait nu in de pagina in plaats van in de service worker. Het werkt
+  hetzelfde, met minder bewegende delen; twee tabbladen met dezelfde weergave
+  halen elk hun eigen update op.
+
 ## [2.0.9] · 2026-12-22
 
 ### Gewijzigd

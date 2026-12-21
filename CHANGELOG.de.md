@@ -5,6 +5,14 @@ Versionen folgen [SemVer](https://semver.org/lang/de/) (`1.0.0-beta.N` während 
 
 ## [Unreleased]
 
+### Geändert
+- **Die Zeitung entscheidet selbst, welche Updates zählen.** Die Prüfung, die
+  Updates überspringt, die die offene Ansicht nicht betreffen können (ein
+  anderes Konto in einer gefilterten Zeitung, Beiträge ohne Ton bei Audio,
+  Likes auf Beiträge außerhalb des Bildes), läuft jetzt in der Seite statt im
+  Service Worker. Es funktioniert gleich, mit weniger beweglichen Teilen; zwei
+  Tabs mit derselben Ansicht laden jeweils ihr eigenes Update.
+
 ## [2.0.9] · 2026-12-22
 
 ### Geändert
