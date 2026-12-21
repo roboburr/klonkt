@@ -5,6 +5,8 @@ Versionen folgen [SemVer](https://semver.org/lang/de/) (`1.0.0-beta.N` während 
 
 ## [Unreleased]
 
+## [2.0.8] · 2026-12-21
+
 ### Hinzugefügt
 - **Bewusst mehr laden, ohne den Knopf zu suchen.** Am Ende eines Feeds laden drei
   kurze Anschläge der Leertaste (innerhalb von 800 ms) nach einer kurzen Pause

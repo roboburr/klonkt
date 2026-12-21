@@ -5,6 +5,8 @@ Versions follow [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.0.8] · 2026-12-21
+
 ### Added
 - **Load more on purpose, without hunting for the button.** At the bottom of a
   feed, pause, then press the space bar three times quickly (within 800 ms)

@@ -5,6 +5,8 @@ Versies volgen [SemVer](https://semver.org/lang/nl/) (`1.0.0-beta.N` tijdens de 
 
 ## [Unreleased]
 
+## [2.0.8] · 2026-12-21
+
 ### Toegevoegd
 - **Bewust meer laden, zonder de knop te zoeken.** Onderaan een feed laden drie
   korte tikken op de spatiebalk (binnen 800 ms), na een korte pauze, de
