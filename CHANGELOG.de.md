@@ -5,6 +5,8 @@ Versionen folgen [SemVer](https://semver.org/lang/de/) (`1.0.0-beta.N` während 
 
 ## [Unreleased]
 
+## [2.0.10] · 2026-12-22
+
 ### Geändert
 - **Die Zeitung entscheidet selbst, welche Updates zählen.** Die Prüfung, die
   Updates überspringt, die die offene Ansicht nicht betreffen können (ein

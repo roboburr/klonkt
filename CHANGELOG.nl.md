@@ -5,6 +5,8 @@ Versies volgen [SemVer](https://semver.org/lang/nl/) (`1.0.0-beta.N` tijdens de 
 
 ## [Unreleased]
 
+## [2.0.10] · 2026-12-22
+
 ### Gewijzigd
 - **De Krant beslist zelf welke updates tellen.** De controle die updates
   overslaat die de open weergave niet kunnen raken (een ander account in een

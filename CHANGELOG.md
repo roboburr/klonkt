@@ -5,6 +5,8 @@ Versions follow [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.0.10] · 2026-12-22
+
 ### Changed
 - **The News feed decides for itself which updates matter.** The check that
   skips updates that can't affect the open view (another account in a filtered
