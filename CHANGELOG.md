@@ -5,6 +5,8 @@ Versions follow [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.0.9] · 2026-12-22
+
 ### Changed
 - **The dashboard updates per post, not per pane.** A new post slides in at the
   top of the News feed without reloading the feed. If you are scrolled down,

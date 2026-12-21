@@ -5,6 +5,8 @@ Versies volgen [SemVer](https://semver.org/lang/nl/) (`1.0.0-beta.N` tijdens de 
 
 ## [Unreleased]
 
+## [2.0.9] · 2026-12-22
+
 ### Gewijzigd
 - **Het dashboard werkt per post bij, niet per vak.** Een nieuwe post schuift
   bovenaan de Krant erbij zonder dat de Krant opnieuw laadt. Ben je naar
