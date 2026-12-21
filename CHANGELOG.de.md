@@ -5,6 +5,14 @@ Versionen folgen [SemVer](https://semver.org/lang/de/) (`1.0.0-beta.N` während 
 
 ## [Unreleased]
 
+### Hinzugefügt
+- **Bewusst mehr laden, ohne den Knopf zu suchen.** Am Ende eines Feeds laden drei
+  kurze Anschläge der Leertaste (innerhalb von 800 ms) nach einer kurzen Pause
+  die nächste Seite. Die Taste gedrückt zu halten oder darauf einzuhämmern
+  zählt nicht, auch nicht direkt nach einem Laden. Auf einem Touchscreen ziehst du über das Ende hinaus, bis der
+  Knopf aufleuchtet, und lässt los. Weiterhin kein endloses Scrollen: es lädt
+  nur, wenn du es willst.
+
 ## [2.0.7] · 2026-12-18
 
 ### Behoben

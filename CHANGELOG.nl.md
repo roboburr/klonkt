@@ -5,6 +5,14 @@ Versies volgen [SemVer](https://semver.org/lang/nl/) (`1.0.0-beta.N` tijdens de 
 
 ## [Unreleased]
 
+### Toegevoegd
+- **Bewust meer laden, zonder de knop te zoeken.** Onderaan een feed laden drie
+  korte tikken op de spatiebalk (binnen 800 ms), na een korte pauze, de
+  volgende pagina. De toets ingedrukt houden of erop blijven hameren telt niet,
+  ook niet vlak na een keer laden. Op een aanraakscherm trek je voorbij het eind tot de knop oplicht, en
+  laat je los. Nog steeds geen eindeloze scroller: het laadt alleen als je het
+  vraagt.
+
 ## [2.0.7] · 2026-12-18
 
 ### Opgelost

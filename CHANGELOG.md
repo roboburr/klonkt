@@ -5,6 +5,13 @@ Versions follow [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **Load more on purpose, without hunting for the button.** At the bottom of a
+  feed, pause, then press the space bar three times quickly (within 800 ms)
+  to load the next page. Holding or hammering the key does not count, not even
+  right after a load. On a touchscreen, pull up past the end until the button lights up, then
+  let go. Still no endless scrolling: it only loads when you ask.
+
 ## [2.0.7] · 2026-12-18
 
 ### Fixed

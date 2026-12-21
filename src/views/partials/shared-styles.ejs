@@ -149,6 +149,8 @@ body.on-post[data-grid-cols="4"] .grid-cols-btn[data-cols="4"] {
   border: 1px solid color-mix(in srgb, var(--ink, #000) 14%, transparent); }
 .load-more-btn:hover { background: color-mix(in srgb, var(--ink, #000) 9%, transparent); }
 .load-more-btn.htmx-request { opacity: .6; pointer-events: none; }
+/* Ver genoeg getrokken: loslaten laadt (load-more-gesture.js). */
+.load-more-btn.is-armed, .fd-load-more-btn.is-armed { outline: 2px solid var(--accent, #7c3aed); outline-offset: 3px; }
 
 /* FEP-9098 custom emojis: small inline images (Shaer parity), rendered in note
    content and display names across the timeline, messages and threads. Never
