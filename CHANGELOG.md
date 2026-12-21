@@ -5,6 +5,17 @@ Versions follow [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- **The dashboard updates per post, not per pane.** A new post slides in at the
+  top of the News feed without reloading the feed. If you are scrolled down,
+  typing or playing something, a small "N new ↑" pill waits instead and inserts
+  them when you tap it or scroll back up. Edited, liked and deleted posts change
+  in place; a post you are busy with waits until you are done. The service
+  worker decides per change whether it can affect the view you have open (a
+  feed filtered on one account skips everyone else's posts, the Audio filter
+  skips posts without sound) and fetches the feed once for all open tabs. Messages and Connect keep
+  refreshing themselves inside the page, as before.
+
 ## [2.0.8] · 2026-12-21
 
 ### Added

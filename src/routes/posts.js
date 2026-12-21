@@ -9,7 +9,8 @@ import db from '../config/database.js';
 import { POST_TYPES, KEUZE_TYPES } from '../config/post-types.js';
 import { requireAuth, requireSiteManager, isViewer } from '../middleware/auth.js';
 import { dashboardTimeline } from '../services/ap-timeline.js';
-import { dashboardRevision, dashboardRevisions } from '../services/LiveState.js';
+import { createHash } from 'node:crypto';
+import { dashboardRevision, dashboardRevisions, dashboardFeedTopic, liveEvents, liveEventSeq } from '../services/LiveState.js';
 import { apEnabled, getSetting } from '../services/SettingsService.js';
 import { renderPage } from '../middleware/render.js';
 import { recordPageview, recordPostView } from '../services/StatsService.js';
@@ -1746,7 +1747,10 @@ function pageTimeline(site, res, rawRows, { dashboard = false, usePlayer = dashb
     // the cross-site iframe (a full-page navigation is not a cross-site frame).
     let poll = null;
     if (p.poll_json) { try { poll = JSON.parse(p.poll_json); } catch { /* ignore */ } }
-    return { ...p, content, embedHtml, embedUrl, fediMedia, fediQueueJson, poll };
+    const item = { ...p, content, embedHtml, embedUrl, fediMedia, fediQueueJson, poll };
+    // Een live-update vervangt alleen een item waarvan dit verandert (shaer-1lt4).
+    item.liveHash = createHash('sha1').update(JSON.stringify(item)).digest('base64url').slice(0, 16);
+    return item;
   });
   // Option A: allow the followed Klonkt sites' player iframes (you follow them) by
   // extending ONLY this response's CSP frame-src. The global policy stays locked down.
@@ -1766,7 +1770,12 @@ router.get('/news/preview/revisions', requireSiteManager, (req, res) => {
   const site = res.locals.site;
   if (!site) return res.sendStatus(404);
   res.set('Cache-Control', 'private, no-store');
-  res.json(dashboardRevisions(db, site.slug));
+  // Zonder since is er nog geen beginpunt: alleen de cursor, geen achterstand.
+  const since = Number(req.query.since);
+  const feed = Number.isSafeInteger(since) && since >= 0
+    ? liveEvents(db, dashboardFeedTopic(site.slug), since)
+    : { seq: liveEventSeq(db), events: [], overflow: false };
+  res.json({ ...dashboardRevisions(db, site.slug), seq: feed.seq, events: feed.events, ...(feed.overflow ? { overflow: true } : {}) });
 });
 
 const HUB_PROVIDER_LABELS = {

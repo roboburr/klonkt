@@ -198,3 +198,5 @@ function wireReadMore(){
 // gedelegeerd; op andere pagina's vinden de scanners niets en doen ze niets.
 document.body.addEventListener('htmx:afterSettle', function () { wireGifVideos(); wireReadMore(); });
 document.addEventListener('fd:section-changed', wireReadMore);
+// Items die een live-update los invoegt (live-views.js, shaer-1lt4).
+document.addEventListener('klonkt:live-items', function () { wireGifVideos(); wireReadMore(); });

@@ -146,6 +146,7 @@ const DICT = {
     'nav.new_post': 'Nieuwe post',
     'nav.language': 'Taal',
     'live.refresh': 'Bijgewerkt · Vernieuwen',
+    'live.new_items': '{n} nieuw ↑',
     'nav.notifications': 'Meldingen',
     'nav.dm_new': 'Nieuwe privéberichten',
     'nav.dm_clear': 'Geen nieuwe privéberichten',
@@ -1383,6 +1384,7 @@ const DICT = {
     'nav.new_post': 'New post',
     'nav.language': 'Language',
     'live.refresh': 'Updates available · Refresh',
+    'live.new_items': '{n} new ↑',
     'nav.notifications': 'Notifications',
     'nav.dm_new': 'New direct messages',
     'nav.dm_clear': 'No new direct messages',
@@ -2475,6 +2477,7 @@ const DICT = {
     'aset.timezone_auto': 'Automatic (UTC)',
   },
   de: {
+    'live.new_items': '{n} neu ↑',
     'tl.dashboard_filters': 'Zeitungsfilter',
     'tl.dashboard_latest': 'Neueste',
     'tl.dashboard_today': 'Heute',

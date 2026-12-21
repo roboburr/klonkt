@@ -5,6 +5,18 @@ Versies volgen [SemVer](https://semver.org/lang/nl/) (`1.0.0-beta.N` tijdens de 
 
 ## [Unreleased]
 
+### Gewijzigd
+- **Het dashboard werkt per post bij, niet per vak.** Een nieuwe post schuift
+  bovenaan de Krant erbij zonder dat de Krant opnieuw laadt. Ben je naar
+  beneden gescrold, aan het typen of speelt er iets, dan wacht een kleine pil
+  "N nieuw ↑" en voegt ze in als je erop tikt of terugscrolt. Bewerkte,
+  gelikete en verwijderde posts veranderen op hun plek; een post waar je mee
+  bezig bent wacht tot je klaar bent. De service worker beslist per wijziging
+  of die de open weergave kan raken (een Krant gefilterd op één account slaat
+  de posts van anderen over, het filter Audio posts zonder geluid) en haalt de
+  Krant één keer op voor alle open tabbladen. Berichten en Connect verversen
+  zichzelf in de pagina, zoals eerst.
+
 ## [2.0.8] · 2026-12-21
 
 ### Toegevoegd

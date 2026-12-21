@@ -5,6 +5,19 @@ Versionen folgen [SemVer](https://semver.org/lang/de/) (`1.0.0-beta.N` während 
 
 ## [Unreleased]
 
+### Geändert
+- **Das Dashboard aktualisiert pro Beitrag, nicht pro Bereich.** Ein neuer
+  Beitrag erscheint oben in der Zeitung, ohne dass die Zeitung neu lädt. Bist
+  du nach unten gescrollt, tippst du oder läuft etwas, wartet eine kleine Pille
+  „N neu ↑" und fügt sie ein, wenn du darauf tippst oder zurückscrollst.
+  Bearbeitete, gelikte und gelöschte Beiträge ändern sich an Ort und Stelle;
+  ein Beitrag, mit dem du gerade beschäftigt bist, wartet, bis du fertig bist.
+  Der Service Worker entscheidet pro Änderung, ob sie die offene Ansicht
+  betreffen kann (eine auf ein Konto gefilterte Zeitung überspringt Beiträge
+  anderer, der Filter Audio Beiträge ohne Ton), und lädt die Zeitung nur
+  einmal für alle offenen Tabs. Nachrichten und Connect aktualisieren sich
+  wie bisher selbst in der Seite.
+
 ## [2.0.8] · 2026-12-21
 
 ### Hinzugefügt

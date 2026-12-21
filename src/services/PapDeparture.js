@@ -346,6 +346,10 @@ const erase = db.transaction((userId, servers) => {
   for (const key of [userId, ...sites.flatMap((s) => [s.id, s.slug])]) {
     db.prepare("DELETE FROM live_revisions WHERE substr(topic, -length(@key) - 1) = ':' || @key").run({ key });
   }
+  // De korte gebeurtenissenlog (shaer-1lt4) noemt auteurs en object-ids, ook in
+  // de Krant van anderen, en de DELETEs hierboven schreven er net nog bij. Het
+  // zijn alleen hints: wie ze mist haalt zijn vak gewoon op. Dus alles weg.
+  db.prepare('DELETE FROM live_events').run();
   return true;
 });
 

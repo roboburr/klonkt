@@ -18,6 +18,7 @@ export function watchTable(db, name, table, key, predicate = () => '1', columns 
 
 export function installLiveState(db) {
   db.exec('CREATE TABLE IF NOT EXISTS live_revisions (topic TEXT PRIMARY KEY, rev INTEGER NOT NULL)');
+  installLiveEvents(db);
   const listed = r => `${r}.status = 'published' AND coalesce(${r}.ap_visibility, '') <> 'direct'`;
   watchTable(db, 'reader', 'posts', r => "'reader:' || " + r + '.site_id', listed,
     'site_id, slug, title, content, excerpt, status, pinned, published_at, cover_image_url, cover_video_url, cover_alt, ap_visibility, fan_only, paid, paid_min_cents, nsfw, content_warning, type, tags');
@@ -76,6 +77,76 @@ export function installLiveState(db) {
   for (const table of ['users', 'sites', 'posts', 'app_settings', 'site_members', 'audio_tracks', 'playlists', 'shows', 'media']) {
     watchTable(db, 'admin_' + table, table, () => "'admin'");
   }
+}
+
+// Een teller zegt DAT de Krant veranderde, niet WAT. Daarmee kan een open
+// weergave alleen het hele vak opnieuw ophalen, ook als het nieuwe item er
+// nooit in zou staan (een ander account, een ander filter). Deze rijen zeggen
+// wat er gebeurde, per item: de service worker beslist ermee of het vak het
+// item kan bevatten (shaer-1lt4). Ze leven kort: wie ze mist, krijgt de
+// teller nog, en een teller zonder gebeurtenissen betekent "haal het vak op".
+const FEED_EVENT_MEDIA = r => `(SELECT group_concat(DISTINCT substr(m.value ->> '$.type', 1, instr(m.value ->> '$.type', '/') - 1))
+  FROM json_each(CASE WHEN json_valid(${r}.media_json) THEN ${r}.media_json ELSE '[]' END) m
+  WHERE m.type = 'object' AND instr(m.value ->> '$.type', '/') > 1)`;
+export const LIVE_EVENT_LIMIT = 200;
+export const LIVE_EVENT_TTL = 600;
+
+function installLiveEvents(db) {
+  db.exec(`CREATE TABLE IF NOT EXISTS live_events (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    topic TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    ref TEXT,
+    author TEXT,
+    media TEXT,
+    at INTEGER NOT NULL DEFAULT (unixepoch())
+  )`);
+  db.exec('CREATE INDEX IF NOT EXISTS idx_live_events_topic ON live_events(topic, seq)');
+  const feed = r => "'dashboard-feed:' || " + r;
+  const event = (name, table, op, row, topic, kind, ref, author = 'NULL', media = 'NULL') =>
+    db.exec(`CREATE TRIGGER IF NOT EXISTS live_event_${name}_${op} AFTER ${op} ON ${table} BEGIN
+      INSERT INTO live_events (topic, kind, ref, author, media)
+      VALUES (${topic(row)}, '${kind}', ${row}.${ref}, ${author}, ${media});
+    END`);
+  event('timeline', 'ap_timeline', 'INSERT', 'NEW', r => feed(r + '.slug'), 'post', 'id', 'NEW.author_uri', FEED_EVENT_MEDIA('NEW'));
+  event('timeline', 'ap_timeline', 'UPDATE', 'NEW', r => feed(r + '.slug'), 'change', 'id');
+  event('timeline', 'ap_timeline', 'DELETE', 'OLD', r => feed(r + '.slug'), 'remove', 'id');
+  for (const [op, row] of [['INSERT', 'NEW'], ['UPDATE', 'NEW'], ['DELETE', 'OLD']]) {
+    event('reaction', 'ap_my_reactions', op, row, r => feed(r + '.site_slug'), 'reaction', 'target_uri');
+  }
+  pruneLiveEvents(db);
+}
+
+export function pruneLiveEvents(db, ttl = LIVE_EVENT_TTL) {
+  db.prepare('DELETE FROM live_events WHERE at < unixepoch() - ?').run(ttl);
+}
+
+export function liveEventSeq(db) {
+  return db.prepare('SELECT coalesce(max(seq), 0) FROM live_events').pluck().get();
+}
+
+export function dashboardFeedTopic(slug) {
+  return 'dashboard-feed:' + slug;
+}
+
+// Te veel in een keer (een backfill, een herstel van weergavenamen) heet
+// overflow: dan beslist de pagina niets en haalt ze het vak gewoon op.
+export function liveEvents(db, topic, since) {
+  const rows = db.prepare(`SELECT seq, kind, ref, author, media FROM live_events
+    WHERE topic = ? AND seq > ? ORDER BY seq LIMIT ?`).all(topic, since, LIVE_EVENT_LIMIT + 1);
+  if (rows.length > LIVE_EVENT_LIMIT) return { seq: liveEventSeq(db), events: [], overflow: true };
+  return {
+    seq: rows.length ? rows[rows.length - 1].seq : Math.max(since, 0),
+    events: rows.map(row => {
+      const out = { kind: row.kind, id: row.ref };
+      if (row.kind === 'post') {
+        out.author = row.author || '';
+        out.media = row.media ? row.media.split(',') : [];
+      }
+      return out;
+    }),
+    overflow: false,
+  };
 }
 
 export function liveVersion(db, key) {

@@ -486,17 +486,24 @@ test('revisies voor terugval via HTTP zijn privé en volgen de gewijzigde kolom'
   assert.equal((await get(path, 'peer')).status, 403);
   const response = await get(path);
   assert.match(response.headers.get('cache-control'), /private, no-store/);
+  const panes = ({ contacts, feed, messages }) => ({ contacts, feed, messages });
   const before = await response.json();
-  assert.deepEqual(Object.keys(before).sort(), ['contacts', 'feed', 'messages']);
-  assert.ok(Object.values(before).every(Number.isSafeInteger));
+  assert.deepEqual(Object.keys(before).sort(), ['contacts', 'events', 'feed', 'messages', 'seq']);
+  assert.deepEqual(before.events, [], 'zonder since alleen de cursor, geen achterstand');
+  assert.ok(Object.values(panes(before)).every(Number.isSafeInteger));
+  assert.ok(Number.isSafeInteger(before.seq));
   const bump = db.prepare('UPDATE ap_timeline SET content = content WHERE slug = ? AND id = ?');
   bump.run('peer', actor + '/other');
-  assert.deepEqual(await (await get(path)).json(), before);
+  assert.deepEqual(panes(await (await get(path)).json()), panes(before));
   bump.run('owner', actor + '/print');
   const current = await (await get(path)).json();
   assert.equal(current.contacts, before.contacts);
   assert.equal(current.messages, before.messages);
   assert.ok(current.feed > before.feed);
+  // Met since: wat er in de eigen Krant gebeurde, niet in die van een ander.
+  const since = await (await get(path + '?since=' + before.seq)).json();
+  assert.deepEqual(since.events, [{ kind: 'change', id: actor + '/print' }]);
+  assert.ok(since.seq > before.seq);
 });
 
 test('krantfilters werken op de eigen tijdlijn vóór paginering',()=>{

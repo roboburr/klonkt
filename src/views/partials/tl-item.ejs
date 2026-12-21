@@ -1,6 +1,6 @@
 <% const _fediQ = p.fediQueueJson || '';
    const _fediM = p.fediMedia || null; %>
-<li class="tl-item"<% if (_fediQ) { %> data-hub-queue="<%= _fediQ %>"<% } %>>
+<li class="tl-item"<% if (p.id && p.liveHash) { %> data-live-key="<%= p.id %>" data-live-hash="<%= p.liveHash %>"<% } %><% if (_fediQ) { %> data-hub-queue="<%= _fediQ %>"<% } %>>
           <% const stamp = p.published || p.created_at; %>
           <% if (stamp || p.reblog_name || p.is_reply) { %>
             <div class="tl-post-meta">

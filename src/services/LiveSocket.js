@@ -3,10 +3,22 @@ import { WebSocketServer, WebSocket } from 'ws';
 import db from '../config/database.js';
 import { getPrimarySite } from '../middleware/site.js';
 import { isWardSite, seesWholeSite } from '../middleware/ward-profile.js';
-import { livePayload, liveKey } from './LiveState.js';
+import { livePayload, liveKey, liveEvents, liveEventSeq, pruneLiveEvents, dashboardFeedTopic } from './LiveState.js';
 
 // De verbinding geeft uitsluitend revisies door. De gewone HTTP-route controleert
-// opnieuw de rechten en levert het zichtbare deel van de pagina.
+// opnieuw de rechten en levert het zichtbare deel van de pagina. Het dashboard
+// krijgt er voor de Krant bij wat er per item gebeurde (soort, id, auteur,
+// media): genoeg om te beslissen of het vak het item kan bevatten, nooit de
+// inhoud zelf (shaer-1lt4).
+const DASHBOARD = 'fediverse-dashboard:';
+
+function frame(ws, version) {
+  if (!ws.feedTopic) return version;
+  const { seq, events, overflow } = liveEvents(db, ws.feedTopic, ws.seq);
+  ws.seq = seq;
+  return JSON.stringify({ ...JSON.parse(version), seq, events, ...(overflow ? { overflow } : {}) });
+}
+
 export function attachLiveSocket(server, sessionMiddleware, { pap, papTopic = () => null }) {
   const sockets = new WebSocketServer({ noServer: true, maxPayload: 128, perMessageDeflate: false });
   function allowed(topic, userId, slug) {
@@ -54,13 +66,18 @@ export function attachLiveSocket(server, sessionMiddleware, { pap, papTopic = ()
           });
         };
         ws.version = livePayload(db, key);
-        ws.send(ws.version);
+        if (key.startsWith(DASHBOARD)) {
+          ws.feedTopic = dashboardFeedTopic(key.slice(DASHBOARD.length));
+          ws.seq = liveEventSeq(db);
+        }
+        ws.send(frame(ws, ws.version));
       });
     });
   });
   let ticks = 0;
   const timer = setInterval(() => {
     const heartbeat = ++ticks % 25 === 0;
+    if (ticks % 60 === 0) pruneLiveEvents(db);
     const versions = new Map();
     for (const ws of sockets.clients) {
       if (ws.readyState !== WebSocket.OPEN) continue;
@@ -75,7 +92,7 @@ export function attachLiveSocket(server, sessionMiddleware, { pap, papTopic = ()
       ws.authorize(ok => {
         if (ws.readyState !== WebSocket.OPEN) return;
         if (!ok) return ws.close(1008, 'Access changed');
-        if (version !== ws.version) { ws.version = version; ws.send(version); }
+        if (version !== ws.version) { ws.version = version; ws.send(frame(ws, version)); }
       });
     }
   }, 1000);
