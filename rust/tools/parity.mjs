@@ -2811,6 +2811,7 @@ try {
     const voor = p.apart && { node: stand(db, p.tabellen), rust: stand(dbRust, p.tabellen) };
     console.log(`\n${p.naam}${p.apart ? ' (elk een eigen database)' : ''}`);
     const koeken = {};
+    const cassetteLengtes = new Map();
     // Wat een server in een body teruggaf (een token), per server.
     const vangsten = {};
     const vervang = (pad, wie) => pad.replace(/\{(\w+)\}/g, (_, n) => {
@@ -2889,6 +2890,27 @@ try {
           if (v.node) a = { ...a, body: a.body.split(v.node).join(`{${n}}`) };
           if (v.rust) b = { ...b, body: b.body.split(v.rust).join(`{${n}}`) };
           if (a.body !== x || b.body !== y) for (const r of [a, b]) for (const k of ['content-length', 'etag']) delete r.headers[k];
+        }
+        // Het Rust-cassettelabel heeft alleen tekst. Vergelijk ook hier de
+        // rest van Node's HTML, zonder de oude hoesregel op het label.
+        if (/html/.test(a.headers['content-type'] || '')) {
+          const sleutel = JSON.stringify([verzoek.node.path, verzoek.node.headers]);
+          const vast = a.body;
+          a = { ...a, body: a.body.replace(/(<div class="tape-label-main">\n)        (?:<img class="tape-label-thumb" src="[^"]*" alt="" loading="lazy">)?\n/g, '$1') };
+          if (verzoek.node.method === 'GET') {
+            cassetteLengtes.set(sleutel, Buffer.byteLength(vast) - Buffer.byteLength(a.body));
+          }
+          // HEAD bevat geen HTML. Gebruik het aantal verwijderde bytes
+          // uit de voorafgaande GET van hetzelfde verzoek.
+          const delta = cassetteLengtes.get(sleutel);
+          if (verzoek.node.method === 'HEAD' && delta && a.headers['content-length'] !== undefined) {
+            a.headers['content-length'] = String(Number(a.headers['content-length']) - delta);
+            label += ' (≈ cassettelabel)';
+          }
+          if (a.body !== vast) {
+            label += ' (≈ cassettelabel)';
+            for (const r of [a, b]) for (const k of ['content-length', 'etag']) delete r.headers[k];
+          }
         }
         if (geval.bewust) {
           // Een fout in Node die Rust wel repareert: niet vergelijken, wel tonen.

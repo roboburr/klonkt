@@ -958,7 +958,6 @@ fn playlist_block(id: &str, pl: &Value, tracks: &[Value], is_admin: bool) -> Str
             id,
             title_h: &title_h,
             artist_h: &artist_h,
-            cover_h: &cover_h,
             meta_line: &meta_line,
             first_url: &first_url,
             album_json: &album_json,
@@ -1031,7 +1030,6 @@ pub struct Tape<'a> {
     pub id: &'a str,
     pub title_h: &'a str,
     pub artist_h: &'a str,
-    pub cover_h: &'a str,
     pub meta_line: &'a str,
     pub first_url: &'a str,
     pub album_json: &'a str,
@@ -1049,7 +1047,7 @@ fn fmt_dur(sec: f64) -> String {
 /// of terug. De afspeelknop draagt dezelfde data-attributen als de albumhoes,
 /// dus audio-player.js speelt hem zonder iets nieuws.
 pub fn render_tape(t: &Tape<'_>) -> String {
-    let Tape { dom_id, id, title_h, artist_h, cover_h, meta_line, first_url, album_json, tracks, is_admin } = *t;
+    let Tape { dom_id, id, title_h, artist_h, meta_line, first_url, album_json, tracks, is_admin } = *t;
     // `s + (t.duration > 0 ? t.duration : 0)`.
     let total = tracks.iter().fold(Prim::Num(0.0), |s, tr| {
         let d = Prim::of(tr.get("duration"));
@@ -1111,11 +1109,6 @@ pub fn render_tape(t: &Tape<'_>) -> String {
         String::new()
     };
     let side = if total_label.is_empty() { String::new() } else { format!(" · {total_label}") };
-    let thumb = if cover_h.is_empty() {
-        String::new()
-    } else {
-        format!(r#"<img class="tape-label-thumb" src="{cover_h}" alt="" loading="lazy">"#)
-    };
     let artist_span = if artist_h.is_empty() { String::new() } else { format!(r#"<span class="tape-artist">{artist_h}</span>"#) };
     let dot = if !artist_h.is_empty() && !meta_line.is_empty() { " · " } else { "" };
     let back = spool("back", "Terugspoelen", r#"<path d="M11 12l9-7v14zM2 12l9-7v14z"/>"#);
@@ -1203,7 +1196,6 @@ pub fn render_tape(t: &Tape<'_>) -> String {
         <span class="tape-side">SIDE A{side}</span>
       </div>
       <div class="tape-label-main">
-        {thumb}
         <div class="tape-label-text">
           <h3 class="tape-title">{title_h}</h3>
           <p class="tape-meta-line">{artist_span}{dot}<span class="tape-meta">{meta_line}</span></p>

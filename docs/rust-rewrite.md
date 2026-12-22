@@ -770,6 +770,10 @@ vergelijking in `parity.mjs`).
 
 ### Bewuste verschillen
 
+- **Cassettelabel.** Een mixtape in Rust toont op de cassette uitsluitend
+  de titel, artiest en tekstuele informatie. De hoes blijft beschikbaar in
+  de afspeelgegevens, maar verschijnt niet op het label. De parity-test
+  vergelijkt de rest van de HTML met die van Node.
 - **Hoofdletters in paden.** Express matcht zonder op hoofdletters te letten
   (`/.WELL-KNOWN/webfinger` werkt in Node); axum niet. Nog te beslissen of
   `normalize_path` de vaste segmenten in kleine letters zet.

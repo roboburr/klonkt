@@ -5,8 +5,12 @@
 
 mod common;
 
+use std::borrow::Cow;
+use std::sync::LazyLock;
+
 use klonkt::ap::music::sql_json;
 use klonkt::{embed, post_body};
+use regex::Regex;
 use rusqlite::types::Value as Sql;
 use serde_json::{Map, Value, json};
 
@@ -22,6 +26,15 @@ fn s(v: &Value) -> &str {
 
 fn opt(v: &Value) -> Option<&str> {
     v.as_str()
+}
+
+/// Rust toont op een cassettelabel alleen tekst. De Node-fixtures houden
+/// hun originele HTML; alleen de hoesregel op het label valt weg.
+fn verwacht_html(node_html: &str) -> Cow<'_, str> {
+    static CASSETTE_HOES: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r#"(<div class="tape-label-main">\n)        (?:<img class="tape-label-thumb" src="[^"]*" alt="" loading="lazy">)?\n"#).unwrap()
+    });
+    CASSETTE_HOES.replace_all(node_html, "${1}")
 }
 
 /// Een opzoeker zoals het script hem bouwde: sleutel naar waarde.
@@ -68,7 +81,6 @@ fn run(c: &Value) -> Value {
                 id: s(&t["id"]),
                 title_h: s(&t["titleH"]),
                 artist_h: s(&t["artistH"]),
-                cover_h: s(&t["coverH"]),
                 meta_line: s(&t["metaLine"]),
                 first_url: s(&t["firstUrl"]),
                 album_json: s(&t["albumJson"]),
@@ -116,10 +128,14 @@ fn elke_functie_zoals_in_node() {
         }
         n += 1;
         let got = run(c);
+        let want = match c["out"].as_str() {
+            Some(html) => json!(verwacht_html(html)),
+            None => c["out"].clone(),
+        };
         // Als tekst vergeleken, zodat ook de volgorde van de velden telt.
-        let (g, w) = (serde_json::to_string(&got).unwrap(), serde_json::to_string(&c["out"]).unwrap());
+        let (g, w) = (serde_json::to_string(&got).unwrap(), serde_json::to_string(&want).unwrap());
         if g != w {
-            let detail = match (got.as_str(), c["out"].as_str()) {
+            let detail = match (got.as_str(), want.as_str()) {
                 (Some(g), Some(w)) => diff(g, w),
                 _ => format!("\n  rust: {g}\n  node: {w}"),
             };
@@ -177,8 +193,8 @@ fn het_lijf_van_een_post_zoals_in_node() {
             dom_ids(c),
         )
         .unwrap();
-        let want = s(&c["out"]);
-        assert!(got == want, "renderPostBodyHtml({a}): {}", diff(&got, want));
+        let want = verwacht_html(s(&c["out"]));
+        assert!(got == want, "renderPostBodyHtml({a}): {}", diff(&got, &want));
     }
     assert!(n >= 10, "te weinig gevallen: {n}");
 }
