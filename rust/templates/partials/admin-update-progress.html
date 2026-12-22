@@ -1,63 +1,75 @@
-{% set phase = updateProgress.phase %}
-{% set completed = updateProgress.completed|length %}
+{% macro clock(seconds) %}{% if seconds >= 60 %}{{ seconds // 60 }}<small>m</small> {{ '0' if seconds % 60 < 10 else '' }}{{ seconds % 60 }}{% else %}{{ seconds }}{% endif %}<small>s</small>{% endmacro %}
+{% set p = updateProgress %}
+{% set phase = p.phase %}
 {% set phaseCount = progressCopy.phases|length %}
 {% set showSteps = phase != 'idle' and phase != 'up_to_date' %}
-<section class="upc-card upc-progress" id="upd-progress" data-phase="{{ phase }}"{% if updateProgress.active %} data-active="true"{% endif %} hx-get="/admin/updates/status" hx-headers='{"X-Klonkt-Updater-Phase":"{{ phase }}"}' hx-trigger="every 3s" hx-swap="outerHTML" aria-labelledby="upc-progress-heading">
+{# Na de automatische verversing draait deze pagina al de nieuwe release; de
+   herlaadknop is dan alleen nog nodig voor een pagina die achterloopt. #}
+{% set pageCurrent = (currentSha is defined) and (currentSha is truthy) and p.target and p.target[:8] == currentSha %}
+{% set tone = 'is-running' if p.active else ('is-done' if phase == 'ready' or phase == 'up_to_date' else ('is-failed' if phase == 'failed' or phase == 'interrupted' else 'is-idle')) %}
+<section class="upc-card upc-progress {{ tone }}" id="upd-progress" data-phase="{{ phase }}"{% if p.active %} data-active="true"{% endif %} hx-get="/admin/updates/status" hx-headers='{"X-Klonkt-Updater-Phase":"{{ phase }}"}' hx-trigger="every {{ '3s' if p.active else '10s' }}" hx-swap="outerHTML" aria-labelledby="upc-progress-heading">
   <div class="upc-card-top">
     <h2 id="upc-progress-heading">{{ progressCopy.heading }}</h2>
+    {% if p.active %}<span class="upc-live"><span class="upc-live-dot" aria-hidden="true"></span>{{ progressCopy.live }}</span>{% endif %}
   </div>
-  <div class="upc-stage">
-    <span class="upc-stage-icon{% if updateProgress.active %} is-running{% elif phase == 'ready' or phase == 'up_to_date' %} is-done{% elif phase == 'failed' or phase == 'interrupted' %} is-failed{% endif %}" aria-hidden="true">
-      {% if updateProgress.active %}<span class="upc-spinner"></span><span class="upc-stage-dot"></span>{% elif phase == 'ready' or phase == 'up_to_date' %}✓{% elif phase == 'failed' or phase == 'interrupted' %}!{% else %}↻{% endif %}
-    </span>
-    <div class="upc-stage-info">
-      <h3 role="status">{{ progressCopy.labels[phase] }}</h3>
-      {% if updateProgress.target %}
-        <p>{{ progressCopy.target }} <code>{{ updateProgress.target }}</code></p>
+
+  <div class="upc-hero">
+    <div class="upc-ring {{ tone }}{% if p.percent is none %} is-indeterminate{% endif %}"{% if p.active and p.percent is not none and p.totalRemaining is not none %} data-ring-elapsed="{{ p.elapsed }}" data-ring-remaining="{{ p.totalRemaining }}"{% endif %}>
+      <svg viewBox="0 0 120 120" aria-hidden="true" focusable="false">
+        <circle class="upc-ring-track" cx="60" cy="60" r="52" pathLength="100"></circle>
+        {% if p.percent is not none %}<circle class="upc-ring-fill" cx="60" cy="60" r="52" pathLength="100" style="stroke-dashoffset: {{ 100 - p.percent }}"></circle>{% endif %}
+        {% if p.active %}<circle class="upc-ring-orbit" cx="60" cy="60" r="52" pathLength="100"></circle>{% endif %}
+      </svg>
+      <span class="upc-ring-value">
+        {% if phase == 'ready' or phase == 'up_to_date' %}<span class="upc-ring-glyph" aria-hidden="true">✓</span>
+        {% elif phase == 'failed' or phase == 'interrupted' %}<span class="upc-ring-glyph" aria-hidden="true">!</span>
+        {% elif p.percent is not none %}<strong data-ring-value>{{ p.percent }}</strong><small>%</small>
+        {% elif p.step %}<strong>{{ p.step }}</strong><small>/{{ phaseCount }}</small>
+        {% else %}<span class="upc-ring-glyph" aria-hidden="true">↻</span>{% endif %}
+      </span>
+    </div>
+    <div class="upc-hero-text">
+      {% if p.active and p.step %}
+        <p class="upc-eyebrow">{{ progressCopy.stepOf|replace('{n}', p.step|string)|replace('{total}', phaseCount|string) }}</p>
+      {% elif (phase == 'failed' or phase == 'interrupted') and p.failedPhase and p.failedPhase in progressCopy.labels %}
+        <p class="upc-eyebrow">{{ progressCopy.stoppedAt }}: {{ progressCopy.labels[p.failedPhase] }}</p>
+      {% elif phase == 'ready' and p.elapsed is not none %}
+        <p class="upc-eyebrow">{{ progressCopy.finishedIn }} {{ clock(p.elapsed) }}</p>
       {% endif %}
+      <h3 role="status">{{ progressCopy.labels[phase] }}</h3>
+      {% if p.target %}<p class="upc-target">{{ progressCopy.target }} <code>{{ p.target }}</code></p>{% endif %}
     </div>
   </div>
 
-  {% if showSteps %}
-  <div class="upc-track-label"><span>{{ progressCopy.completedSteps }}</span><span>{{ completed }}/{{ phaseCount }}</span></div>
-  <div class="upc-track" aria-hidden="true">
-    {% for step in progressCopy.phases %}
-      <span{% if step == updateProgress.failedPhase %} class="is-failed"{% elif step in updateProgress.completed %} class="is-done"{% elif step == phase and updateProgress.active %} class="is-current"{% endif %}></span>
-    {% endfor %}
-  </div>
-  {% endif %}
-
-  {% if updateProgress.elapsed is not none or updateProgress.active %}
+  {% if p.active %}
   <div class="upc-metrics">
-    {% if updateProgress.elapsed is not none %}
     <div class="upc-metric">
       <span>{{ progressCopy.elapsed }}</span>
-      <strong>{{ updateProgress.elapsed // 60 }}<small>m</small> {{ updateProgress.elapsed % 60 }}<small>s</small></strong>
+      <strong data-tick="up" data-key="elapsed" data-base="{{ p.elapsed or 0 }}">{{ clock(p.elapsed or 0) }}</strong>
     </div>
-    {% endif %}
-    {% if updateProgress.active %}
     <div class="upc-metric upc-estimate">
-      {% if updateProgress.totalRemaining is not none %}
+      {% if p.totalRemaining is not none %}
         <span>{{ progressCopy.estimate }}</span>
-        <strong>~{{ updateProgress.totalRemaining // 60 }}<small>m</small> {{ updateProgress.totalRemaining % 60 }}<small>s</small></strong>
-      {% elif updateProgress.phaseRemaining is not none %}
+        <strong>~<span{% if not p.overrun %} data-tick="down" data-key="rest" data-base="{{ p.totalRemaining }}"{% endif %}>{{ clock(p.totalRemaining) }}</span></strong>
+        {% if p.overrun %}<p>{{ progressCopy.overrun }}</p>{% endif %}
+      {% elif p.phaseRemaining is not none %}
         <span>{{ progressCopy.phaseEstimate }}</span>
-        <strong>~{{ updateProgress.phaseRemaining // 60 }}<small>m</small> {{ updateProgress.phaseRemaining % 60 }}<small>s</small></strong>
+        <strong>~<span data-tick="down" data-key="phase-rest" data-base="{{ p.phaseRemaining }}">{{ clock(p.phaseRemaining) }}</span></strong>
       {% else %}
         <span>{{ progressCopy.estimate }}</span>
-        <p>{{ progressCopy.unknown }}</p>
+        <p>{{ progressCopy.overrun if p.overrun else progressCopy.unknown }}</p>
       {% endif %}
     </div>
-    {% endif %}
   </div>
   {% endif %}
 
-  {% if showSteps %}
-  <ol class="upc-phases">
-    {% for step in progressCopy.phases %}
-      <li{% if step == updateProgress.failedPhase %} class="is-failed"{% elif step in updateProgress.completed %} class="is-done"{% elif step == phase and updateProgress.active %} class="is-current" aria-current="step"{% endif %}>
-        <span class="upc-phase-icon" aria-hidden="true">{% if step == updateProgress.failedPhase %}×{% elif step in updateProgress.completed %}✓{% elif step == phase and updateProgress.active %}<span class="upc-spinner"></span>{% else %}{{ loop.index }}{% endif %}</span>
-        <span>{{ progressCopy.labels[step] }}</span>
+  {% if showSteps and p.steps %}
+  <ol class="upc-steps">
+    {% for step in p.steps %}
+      <li class="is-{{ step.state }}"{% if step.state == 'current' %} aria-current="step"{% endif %}>
+        <span class="upc-step-icon" aria-hidden="true">{% if step.state == 'failed' %}×{% elif step.state == 'done' %}✓{% elif step.state == 'current' %}<span class="upc-spinner"></span>{% else %}{{ step.n }}{% endif %}</span>
+        <span class="upc-step-label">{{ progressCopy.labels[step.key] }}</span>
+        {% if step.time %}<span class="upc-step-time"{% if step.state == 'current' %} data-tick="up" data-key="step-{{ step.key }}" data-base="{{ step.seconds }}" data-plain{% endif %}>{{ step.time }}</span>{% endif %}
       </li>
     {% endfor %}
   </ol>
@@ -65,12 +77,12 @@
 
   <div class="upc-progress-footer">
     <p>{{ progressCopy.help }}</p>
-    {% if not updateProgress.active %}
+    {% if not p.active %}
     <div class="upc-actions">
-      {% if phase == 'ready' %}<a class="upc-button upc-button-primary" href="/admin/updates"><span aria-hidden="true">↻</span> {{ progressCopy.reload }}</a>{% endif %}
+      {% if phase == 'ready' and not pageCurrent %}<a class="upc-button upc-button-primary" href="/admin/updates"><span aria-hidden="true">↻</span> {{ progressCopy.reload }}</a>{% endif %}
       {% if canSelfUpdate %}
         <form method="post" action="/admin/updates/run" data-confirm="{{ t('aupd.run_confirm') }}">
-          <button type="submit" class="upc-button{% if phase != 'ready' %} upc-button-primary{% endif %}"><span aria-hidden="true">↻</span> {{ progressCopy.action }}</button>
+          <button type="submit" class="upc-button{% if phase != 'ready' and phase != 'up_to_date' %} upc-button-primary{% endif %}"><span aria-hidden="true">↻</span> {{ progressCopy.action }}</button>
         </form>
       {% endif %}
     </div>

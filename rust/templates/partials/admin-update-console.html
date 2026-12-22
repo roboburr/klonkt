@@ -3,7 +3,7 @@
     <a class="upc-back" href="/admin"><span aria-hidden="true">←</span> {{ t('aupd.back_admin') }}</a>
     <div class="upc-header-line">
       <h1>{{ t('aupd.title') }}</h1>
-      <div class="upc-app-version"><span>{{ t('aupd.app_version') }}</span><strong>{{ appVersion|js_or('—') }}</strong></div>
+      <div class="upc-app-version"><span>{{ t('aupd.app_version') }}</span><strong>{{ appVersion|js_or('–') }}</strong></div>
     </div>
   </header>
 
@@ -15,56 +15,66 @@
   {% endif %}
 
   <div class="upc-layout">
-    {% include "partials/admin-update-progress.html" %}
-    <section class="upc-card upc-releases" aria-labelledby="upc-version-heading">
-      <div class="upc-card-top">
-        <h2 id="upc-version-heading">{{ t('aupd.version_heading') }}</h2>
-      </div>
-      <div class="upc-release">
-        <p class="upc-release-label"><span class="upc-release-dot is-live" aria-hidden="true"></span>{{ t('aupd.current') }}</p>
-        {% if (currentSha is truthy) %}<code>{{ currentSha }}</code>{% if (currentDesc is truthy) %}<p class="upc-description">{{ currentDesc }}</p>{% endif %}
-        {% else %}<p class="upc-description">{{ t('aupd.current_unknown') }}</p>{% endif %}
-      </div>
-      <div class="upc-release-arrow" aria-hidden="true"><span></span><i>↓</i><span></span></div>
-      <div class="upc-release">
-        <p class="upc-release-label"><span class="upc-release-dot{% if canCheck and not upToDate %} is-new{% endif %}" aria-hidden="true"></span>{{ t('aupd.latest') }}</p>
-        {% if (latestSha is truthy) %}<code>{{ latestSha }}</code>{% if (latestDesc is truthy) %}<p class="upc-description">{{ latestDesc }}</p>{% endif %}
-        {% else %}<p class="upc-description">{{ t('aupd.latest_failed') }}</p>{% endif %}
-      </div>
-      <div class="upc-release-status">
-        {% if not (canCheck is truthy) %}
-          <span class="upc-badge is-failed">{{ t('aupd.latest_failed') }}</span>
-        {% elif (upToDate is truthy) %}
-          <span class="upc-badge is-ok"><span aria-hidden="true">✓</span> {{ t('aupd.uptodate') }}</span>
-        {% else %}
-          <span class="upc-badge is-new"><span aria-hidden="true">↑</span> {{ t('aupd.update_available') }}</span>
-          {% if (behind is truthy) %}<p>{{ t('aupd.behind_one', {'n': behind}) if behind == '1' else t('aupd.behind_many', {'n': behind}) }}</p>{% endif %}
+    <div class="upc-main">
+      {% include "partials/admin-update-progress.html" %}
+    </div>
+    <div class="upc-side">
+      <section class="upc-card upc-releases{% if (upToDate is truthy) %} is-single{% endif %}" aria-labelledby="upc-version-heading">
+        <div class="upc-card-top">
+          <h2 id="upc-version-heading">{{ t('aupd.version_heading') }}</h2>
+        </div>
+        <div class="upc-release">
+          <p class="upc-release-label"><span class="upc-release-dot is-live" aria-hidden="true"></span>{{ t('aupd.current') }}</p>
+          {% if (currentSha is truthy) %}<code>{{ currentSha }}</code>{% if (currentDesc is truthy) %}<p class="upc-description">{{ currentDesc }}</p>{% endif %}
+          {% else %}<p class="upc-description">{{ t('aupd.current_unknown') }}</p>{% endif %}
+        </div>
+        {% if not (upToDate is truthy) %}
+        <div class="upc-release-arrow" aria-hidden="true"><i>↓</i></div>
+        <div class="upc-release">
+          <p class="upc-release-label"><span class="upc-release-dot{% if canCheck %} is-new{% endif %}" aria-hidden="true"></span>{{ t('aupd.latest') }}</p>
+          {% if (latestSha is truthy) %}<code>{{ latestSha }}</code>{% if (latestDesc is truthy) %}<p class="upc-description">{{ latestDesc }}</p>{% endif %}
+          {% else %}<p class="upc-description">{{ t('aupd.latest_failed') }}</p>{% endif %}
+        </div>
         {% endif %}
-      </div>
-      {% if not canSelfUpdate and manualCommand is defined and (manualCommand is truthy) and not upToDate %}
-        <p class="upc-description">{{ t('aupd.manual_hint') }}</p><pre class="upc-command"><code>{{ manualCommand }}</code></pre>
-      {% endif %}
-    </section>
-  </div>
+        <div class="upc-release-status">
+          {% if not (canCheck is truthy) %}
+            <span class="upc-badge is-failed"><span aria-hidden="true">!</span> {{ t('aupd.latest_failed') }}</span>
+          {% elif (upToDate is truthy) %}
+            <span class="upc-badge is-ok"><span aria-hidden="true">✓</span> {{ t('aupd.uptodate') }}</span>
+          {% else %}
+            <span class="upc-badge is-new"><span aria-hidden="true">↑</span> {{ t('aupd.update_available') }}</span>
+            {% if (behind is truthy) %}<p>{{ t('aupd.behind_one', {'n': behind}) if behind == '1' else t('aupd.behind_many', {'n': behind}) }}</p>{% endif %}
+          {% endif %}
+        </div>
+        {% if not canSelfUpdate and manualCommand is defined and (manualCommand is truthy) and not upToDate %}
+          <p class="upc-description">{{ t('aupd.manual_hint') }}</p><pre class="upc-command"><code>{{ manualCommand }}</code></pre>
+        {% endif %}
+      </section>
 
-  {% if (changes is truthy) and changes|length %}
-    <section class="upc-card upc-changelog">
-      <div class="upc-card-top"><h2>{{ t('aupd.changes_heading') }}</h2></div>
-      <ul>
-        {% for change in changes %}<li><span>{{ change.date }}</span><p>{{ change.msg }}</p></li>{% endfor %}
-      </ul>
-    </section>
-  {% endif %}
+      {% if (changes is truthy) and changes|length %}
+      <section class="upc-card upc-changelog" aria-labelledby="upc-changes-heading">
+        <div class="upc-card-top"><h2 id="upc-changes-heading">{{ t('aupd.changes_heading') }}</h2></div>
+        <ul>
+          {% for change in changes %}<li><span>{{ change.date }}</span><p>{{ change.msg }}</p></li>{% endfor %}
+        </ul>
+      </section>
+      {% endif %}
+    </div>
+  </div>
 </div>
 <style>
+/* Updateconsole van de Rust-updater. Randen zijn overal gelijk en zacht; kleur
+   komt uit tinten, iconen en tekst, nooit uit een gekleurde rand. */
 .rust-update-console {
-  --upc-surface: color-mix(in srgb, var(--paper-2) 85%, var(--paper));
-  --upc-panel: color-mix(in srgb, var(--paper-2) 92%, var(--ink) 8%);
-  --upc-quiet: color-mix(in srgb, var(--paper) 60%, var(--paper-2));
-  --upc-success: color-mix(in srgb, #23ba8a 64%, var(--ink));
-  --upc-failure: color-mix(in srgb, #eb707f 68%, var(--ink));
-  --upc-wait: color-mix(in srgb, #f3b35a 62%, var(--ink));
-  max-width: 68rem;
+  --upc-surface: color-mix(in srgb, var(--paper-2) 88%, var(--paper));
+  --upc-panel: color-mix(in srgb, var(--paper-2) 90%, var(--ink) 10%);
+  --upc-quiet: color-mix(in srgb, var(--paper) 55%, var(--paper-2));
+  --upc-line: color-mix(in srgb, var(--rule) 75%, transparent);
+  --upc-success: color-mix(in srgb, #23ba8a 70%, var(--ink));
+  --upc-failure: color-mix(in srgb, #eb707f 72%, var(--ink));
+  --upc-wait: color-mix(in srgb, #f3b35a 66%, var(--ink));
+  --upc-tone: var(--accent);
+  max-width: 70rem;
   padding-inline: clamp(1rem, 3vw, 2rem);
   margin: clamp(1.25rem, 4vw, 3rem) auto 3rem;
   color: var(--ink);
@@ -75,122 +85,148 @@
 .rust-update-console, .rust-update-console * { box-sizing: border-box; }
 .rust-update-console :is(h1, h2, h3, p, pre, ol, ul, form) { margin: 0; }
 .rust-update-console h1 { font-family: var(--font-display, serif); font-size: clamp(2.4rem, 5vw, 3.6rem); font-weight: 500; line-height: 1; letter-spacing: -.045em; }
-.rust-update-console h2 { font-family: var(--font-ui, system-ui, sans-serif); font-size: .98rem; letter-spacing: -.015em; line-height: 1.4; font-weight: 650; }
+.rust-update-console h2 { font-family: var(--font-ui, system-ui, sans-serif); font-size: .74rem; letter-spacing: .08em; text-transform: uppercase; line-height: 1.4; font-weight: 700; color: var(--ink-muted); }
 .rust-update-console code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; overflow-wrap: anywhere; }
-.upc-header { margin-bottom: 1.3rem; }
-.upc-back { display: inline-flex; gap: .45rem; align-items: center; padding: .3rem .1rem; color: var(--ink-muted); text-decoration: none; font-size: .82rem; font-weight: 650; }
+
+/* Kop */
+.upc-header { margin-bottom: 1.4rem; }
+.upc-back { display: inline-flex; gap: .45rem; align-items: center; padding: .3rem .1rem; color: var(--ink-muted); text-decoration: none; font-size: .82rem; font-weight: 650; transition: color .15s; }
 .upc-back:hover { color: var(--ink); }
-.upc-back span { font-size: 1rem; }
+.upc-back span { font-size: 1rem; transition: transform .15s; }
+.upc-back:hover span { transform: translateX(-2px); }
 .upc-header-line { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: .75rem; margin-top: .55rem; }
-.upc-app-version { display: inline-flex; align-items: center; gap: .6rem; padding: .4rem .65rem; border: 1px solid var(--rule); border-radius: .65rem; background: var(--upc-surface); color: var(--ink-muted); font-size: .72rem; white-space: nowrap; }
+.upc-app-version { display: inline-flex; align-items: center; gap: .6rem; padding: .45rem .75rem; border: 1px solid var(--upc-line); border-radius: 999px; background: var(--upc-surface); color: var(--ink-muted); font-size: .72rem; white-space: nowrap; }
 .upc-app-version strong { color: var(--ink); font-family: ui-monospace, SFMono-Regular, monospace; font-weight: 600; }
-.upc-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(15rem, 18.5rem); gap: 1rem; align-items: start; }
-.upc-card { min-width: 0; padding: clamp(1.15rem, 2.5vw, 1.8rem); border: 1px solid var(--rule); border-radius: 1.25rem; background: var(--upc-surface); box-shadow: 0 16px 35px rgb(0 0 0 / .09); }
-.upc-card-top { display: flex; align-items: center; gap: .5rem; justify-content: space-between; margin-bottom: 1.2rem; }
-.upc-progress { position: relative; overflow: hidden; background: radial-gradient(ellipse at 9% -8%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 49%), var(--upc-surface); }
-.upc-stage { display: flex; align-items: center; gap: 1rem; min-width: 0; margin-bottom: 1.45rem; }
-.upc-stage-icon { width: 3.6rem; height: 3.6rem; flex: none; display: grid; position: relative; place-items: center; border: 1px solid color-mix(in srgb, var(--rule) 70%, var(--ink)); border-radius: 1.1rem; background: var(--upc-quiet); color: var(--ink-muted); font: 500 1.75rem/1 var(--font-ui, sans-serif); }
-.upc-stage-icon.is-running { color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--paper)); border-color: color-mix(in srgb, var(--accent) 40%, var(--rule)); box-shadow: 0 0 1.6rem color-mix(in srgb, var(--accent) 12%, transparent); }
-.upc-stage-icon.is-done { color: var(--upc-success); background: color-mix(in srgb, var(--upc-success) 9%, var(--paper)); border-color: color-mix(in srgb, var(--upc-success) 38%, var(--rule)); }
-.upc-stage-icon.is-failed { color: var(--upc-failure); background: color-mix(in srgb, var(--upc-failure) 10%, var(--paper)); border-color: color-mix(in srgb, var(--upc-failure) 42%, var(--rule)); }
-.upc-spinner { display: inline-block; flex: none; width: 1em; height: 1em; border: 2px solid currentColor; border-radius: 50%; border-top-color: transparent; opacity: .9; animation: upc-spin 1.05s linear infinite; }
-.upc-stage-dot { position: absolute; width: .32rem; height: .32rem; background: currentColor; border-radius: 50%; box-shadow: 0 0 .75rem color-mix(in srgb, var(--accent) 62%, transparent); }
+
+/* Raster */
+.upc-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(16rem, 20rem); gap: 1rem; align-items: start; }
+.upc-main, .upc-side { display: grid; gap: 1rem; min-width: 0; }
+.upc-card { min-width: 0; padding: clamp(1.15rem, 2.5vw, 1.75rem); border: 1px solid var(--upc-line); border-radius: 1.25rem; background: var(--upc-surface); box-shadow: 0 1px 0 color-mix(in srgb, var(--ink) 4%, transparent) inset, 0 18px 40px rgb(0 0 0 / .1); }
+.upc-card-top { display: flex; align-items: center; gap: .5rem; justify-content: space-between; margin-bottom: 1.15rem; }
+
+/* Voortgangskaart */
+.upc-progress { position: relative; overflow: hidden; isolation: isolate; }
+.upc-progress::before { content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none; background: radial-gradient(38rem 16rem at 0% 0%, color-mix(in srgb, var(--upc-tone) 13%, transparent), transparent 70%); transition: opacity .4s; }
+.upc-progress.is-done { --upc-tone: var(--upc-success); }
+.upc-progress.is-failed { --upc-tone: var(--upc-failure); }
+.upc-progress.is-idle::before { opacity: .45; }
+.upc-live { display: inline-flex; align-items: center; gap: .45rem; padding: .25rem .6rem; border-radius: 999px; background: color-mix(in srgb, var(--accent) 12%, transparent); color: color-mix(in srgb, var(--accent) 70%, var(--ink)); font-size: .68rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+.upc-live-dot { width: .45rem; height: .45rem; border-radius: 50%; background: var(--accent); animation: upc-pulse 1.6s ease-in-out infinite; }
+@keyframes upc-pulse { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 55%, transparent); } 70% { box-shadow: 0 0 0 .4rem transparent; } }
+
+.upc-hero { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: clamp(1rem, 3vw, 1.75rem); margin-bottom: 1.4rem; }
+.upc-ring { position: relative; width: clamp(5.5rem, 14vw, 7.75rem); aspect-ratio: 1; flex: none; color: var(--upc-tone); }
+.upc-progress.is-idle .upc-ring { color: var(--ink-muted); }
+.upc-ring svg { display: block; width: 100%; height: 100%; transform: rotate(-90deg); overflow: visible; }
+.upc-ring circle { fill: none; stroke-width: 7; }
+.upc-ring-track { stroke: var(--upc-panel); }
+.upc-progress.is-failed .upc-ring-track { stroke: color-mix(in srgb, var(--upc-failure) 30%, var(--upc-panel)); }
+.upc-ring-fill { stroke: currentColor; stroke-linecap: round; stroke-dasharray: 100; transition: stroke-dashoffset 1s linear; filter: drop-shadow(0 0 .35rem color-mix(in srgb, currentColor 45%, transparent)); }
+.upc-ring-orbit { stroke: currentColor; stroke-linecap: round; stroke-dasharray: 9 91; opacity: .5; transform-origin: 60px 60px; animation: upc-spin 1.6s linear infinite; }
+.upc-ring.is-indeterminate .upc-ring-orbit { stroke-dasharray: 22 78; opacity: .9; }
+.upc-ring-value { position: absolute; inset: 0; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: center; align-content: center; color: var(--ink); line-height: 1; font-variant-numeric: tabular-nums; }
+.upc-ring-value strong { font-size: clamp(1.5rem, 4vw, 2.1rem); font-weight: 650; letter-spacing: -.04em; }
+.upc-ring-value small { font-size: .85rem; font-weight: 650; color: var(--ink-muted); margin-inline-start: .05rem; }
+.upc-ring-glyph { font-size: clamp(1.7rem, 4.5vw, 2.4rem); font-weight: 600; color: var(--upc-tone); }
+.upc-progress.is-idle .upc-ring-glyph { color: var(--ink-muted); }
+.upc-hero-text { min-width: 0; }
+.upc-eyebrow { color: color-mix(in srgb, var(--upc-tone) 70%, var(--ink)); font-size: .72rem; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; margin-bottom: .35rem !important; }
+.upc-eyebrow small { font-size: 1em; text-transform: none; }
+.rust-update-console .upc-hero-text h3 { font-family: var(--font-display, serif); font-size: clamp(1.6rem, 3.6vw, 2.45rem); letter-spacing: -.03em; font-weight: 500; line-height: 1.1; overflow-wrap: anywhere; }
+.upc-target { margin-top: .55rem !important; color: var(--ink-muted); font-size: .76rem; overflow-wrap: anywhere; }
+.upc-target code { display: inline-block; margin-inline-start: .25rem; padding: .1rem .4rem; border-radius: .35rem; color: var(--ink); background: var(--upc-quiet); }
+
+/* Tijden */
+.upc-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6rem; margin-bottom: 1.3rem; }
+.upc-metric { display: flex; flex-direction: column; gap: .3rem; padding: .85rem 1rem; min-width: 0; border-radius: .9rem; background: var(--upc-quiet); }
+.upc-metric > span { color: var(--ink-muted); font-size: .7rem; line-height: 1.35; font-weight: 650; }
+.upc-metric strong { color: var(--ink); font-size: clamp(1.25rem, 2.7vw, 1.65rem); font-variant-numeric: tabular-nums; letter-spacing: -.035em; font-weight: 650; line-height: 1.1; }
+.upc-metric strong small { font-size: .55em; margin-inline-start: .08em; color: var(--ink-muted); font-weight: 650; }
+.upc-estimate strong { color: color-mix(in srgb, var(--accent) 72%, var(--ink)); }
+.upc-metric p { color: var(--ink-muted); font-size: .78rem; line-height: 1.45; }
+
+/* Stappen: een lijst van boven naar beneden, de lopende stap getint. */
+.rust-update-console .upc-steps { display: grid; gap: .2rem; padding: 0; list-style: none; margin-bottom: 1.3rem; }
+.upc-steps li { display: grid; grid-template-columns: 1.65rem minmax(0, 1fr) auto; align-items: center; gap: .7rem; padding: .5rem .65rem; border-radius: .75rem; color: var(--ink-muted); font-size: .82rem; line-height: 1.35; transition: background .3s, color .3s; }
+.upc-step-icon { width: 1.65rem; height: 1.65rem; display: grid; place-items: center; border-radius: 50%; font-weight: 700; font-size: .72rem; background: var(--upc-panel); color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+.upc-step-label { min-width: 0; overflow-wrap: anywhere; }
+.upc-step-time { color: var(--ink-muted); font-size: .74rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.upc-steps .is-done { color: var(--ink); }
+.upc-steps .is-done .upc-step-icon { color: var(--upc-success); background: color-mix(in srgb, var(--upc-success) 14%, transparent); }
+.upc-steps .is-current { color: var(--ink); font-weight: 650; background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.upc-steps .is-current .upc-step-icon { color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.upc-steps .is-current .upc-step-time { color: color-mix(in srgb, var(--accent) 72%, var(--ink)); font-weight: 650; }
+.upc-steps .is-failed { color: var(--ink); background: color-mix(in srgb, var(--upc-failure) 10%, transparent); }
+.upc-steps .is-failed .upc-step-icon { color: var(--upc-failure); background: color-mix(in srgb, var(--upc-failure) 16%, transparent); font-size: .9rem; }
+.upc-spinner { display: inline-block; width: .75rem; height: .75rem; border: 1.75px solid currentColor; border-top-color: transparent; border-radius: 50%; animation: upc-spin 1s linear infinite; }
 @keyframes upc-spin { to { transform: rotate(360deg); } }
-.upc-stage-info { min-width: 0; }
-.rust-update-console .upc-stage-info h3 { font-family: var(--font-display, serif); font-size: clamp(1.45rem, 3.2vw, 2.25rem); letter-spacing: -.03em; font-weight: 500; line-height: 1.15; overflow-wrap: anywhere; }
-.upc-stage-info p { margin-top: .45rem; color: var(--ink-muted); font-size: .76rem; overflow-wrap: anywhere; }
-.upc-stage-info code { display: inline-block; margin-inline-start: .2rem; padding: .08rem .36rem; border-radius: .3rem; color: var(--ink); background: var(--upc-quiet); }
-.upc-track-label { display: flex; align-items: center; justify-content: space-between; gap: .5rem; margin-bottom: .5rem; color: var(--ink-muted); font-size: .72rem; font-weight: 650; }
-.upc-track-label span:last-child { color: var(--ink); font-variant-numeric: tabular-nums; }
-.upc-track { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: .3rem; margin-bottom: 1.2rem; }
-.upc-track > span { display: block; height: .38rem; border-radius: 1rem; background: var(--upc-panel); }
-.upc-track .is-done { background: var(--upc-success); }
-.upc-track .is-current { position: relative; overflow: hidden; background: color-mix(in srgb, var(--accent) 32%, var(--paper)); }
-.upc-track .is-current::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, var(--accent), transparent); animation: upc-scan 1.8s ease-in-out infinite; }
-.upc-track .is-failed { background: var(--upc-failure); }
-@keyframes upc-scan { 0% { transform: translateX(-100%); } 100% { transform: translateX(100%); } }
-.upc-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr)); gap: .65rem; margin-bottom: 1.25rem; }
-.upc-metric { display: flex; flex-direction: column; justify-content: space-between; gap: .35rem; padding: .8rem .85rem; min-width: 0; border-radius: .8rem; border: 1px solid var(--rule); background: var(--upc-quiet); }
-.upc-metric > span { display: block; color: var(--ink-muted); font-size: .71rem; line-height: 1.35; font-weight: 650; }
-.upc-metric strong { display: block; color: var(--ink); font-size: clamp(1.2rem, 2.7vw, 1.7rem); font-variant-numeric: tabular-nums; letter-spacing: -.035em; font-weight: 650; line-height: 1.1; }
-.upc-metric strong small { font-size: .55em; margin-inline-start: .1em; color: var(--ink-muted); font-weight: 650; }
-.upc-estimate strong { color: color-mix(in srgb, var(--accent) 68%, var(--ink)); }
-.upc-estimate p { color: var(--ink-muted); font-size: .8rem; line-height: 1.45; }
-.rust-update-console .upc-phases { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .4rem; padding: 0; list-style: none; margin-bottom: 1.4rem; }
-.upc-phases li { display: flex; align-items: center; min-width: 0; gap: .55rem; padding: .55rem .6rem; border-radius: .65rem; border: 1px solid transparent; color: var(--ink-muted); font-weight: 500; font-size: .78rem; line-height: 1.35; }
-.upc-phase-icon { width: 1.5rem; height: 1.5rem; flex: none; display: grid; place-items: center; border-radius: .5rem; font-weight: 650; font-size: .74rem; background: var(--upc-panel); color: var(--ink-muted); }
-.upc-phases .is-done { color: var(--ink); }
-.upc-phases .is-done .upc-phase-icon { color: var(--upc-success); background: color-mix(in srgb, var(--upc-success) 13%, var(--paper)); }
-.upc-phases .is-current { color: var(--ink); font-weight: 650; background: color-mix(in srgb, var(--accent) 8%, var(--paper)); border-color: color-mix(in srgb, var(--accent) 35%, var(--rule)); }
-.upc-phases .is-current .upc-phase-icon { color: var(--accent); background: color-mix(in srgb, var(--accent) 13%, var(--paper)); }
-.upc-phases .upc-spinner { width: .7rem; height: .7rem; border-width: 1.5px; }
-.upc-phases .is-failed { color: var(--ink); background: color-mix(in srgb, var(--upc-failure) 7%, var(--paper)); border-color: color-mix(in srgb, var(--upc-failure) 32%, var(--rule)); }
-.upc-phases .is-failed .upc-phase-icon { color: var(--upc-failure); background: color-mix(in srgb, var(--upc-failure) 10%, var(--paper)); }
-.upc-progress-footer { border-top: 1px solid var(--rule); padding-top: 1rem; }
+
+/* Voet en knoppen */
+.upc-progress-footer { padding-top: 1.1rem; border-top: 1px solid var(--upc-line); }
 .upc-progress-footer > p { font-size: .78rem; color: var(--ink-muted); max-width: 44rem; line-height: 1.6; }
 .upc-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin-top: 1rem; }
 .upc-actions form { max-width: 100%; margin: 0; }
-.upc-button { display: inline-flex; align-items: center; justify-content: center; gap: .4rem; min-height: 2.6rem; padding: .6rem 1rem; border: 1px solid var(--rule); border-radius: .7rem; background: var(--upc-quiet); color: var(--ink); font: 650 .82rem/1.35 var(--font-ui, sans-serif); cursor: pointer; text-decoration: none; text-align: center; max-width: 100%; overflow-wrap: anywhere; transition: background .2s, border-color .2s; }
-.upc-button:hover { border-color: var(--ink-muted); background: var(--upc-panel); }
-.upc-button-primary { border-color: color-mix(in srgb, var(--accent) 55%, var(--rule)); background: color-mix(in srgb, var(--accent) 15%, var(--paper)); color: var(--ink); }
-.upc-button-primary:hover { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 23%, var(--paper)); }
+.upc-button { display: inline-flex; align-items: center; justify-content: center; gap: .45rem; min-height: 2.65rem; padding: .6rem 1.1rem; border: 1px solid var(--upc-line); border-radius: 999px; background: var(--upc-quiet); color: var(--ink); font: 650 .82rem/1.35 var(--font-ui, sans-serif); cursor: pointer; text-decoration: none; text-align: center; max-width: 100%; overflow-wrap: anywhere; transition: background .2s, transform .2s, box-shadow .2s; }
+.upc-button:hover { background: var(--upc-panel); }
+.upc-button:active { transform: translateY(1px); }
+.upc-button-primary { border-color: transparent; background: var(--accent); color: #fff; box-shadow: 0 8px 22px color-mix(in srgb, var(--accent) 30%, transparent); }
+.upc-button-primary:hover { background: color-mix(in srgb, var(--accent) 88%, #fff); box-shadow: 0 10px 26px color-mix(in srgb, var(--accent) 38%, transparent); }
 .upc-button span { font-size: 1rem; line-height: 1; }
-.upc-release { padding: .95rem; min-width: 0; border: 1px solid var(--rule); border-radius: .8rem; background: var(--upc-quiet); }
-.upc-release-label { display: flex; align-items: center; gap: .5rem; margin-bottom: .5rem; color: var(--ink-muted); font-size: .73rem; font-weight: 650; }
+
+/* Versies */
+.upc-release { padding: .9rem 1rem; min-width: 0; border-radius: .9rem; background: var(--upc-quiet); }
+.upc-release-label { display: flex; align-items: center; gap: .5rem; margin-bottom: .45rem !important; color: var(--ink-muted); font-size: .72rem; font-weight: 650; }
 .upc-release-dot { display: block; flex: none; width: .48rem; height: .48rem; border-radius: 50%; background: var(--ink-faint, var(--ink-muted)); }
-.upc-release-dot.is-live { background: var(--upc-success); box-shadow: 0 0 0 .18rem color-mix(in srgb, var(--upc-success) 10%, transparent); }
-.upc-release-dot.is-new { background: var(--accent); box-shadow: 0 0 0 .18rem color-mix(in srgb, var(--accent) 10%, transparent); }
-.upc-release > code { display: inline-block; color: var(--ink); font-size: 1.03rem; font-weight: 650; letter-spacing: -.025em; }
-.rust-update-console .upc-description { margin-top: .45rem; color: var(--ink-muted); font-size: .78rem; overflow-wrap: anywhere; line-height: 1.5; }
-.upc-release-arrow { display: flex; align-items: center; gap: .7rem; justify-content: center; height: 1.65rem; color: var(--ink-faint, var(--ink-muted)); }
-.upc-release-arrow span { width: 1.65rem; height: 1px; background: var(--rule); }
+.upc-release-dot.is-live { background: var(--upc-success); box-shadow: 0 0 0 .2rem color-mix(in srgb, var(--upc-success) 16%, transparent); }
+.upc-release-dot.is-new { background: var(--accent); box-shadow: 0 0 0 .2rem color-mix(in srgb, var(--accent) 16%, transparent); }
+.upc-release > code { display: inline-block; color: var(--ink); font-size: 1.02rem; font-weight: 650; letter-spacing: -.02em; }
+.rust-update-console .upc-description { margin-top: .4rem; color: var(--ink-muted); font-size: .77rem; overflow-wrap: anywhere; line-height: 1.5; }
+.upc-release-arrow { display: grid; place-items: center; height: 1.6rem; color: var(--ink-muted); font-size: .85rem; }
 .upc-release-arrow i { font-style: normal; }
-.upc-release-status { padding-top: 1.05rem; }
-.rust-update-console:has(.upc-progress[data-active="true"]) :is(.upc-release-status,.upc-notice.is-ok) { display: none; }
+.upc-release-status { padding-top: 1rem; }
+.rust-update-console:has(.upc-progress[data-active="true"]) :is(.upc-release-status, .upc-notice.is-ok) { display: none; }
 .upc-release-status p { color: var(--ink-muted); font-size: .75rem; margin-top: .45rem; }
-.upc-badge { display: inline-flex; gap: .35rem; align-items: center; border-radius: .45rem; padding: .35rem .55rem; font-size: .72rem; line-height: 1.35; font-weight: 650; border: 1px solid var(--rule); color: var(--ink); background: var(--upc-panel); }
-.upc-badge.is-ok { color: var(--upc-success); background: color-mix(in srgb, var(--upc-success) 10%, var(--paper)); border-color: color-mix(in srgb, var(--upc-success) 28%, var(--rule)); }
-.upc-badge.is-new { color: var(--upc-wait); background: color-mix(in srgb, var(--upc-wait) 9%, var(--paper)); border-color: color-mix(in srgb, var(--upc-wait) 30%, var(--rule)); }
-.upc-badge.is-failed { color: var(--upc-failure); background: color-mix(in srgb, var(--upc-failure) 9%, var(--paper)); border-color: color-mix(in srgb, var(--upc-failure) 28%, var(--rule)); }
-.upc-notice { display: flex; align-items: baseline; gap: .65rem; margin-bottom: 1rem; padding: .75rem 1rem; min-width: 0; overflow-wrap: anywhere; border-radius: .8rem; border: 1px solid var(--rule); background: var(--upc-surface); color: var(--ink); font-size: .82rem; }
-.upc-notice.is-ok { border-color: color-mix(in srgb, var(--upc-success) 30%, var(--rule)); }
+.upc-badge { display: inline-flex; gap: .4rem; align-items: center; border-radius: 999px; padding: .32rem .7rem; font-size: .72rem; line-height: 1.35; font-weight: 650; color: var(--ink); background: var(--upc-panel); }
+.upc-badge.is-ok { color: var(--upc-success); background: color-mix(in srgb, var(--upc-success) 13%, transparent); }
+.upc-badge.is-new { color: var(--upc-wait); background: color-mix(in srgb, var(--upc-wait) 13%, transparent); }
+.upc-badge.is-failed { color: var(--upc-failure); background: color-mix(in srgb, var(--upc-failure) 13%, transparent); }
+.upc-command { margin-top: .5rem !important; color: var(--ink); background: var(--upc-quiet); padding: .7rem .8rem; border-radius: .6rem; overflow-x: auto; font-size: .75rem; }
+
+/* Meldingen */
+.upc-notice { display: flex; align-items: baseline; gap: .65rem; margin-bottom: 1rem; padding: .8rem 1rem; min-width: 0; overflow-wrap: anywhere; border-radius: .9rem; background: var(--upc-surface); color: var(--ink); font-size: .82rem; }
+.upc-notice.is-ok { background: color-mix(in srgb, var(--upc-success) 11%, var(--upc-surface)); }
 .upc-notice.is-ok span { color: var(--upc-success); }
-.upc-notice.is-failed { border-color: color-mix(in srgb, var(--upc-failure) 30%, var(--rule)); }
+.upc-notice.is-failed { background: color-mix(in srgb, var(--upc-failure) 11%, var(--upc-surface)); }
 .upc-notice.is-failed span { color: var(--upc-failure); }
-.upc-command { margin-top: .5rem !important; color: var(--ink); background: var(--upc-quiet); padding: .7rem; border: 1px solid var(--rule); border-radius: .45rem; overflow-x: auto; font-size: .75rem; }
-.upc-changelog { margin-top: 1rem; }
-.rust-update-console .upc-changelog ul { list-style: none; padding: 0; }
-.upc-changelog li { display: flex; align-items: baseline; gap: 1rem; padding: .6rem 0; border-bottom: 1px solid var(--rule); }
-.upc-changelog li:last-child { border-bottom: 0; padding-bottom: 0; }
-.upc-changelog li span { flex: none; font-variant-numeric: tabular-nums; color: var(--ink-muted); font-size: .72rem; }
-.upc-changelog li p { overflow-wrap: anywhere; font-size: .82rem; }
+
+/* Wijzigingen */
+.rust-update-console .upc-changelog ul { list-style: none; padding: 0; display: grid; gap: .15rem; }
+.upc-changelog li { display: grid; gap: .15rem; padding: .55rem 0; }
+.upc-changelog li + li { border-top: 1px solid var(--upc-line); }
+.upc-changelog li span { font-variant-numeric: tabular-nums; color: var(--ink-muted); font-size: .7rem; }
+.upc-changelog li p { overflow-wrap: anywhere; font-size: .8rem; line-height: 1.45; }
+
 .rust-update-console :is(a, button):focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-@media (max-width: 840px) {
-  .upc-layout { grid-template-columns: minmax(0,1fr); }
-  .upc-releases { display: grid; grid-template-columns: minmax(0,1fr) 1.3rem minmax(0,1fr); align-items: start; gap: .55rem; }
-  .upc-releases .upc-card-top, .upc-release-status, .upc-releases > .upc-description, .upc-command { grid-column: 1/-1; }
-  .upc-releases .upc-card-top { margin-bottom: .35rem; }
-  .upc-release-arrow { height: auto; align-self: center; }
-  .upc-release-arrow span { display: none; }
+
+@media (max-width: 900px) {
+  .upc-layout { grid-template-columns: minmax(0, 1fr); }
+  .upc-releases { display: grid; grid-template-columns: minmax(0, 1fr) 1.6rem minmax(0, 1fr); align-items: stretch; column-gap: .4rem; }
+  .upc-releases .upc-card-top, .upc-release-status, .upc-releases > .upc-description, .upc-command { grid-column: 1 / -1; }
+  .upc-release-arrow { height: auto; }
   .upc-release-arrow i { transform: rotate(-90deg); }
-  .upc-release { height: 100%; }
-  .upc-release-status { padding-top: .3rem; }
+  .upc-releases.is-single { grid-template-columns: minmax(0, 1fr); }
 }
-@media (max-width: 460px) {
-  .upc-card { padding: 1rem; border-radius: .95rem; }
-  .upc-stage-icon { width: 2.75rem; height: 2.75rem; border-radius: .8rem; font-size: 1.45rem; }
-  .upc-stage { gap: .7rem; }
-  .upc-phases li { gap: .38rem; padding: .48rem .3rem; font-size: .73rem; }
-  .upc-phase-icon { width: 1.3rem; height: 1.3rem; border-radius: .4rem; font-size: .7rem; }
-  .upc-releases { grid-template-columns: minmax(0, 1fr); gap: .45rem; }
-  .upc-release { height: auto; }
+@media (max-width: 520px) {
+  .upc-card { padding: 1.05rem; border-radius: 1rem; }
+  .upc-hero { gap: .9rem; }
+  .upc-metric { padding: .75rem .8rem; }
+  .upc-steps li { gap: .55rem; padding: .48rem .45rem; font-size: .78rem; }
+  .upc-releases { grid-template-columns: minmax(0, 1fr); }
+  .upc-release-arrow { height: 1.2rem; }
   .upc-release-arrow i { transform: none; }
-  .upc-release-arrow { height: .8rem; }
-  .upc-changelog li { gap: .4rem; flex-wrap: wrap; }
-  .upc-changelog li p { width: 100%; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .upc-spinner, .upc-track .is-current::after { animation: none; }
-  .upc-button { transition: none; }
+  .upc-spinner, .upc-ring-orbit, .upc-live-dot { animation: none; }
+  .upc-ring-fill, .upc-button, .upc-steps li, .upc-back span { transition: none; }
 }
 </style>

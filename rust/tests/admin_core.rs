@@ -377,6 +377,7 @@ async fn dev_update_progress_alleen_voor_beheerder() {
         "phase": "building", "startedAt": now - 20, "phaseStartedAt": now - 10, "updatedAt": now,
         "phaseEstimate": 60, "totalEstimate": 120,
         "completed": ["checking", "staging", "waiting_build"],
+        "durations": {"checking": 2, "staging": 65, "waiting_build": 0, "verifying": 9},
         "target": "0123456789abcdef0123456789abcdef01234567", "secret": "NOOIT-LEKKEN",
     });
     std::fs::write(&path, progress.to_string()).unwrap();
@@ -386,6 +387,18 @@ async fn dev_update_progress_alleen_voor_beheerder() {
     assert!(active.body.contains("Rust bouwen") && active.body.contains("aria-current=\"step\""), "{}", active.body);
     assert!(active.body.contains("Geschatte resterende tijd") && active.body.contains("0123456789ab"), "{}", active.body);
     assert!(!active.body.contains("NOOIT-LEKKEN") && !active.body.contains("action=\"/admin/updates/run\""));
+    // Stap, percentage (20 s verstreken, nog 110 s: 15%) en de gemeten duur per afgeronde stap.
+    assert!(active.body.contains("Stap 4 van 8") && active.body.contains("data-ring-value>15<"), "{}", active.body);
+    assert!(active.body.contains(">1m 05s<") && active.body.contains(">2s<"), "{}", active.body);
+    // Alleen afgeronde stappen tonen een duur, ook als het bestand er meer noemt.
+    assert!(!active.body.contains(">9s<"), "{}", active.body);
+    // Loopt de fase uit over haar schatting, dan telt alleen de rest nog mee en zegt de kaart het.
+    progress["phaseStartedAt"] = serde_json::json!(now - 70);
+    std::fs::write(&path, progress.to_string()).unwrap();
+    let overrun = t.get_with(url, &headers).await;
+    assert!(overrun.body.contains("Duurt langer dan gebruikelijk") && overrun.body.contains("data-ring-value>25<"), "{}", overrun.body);
+    progress["phaseStartedAt"] = serde_json::json!(now - 10);
+    std::fs::write(&path, progress.to_string()).unwrap();
     let legacy_poll = t.get_with(url, &[("host", "klonkt.test"), ("cookie", god.as_str()), ("hx-request", "true")]).await;
     assert_eq!(legacy_poll.status, 200);
     assert_eq!(legacy_poll.header("hx-redirect"), Some("/admin/updates"));
@@ -396,6 +409,7 @@ async fn dev_update_progress_alleen_voor_beheerder() {
     let page = t.get_with("/admin/updates", &headers).await;
     assert_eq!(page.status, 200, "{}", page.body);
     assert!(page.body.contains("hx-get=\"/admin/updates/status\""));
+    assert!(page.body.contains("data-js=\"chrome admin-updates\""), "{}", page.body);
     progress["updatedAt"] = serde_json::json!(now - 60);
     std::fs::write(&path, progress.to_string()).unwrap();
     let stale = t.get_with(url, &headers).await;

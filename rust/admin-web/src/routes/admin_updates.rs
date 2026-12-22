@@ -100,16 +100,72 @@ fn update_progress(cfg: &Config) -> Value {
     };
     let completed = value["completed"].as_array().into_iter().flatten().filter_map(Value::as_str)
         .filter(|p| PHASES.contains(p)).collect::<Vec<_>>();
+    let running = active && !stale;
+    let failed_phase = if stale { Some(phase) } else { value["failedPhase"].as_str().filter(|p| allowed(p)) };
+    let phase_remaining = if running { remaining("phaseEstimate") } else { None };
+    // Loopt de huidige fase uit over haar schatting, dan rekenen we alleen nog de
+    // latere fasen mee. Op het omslagpunt is dat precies de oude resttijd, dus de
+    // ring zakt nooit terug en blijft onder de 100%.
+    let overrun = running && value["phaseEstimate"].as_i64().is_some_and(|n| n >= 0 && phase_elapsed > n);
+    let total_remaining = match (value["totalEstimate"].as_i64(), value["phaseEstimate"].as_i64()) {
+        (Some(total), Some(here)) if overrun && total >= here => Some(total - here),
+        _ if overrun => None,
+        _ if running => remaining("totalEstimate"),
+        _ => None,
+    };
+    // Een percentage tonen we alleen als het op gemeten tijden rust. Zonder
+    // schatting (eerste update, of wachten op het buildslot) draait de ring
+    // onbepaald en toont hij de stap in plaats van een verzonnen getal.
+    let percent = match phase {
+        _ if stale => None,
+        "ready" | "up_to_date" => Some(100),
+        _ if running => total_remaining.map(|rest| {
+            let spent = elapsed.unwrap_or(0);
+            if spent + rest == 0 { 0 } else { (spent * 100 / (spent + rest)).clamp(1, 99) }
+        }),
+        _ => None,
+    };
+    let durations = value["durations"].as_object();
+    let steps: Vec<Value> = PHASES.iter().enumerate().map(|(i, &step)| {
+        let state = if failed_phase == Some(step) {
+            "failed"
+        } else if completed.contains(&step) {
+            "done"
+        } else if step == phase && running {
+            "current"
+        } else {
+            "pending"
+        };
+        let seconds = match state {
+            "done" => durations.and_then(|d| d.get(step)).and_then(Value::as_i64).filter(|&n| n >= 0),
+            "current" => Some(phase_elapsed),
+            _ => None,
+        };
+        json!({ "key": step, "n": i + 1, "state": state, "seconds": seconds, "time": seconds.map(short_duration) })
+    }).collect();
+    let step = PHASES.iter().position(|&p| p == phase || failed_phase == Some(p)).map(|i| i + 1);
     json!({
         "phase": if stale { "interrupted" } else { phase },
-        "active": active && !stale,
+        "active": running,
         "completed": completed,
-        "failedPhase": if stale { Some(phase) } else { value["failedPhase"].as_str().filter(|p| allowed(p)) },
+        "failedPhase": failed_phase,
         "elapsed": elapsed,
-        "phaseRemaining": if active && !stale { remaining("phaseEstimate") } else { None },
-        "totalRemaining": if active && !stale { remaining("totalEstimate") } else { None },
+        "phaseElapsed": if running { Some(phase_elapsed) } else { None },
+        "phaseRemaining": phase_remaining,
+        "totalRemaining": total_remaining,
+        "overrun": overrun,
+        "percent": percent,
+        "step": step,
+        "steps": steps,
         "target": value["target"].as_str().filter(|s| (40..=64).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_hexdigit())).map(|s| &s[..12]),
     })
+}
+
+/// Korte duur voor in de stappenlijst: `45s` of `2m 05s`. De eenheden zijn in
+/// alle drie de talen hetzelfde.
+fn short_duration(seconds: i64) -> String {
+    let s = seconds.max(0);
+    if s < 60 { format!("{s}s") } else { format!("{}m {:02}s", s / 60, s % 60) }
 }
 
 fn progress_lang(conn: &rusqlite::Connection, state: &AppState, page: &PageRequest) -> rusqlite::Result<&'static str> {
@@ -157,9 +213,16 @@ fn progress_copy(lang: &str) -> Value {
             "Kon geen nieuwe update starten. Mogelijk draait er al een update.",
         ),
     };
+    let (live, step_of, overrun, stopped_at, finished_in, total_time) = match lang {
+        "en" => ("Live", "Step {n} of {total}", "Taking longer than usual", "Stopped at", "Finished in", "Total time"),
+        "de" => ("Live", "Schritt {n} von {total}", "Dauert länger als üblich", "Angehalten bei", "Fertig in", "Gesamtdauer"),
+        _ => ("Live", "Stap {n} van {total}", "Duurt langer dan gebruikelijk", "Gestopt bij", "Klaar in", "Totale duur"),
+    };
     json!({"heading": heading, "action": action, "help": help, "elapsed": elapsed, "estimate": estimate,
         "phaseEstimate": phase_estimate, "unknown": unknown, "reload": reload, "labels": labels, "phases": PHASES,
-        "completedSteps": completed_steps, "target": target, "requested": requested, "requestFailed": request_failed})
+        "completedSteps": completed_steps, "target": target, "requested": requested, "requestFailed": request_failed,
+        "live": live, "stepOf": step_of, "overrun": overrun, "stoppedAt": stopped_at, "finishedIn": finished_in,
+        "totalTime": total_time})
 }
 
 fn is_god(page: &PageRequest) -> bool {
@@ -314,6 +377,8 @@ pub async fn page(State(state): State<AppState>, Extension(session): Extension<S
             let progress_copy = if rust_updater { progress_copy(progress_lang(conn, &st, &p)?) } else { Value::Null };
             let data = page_data! {
                 "pageTitleKey": "admin.t_updates",
+                // Alleen de Rust-console heeft de module; de Node-weergave blijft gelijk.
+                "pageJs": if rust_updater { Some("admin-updates") } else { None },
                 "rustUpdater": rust_updater,
                 "privatePage": rust_updater,
                 "updateProgress": progress,
