@@ -994,6 +994,20 @@ dependencies = [
  "hyper",
  "hyper-util",
  "jiff",
+ "klonkt-account-web",
+ "klonkt-admin-media-web",
+ "klonkt-admin-web",
+ "klonkt-auth-web",
+ "klonkt-c2s-web",
+ "klonkt-core",
+ "klonkt-daemon",
+ "klonkt-federation-web",
+ "klonkt-fedi-web",
+ "klonkt-guardian-web",
+ "klonkt-media-web",
+ "klonkt-site-web",
+ "klonkt-social-web",
+ "klonkt-static-web",
  "lettre",
  "minijinja",
  "percent-encoding",
@@ -1021,6 +1035,478 @@ dependencies = [
  "tracing-subscriber",
  "url",
  "webpki-roots",
+]
+
+[[package]]
+name = "klonkt-account-web"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "klonkt-core",
+ "regex",
+ "rusqlite",
+ "serde_json",
+ "tokio",
+ "url",
+]
+
+[[package]]
+name = "klonkt-admin-media-web"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "klonkt-core",
+ "percent-encoding",
+ "regex",
+ "rusqlite",
+ "serde_json",
+ "tokio",
+ "url",
+]
+
+[[package]]
+name = "klonkt-admin-web"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "jiff",
+ "klonkt-core",
+ "klonkt-storage",
+ "regex",
+ "rusqlite",
+ "serde_json",
+ "tokio",
+ "url",
+]
+
+[[package]]
+name = "klonkt-ap-model"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "base64 0.23.1",
+ "jiff",
+ "klonkt-config",
+ "klonkt-foundation",
+ "klonkt-http",
+ "klonkt-presentation",
+ "klonkt-storage",
+ "klonkt-text",
+ "rand_core 0.6.4",
+ "regex",
+ "rsa",
+ "rusqlite",
+ "serde_json",
+ "sha2 0.11.3",
+ "tokio",
+ "tracing",
+ "url",
+]
+
+[[package]]
+name = "klonkt-ap-timeline"
+version = "0.1.0"
+dependencies = [
+ "jiff",
+ "klonkt-ap-model",
+ "klonkt-foundation",
+ "klonkt-http",
+ "klonkt-storage",
+ "regex",
+ "rusqlite",
+ "serde_json",
+ "tracing",
+ "url",
+]
+
+[[package]]
+name = "klonkt-ap-transport"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "base64 0.23.1",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "jiff",
+ "klonkt-ap-model",
+ "klonkt-config",
+ "klonkt-foundation",
+ "klonkt-http",
+ "klonkt-presentation",
+ "klonkt-storage",
+ "rand_core 0.6.4",
+ "regex",
+ "rsa",
+ "rusqlite",
+ "rustls",
+ "rustls-pki-types",
+ "serde_json",
+ "sha2 0.11.3",
+ "tokio",
+ "tokio-rustls",
+ "tracing",
+ "url",
+ "webpki-roots",
+]
+
+[[package]]
+name = "klonkt-auth-web"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "bcrypt",
+ "jiff",
+ "klonkt-core",
+ "regex",
+ "rusqlite",
+ "serde_json",
+ "sha2 0.11.3",
+ "tokio",
+ "tracing",
+ "url",
+]
+
+[[package]]
+name = "klonkt-c2s-web"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "jiff",
+ "klonkt-core",
+ "klonkt-federation-web",
+ "rusqlite",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "url",
+]
+
+[[package]]
+name = "klonkt-config"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
+name = "klonkt-content"
+version = "0.1.0"
+dependencies = [
+ "jiff",
+ "klonkt-foundation",
+ "klonkt-presentation",
+ "klonkt-storage",
+ "klonkt-text",
+ "pulldown-cmark",
+ "regex",
+ "rusqlite",
+ "serde_json",
+ "url",
+]
+
+[[package]]
+name = "klonkt-core"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "base64 0.23.1",
+ "ed25519-dalek",
+ "flate2",
+ "getrandom 0.4.4",
+ "jiff",
+ "klonkt-config",
+ "klonkt-content",
+ "klonkt-federation",
+ "klonkt-foundation",
+ "klonkt-http",
+ "klonkt-identity",
+ "klonkt-media",
+ "klonkt-presentation",
+ "klonkt-social",
+ "klonkt-storage",
+ "lettre",
+ "minijinja",
+ "regex",
+ "resvg",
+ "ring",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha1 0.11.0",
+ "sha2 0.11.3",
+ "tokio",
+ "tracing",
+ "url",
+]
+
+[[package]]
+name = "klonkt-daemon"
+version = "0.1.0"
+dependencies = [
+ "jiff",
+ "klonkt-core",
+ "rusqlite",
+ "serde_json",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "klonkt-federation"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "base64 0.23.1",
+ "jiff",
+ "klonkt-ap-model",
+ "klonkt-ap-timeline",
+ "klonkt-ap-transport",
+ "klonkt-config",
+ "klonkt-foundation",
+ "klonkt-http",
+ "klonkt-identity",
+ "klonkt-presentation",
+ "klonkt-storage",
+ "klonkt-text",
+ "regex",
+ "rusqlite",
+ "serde_json",
+ "sha2 0.11.3",
+ "tokio",
+ "tracing",
+ "url",
+]
+
+[[package]]
+name = "klonkt-federation-web"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "base64 0.23.1",
+ "getrandom 0.4.4",
+ "jiff",
+ "klonkt-core",
+ "qrcode",
+ "rand_core 0.6.4",
+ "regex",
+ "resvg",
+ "rsa",
+ "rusqlite",
+ "serde_json",
+ "url",
+]
+
+[[package]]
+name = "klonkt-fedi-web"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "klonkt-core",
+ "percent-encoding",
+ "rusqlite",
+ "serde_json",
+ "tokio",
+ "url",
+]
+
+[[package]]
+name = "klonkt-foundation"
+version = "0.1.0"
+dependencies = [
+ "getrandom 0.4.4",
+ "jiff",
+ "percent-encoding",
+ "regex",
+ "ryu-js",
+ "serde_json",
+]
+
+[[package]]
+name = "klonkt-guardian-web"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "jiff",
+ "klonkt-core",
+ "klonkt-static-web",
+ "minijinja",
+ "rusqlite",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "url",
+]
+
+[[package]]
+name = "klonkt-http"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "base64 0.23.1",
+ "klonkt-config",
+ "klonkt-foundation",
+ "regex",
+ "serde_json",
+ "sha1 0.11.0",
+ "url",
+]
+
+[[package]]
+name = "klonkt-identity"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "bcrypt",
+ "bs58",
+ "ed25519-dalek",
+ "getrandom 0.4.4",
+ "jiff",
+ "klonkt-foundation",
+ "regex",
+ "ring",
+ "rsa",
+ "rusqlite",
+ "serde_json",
+ "sha2 0.11.3",
+ "url",
+]
+
+[[package]]
+name = "klonkt-media"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "jiff",
+ "klonkt-ap-model",
+ "klonkt-ap-transport",
+ "klonkt-config",
+ "klonkt-foundation",
+ "klonkt-http",
+ "klonkt-storage",
+ "regex",
+ "rusqlite",
+ "serde_json",
+ "sha2 0.11.3",
+ "tokio",
+ "tracing",
+ "url",
+]
+
+[[package]]
+name = "klonkt-media-web"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "hyper",
+ "jiff",
+ "klonkt-core",
+ "percent-encoding",
+ "regex",
+ "rusqlite",
+ "serde_json",
+ "tokio",
+ "url",
+]
+
+[[package]]
+name = "klonkt-presentation"
+version = "0.1.0"
+dependencies = [
+ "klonkt-config",
+ "klonkt-foundation",
+ "klonkt-text",
+ "regex",
+ "serde_json",
+ "tracing",
+ "url",
+]
+
+[[package]]
+name = "klonkt-site-web"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "jiff",
+ "klonkt-core",
+ "klonkt-storage",
+ "minijinja",
+ "percent-encoding",
+ "regex",
+ "rusqlite",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "url",
+]
+
+[[package]]
+name = "klonkt-social"
+version = "0.1.0"
+dependencies = [
+ "jiff",
+ "klonkt-ap-model",
+ "klonkt-ap-timeline",
+ "klonkt-foundation",
+ "klonkt-http",
+ "klonkt-storage",
+ "klonkt-text",
+ "regex",
+ "rusqlite",
+ "serde_json",
+ "url",
+]
+
+[[package]]
+name = "klonkt-social-web"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "jiff",
+ "klonkt-core",
+ "minijinja",
+ "regex",
+ "rusqlite",
+ "serde_json",
+ "tokio",
+ "url",
+]
+
+[[package]]
+name = "klonkt-static-web"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "jiff",
+ "klonkt-core",
+ "regex",
+ "tokio",
+ "url",
+]
+
+[[package]]
+name = "klonkt-storage"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "klonkt-foundation",
+ "klonkt-text",
+ "r2d2",
+ "r2d2_sqlite",
+ "rusqlite",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "url",
+]
+
+[[package]]
+name = "klonkt-text"
+version = "0.1.0"
+dependencies = [
+ "klonkt-foundation",
+ "regex",
+ "serde_json",
 ]
 
 [[package]]

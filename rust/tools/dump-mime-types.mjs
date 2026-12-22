@@ -1,4 +1,4 @@
-// Schrijft rust/src/http/mime_types.rs: de tabel van extensie naar type die
+// Schrijft rust/http/src/mime_types.rs: de tabel van extensie naar type die
 // express.static gebruikt (send 0.19, mime 1.6). Met --check alleen kijken of
 // het bestand nog klopt.
 //
@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const require = createRequire(path.join(root, 'package.json'));
 const { mime } = require('send');
-const out = path.join(root, 'rust/src/http/mime_types.rs');
+const out = path.join(root, 'rust/http/src/mime_types.rs');
 
 const rows = Object.entries(mime.types).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
 const text = `//! De extensies van mime 1.6, zoals send 0.19 (express.static) ze kent.

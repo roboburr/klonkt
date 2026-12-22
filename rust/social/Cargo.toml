@@ -1,0 +1,21 @@
+[package]
+name = "klonkt-social"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+license = "AGPL-3.0-or-later"
+repository = "https://github.com/roboburr/klonkt"
+publish = false
+
+[dependencies]
+klonkt-foundation = { path = "../foundation" }
+klonkt-storage = { path = "../storage" }
+klonkt-http = { path = "../http" }
+klonkt-ap-model = { path = "../ap-model" }
+klonkt-ap-timeline = { path = "../ap-timeline" }
+klonkt-text = { path = "../text" }
+jiff = "0.2"
+regex = "1.13.2"
+rusqlite = { version = "0.43.0", features = ["bundled", "functions"] }
+serde_json = { version = "1.0.157", features = ["preserve_order"] }
+url = "2.5.9"

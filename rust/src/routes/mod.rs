@@ -5,151 +5,37 @@
 //! async-handler eromheen haalt alleen het verzoek uit elkaar en draait die
 //! functie via [`crate::db::Db::run`].
 
-pub mod account;
-pub mod actor;
-pub mod admin;
-pub mod admin_audio;
-pub mod admin_common;
-pub mod admin_extras;
-pub mod admin_listeners;
-pub mod admin_media;
-pub mod admin_migrate;
-pub mod admin_paid;
-pub mod admin_patreon;
-pub mod admin_playlists;
-pub mod admin_seo;
-pub mod admin_settings;
-pub mod admin_sites;
-pub mod admin_stats;
-pub mod admin_updates;
-pub mod admin_users;
-pub mod ap_extra;
-pub mod audio;
-pub mod auth;
-pub mod c2s;
-pub mod circle;
-pub mod fedi;
-pub mod feeds;
-pub mod guard;
-pub mod guardian;
-pub mod hub;
-pub mod inbox;
-pub mod listings;
-pub mod messages;
-pub mod music;
-pub mod news;
-pub mod nodeinfo;
-pub mod notes;
-pub mod oauth;
-pub mod og;
-pub mod outbox;
-pub mod owa;
-pub mod pages;
-pub mod paid;
-pub mod pap_actor;
-pub mod pap_admin;
-pub mod pap_departure;
-pub mod posts;
-pub mod premium;
-pub mod push;
-pub mod reset;
-pub mod search;
-pub mod site_files;
-pub mod static_files;
-pub mod signup;
-pub mod ward_profile;
-pub mod webfinger;
 
 use axum::extract::{ConnectInfo, Request, State};
 use axum::http::header::{ALLOW, CONTENT_LENGTH, CONTENT_TYPE};
-use axum::http::{HeaderMap, Method, StatusCode};
+use axum::http::{Method, StatusCode};
 use axum::middleware::Next;
 use axum::response::Response;
-use serde_json::{Map, Value};
 use std::net::SocketAddr;
 
 use crate::app::AppState;
-use crate::db::DbError;
-use crate::http::body;
 use crate::http::rate_limit::TOO_MANY;
 use crate::http::reply::Reply;
 use crate::http::request::client_key;
 use crate::sites;
 
-/// Een queryparameter zoals Express (qs) hem aan de route gaf en de route hem met
-/// `String(...)` las: herhaald (`?a=1&a=2`) wordt het `1,2`.
-pub fn query_param(raw: Option<&str>, name: &str) -> Option<String> {
-    let raw = raw?;
-    let array = format!("{name}[]");
-    let values: Vec<String> = url::form_urlencoded::parse(raw.as_bytes())
-        .filter(|(k, _)| k == name || *k == array)
-        .map(|(_, v)| v.into_owned())
-        .collect();
-    (!values.is_empty()).then(|| values.join(","))
-}
+pub use klonkt_core::routes::{query_param, respond, read_body, bad_param, not_found_reply, guard, ward_profile, og, admin_common};
+pub use klonkt_auth_web::routes::{auth, reset, signup};
+pub use klonkt_account_web::routes::{account, pap_actor, pap_admin};
+pub use klonkt_federation_web::routes::{actor, ap_extra, inbox, music, nodeinfo, notes, outbox, owa, webfinger};
+pub use klonkt_c2s_web::routes::{c2s};
+pub use klonkt_social_web::routes::{hub, messages, news, push};
+pub use klonkt_fedi_web::routes::{fedi};
+pub use klonkt_media_web::routes::{audio, paid};
+pub use klonkt_static_web::routes::{static_files};
+pub use klonkt_guardian_web::routes::{guardian};
+pub use klonkt_site_web::routes::{circle, feeds, listings, posts, premium, search, site_files};
+pub use klonkt_admin_web::routes::{admin, admin_extras, admin_migrate, admin_paid, admin_patreon, admin_seo, admin_settings, admin_sites, admin_stats, admin_updates, admin_users};
+pub use klonkt_admin_media_web::routes::{admin_audio, admin_listeners, admin_media, admin_playlists};
+pub mod oauth;
+pub mod pap_departure;
+pub mod pages;
 
-/// Een fout uit de database wordt de foutpagina van server.js: in ontwikkeling
-/// de melding, in productie alleen "Internal Server Error".
-pub fn respond(state: &AppState, result: Result<Reply, DbError>, method: &Method, headers: &HeaderMap) -> Response {
-    match result {
-        Ok(reply) => reply.finish(method, headers),
-        Err(e) => {
-            tracing::error!("❌ Error: {e}");
-            let body = if state.cfg.is_dev {
-                format!("<pre>{}</pre>", e.to_string().replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;"))
-            } else {
-                "Internal Server Error".into()
-            };
-            Reply::new().status(StatusCode::INTERNAL_SERVER_ERROR).send(body).finish(method, headers)
-        }
-    }
-}
-
-/// De body van het verzoek, zoals bodyParser hem voor elke route las. Te groot
-/// of onleesbaar: de foutpagina, met de status die bodyParser aan de fout gaf
-/// (413, 400).
-pub async fn read_body(
-    state: &AppState,
-    method: &Method,
-    headers: &HeaderMap,
-    raw: axum::body::Body,
-) -> Result<Map<String, Value>, Response> {
-    let bytes = match axum::body::to_bytes(raw, body::LIMIT).await {
-        Ok(b) => b,
-        Err(_) => {
-            let e = DbError::Js("PayloadTooLargeError: request entity too large".into());
-            return Err(with_status(respond(state, Err(e), method, headers), StatusCode::PAYLOAD_TOO_LARGE));
-        }
-    };
-    body::parse(headers, &bytes)
-        .map_err(|e| with_status(respond(state, Err(DbError::Js(e)), method, headers), StatusCode::BAD_REQUEST))
-}
-
-/// De foutpagina van server.js met de status van de fout zelf (`err.status`).
-fn with_status(mut res: Response, status: StatusCode) -> Response {
-    *res.status_mut() = status;
-    res
-}
-
-/// Een routeparameter die `decodeURIComponent` niet kan lezen: Express gaf een
-/// 400 uit de router, met de melding in ontwikkeling (Node toonde de stack).
-pub fn bad_param(cfg: &crate::config::Config, raw: &str) -> Reply {
-    let body = if cfg.is_dev {
-        let msg = format!("URIError: Failed to decode param '{raw}'");
-        format!("<pre>{}</pre>", msg.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;"))
-    } else {
-        "Internal Server Error".into()
-    };
-    Reply::new().status(StatusCode::BAD_REQUEST).send(body)
-}
-
-const NOT_FOUND_HTML: &str = "<!doctype html><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><div style=\"font-family:system-ui;max-width:500px;margin:4rem auto;text-align:center;padding:2rem\"><h1 style=\"font-size:4rem;margin:0\">404</h1><p>Pagina niet gevonden</p><a href=\"/\">← Home</a></div>";
-
-/// De kale 404 van server.js, voor als het renderen van pages/404 een fout
-/// gooit (zie `pages::not_found`).
-fn not_found_reply() -> Reply {
-    Reply::new().status(StatusCode::NOT_FOUND).send(NOT_FOUND_HTML)
-}
 
 /// Express kent geen 405. Een bestaand pad met een andere methode valt daar door
 /// naar de 404, behalve OPTIONS: daarop antwoordt de router zelf met 200 en de

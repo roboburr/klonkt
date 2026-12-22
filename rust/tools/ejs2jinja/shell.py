@@ -1,4 +1,4 @@
-# shell.ejs: de preamble (de eerste twee tags) staat in rust/src/shell.rs.
+# shell.ejs: de preamble (de eerste twee tags) staat in rust/content/src/shell.rs.
 SKIP_TAGS = 2
 RENAME = {
     'safeSite': 'shell_site', 'inPapManagement': 'shell_inPap', 'safeUrlBase': 'shell_urlBase',

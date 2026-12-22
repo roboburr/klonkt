@@ -1,0 +1,16 @@
+[package]
+name = "klonkt-foundation"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+license = "AGPL-3.0-or-later"
+repository = "https://github.com/roboburr/klonkt"
+publish = false
+
+[dependencies]
+getrandom = "0.4.4"
+jiff = "0.2"
+percent-encoding = "2.3.2"
+regex = "1.13.2"
+ryu-js = "1.0.4"
+serde_json = { version = "1.0.157", features = ["preserve_order"] }

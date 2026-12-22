@@ -1,0 +1,39 @@
+[package]
+name = "klonkt-core"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+license = "AGPL-3.0-or-later"
+repository = "https://github.com/roboburr/klonkt"
+publish = false
+
+[dependencies]
+klonkt-foundation = { path = "../foundation" }
+klonkt-config = { path = "../config" }
+klonkt-identity = { path = "../identity" }
+klonkt-storage = { path = "../storage" }
+klonkt-http = { path = "../http" }
+klonkt-presentation = { path = "../presentation" }
+klonkt-content = { path = "../content" }
+klonkt-federation = { path = "../federation" }
+klonkt-media = { path = "../media" }
+klonkt-social = { path = "../social" }
+axum = { version = "0.8.9", features = ["multipart", "ws"] }
+base64 = "0.23.1"
+ed25519-dalek = "3.0.0"
+flate2 = "1.1"
+getrandom = "0.4.4"
+jiff = "0.2"
+lettre = { version = "0.11.26", default-features = false, features = ["smtp-transport", "builder", "hostname", "tokio1", "tokio1-rustls-tls"] }
+minijinja = { version = "3.1.0", features = ["preserve_order", "serde", "loop_controls"] }
+resvg = { version = "~0.50.0", default-features = false, features = ["text"] }
+regex = "1.13.2"
+ring = "0.17"
+rusqlite = { version = "0.43.0", features = ["bundled", "functions"] }
+serde = "1.0.230"
+serde_json = { version = "1.0.157", features = ["preserve_order"] }
+sha1 = "0.11.0"
+sha2 = "0.11.3"
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "fs", "net", "process", "signal", "sync", "time", "io-util"] }
+tracing = "0.1.44"
+url = "2.5.9"

@@ -83,107 +83,108 @@ installatie, zonder dat iemand iets merkt:
 ```
 Cargo.toml, Cargo.lock
 src/main.rs                   starten: .env, instellingen, database, luisteren
-src/lib.rs                    de crate
-src/app.rs                    AppState en de router, in de volgorde van server.js
-src/config.rs                 omgevingsvariabelen met de standaarden van Node
-src/db.rs                     pool, pragma's, schemacontrole, Db::run
-src/http/mod.rs               padnormalisatie (//pad, slash aan het eind)
-src/http/reply.rs             res.send / res.end met charset, ETag en 304
-src/http/request.rs           baseUrl, hostOf, asciiHost, req.ip en de rate-limit-sleutel
-src/http/security.rs          helmet-headers, CSP met nonce, Permissions-Policy
-src/http/rate_limit.rs        express-rate-limit (geheugen, venster per sleutel, draft-6-headers)
-src/http/body.rs              req.body en req.query: bodyParser (JSON, formulier) en qs
-src/http/negotiate.rs         req.accepts (accepts + negotiator), voor res.redirect en res.format
-src/js.rs                     JS-gedrag dat ertoe doet: encodeURIComponent, decodeURIComponent,
+src/lib.rs                    de publieke API van de workspace
+src/app.rs                    de router, in de volgorde van server.js
+core/src/app.rs               de gedeelde applicatiestatus (AppState)
+config/src/config.rs                 omgevingsvariabelen met de standaarden van Node
+storage/src/db.rs                     pool, pragma's, schemacontrole, Db::run
+http/src/lib.rs               padnormalisatie (//pad, slash aan het eind)
+http/src/reply.rs             res.send / res.end met charset, ETag en 304
+http/src/request.rs           baseUrl, hostOf, asciiHost, req.ip en de rate-limit-sleutel
+core/src/http/security.rs          helmet-headers, CSP met nonce, Permissions-Policy
+http/src/rate_limit.rs        express-rate-limit (geheugen, venster per sleutel, draft-6-headers)
+http/src/body.rs              req.body en req.query: bodyParser (JSON, formulier) en qs
+http/src/negotiate.rs         req.accepts (accepts + negotiator), voor res.redirect en res.format
+foundation/src/js.rs                     JS-gedrag dat ertoe doet: encodeURIComponent, decodeURIComponent,
                               encodeurl, trim, Number(), new Date().toISOString(),
                               JSON.stringify (met de sleutelvolgorde van JS), JCS
-src/row.rs                    een databaserij zoals JavaScript hem zag (`site.title || site.slug`)
-src/identity_proof.rs         FEP-c390: did:key, eddsa-jcs-2022, de verklaring
-src/sites.rs                  hoofdsite, openbare site, apEnabled, PAP-zichtbaarheid, vertrek (`pap_closing_at`, `pap_departed`) en schorsing
-src/oauth.rs                  bearertokens: inspectBearer, verifyBearer, needFor, scopes, FEP-c180
-src/session.rs                express-session met de SqliteSessionStore: de ondertekende cookie, de
+storage/src/row.rs                    een databaserij zoals JavaScript hem zag (`site.title || site.slug`)
+identity/src/identity_proof.rs         FEP-c390: did:key, eddsa-jcs-2022, de verklaring
+storage/src/sites.rs                  hoofdsite, openbare site, apEnabled, PAP-zichtbaarheid, vertrek (`pap_closing_at`, `pap_departed`) en schorsing
+core/src/oauth.rs                  bearertokens: inspectBearer, verifyBearer, needFor, scopes, FEP-c180
+core/src/session.rs                express-session met de SqliteSessionStore: de ondertekende cookie, de
                               tabel `sessions`, bewaren, aanraken, regenereren; SESSION_SECRET
-src/password.rs               bcrypt zoals bcryptjs (`$2a$`, kost 10), DUMMY_HASH
-src/random.rs                 crypto.randomBytes en randomUUID
-src/settings.rs               app_settings lezen en schrijven (getSetting, setSetting)
-src/i18n.rs                   resolveLang (welke taal een bezoeker krijgt) en t(): de teksten uit
+identity/src/password.rs               bcrypt zoals bcryptjs (`$2a$`, kost 10), DUMMY_HASH
+foundation/src/random.rs                 crypto.randomBytes en randomUUID
+storage/src/settings.rs               app_settings lezen en schrijven (getSetting, setSetting)
+core/src/i18n.rs                   resolveLang (welke taal een bezoeker krijgt) en t(): de teksten uit
                               locales/i18n.json, met {naam} ingevuld zoals i18n.js
-src/view.rs                   de templates: minijinja met de regels van EJS (escapen, String(),
+core/src/view.rs                   de templates: minijinja met de regels van EJS (escapen, String(),
                               waarheid), en de filters en functies die de views gebruiken
-src/render.rs                 renderPage uit middleware/render.js: htmx-fragment met de chrome
+core/src/render.rs                 renderPage uit middleware/render.js: htmx-fragment met de chrome
                               out-of-band, of de hele pagina in de shell; de nonce in elk <script>
-src/shell.rs                  wat shell.ejs bovenaan uitrekende: titel, robots, canonical,
+content/src/shell.rs                  wat shell.ejs bovenaan uitrekende: titel, robots, canonical,
                               og- en twitterkaart, JSON-LD, feeds, palet, lay-out
-src/mail.rs                   config/mailer.js: SMTP uit Beheer of de omgeving, zoals nodemailer
-src/themes.rs                 de lay-outpakketten (src/themes), voor shaer:theme op de actor
-src/dates.rs                  datums zoals de views ze schreven: toLocaleDateString en toLocaleString
+core/src/mail.rs                   config/mailer.js: SMTP uit Beheer of de omgeving, zoals nodemailer
+presentation/src/themes.rs                 de lay-outpakketten (src/themes), voor shaer:theme op de actor
+foundation/src/dates.rs                  datums zoals de views ze schreven: toLocaleDateString en toLocaleString
                               (nl-NL, ICU), formatDate en formatDateTime
-src/platforms.rs              de platformen van de profiellinks (PlatformIcons.js), uit data/platforms.json
-src/inbox.rs                  de bel van een beheerder: getNotifications, de tellers, getBellNotifications
-src/access.rs                 wie een post mag lezen (PostAccessService) en wie er kijkt (viewerFor)
-src/cards.rs                  wat post-card.ejs en post-tile.ejs vooraf uitrekenden: link, beeld, titel, tags
-src/stats.rs                  de paginateller van StatsService.js: pageviews en bezoekers zonder cookies
-src/note_render.rs            eigen emoji's (FEP-9098) in een reactie en een naam, uit NoteRender.js
-src/embed.rs                  AudioEmbedService.js: spelers en embeds (YouTube, Spotify, Bandcamp ...),
+presentation/src/platforms.rs              de platformen van de profiellinks (PlatformIcons.js), uit data/platforms.json
+social/src/inbox.rs                  de bel van een beheerder: getNotifications, de tellers, getBellNotifications
+core/src/access.rs                 wie een post mag lezen (PostAccessService) en wie er kijkt (viewerFor)
+content/src/cards.rs                  wat post-card.ejs en post-tile.ejs vooraf uitrekenden: link, beeld, titel, tags
+core/src/stats.rs                  de paginateller van StatsService.js: pageviews en bezoekers zonder cookies
+content/src/note_render.rs            eigen emoji's (FEP-9098) in een reactie en een naam, uit NoteRender.js
+presentation/src/embed.rs                  AudioEmbedService.js: spelers en embeds (YouTube, Spotify, Bandcamp ...),
                               [[track:]], [[album:]], [[playlist:]], [[link:]], het bandje
-src/post_body.rs              het lijf van een post zoals de pagina het toont (renderPostBodyHtml,
+content/src/post_body.rs              het lijf van een post zoals de pagina het toont (renderPostBodyHtml,
                               bakePostContent, linkifyBody) en de teaser van een betaalde post
-src/interactions.rs           getInteractions: de reacties uit het fediverse onder een post, likes, boosts
-src/poll_view.rs              ownPollView en pollTally: een peiling op een eigen post, met de stand
-src/music_meta.rs             MusicMeta.build: schema.org MusicRecording of MusicAlbum als JSON-LD
-src/paid.rs                   betaalde posts: signBlob en verifyBlob (CryptoBox.js, scrypt-sleutel uit
+social/src/interactions.rs           getInteractions: de reacties uit het fediverse onder een post, likes, boosts
+social/src/poll_view.rs              ownPollView en pollTally: een peiling op een eigen post, met de stand
+media/src/music_meta.rs             MusicMeta.build: schema.org MusicRecording of MusicAlbum als JSON-LD
+core/src/paid.rs                   betaalde posts: signBlob en verifyBlob (CryptoBox.js, scrypt-sleutel uit
                               PAID_SECRET of .paid-secret), de minimumprijs, de Patreon-link
-src/markdown.rs               MarkdownService.render: marked 11 (gfm, breaks) op pulldown-cmark, en
+content/src/markdown.rs               MarkdownService.render: marked 11 (gfm, breaks) op pulldown-cmark, en
                               de schoonmaak erna; voor de changelog
-src/ap/mod.rs                 ActivityPub-primitieven: context, ids, sendAP, pagedCollection, paginaNr
-src/ap/context.json           AP_CONTEXT, gegenereerd uit de Node-code
-src/ap/actor.rs               buildActor, channelUrls, sleutels, guardianship-velden, buildActorRef
-src/ap/note.rs                buildNote (post, betaalde teaser, antwoord), peilingen, Emoji Story, quotes
-src/ap/music.rs               de muziek: open tracks als Audio, het bandje, het album, de uitgaveregel,
+ap-model/src/ap/mod.rs                 ActivityPub-primitieven: context, ids, sendAP, pagedCollection, paginaNr
+ap-model/src/ap/context.json           AP_CONTEXT, gegenereerd uit de Node-code
+ap-model/src/ap/actor.rs               buildActor, channelUrls, sleutels, guardianship-velden, buildActorRef
+ap-model/src/ap/note.rs                buildNote (post, betaalde teaser, antwoord), peilingen, Emoji Story, quotes
+ap-model/src/ap/music.rs               de muziek: open tracks als Audio, het bandje, het album, de uitgaveregel,
                               en de collecties (tracks, library, playlists, de losse tracks van een post)
-src/ap/text.rs                linkHashtags, linkUrls, Hashtag- en Mention-tags, tagParts, mediaType,
+text/src/lib.rs                linkHashtags, linkUrls, Hashtag- en Mention-tags, tagParts, mediaType,
                               welke URL een speler is (detectProvider)
-src/ap/thread.rs              de replies onder een note, en wie een verzonden note mag lezen
-src/ap/outbox.rs              outboxSlice, buildOutbox, de byline, citaat- en linkkaart voor de eigen app
-src/ap/key_cache.rs           per-actor sleutelcache (TTL 12u, LRU max 2000, refetch-limiet 60s)
-src/ap/signers.rs             ondertekenaarkeuze (keyFetchSigners, signerInAudience), acting_as en
+ap-model/src/ap/thread.rs              de replies onder een note, en wie een verzonden note mag lezen
+ap-model/src/ap/outbox.rs              outboxSlice, buildOutbox, de byline, citaat- en linkkaart voor de eigen app
+ap-transport/src/ap/key_cache.rs           per-actor sleutelcache (TTL 12u, LRU max 2000, refetch-limiet 60s)
+ap-model/src/ap/signers.rs             ondertekenaarkeuze (keyFetchSigners, signerInAudience), acting_as en
                               toegangspoorten (outboxAudience, mayReadNote, mayReadSentNote)
-src/ap/transport.rs           SSRF-poort (safe_fetch), RSA-SHA256 HTTP Signatures, verify_request en fetch_actor
-src/ap/delivery.rs            uitgaande bezorging (deliver, deliver_now_or_queue, enqueue_delivery,
+ap-transport/src/ap/transport.rs           SSRF-poort (safe_fetch), RSA-SHA256 HTTP Signatures, verify_request en fetch_actor
+federation/src/ap/delivery.rs            uitgaande bezorging (deliver, deliver_now_or_queue, enqueue_delivery,
                               cancel_undelivered, process_delivery_queue met wachtrij, backoff en
                               offline-herkenning)
 src/routes/mod.rs             de ActivityPub-poort (federatie aan/uit, rate limit), de 404, fouten,
                               en Express' methoden (geen 405; OPTIONS met Allow)
-src/routes/webfinger.rs       /.well-known/webfinger, host-meta, host-meta.json
-src/routes/nodeinfo.rs        /.well-known/nodeinfo, /nodeinfo/2.1
-src/routes/actor.rs           de poort op /ap/users/:slug, de actor, followers, following
-src/routes/notes.rs           /ap/notes/:id, /ap/notes/:id/replies, /ap/users/:slug/featured
-src/routes/outbox.rs          /ap/users/:slug/outbox
-src/routes/music.rs           /ap/users/:slug/tracks[/:id], /library[/followers], /playlists[/:id],
+federation-web/src/routes/webfinger.rs       /.well-known/webfinger, host-meta, host-meta.json
+federation-web/src/routes/nodeinfo.rs        /.well-known/nodeinfo, /nodeinfo/2.1
+federation-web/src/routes/actor.rs           de poort op /ap/users/:slug, de actor, followers, following
+federation-web/src/routes/notes.rs           /ap/notes/:id, /ap/notes/:id/replies, /ap/users/:slug/featured
+federation-web/src/routes/outbox.rs          /ap/users/:slug/outbox
+federation-web/src/routes/music.rs           /ap/users/:slug/tracks[/:id], /library[/followers], /playlists[/:id],
                               /posts/:id/tracks
 src/routes/pages.rs           de terugvalroute: content negotiation op de menselijke URL's, verder
                               de 404-pagina
-src/routes/guard.rs           checkOrigin (CSRF), de kijkerpoort met de kijkerpagina en `closing_gate` voor
+core/src/routes/guard.rs           checkOrigin (CSRF), de kijkerpoort met de kijkerpagina en `closing_gate` voor
                               vertrekkende PAP-accounts; requireAuth, requireGod
-src/routes/auth.rs            /auth/login, /auth/logout, de doorverwijzingen van de inlogpagina's,
+auth-web/src/routes/auth.rs            /auth/login, /auth/logout, de doorverwijzingen van de inlogpagina's,
                               en de limiters van rate-limit.js voor een route (`behind`)
-src/routes/signup.rs          /auth/register (het eerste account), /auth/enroll (PAP)
-src/routes/reset.rs           /auth/reset-request, /auth/reset/:token
-src/routes/owa.rs             OpenWebAuth (FEP-61cf): /owa/token, POST /owa/login, /magic met
+auth-web/src/routes/signup.rs          /auth/register (het eerste account), /auth/enroll (PAP)
+auth-web/src/routes/reset.rs           /auth/reset-request, /auth/reset/:token
+federation-web/src/routes/owa.rs             OpenWebAuth (FEP-61cf): /owa/token, POST /owa/login, /magic met
                               owaMagicLimiter (pages/owa-consent.html), /owa/logout, ?owt= en ?zid=
-src/routes/ward_profile.rs    de wardmodus: een site met guardians laat een bezoeker alleen het profiel zien
-src/routes/posts.rs           de voorpagina, het archief, gerelateerde berichten en de pagina van één bericht (routes/posts.js)
-src/routes/search.rs          /search en /search/results: posts (FTS5), nummers, optredens, pagina's
-src/routes/listings.rs        /tag/:tag, /type/:type, /users/:username, /changelog, /lang/:code
-src/routes/circle.rs          /cirkel: de posts van uitgelichte accounts en eigen boosts
-src/routes/premium.rs         de premium- en audiopagina's: /pers, /nieuwsbrief, /downloads, /download/:id,
-src/routes/premium/*.rs       /links, /embed, /shows, en de inschrijvingen (SubscriberService.js)
-src/routes/feeds.rs           /feed.xml, /tracks.xml, /atom.xml, /sitemap.xml (routes/feed.js)
-src/routes/site_files.rs      /manifest.webmanifest, /favicon.svg en .ico, /sw.js (uit server.js)
+core/src/routes/ward_profile.rs    de wardmodus: een site met guardians laat een bezoeker alleen het profiel zien
+site-web/src/routes/posts.rs           de voorpagina, het archief, gerelateerde berichten en de pagina van één bericht (routes/posts.js)
+site-web/src/routes/search.rs          /search en /search/results: posts (FTS5), nummers, optredens, pagina's
+site-web/src/routes/listings.rs        /tag/:tag, /type/:type, /users/:username, /changelog, /lang/:code
+site-web/src/routes/circle.rs          /cirkel: de posts van uitgelichte accounts en eigen boosts
+site-web/src/routes/premium.rs         de premium- en audiopagina's: /pers, /nieuwsbrief, /downloads, /download/:id,
+site-web/src/routes/premium/*.rs       /links, /embed, /shows, en de inschrijvingen (SubscriberService.js)
+site-web/src/routes/feeds.rs           /feed.xml, /tracks.xml, /atom.xml, /sitemap.xml (routes/feed.js)
+site-web/src/routes/site_files.rs      /manifest.webmanifest, /favicon.svg en .ico, /sw.js (uit server.js)
 src/routes/sw.js              de service worker, letterlijk uit server.js (een toets bewaakt dat)
-src/routes/static_files.rs    /assets, /media, /themes/:id/:version/:file (express.static, send 0.19)
-src/routes/og.rs              /og/:slug.png (1200x630 PNG via resvg en Fraunces, gedeelde cache)
-src/http/mime_types.rs        de extensies van mime 1.6 (gegenereerd door tools/dump-mime-types.mjs)
+static-web/src/routes/static_files.rs    /assets, /media, /themes/:id/:version/:file (express.static, send 0.19)
+core/src/routes/og.rs              /og/:slug.png (1200x630 PNG via resvg en Fraunces, gedeelde cache)
+http/src/mime_types.rs        de extensies van mime 1.6 (gegenereerd door tools/dump-mime-types.mjs)
 tests/common/mod.rs           een Klonkt in de toetsen: echte file, Node-schema, app zonder netwerk
 tests/*.rs                    per onderwerp, met de gevallen uit de Node-toetsen
 tests/fixtures/schema.sql     het schema dat Node aanmaakt (gegenereerd)
@@ -193,7 +194,7 @@ templates/                    de views van Node als minijinja (gegenereerd, zie 
 locales/i18n.json             het woordenboek uit services/i18n.js (gegenereerd)
 data/platforms.json           de platformen uit PlatformIcons.js (gegenereerd)
 tools/dump-schema.mjs         genereert schema.sql
-tools/dump-ap-context.mjs     genereert src/ap/context.json
+tools/dump-ap-context.mjs     genereert ap-model/src/ap/context.json
 tools/dump-i18n.mjs           genereert locales/i18n.json
 tools/dump-platforms.mjs      genereert data/platforms.json
 tools/dump-embed-cases.mjs    genereert tests/fixtures/embed-cases.json
@@ -209,7 +210,7 @@ tools/parity.mjs              Node en Rust naast elkaar op dezelfde database
 Vanuit de wortel van de repo:
 
 ```bash
-cargo test --manifest-path rust/Cargo.toml
+cargo test --workspace --manifest-path rust/Cargo.toml
 ```
 
 ```bash

@@ -1,0 +1,24 @@
+[package]
+name = "klonkt-identity"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+license = "AGPL-3.0-or-later"
+repository = "https://github.com/roboburr/klonkt"
+publish = false
+
+[dependencies]
+klonkt-foundation = { path = "../foundation" }
+base64 = "0.23.1"
+bcrypt = "0.19.3"
+bs58 = "0.5.1"
+ed25519-dalek = "3.0.0"
+getrandom = "0.4.4"
+jiff = "0.2"
+regex = "1.13.2"
+ring = "0.17"
+rsa = { version = "0.9", features = ["pem", "sha2"] }
+rusqlite = { version = "0.43.0", features = ["bundled", "functions"] }
+serde_json = { version = "1.0.157", features = ["preserve_order"] }
+sha2 = "0.11.3"
+url = "2.5.9"

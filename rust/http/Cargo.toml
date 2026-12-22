@@ -1,0 +1,18 @@
+[package]
+name = "klonkt-http"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+license = "AGPL-3.0-or-later"
+repository = "https://github.com/roboburr/klonkt"
+publish = false
+
+[dependencies]
+klonkt-foundation = { path = "../foundation" }
+klonkt-config = { path = "../config" }
+axum = { version = "0.8.9", features = ["multipart", "ws"] }
+base64 = "0.23.1"
+regex = "1.13.2"
+serde_json = { version = "1.0.157", features = ["preserve_order"] }
+sha1 = "0.11.0"
+url = "2.5.9"

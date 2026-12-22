@@ -1,5 +1,6 @@
 ﻿node_modules
 storage/
+!/rust/storage/
 .env
 .env.local
 .env.pap

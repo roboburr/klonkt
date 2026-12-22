@@ -1,0 +1,35 @@
+[package]
+name = "klonkt-ap-transport"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+license = "AGPL-3.0-or-later"
+repository = "https://github.com/roboburr/klonkt"
+publish = false
+
+[dependencies]
+klonkt-foundation = { path = "../foundation" }
+klonkt-config = { path = "../config" }
+klonkt-storage = { path = "../storage" }
+klonkt-http = { path = "../http" }
+klonkt-presentation = { path = "../presentation" }
+klonkt-ap-model = { path = "../ap-model" }
+axum = { version = "0.8.9", features = ["multipart", "ws"] }
+base64 = "0.23.1"
+http-body-util = "0.1.5"
+hyper = { version = "1", features = ["client", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+jiff = "0.2"
+rand_core = { version = "0.6", features = ["getrandom"] }
+regex = "1.13.2"
+rsa = { version = "0.9", features = ["pem", "sha2"] }
+rusqlite = { version = "0.43.0", features = ["bundled", "functions"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-pki-types = "1"
+serde_json = { version = "1.0.157", features = ["preserve_order"] }
+sha2 = "0.11.3"
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "fs", "net", "process", "signal", "sync", "time", "io-util"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["tls12"] }
+tracing = "0.1.44"
+url = "2.5.9"
+webpki-roots = "1"
