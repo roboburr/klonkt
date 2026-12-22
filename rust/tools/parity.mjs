@@ -2895,10 +2895,14 @@ try {
         }
         // Het Rust-cassettelabel heeft alleen tekst. Vergelijk ook hier de
         // rest van Node's HTML, zonder de oude hoesregel op het label.
+        // Node stuurt de opmaak van de postkaart met elke kaart mee; Rust laadt
+        // die één keer uit rust-design.css (zie ejs2jinja/partials/post-card.py).
         if (/html/.test(a.headers['content-type'] || '')) {
           const sleutel = JSON.stringify([verzoek.node.path, verzoek.node.headers]);
           const vast = a.body;
-          a = { ...a, body: a.body.replace(/(<div class="tape-label-main">\n)        (?:<img class="tape-label-thumb" src="[^"]*" alt="" loading="lazy">)?\n/g, '$1') };
+          a = { ...a, body: a.body
+            .replace(/(<div class="tape-label-main">\n)        (?:<img class="tape-label-thumb" src="[^"]*" alt="" loading="lazy">)?\n/g, '$1')
+            .replace(/\n<style>\n\/\* =+\n   POST-LIST-ITEM[\s\S]*?<\/style>\n?/g, '') };
           if (verzoek.node.method === 'GET') {
             cassetteLengtes.set(sleutel, Buffer.byteLength(vast) - Buffer.byteLength(a.body));
           }
@@ -2907,10 +2911,10 @@ try {
           const delta = cassetteLengtes.get(sleutel);
           if (verzoek.node.method === 'HEAD' && delta && a.headers['content-length'] !== undefined) {
             a.headers['content-length'] = String(Number(a.headers['content-length']) - delta);
-            label += ' (≈ cassettelabel)';
+            label += ' (≈ Node-opmaak)';
           }
           if (a.body !== vast) {
-            label += ' (≈ cassettelabel)';
+            label += ' (≈ Node-opmaak)';
             for (const r of [a, b]) for (const k of ['content-length', 'etag']) delete r.headers[k];
           }
         }
