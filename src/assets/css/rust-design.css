@@ -919,3 +919,15 @@ body.on-fedi-desktop #search-toggle {
 .pf-follow-actions .pf-follow-cancel { background: transparent; border: 1.5px solid var(--rule); color: var(--ink); }
 .pf-follow-actions .pf-follow-go { background: var(--accent); color: var(--paper); }
 .pf-follow-actions .pf-follow-go:hover { filter: brightness(1.06); }
+
+/* ── Paginawissels ──────────────────────────────────────────────────────────
+   assets/js/rust-page-transitions.js laat htmx een View Transition starten
+   als #pcms-main een nieuwe pagina krijgt. Eén korte overvloeier van de hele
+   pagina: wat gelijk blijft (topbalk, tabbalk, speler) mengt met zichzelf en
+   blijft er dus precies hetzelfde uitzien, alleen de inhoud vloeit over.
+   Bewust geen benoemde delen: die komen boven de vaste balken te liggen en
+   verliezen hun glas (backdrop-filter) zolang de overgang loopt. Oud en nieuw
+   delen één tijdsverloop, zodat hun dekking samen steeds 1 is en niets dimt. */
+::view-transition-group(root) { animation-duration: 160ms; }
+::view-transition-old(root),
+::view-transition-new(root) { animation-timing-function: cubic-bezier(.2, 0, 0, 1); }
