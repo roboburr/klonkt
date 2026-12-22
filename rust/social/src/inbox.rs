@@ -12,7 +12,9 @@
 //! hetzelfde.
 
 use std::collections::HashMap;
+use std::sync::LazyLock;
 
+use regex::Regex;
 use rusqlite::types::Value as Sql;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
@@ -341,10 +343,15 @@ pub fn has_unread_direct_messages(conn: &Connection, public_base_url: Option<&st
 
 /// `bellText(html)`: een voorproefje zonder opmaak, hooguit 96 tekens.
 fn bell_text(html: &str) -> String {
-    let s = js_re("<[^>]*>").replace_all(html, " ");
-    let s = js_re("(?i)&nbsp;|&#160;").replace_all(&s, " ");
+    // Eén keer compileren: met de Unicode-witruimte van JS_SPACE kost dat per
+    // aanroep meer dan het vervangen zelf.
+    static TAG: LazyLock<Regex> = LazyLock::new(|| js_re("<[^>]*>"));
+    static NBSP: LazyLock<Regex> = LazyLock::new(|| js_re("(?i)&nbsp;|&#160;"));
+    static SPACE: LazyLock<Regex> = LazyLock::new(|| js_re("[JS_SPACE]+"));
+    let s = TAG.replace_all(html, " ");
+    let s = NBSP.replace_all(&s, " ");
     let s = s.replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">");
-    let s = js_re("[JS_SPACE]+").replace_all(&s, " ");
+    let s = SPACE.replace_all(&s, " ");
     js::slice_utf16(js::trim(&s), 96).to_owned()
 }
 
@@ -355,7 +362,9 @@ pub fn bell_notifications(conn: &Connection, public_base_url: Option<&str>, slug
         return Vec::new();
     }
     let seen = seen_at(conn, slug);
-    let mut items: Vec<(u8, f64, Value)> = notifications(conn, public_base_url, slug, 24.max(limit * 3), false)
+    // Het voorproefje (bell_text) pas na het sorteren, voor de regels die
+    // getoond worden.
+    let mut items: Vec<(u8, f64, Value, String)> = notifications(conn, public_base_url, slug, 24.max(limit * 3), false)
         .into_iter()
         .filter(|it| !it.wave && !it.help_request)
         .map(|it| {
@@ -370,16 +379,23 @@ pub fn bell_notifications(conn: &Connection, public_base_url: Option<&str>, slug
                 "isUnread": is_unread,
                 "actor": actor.unwrap_or_default(),
                 "handle": it.handle.clone().filter(|h| !h.is_empty()).unwrap_or_default(),
-                "preview": bell_text(it.content.as_deref().unwrap_or("")),
+                "preview": "",
                 "postSlug": it.post_slug.clone().filter(|s| !s.is_empty()).unwrap_or_default(),
                 "postTitle": it.post_title.clone().filter(|s| !s.is_empty()).unwrap_or_default(),
                 "threadKey": key.unwrap_or_default(),
             });
-            (rank, it.ts, item)
+            (rank, it.ts, item, it.content.unwrap_or_default())
         })
         .collect();
     items.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal)));
-    items.into_iter().take(limit).map(|(_, _, v)| v).collect()
+    items
+        .into_iter()
+        .take(limit)
+        .map(|(_, _, mut v, content)| {
+            v["preview"] = json!(bell_text(&content));
+            v
+        })
+        .collect()
 }
 
 /// `autoBoostCount(slug) > 0 || boostedCount(slug) > 0`: heeft de site een

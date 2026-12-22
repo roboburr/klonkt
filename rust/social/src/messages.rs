@@ -373,7 +373,8 @@ fn get_notifications_maps(conn: &Connection, base: &str, slug: &str, limit: usiz
         }
     }
 
-    out.sort_by(|a, b| msg_ts_map(b).cmp(&msg_ts_map(a)));
+    // Elke datum één keer lezen, niet bij elke vergelijking (stabiel, zoals sort_by).
+    out.sort_by_cached_key(|m| std::cmp::Reverse(msg_ts_map(m)));
     out.truncate(if limit == 0 { 60 } else { limit });
     out
 }
@@ -435,7 +436,7 @@ fn group_conversations(items: Vec<Map<String, Value>>, seen_at: i64) -> Vec<Valu
                     _ => None,
                 })
                 .unwrap_or_default();
-            msgs.sort_by(|a, b| msg_ts_map(a).cmp(&msg_ts_map(b)).then_with(|| message_sequence(a).cmp(&message_sequence(b))));
+            msgs.sort_by_cached_key(|m| (msg_ts_map(m), message_sequence(m)));
             let count = msgs.len();
             let mut seen_people = HashSet::new();
             let mut people: Vec<Value> = Vec::new();
@@ -610,7 +611,7 @@ pub fn get_messages(conn: &Connection, base: &str, slug: &str, limit: usize, off
         }
     }
 
-    items.sort_by(|a, b| msg_ts_map(b).cmp(&msg_ts_map(a)));
+    items.sort_by_cached_key(|m| std::cmp::Reverse(msg_ts_map(m)));
     let mut grouped: Vec<Map<String, Value>> = Vec::new();
     for it in items {
         let ty = it.get("type").and_then(Value::as_str);
