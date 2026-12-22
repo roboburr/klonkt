@@ -150,3 +150,46 @@ async fn preview_revisions_en_panes() {
         assert!(!p.body.contains("<!DOCTYPE"), "pane {target} moet fragment zijn");
     }
 }
+
+#[tokio::test]
+async fn preview_meer_laden_behoudt_filter_en_volgende_pagina() {
+    let t = setup();
+    let god = login(&t, "u1").await;
+    t.db.conn().unwrap().execute_batch(
+        "WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<145)
+         INSERT INTO ap_timeline (id, slug, author_uri, author_name, content, url, media_json, visibility, published)
+         SELECT 'https://other.example/paging/' || i, 'kid', 'https://other.example/users/alice', 'Alice',
+                '<p>paging ' || i || '</p>', 'https://other.example/paging/' || i, '[]', 'public',
+                strftime('%Y-%m-%dT%H:%M:%SZ', '2026-12-19', '+' || i || ' seconds') FROM n;
+         INSERT INTO ap_timeline (id, slug, author_uri, author_name, content, media_json, visibility, published)
+         VALUES ('https://other.example/paging/bob', 'kid', 'https://other.example/users/bob', 'Bob', '<p>paging Bob</p>', '[]', 'public', '2026-12-19T12:00:00Z');"
+    ).unwrap();
+    let base = "/news/preview?filter=post&q=paging&actor=https%3A%2F%2Fother.example%2Fusers%2Falice";
+    let initial = t.send("GET", base,
+        &[("host", "klonkt.test"), ("cookie", &god), ("hx-request", "true"), ("hx-target", "reader-feed")], "").await;
+    assert_eq!(initial.status, 200);
+    assert!(initial.body.contains("hx-swap=\"beforeend show:none\""));
+    assert!(initial.body.contains("hx-select=\"#tl-feed > li\""));
+    assert!(initial.body.contains("hx-select-oob=\"#fd-feed-pager\""));
+    assert!(initial.body.contains("offset=72&amp;append=1"));
+    assert_eq!(initial.body.matches("data-fd-note=").count(), 72);
+    assert!(initial.body.contains("data-fd-note=\"https://other.example/paging/145\""));
+    assert!(!initial.body.contains("paging Bob"));
+    let headers = [("host", "klonkt.test"), ("cookie", &god), ("hx-request", "true"), ("hx-target", "tl-feed")];
+    let second = t.send("GET", &format!("{base}&offset=72&append=1"), &headers, "").await;
+    assert_eq!(second.status, 200);
+    assert_eq!(second.header("x-klonkt-pane").as_deref(), Some("feed"));
+    assert!(!second.body.contains("<!DOCTYPE"));
+    assert_eq!(second.body.matches("data-fd-note=").count(), 72);
+    assert!(second.body.contains("data-fd-note=\"https://other.example/paging/73\""));
+    assert!(!second.body.contains("data-fd-note=\"https://other.example/paging/145\""));
+    assert!(second.body.contains("offset=144&amp;append=1"));
+    assert!(second.body.contains("id=\"fd-feed-pager\" data-fd-feed-appended"));
+    assert!(second.body.contains("filter=post&amp;q=paging&amp;actor=https%3A%2F%2Fother.example%2Fusers%2Falice"));
+    let last = t.send("GET", &format!("{base}&offset=144&append=1"), &headers, "").await;
+    assert_eq!(last.status, 200);
+    assert_eq!(last.body.matches("data-fd-note=").count(), 1);
+    assert!(last.body.contains("data-fd-note=\"https://other.example/paging/1\""));
+    assert!(last.body.contains("id=\"fd-feed-pager\" data-fd-feed-appended"));
+    assert!(!last.body.contains("data-fd-feed-more"));
+}

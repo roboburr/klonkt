@@ -28,3 +28,8 @@ MAP = {
     "= _pl.multiple?'checkbox':'radio' ": "{{ 'checkbox' if (_pl.multiple is truthy) else 'radio' }}",
     '#d214e534d085': "{{ t('tl.hub_tracks_many', {'n': _tracks|length}) }}",
 }
+
+
+# Gebruik de ActivityPub-id om overlappende pagina's te kunnen ontdubbelen.
+def TRANSFORM(html):
+    return html.replace('<li class="tl-item"', '<li class="tl-item"{% if (dashboard is truthy) %} data-fd-note="{{ p.id }}"{% endif %}', 1)

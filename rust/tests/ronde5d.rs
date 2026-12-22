@@ -77,6 +77,84 @@ async fn hub_toegang_en_panes() {
 }
 
 #[tokio::test]
+async fn hub_feed_append_behoudt_filters_en_stopt_bij_herhaalde_cursor() {
+    use std::collections::HashMap;
+
+    use axum::extract::Query;
+    use axum::http::StatusCode;
+    use axum::response::IntoResponse;
+    use serde_json::json;
+
+    const ACTOR: &str = "https://other.example/users/music";
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let host = listener.local_addr().unwrap().to_string();
+    let mock = axum::Router::new().route(
+        "/api/channel",
+        axum::routing::get(|Query(q): Query<HashMap<String, String>>| async move {
+            assert_eq!(q.get("actor").map(String::as_str), Some(ACTOR));
+            let (page, before, count) = match q.get("before").map(String::as_str) {
+                None => (1, "page-2", 20),
+                Some("page-2") => (2, "page-3", 20),
+                Some("page-3") => (3, "page-3", 2),
+                _ => return StatusCode::SERVICE_UNAVAILABLE.into_response(),
+            };
+            let items: Vec<_> = (0..count)
+                .map(|n| json!({
+                    "id": format!("https://other.example/posts/{page}-{n}"),
+                    "title": if page == 3 && n == 1 { "No match".into() } else { format!("Song page {page}-{n}") },
+                    "author": {"name": "Music", "url": ACTOR},
+                }))
+                .collect();
+            axum::Json(json!({"actor": ACTOR, "before": before, "items": items})).into_response()
+        }),
+    );
+    let server = tokio::spawn(async move { axum::serve(listener, mock).await.unwrap() });
+    let t = setup().restart(&[
+        ("PUBLIC_BASE_URL", "http://klonkt.test"),
+        ("KLONKT_HUB_URL", &format!("http://{host}")),
+        ("AP_ALLOW_HOSTS", &host),
+    ]);
+    let god = login(&t, "u1").await;
+    let url = format!("/hub?actor={}&q=channel&fq=Song&layout=desktop&hubOffset=4&hubSeed=abcd", enc(ACTOR));
+    let ordinary = [("host", "klonkt.test"), ("cookie", &god), ("hx-request", "true"), ("hx-target", "reader-feed")];
+    let append = [("host", "klonkt.test"), ("cookie", &god), ("hx-request", "true"), ("hx-target", "fd-hub-feed-list")];
+
+    let first = t.send("GET", &url, &ordinary, "").await;
+    assert_eq!(first.status, 200);
+    assert!(first.body.contains("Song page 1-0"));
+    assert!(first.body.contains("hx-select=\"#fd-hub-feed-list > li\""));
+    assert!(first.body.contains("hx-select-oob=\"#fd-hub-feed-pager\""));
+    assert!(first.body.contains("hx-sync=\"#reader-feed:drop\""));
+    assert!(first.body.contains("hubBefore=page-2&amp;hubOffset=4&amp;append=1"));
+
+    let second = t.send("GET", &format!("{url}&hubBefore=page-2&append=1"), &append, "").await;
+    assert_eq!(second.status, 200);
+    assert_eq!(second.header("x-klonkt-pane"), Some("feed"));
+    assert!(!second.body.contains("<!DOCTYPE"));
+    assert!(!second.body.contains("Song page 1-0"));
+    assert!(second.body.contains("Song page 2-0"));
+    let pager = second.body.split_once("id=\"fd-hub-feed-pager\"").unwrap().1.split_once("</nav>").unwrap().0;
+    for expected in ["data-fd-feed-appended", "layout=desktop", "q=channel", "fq=Song", "hubSeed=abcd", "hubBefore=page-3&amp;hubOffset=4&amp;append=1"] {
+        assert!(pager.contains(expected), "{expected} ontbreekt: {pager}");
+    }
+    assert!(pager.contains(&format!("actor={}", enc(ACTOR))));
+    assert_eq!(pager.matches("<a ").count(), 1);
+
+    let last = t.send("GET", &format!("{url}&hubBefore=page-3&append=1"), &append, "").await;
+    assert_eq!(last.status, 200);
+    assert!(last.body.contains("Song page 3-0"));
+    assert!(!last.body.contains("No match"));
+    assert!(last.body.contains("data-fd-feed-appended"));
+    assert!(!last.body.contains("data-fd-feed-more"));
+
+    let failed = t.send("GET", &format!("{url}&hubBefore=unavailable&append=1"), &append, "").await;
+    assert_eq!(failed.status, 502);
+    let missing_cursor = t.send("GET", &format!("{url}&append=1"), &append, "").await;
+    assert_eq!(missing_cursor.status, 400);
+    server.abort();
+}
+
+#[tokio::test]
 async fn hub_audio_en_played_validatie() {
     let t = setup();
     let god = login(&t, "u1").await;

@@ -1,4 +1,4 @@
-<nav class="fd-filters" aria-label="{{ t('tl.dashboard_filters') }}" hx-target="#reader-feed" hx-swap="outerHTML">
+<nav class="fd-filters" aria-label="{{ t('tl.dashboard_filters') }}" hx-target="#reader-feed" hx-swap="outerHTML" hx-sync="#reader-feed:replace">
   {% for row in [['latest', 'today', 'yesterday'], ['likes', 'video', 'audio', 'post']] %}
     <span class="fd-filter-row">
       {% for key in row %}{% set url = feedUrl({'filter': key}) %}
@@ -19,5 +19,5 @@
   </button>
 </form>
 {% if (q is truthy) or (actor is truthy) or filter != 'latest' %}{% set reset = feedUrl({'q': '', 'actor': '', 'filter': 'latest'}) %}
-  <p class="fd-reset">{% if (actor is truthy) and not (selectedActor is defined and (selectedActor is truthy)) %}{{ actor }} · {% endif %}<a href="{{ reset }}" hx-get="{{ reset }}" hx-target="#reader-feed" hx-swap="outerHTML">{{ t('tl.dashboard_reset') }}</a></p>
+  <p class="fd-reset">{% if (actor is truthy) and not (selectedActor is defined and (selectedActor is truthy)) %}{{ actor }} · {% endif %}<a href="{{ reset }}" hx-get="{{ reset }}" hx-target="#reader-feed" hx-swap="outerHTML" hx-sync="#reader-feed:replace">{{ t('tl.dashboard_reset') }}</a></p>
 {% endif %}

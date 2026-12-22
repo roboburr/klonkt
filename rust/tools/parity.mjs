@@ -2938,6 +2938,21 @@ try {
             label += ' (≈ Rust-video)';
             for (const r of [a, b]) for (const k of ['content-length', 'etag']) delete r.headers[k];
           }
+          // Alleen de Rust-dashboardpaginering heeft een lijst-id, kaart-id's
+          // en synchronisatie tussen een filter en een laadactie.
+          if (/^\/(?:news\/preview|hub)(?:\?|$)/.test(verzoek.rust.path)) {
+            const voor = b.body;
+            const na = voor
+              .replace(/(<li class="tl-item") data-fd-note="[^"]*"/g, '$1')
+              .replace('<ol id="fd-hub-feed-list" class="tl-feed">', '<ol class="tl-feed">')
+              .replace(/(<nav class="fd-filters"[^>]* hx-swap="outerHTML") hx-sync="#reader-feed:replace"/g, '$1')
+              .replace(/(<p class="fd-reset">[^<]*<a [^>]* hx-swap="outerHTML") hx-sync="#reader-feed:replace"/g, '$1');
+            if (na !== voor) {
+              b = { ...b, body: na };
+              label += ' (≈ Rust-paginering)';
+              for (const r of [a, b]) for (const k of ['content-length', 'etag']) delete r.headers[k];
+            }
+          }
           const vast = b.body;
           b = { ...b, body: b.body.replace(/<style data-rust-chat-style>[\s\S]*?<\/style>\n/g, '') };
           if (b.body !== vast) {

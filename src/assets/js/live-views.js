@@ -34,7 +34,10 @@
       pane.querySelector('dialog[open], .is-open, form[data-sending]') ||
       pane.querySelector('summary:focus') ||
       [...pane.querySelectorAll('details[open]:not([data-fd-connect-key])')].some(details => details.getClientRects().length) ||
-      (pane.dataset.fdLive === 'feed' && document.querySelector('#fd-lightbox[open], #post-reply-lightbox[open]')) ||
+      (pane.dataset.fdLive === 'feed' && (
+        document.querySelector('#fd-lightbox[open], #post-reply-lightbox[open]') ||
+        pane.querySelector('[data-fd-feed-appended], [data-fd-feed-more].htmx-request')
+      )) ||
       [...pane.querySelectorAll('audio,video')].some(player => !player.paused && !(player.muted && player.loop));
   }
 
@@ -71,7 +74,32 @@
     paneRequests.set(pane.id, { xhr: detail.xhr, automatic, pane });
   });
   document.addEventListener('htmx:beforeSwap', event => {
-    const { target, xhr } = event.detail;
+    const { target, xhr, requestConfig } = event.detail;
+    if (['tl-feed', 'fd-hub-feed-list'].includes(target?.id) && target.closest('#reader-feed') &&
+        /[?&]append=1(?:&|$)/.test(requestConfig?.path || '')) {
+      if (!event.detail.shouldSwap) return;
+      if (!target.isConnected || xhr.getResponseHeader('X-Klonkt-Pane') !== 'feed') {
+        event.detail.shouldSwap = false;
+        return;
+      }
+      // Nieuwe federatieposts of overlappende Hub-cursors kunnen een kaart
+      // nogmaals opleveren. Houd de al gelezen kaarten en hun spelers intact.
+      const key = item => item.dataset.fdNote || item.dataset.hubPost;
+      const seen = new Set([...target.children].map(key).filter(Boolean));
+      const response = document.createElement('template');
+      response.innerHTML = event.detail.serverResponse;
+      const list = response.content.getElementById(target.id);
+      if (list) {
+        for (const item of [...list.children]) {
+          const id = key(item);
+          if (!id) continue;
+          if (seen.has(id)) item.remove();
+          else seen.add(id);
+        }
+      }
+      event.detail.serverResponse = response.innerHTML;
+      return;
+    }
     if (!target?.dataset.fdLive || !marker?.contains(target)) return;
     const request = paneRequests.get(target.id);
     if (request?.xhr !== xhr || xhr.getResponseHeader('X-Klonkt-Pane') !== target.dataset.fdLive ||

@@ -56,7 +56,7 @@
   {# Dezelfde kaart als de Krant (tl-item, shaer-zemu): kop, tijd, note-body met
       het beeld naast de tekst en dezelfde actiebalk. Alles speelt via de ene
       Klonkt-speler (pcmsAudioPlayer). #}
-  <ol class="tl-feed">
+  <ol id="fd-hub-feed-list" class="tl-feed">
   {% for item in (hubNews.items if (hubNews is truthy and hubNews.items is truthy) else []) %}{% set queueAttr = item.queueAttr|js_or('') %}{% set badge = item.badge|js_or('') %}
     <li class="tl-item fd-hub-item" data-hub-post="{{ item.id|js_or('') }}"{% if (queueAttr is truthy) %} data-hub-queue="{{ queueAttr }}"{% endif %}>
       {% if (item.date is truthy) or (badge is truthy) %}<div class="tl-post-meta">{% if (badge is truthy) %}<span class="hub-media-badge">{{ badge }}</span>{% endif %}{% if (item.date is truthy) %}<time class="tl-time" datetime="{{ item.date }}">{{ formatDateTime(item.date) }}</time>{% endif %}</div>{% endif %}
@@ -148,10 +148,17 @@
     </li>
   {% endfor %}
   </ol>
-  {% if (hubBefore is truthy) or ((hubNews is truthy) and (hubNews.before is truthy)) %}<nav class="fd-hub-pagination" aria-label="{{ t('tl.hub_title') }}">
-    {% for row in (([('', t('tl.hub_latest'))] if (hubBefore is truthy) else []) + ([(hubNews.before, t('feed.load_more'))] if ((hubNews is truthy) and (hubNews.before is truthy)) else [])) %}{% set cursor = row[0] %}{% set label = row[1] %}{% set link = hubFeedUrl({'hubBefore': cursor}) %}
-      <a class="btn fd-load-more-btn" href="{{ link }}" hx-get="{{ link }}" hx-target="#reader-feed" hx-sync="#reader-feed:replace" hx-swap="outerHTML scroll:#hub-feed:top">{{ label }}</a>
-    {% endfor %}
+  {% set _append = hubAppend is defined and (hubAppend is truthy) %}{% set _hasNext = (hubNews is truthy) and (hubNews.before is truthy) %}{% if _append or (hubBefore is truthy) or _hasNext %}
+  <nav id="fd-hub-feed-pager"{% if _hasNext or (not _append and (hubBefore is truthy)) %} class="fd-hub-pagination"{% endif %}{% if _append %} data-fd-feed-appended{% endif %} aria-label="{{ t('tl.hub_title') }}">
+    {% if not _append and (hubBefore is truthy) %}{% set latest = hubFeedUrl({'hubBefore': ''}) %}
+      <a class="btn fd-load-more-btn" href="{{ latest }}" hx-get="{{ latest }}" hx-target="#reader-feed" hx-sync="#reader-feed:replace" hx-swap="outerHTML scroll:#hub-feed:top">{{ t('tl.hub_latest') }}</a>
+    {% endif %}
+    {% if _hasNext %}{% set link = hubFeedUrl({'hubBefore': hubNews.before}) %}
+      <a class="btn fd-load-more-btn" href="{{ link }}" hx-get="{{ link }}&amp;append=1"
+         data-fd-feed-more hx-target="#fd-hub-feed-list" hx-swap="beforeend show:none"
+         hx-select="#fd-hub-feed-list > li" hx-select-oob="#fd-hub-feed-pager" hx-sync="#reader-feed:drop"
+         hx-indicator="this" hx-disabled-elt="this">{{ t('feed.load_more') }}</a>
+    {% endif %}
   </nav>{% endif %}
   {% include "partials/tl-styles.html" %}
   {% with pageData = {'readMore': t('tl.read_more'), 'showLess': t('tl.show_less')} %}{% include "partials/page-data.html" %}{% endwith %}

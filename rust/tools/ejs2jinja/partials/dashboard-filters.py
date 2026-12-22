@@ -9,3 +9,8 @@ MAP = {
     '#2f707f387472': "{% if (actor is truthy) and not (selectedActor is defined and (selectedActor is truthy)) %}",
 }
 
+
+
+# Een nieuw filter wint van een nog lopende laadactie.
+def TRANSFORM(html):
+    return html.replace('hx-target="#reader-feed" hx-swap="outerHTML">', 'hx-target="#reader-feed" hx-swap="outerHTML" hx-sync="#reader-feed:replace">')

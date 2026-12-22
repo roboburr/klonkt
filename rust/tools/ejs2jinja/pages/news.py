@@ -10,3 +10,22 @@ MAP = {
     ' if (account.handle && account.handle !== account.name) { ': "{% if (account.handle is truthy) and account.handle != account.name %}",
 }
 
+
+
+# Voor het dashboard worden de volgende berichten door HTMX uit de gewone
+# feedfragmenten geselecteerd. De pager wordt afzonderlijk vervangen.
+def TRANSFORM(html):
+    start = html.index('  {% if (inDashboard is truthy) and ((offset is truthy) or (hasMore is truthy)) %}')
+    end = html.index('\n\n{% include "partials/tl-styles.html" %}', start)
+    return html[:start] + '''  {% if (inDashboard is truthy) and ((offset is truthy) or (hasMore is truthy) or (dashboardAppend is truthy)) %}
+  <nav id="fd-feed-pager"{% if (dashboardAppend is truthy) %} data-fd-feed-appended{% endif %} class="fd-pager" aria-label="Krant doorbladeren" hx-target="#reader-feed" hx-swap="outerHTML" hx-sync="#reader-feed:replace">
+    {% if (dashboardAppend is truthy) %}{% set latest = feedUrl({'offset': 0}) %}
+      <a class="btn fd-load-more-btn" href="{{ latest }}" hx-get="{{ latest }}">{{ t('tl.dashboard_latest') }}</a>
+    {% elif (offset is truthy) %}{% set prev = feedUrl({'offset': (offset - pageSize) if offset > pageSize else 0}) if feedUrl is defined else '' %}
+      <a class="btn fd-load-more-btn" href="{{ prev }}" hx-get="{{ prev }}">← Vorige</a>{% endif %}
+    {% if (hasMore is truthy) %}{% set next = feedUrl({'offset': nextOffset}) if feedUrl is defined else '' %}
+      <a class="btn fd-load-more-btn" href="{{ next }}" hx-get="{{ next }}&amp;append=1"
+         data-fd-feed-more hx-target="#tl-feed" hx-swap="beforeend show:none"
+         hx-select="#tl-feed > li" hx-select-oob="#fd-feed-pager" hx-sync="#reader-feed:drop"
+         hx-indicator="this" hx-disabled-elt="this">{{ t('feed.load_more') }} ↓</a>{% endif %}
+  </nav>{% endif %}''' + html[end:]

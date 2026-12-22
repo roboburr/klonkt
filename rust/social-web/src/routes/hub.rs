@@ -301,10 +301,15 @@ pub async fn hub_page(State(state): State<AppState>, Extension(session): Extensi
     let layout = query_param(qs, "layout").unwrap_or_default();
     let is_hx = hdrs.get("hx-request").and_then(|v| v.to_str().ok()) == Some("true");
     let target = hdrs.get("hx-target").and_then(|v| v.to_str().ok()).unwrap_or("");
+    let append = is_hx && target == "fd-hub-feed-list" && query_param(qs, "append").as_deref() == Some("1");
+    if append && (hub_before.is_empty() || !hub_post.is_empty()) {
+        return send_status(StatusCode::BAD_REQUEST, &method, &hdrs);
+    }
     let pane = if is_hx {
         match target {
             "fd-hub-channels" => "channels",
             "reader-feed" => "feed",
+            "fd-hub-feed-list" if append => "feed",
             _ => "",
         }
     } else {
@@ -375,7 +380,7 @@ pub async fn hub_page(State(state): State<AppState>, Extension(session): Extensi
                 };
                 let Some(pg) = page_opt else {
                     if first_ok {
-                        next_before = None;
+                        next_before = append.then_some(cursor);
                     }
                     break;
                 };
@@ -404,11 +409,11 @@ pub async fn hub_page(State(state): State<AppState>, Extension(session): Extensi
                         }
                     }
                 }
-                let pn = pg.get("before").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned);
-                let Some(pn) = pn.filter(|s| !seen_cursors.contains(s)) else {
+                let pn = valid_cursor(pg.get("before").and_then(Value::as_str).map(str::to_owned));
+                if pn.is_empty() || seen_cursors.contains(&pn) {
                     next_before = None;
                     break;
-                };
+                }
                 seen_cursors.insert(pn.clone());
                 next_before = Some(pn.clone());
                 if matched.len() >= MAX_HUB_SEARCH_ITEMS {
@@ -429,6 +434,16 @@ pub async fn hub_page(State(state): State<AppState>, Extension(session): Extensi
                 selected_channel = d.get("channel").cloned().unwrap_or(Value::Null);
                 hub_news_data = d;
             }
+        }
+    }
+
+    if append && hub_news_data.is_null() {
+        return send_status(StatusCode::BAD_GATEWAY, &method, &hdrs);
+    }
+    if let Some(news) = hub_news_data.as_object_mut() {
+        let next = valid_cursor(news.get("before").and_then(Value::as_str).map(str::to_owned));
+        if next.is_empty() || next == hub_before {
+            news.insert("before".into(), Value::Null);
         }
     }
 
@@ -497,6 +512,7 @@ pub async fn hub_page(State(state): State<AppState>, Extension(session): Extensi
         "hubOffset": hub_offset,
         "hubSeed": seed_out,
         "hubBefore": hub_before,
+        "hubAppend": append,
         "hubUrl": "/hub",
         "previewLayout": layout,
         "moreBase": "",

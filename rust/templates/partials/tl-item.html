@@ -1,5 +1,5 @@
 {% set _fediQ = p.fediQueueJson|js_or('') %}{% set _fediM = p.fediMedia if (p.fediMedia is truthy) else none %}
-<li class="tl-item"{% if (_fediQ is truthy) %} data-hub-queue="{{ _fediQ }}"{% endif %}>
+<li class="tl-item"{% if (dashboard is truthy) %} data-fd-note="{{ p.id }}"{% endif %}{% if (_fediQ is truthy) %} data-hub-queue="{{ _fediQ }}"{% endif %}>
           {% set stamp = p.published|js_or(p.created_at) %}
           {% if (stamp is truthy) or (p.reblog_name is truthy) or (p.is_reply is truthy) %}
             <div class="tl-post-meta">

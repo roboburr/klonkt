@@ -33,3 +33,23 @@ MAP = {
     '#41d8117252de': "{{ t('tl.hub_tracks_many', {'n': item.tracks|length}) }}",
     '#58f70823217a': "{% if (track.artist is truthy) and track.artist != item.author.name %}",
 }
+
+
+# HTMX neemt alleen nieuwe Hub-kaarten en de vervolgknop over uit het
+# gebruikelijke fragment. De gewone navigatielinks werken ook zonder JS.
+def TRANSFORM(html):
+    html = html.replace('<ol class="tl-feed">', '<ol id="fd-hub-feed-list" class="tl-feed">', 1)
+    start = html.index('  {% if (hubBefore is truthy) or ((hubNews is truthy) and (hubNews.before is truthy)) %}')
+    end = html.index('\n  {% include "partials/tl-styles.html" %}', start)
+    return html[:start] + '''  {% set _append = hubAppend is defined and (hubAppend is truthy) %}{% set _hasNext = (hubNews is truthy) and (hubNews.before is truthy) %}{% if _append or (hubBefore is truthy) or _hasNext %}
+  <nav id="fd-hub-feed-pager"{% if _hasNext or (not _append and (hubBefore is truthy)) %} class="fd-hub-pagination"{% endif %}{% if _append %} data-fd-feed-appended{% endif %} aria-label="{{ t('tl.hub_title') }}">
+    {% if not _append and (hubBefore is truthy) %}{% set latest = hubFeedUrl({'hubBefore': ''}) %}
+      <a class="btn fd-load-more-btn" href="{{ latest }}" hx-get="{{ latest }}" hx-target="#reader-feed" hx-sync="#reader-feed:replace" hx-swap="outerHTML scroll:#hub-feed:top">{{ t('tl.hub_latest') }}</a>
+    {% endif %}
+    {% if _hasNext %}{% set link = hubFeedUrl({'hubBefore': hubNews.before}) %}
+      <a class="btn fd-load-more-btn" href="{{ link }}" hx-get="{{ link }}&amp;append=1"
+         data-fd-feed-more hx-target="#fd-hub-feed-list" hx-swap="beforeend show:none"
+         hx-select="#fd-hub-feed-list > li" hx-select-oob="#fd-hub-feed-pager" hx-sync="#reader-feed:drop"
+         hx-indicator="this" hx-disabled-elt="this">{{ t('feed.load_more') }}</a>
+    {% endif %}
+  </nav>{% endif %}''' + html[end:]

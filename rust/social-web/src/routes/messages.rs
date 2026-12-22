@@ -994,10 +994,12 @@ pub async fn preview_page(State(state): State<AppState>, Extension(session): Ext
     let msg_count = query_param(qs, "messageCount").and_then(|s| s.parse::<usize>().ok());
     let is_hx = hdrs.get("hx-request").and_then(|v| v.to_str().ok()) == Some("true");
     let target = hdrs.get("hx-target").and_then(|v| v.to_str().ok()).unwrap_or("");
+    let dashboard_append = is_hx && target == "tl-feed" && query_param(qs, "append").as_deref() == Some("1");
     let pane = if is_hx {
         match target {
             "fd-contacts" => "contacts",
             "reader-feed" => "feed",
+            "tl-feed" if dashboard_append => "feed",
             "fd-message-pane" => "messages",
             _ => "",
         }
@@ -1050,6 +1052,7 @@ pub async fn preview_page(State(state): State<AppState>, Extension(session): Ext
             let connect_panel = panel == "connect";
             let mut common = page_data! {
                 "dashboard": true,
+                "dashboardAppend": dashboard_append,
                 "privatePage": true,
                 "filter": filter.clone(),
                 "q": q.clone(),

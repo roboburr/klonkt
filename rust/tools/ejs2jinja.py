@@ -23,6 +23,7 @@ Een tabel kent:
                   vroege `return` in EJS)
   PREFIX = '...'  vooraan: `{% set %}`s die voor de hele view gelden (geen
                   blokken)
+  TRANSFORM = functie voor gerichte Rust-specifieke wijzigingen in de gegenereerde view
 """
 import hashlib
 import re
@@ -35,7 +36,7 @@ IDENT = r'[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*'
 def load(path):
     ns = {}
     exec(open(path).read(), ns)
-    return ns.get('SKIP_TAGS', 0), ns.get('MAP', {}), ns.get('RENAME', {}), ns.get('SUFFIX', ''), ns.get('PREFIX', '')
+    return ns.get('SKIP_TAGS', 0), ns.get('MAP', {}), ns.get('RENAME', {}), ns.get('SUFFIX', ''), ns.get('PREFIX', ''), ns.get('TRANSFORM')
 
 
 def rename(s, ren):
@@ -175,7 +176,7 @@ def simple_out(js, ren, kind):
 
 
 def convert(src, table):
-    skip, mapping, ren, suffix, prefix = table
+    skip, mapping, ren, suffix, prefix, transform = table
     out, stack, missing = [prefix], [], []
     pos = 0
     n = 0
@@ -274,7 +275,10 @@ def convert(src, table):
         stack.pop()
     if stack:
         missing.append('open blokken: ' + ' '.join(stack))
-    return ''.join(out), missing
+    result = ''.join(out)
+    if transform is not None and not missing:
+        result = transform(result)
+    return result, missing
 
 
 def main():
