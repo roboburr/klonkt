@@ -193,3 +193,72 @@ async fn preview_meer_laden_behoudt_filter_en_volgende_pagina() {
     assert!(last.body.contains("id=\"fd-feed-pager\" data-fd-feed-appended"));
     assert!(!last.body.contains("data-fd-feed-more"));
 }
+
+#[tokio::test]
+async fn zwaai_en_los_emoji_bericht_worden_verstuurd() {
+    use std::sync::{Arc, Mutex};
+    use axum::{Json, Router, http::StatusCode, routing::{get, post}};
+    use serde_json::{Value, json};
+
+    // De ontvanger en inbox bestaan alleen tijdens deze toets, op loopback.
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let host = listener.local_addr().unwrap().to_string();
+    let peer = format!("http://{host}/ap/users/peer");
+    let inbox = format!("http://{host}/inbox");
+    let actor = json!({
+        "id": peer, "type": "Person", "preferredUsername": "peer", "inbox": inbox,
+        "publicKey": { "id": format!("{peer}#main-key"), "owner": peer, "publicKeyPem": "test-key" },
+    });
+    let received = Arc::new(Mutex::new(Vec::<Value>::new()));
+    let captured = received.clone();
+    let fake = Router::new()
+        .route("/ap/users/peer", get(move || { let a = actor.clone(); async { Json(a) } }))
+        .route("/inbox", post(move |headers: axum::http::HeaderMap, Json(body): Json<Value>| {
+            let captured = captured.clone();
+            async move {
+                assert!(headers.contains_key("signature"));
+                captured.lock().unwrap().push(body);
+                StatusCode::ACCEPTED
+            }
+        }));
+    let server = tokio::spawn(async move { axum::serve(listener, fake).await.unwrap() });
+
+    let t = TestApp::new(&[("PUBLIC_BASE_URL", "http://klonkt.test"), ("AP_ALLOW_HOSTS", &host)]);
+    t.exec("INSERT INTO users (id, username, email, password_hash, role) VALUES ('u1','u1','u1@t',?,'god')", [HASH]);
+    t.exec("INSERT INTO sites (id, slug, title, owner_id, is_primary) VALUES ('s1','kid','Kid','u1',1)", []);
+    let parent = format!("http://{host}/notes/1");
+    t.exec("INSERT INTO ap_mentions (id, slug, actor_uri, actor_handle, actor_name, object_uri, note_url, content, visibility, wave)
+            VALUES (1,'kid',?,'@peer@localhost','Peer',?,?,'<p>Hoi</p>','direct',1)", [&peer, &parent, &parent]);
+    let god = login(&t, "u1").await;
+    let headers = [FORM, ("host", "klonkt.test"), ("cookie", god.as_str()), ("x-requested-with", "fetch")];
+    let before = t.get_with("/news/preview/revisions", &headers).await.json()["messages"].as_i64().unwrap();
+    let waved = t.send("POST", "/messages/quick-reply?dashboard=1", &headers, &format!("to={}&text={}", enc(&peer), enc("👋"))).await;
+    assert_eq!(waved.status, 200, "{}", waved.body);
+    let wave_json = waved.json();
+    assert_eq!(wave_json["ok"], true);
+    let wave_id = wave_json["messageId"].as_str().unwrap();
+    let wave_revision = wave_json["revision"].as_i64().unwrap();
+    assert!(wave_revision > before);
+    assert!(wave_json["thread"].as_str().is_some_and(|s| !s.is_empty()));
+    assert_eq!(t.one::<i64>("SELECT wave FROM ap_outbox WHERE id=? AND to_actor=? AND visibility='direct' AND instr(content,'👋')>0", [wave_id, &peer]), 1);
+
+    let reply = t.send("POST", "/messages/reply?dashboard=1", &headers, &format!("message_type=mention&message_id={}&text={}", enc(&parent), enc("🎵"))).await;
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    let reply_json = reply.json();
+    assert_eq!(reply_json["ok"], true);
+    let reply_id = reply_json["messageId"].as_str().unwrap();
+    assert!(reply_json["revision"].as_i64().unwrap() > wave_revision);
+    assert_eq!(t.one::<i64>("SELECT wave FROM ap_outbox WHERE id=? AND to_actor=? AND visibility='direct' AND instr(content,'🎵')>0", [reply_id, &peer]), 0);
+
+    // Beide activiteiten zijn werkelijk bij de nep-inbox aangekomen.
+    let hits = received.lock().unwrap();
+    assert_eq!(hits.len(), 2);
+    assert_eq!(hits[0]["type"], "Create");
+    assert_eq!(hits[0]["object"]["shaer:wave"], true);
+    assert!(hits[0]["object"]["content"].as_str().unwrap().contains("👋"));
+    assert_eq!(hits[1]["type"], "Create");
+    assert_eq!(hits[1]["object"]["inReplyTo"], parent);
+    assert!(hits[1]["object"]["content"].as_str().unwrap().contains("🎵"));
+    drop(hits);
+    server.abort();
+}

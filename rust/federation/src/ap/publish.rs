@@ -2293,7 +2293,7 @@ pub async fn deliver_direct_note(
             }
             conn.execute(
                 "INSERT INTO ap_outbox (id, site_slug, post_id, post_slug, in_reply_to, to_actor, to_handle, content, language, attachments, visibility, to_actors, help_request, wave, away_until, conv, context, reached, created_at)
-                 VALUES (?,?,?,?,?,?,?,?,?,?,'direct',?,?,?,?,?,?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now'))",
+                 VALUES (?,?,?,?,?,?,?,?,?,?,'direct',?,?,?,?,?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now'))",
                 params![
                     id_s,
                     slug_s,
