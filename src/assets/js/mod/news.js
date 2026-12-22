@@ -178,10 +178,20 @@ function wireGifVideos(){
 
 function wireReadMore(){
   var _d = pageData(); var RM = _d.readMore || 'Lees meer', SL = _d.showLess || 'Toon minder';
-  document.querySelectorAll('.tl-content:not(.nsfw-media):not([data-rm])').forEach(function(c){
-    if (!c.getClientRects().length) return;
+  // Eerst alles meten, dan alles schrijven. Om en om lezen en schrijven liet de
+  // browser na elke post de hele pagina opnieuw opmeten (layout thrashing).
+  // Of een post zichtbaar is, weet de stijl al; checkVisibility vraagt daarom geen
+  // layout. Posts in verborgen secties blijven zonder data-rm staan en komen bij
+  // elke ronde terug; zo kosten ze niets zolang ze verborgen blijven.
+  var items = Array.prototype.slice.call(document.querySelectorAll('.tl-content:not(.nsfw-media):not([data-rm])'));
+  var heights = items.map(function(c){
+    var shown = c.checkVisibility ? c.checkVisibility() : c.getClientRects().length > 0;
+    return shown ? c.scrollHeight : -1;
+  });
+  items.forEach(function(c, i){
+    if (heights[i] < 0) return;
     c.setAttribute('data-rm', '1');
-    if (c.scrollHeight > 360) {
+    if (heights[i] > 360) {
       c.classList.add('tl-clamp');
       var b = document.createElement('button');
       b.type = 'button'; b.className = 'tl-readmore'; b.textContent = RM;

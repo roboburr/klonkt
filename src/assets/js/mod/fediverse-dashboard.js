@@ -2,6 +2,12 @@ const desktop = matchMedia('(min-width: 1000px)');
 const wired = new WeakSet();
 let refreshWidths;
 let refreshSection;
+// De beschikbare breedte van het vorige bezoek, per soort dashboard, met de
+// vensterbreedte van toen. Bij een paginawissel in een even breed venster zet
+// fit() daarmee de kolommen voordat er iets is opgemeten; anders meet de
+// browser de hele nieuwe pagina eerst met de standaardbreedtes en daarna nog
+// eens. innerWidth lezen vraagt op de desktop geen layout.
+const lastTotal = { hub: null, fedi: null };
 
 function storedWidths(key, keys) {
   try {
@@ -37,14 +43,19 @@ function wireColumns(layout) {
   const widths = () => Object.fromEntries(colDefs.map(c => [c.key, c.el.getBoundingClientRect().width]));
   const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 
+  // Alleen stijl, geen layout: de minima en de breedte van een scheider.
+  function cssNumber(name) {
+    return parseFloat(getComputedStyle(layout).getPropertyValue('--fd-' + name));
+  }
+  function minWidths() {
+    return Object.fromEntries(colKeys.map(k => [k, cssNumber(k + '-min') || 180]));
+  }
+
   function space() {
-    const css = getComputedStyle(layout);
-    const number = name => parseFloat(css.getPropertyValue('--fd-' + name));
-    const dividerSize = number('divider-size') || 14;
-    const mins = Object.fromEntries(colKeys.map(k => [k, number(k + '-min') || 180]));
+    const dividerSize = cssNumber('divider-size') || 14;
     return {
       total: layout.clientWidth - dividers.length * dividerSize,
-      mins,
+      mins: minWidths(),
     };
   }
 
@@ -56,10 +67,11 @@ function wireColumns(layout) {
     window.pcmsAudioPlayer?.syncStage?.();
   }
 
-  function fit() {
+  function fit(remembered) {
     if (!layout.isConnected || !desktop.matches || drag) return;
-    const { total, mins } = space();
+    const { total, mins } = remembered > 0 ? { total: remembered, mins: minWidths() } : space();
     if (!Number.isFinite(total) || total <= 0) return;
+    lastTotal[isHub ? 'hub' : 'fedi'] = { total, viewport: innerWidth };
     if (preferences) {
       const minSum = colKeys.reduce((s, k) => s + mins[k], 0);
       const avail = Math.max(0, total - minSum);
@@ -160,8 +172,17 @@ function wireColumns(layout) {
       save();
     });
   }
-  fit();
-  refreshWidths = fit;
+  const memo = lastTotal[isHub ? 'hub' : 'fedi'];
+  const remembered = memo?.viewport === innerWidth ? memo.total : 0;
+  fit(remembered);
+  refreshWidths = () => fit();
+  if (remembered > 0) {
+    requestAnimationFrame(() => {
+      // Vangnet, nog voor het tekenen: is de ruimte toch anders (bijvoorbeeld
+      // een schuifbalk die erbij kwam), dan alsnog passen.
+      if (layout.isConnected && Math.abs(space().total - remembered) >= 1) fit();
+    });
+  }
 }
 
 function fmtTime(s) {
