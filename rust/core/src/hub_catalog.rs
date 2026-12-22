@@ -457,6 +457,22 @@ pub async fn hub_channels(cfg: &Config, offset: usize, seed: &str, q: &str, fres
     (!out.is_null()).then_some(out)
 }
 
+/// Zoek de exacte actor in de publieke Hub-catalogus, zoals `lookupHubChannel` in Node.
+pub async fn lookup_hub_channel(cfg: &Config, actor_url: &str, query: &str, fresh: bool) -> Option<Value> {
+    let target = web_url(actor_url)?;
+    let host = if query.is_empty() {
+        Url::parse(&target).ok()?.host_str()?.to_owned()
+    } else {
+        query.to_owned()
+    };
+    let data = hub_channels(cfg, 0, "", &host, fresh).await?;
+    data.get("channels")
+        .and_then(Value::as_array)?
+        .iter()
+        .find(|c| c.get("actor").and_then(Value::as_str) == Some(target.as_str()))
+        .cloned()
+}
+
 pub async fn hub_channel(cfg: &Config, actor: &str, before: &str) -> Option<Value> {
     let actor_url = web_url(actor)?;
     let base = hub_url(cfg);

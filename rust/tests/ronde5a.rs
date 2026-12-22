@@ -196,3 +196,90 @@ async fn reacties_volgers_en_hub_status() {
     assert_eq!(r.status, 200, "{}", r.body);
     assert!(r.body.contains("\"state\":\"idle\""));
 }
+
+#[tokio::test]
+async fn hub_status_wordt_live_na_cataloguscontrole() {
+    use axum::{Json, Router, extract::Query, routing::get};
+    use serde_json::json;
+    use std::{collections::HashMap, sync::{Arc, atomic::{AtomicUsize, Ordering}}};
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let host = listener.local_addr().unwrap().to_string();
+    let hub = format!("http://{host}");
+    let reads = Arc::new(AtomicUsize::new(0));
+    let server = Router::new().route("/api/channels", get({
+        let reads = reads.clone();
+        move |Query(q): Query<HashMap<String, String>>| {
+            let reads = reads.clone();
+            async move {
+                assert_eq!(q.get("q").map(String::as_str), Some("klonkt.test"));
+                // Een andere actor op hetzelfde domein bewijst geen eigen registratie.
+                let other = json!({"actor":"https://klonkt.test/ap/users/other", "name":"Andere site"});
+                let own = json!({"actor":"https://klonkt.test/ap/users/kid", "name":"Kid Site",
+                    "handle":"kid@klonkt.test", "track_count":5, "verified":true, "detached":false});
+                let channels = if reads.fetch_add(1, Ordering::SeqCst) == 1 { vec![other, own] } else { vec![other] };
+                Json(json!({"channels":channels}))
+            }
+        }
+    })).route("/submit", axum::routing::post(|| async { "aangemeld" }));
+    let mock = tokio::spawn(async move { axum::serve(listener, server).await.unwrap(); });
+    let t = setup().restart(&[
+        ("PUBLIC_BASE_URL", "https://klonkt.test"),
+        ("KLONKT_HUB_URL", &hub),
+        ("AP_ALLOW_HOSTS", &host),
+    ]);
+    t.exec("INSERT INTO ap_followers (slug, actor_uri, inbox, handle, name) VALUES ('kid', ?, ?, '@hub', 'Hub')",
+        [format!("{hub}/ap/users/hub"), format!("{hub}/ap/inbox")]);
+    let god = login(&t, "u1").await;
+    let headers = [("host", "klonkt.test"), ("cookie", &god)];
+
+    // Verbonden, maar de exacte actor is nog niet verschenen in de catalogus.
+    let first = t.send("GET", "/hub/status", &headers, "").await;
+    assert_eq!(first.status, 200);
+    let first = first.json();
+    assert_eq!(first["state"], "syncing");
+    assert_eq!(first["channel"], serde_json::Value::Null);
+
+    // De volgende controle hoort de catalogus opnieuw te lezen, niet een oude cache.
+    let live = t.send("GET", "/hub/status", &headers, "").await;
+    assert_eq!(live.status, 200);
+    assert_eq!(live.header("cache-control").as_deref(), Some("private, no-store"));
+    let live = live.json();
+    assert_eq!(live["state"], "live");
+    assert_eq!(live["channel"], json!({"actor":"https://klonkt.test/ap/users/kid", "name":"Kid Site",
+        "handle":"kid@klonkt.test", "trackCount":5, "verified":true, "detached":false}));
+    assert_eq!(live["inviteExpires"], 0);
+
+    let again = t.send("GET", "/hub/status", &headers, "").await;
+    assert_eq!(again.json()["state"], "syncing");
+    assert_eq!(reads.load(Ordering::SeqCst), 3);
+
+    // Ontkoppel alleen de Hub-volgers en hun openstaande verzoeken.
+    let pending = format!("{hub}/ap/users/pending");
+    t.exec("INSERT INTO ap_pending_follows (id, ward_slug, follower_uri) VALUES ('hub-pending', 'kid', ?)", [&pending]);
+    t.exec("INSERT INTO ap_pending_follows (id, ward_slug, follower_uri) VALUES ('other-pending', 'kid', 'https://other.example/users/pending')", []);
+    let action_headers = [FORM, ("host", "klonkt.test"), ("origin", "https://klonkt.test"), ("cookie", &god)];
+    let leave = t.send("POST", "/hub/leave", &action_headers, "").await;
+    assert_eq!(leave.status, 200);
+    assert_eq!(leave.json()["status"]["onHub"], false);
+    let conn = t.db.conn().unwrap();
+    let (followers, pending): (i64, i64) = conn.query_row(
+        "SELECT (SELECT COUNT(*) FROM ap_followers WHERE slug='kid'),
+                (SELECT COUNT(*) FROM ap_pending_follows WHERE id='hub-pending')",
+        [], |r| Ok((r.get(0)?, r.get(1)?)),
+    ).unwrap();
+    assert_eq!((followers, pending), (1, 0));
+    assert_eq!(conn.query_row("SELECT count(*) FROM ap_pending_follows WHERE id='other-pending'", [], |r| r.get::<_, i64>(0)).unwrap(), 1);
+    drop(conn);
+
+    // Opnieuw aanmelden zet daadwerkelijk een uitnodiging, zonder oude verzoeken te verwijderen.
+    let join = t.send("POST", "/hub/join", &action_headers, "").await;
+    assert_eq!(join.status, 200);
+    let status = join.json();
+    assert_eq!(status["submitted"], true);
+    assert_eq!(status["status"]["state"], "checking");
+    assert_eq!(status["status"]["invited"], true);
+    assert!(status["status"]["inviteExpires"].as_i64().unwrap() > 0);
+    assert_eq!(reads.load(Ordering::SeqCst), 5);
+    mock.abort();
+}

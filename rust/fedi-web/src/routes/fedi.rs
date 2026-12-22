@@ -27,6 +27,7 @@ use crate::ap::{actor_id, is_truthy};
 use crate::app::AppState;
 use crate::http::reply::Reply;
 use crate::http::request::Origin;
+use crate::hub_catalog::lookup_hub_channel;
 use crate::hub_invite;
 use crate::render::{render_page, row_object};
 use crate::row::JsRow;
@@ -1140,7 +1141,7 @@ async fn prepare_hub_join(state: &AppState, base: &str, site_id: &str, slug: &st
             if !list_guardians(conn, &sl_c).is_empty() {
                 return Ok(None);
             }
-            let mut stmt = conn.prepare("SELECT * FROM pending_follows WHERE ward_slug = ? AND status = 'pending'")?;
+            let mut stmt = conn.prepare("SELECT * FROM ap_pending_follows WHERE ward_slug = ? AND status = 'pending'")?;
             let rows: Vec<JsRow> = stmt.query_map([&sl_c], JsRow::from_row)?.filter_map(Result::ok).collect();
             let hit = rows.into_iter().find(|r| {
                 r.str("follower_uri").is_some_and(|u| hub_invite::is_hub_actor(&cfg_c, &u))
@@ -1203,9 +1204,10 @@ fn hub_snapshot_local(conn: &Connection, cfg: &crate::config::Config, base: &str
     let handle = derive_handle(&actor_url).trim_start_matches('@').to_owned();
     let hub = hub_invite::hub_url(cfg);
     let on = hub_invite::on_hub(conn, cfg, &slug);
-    let invited = hub_invite::invite_expires_at(conn, &slug) > 0;
+    let invite_expires = if on { 0 } else { hub_invite::invite_expires_at(conn, &slug) };
+    let invited = invite_expires > 0;
     let ward = !list_guardians(conn, &slug).is_empty();
-    let pending_follow = conn
+    let pending_follow = !on && conn
         .prepare("SELECT follower_uri FROM ap_pending_follows WHERE ward_slug = ? AND status = 'pending'")
         .ok()
         .and_then(|mut st| st.query_map([&slug], |r| r.get::<_, String>(0)).ok().map(|it| it.filter_map(Result::ok).any(|u| hub_invite::is_hub_actor(cfg, &u))))
@@ -1228,6 +1230,7 @@ fn hub_snapshot_local(conn: &Connection, cfg: &crate::config::Config, base: &str
         "handle": handle,
         "onHub": on,
         "invited": invited,
+        "inviteExpires": invite_expires,
         "ward": ward,
         "pendingFollow": pending_follow,
         "checking": !on && (invited || pending_follow),
@@ -1237,6 +1240,32 @@ fn hub_snapshot_local(conn: &Connection, cfg: &crate::config::Config, base: &str
         "addFormUrl": format!("{hub}/?add={}", js::encode_uri_component(&handle)),
         "channelFormUrl": format!("{hub}/?klonkt={}", js::encode_uri_component(&handle)),
     })
+}
+
+/// Een gevolgde site staat pas op live als de exacte actor in de Hub-catalogus staat.
+/// De netwerkoproep volgt na de lokale databasequery, zodat geen databaseverbinding
+/// bezet blijft terwijl we op de Hub wachten.
+async fn hub_snapshot(cfg: &crate::config::Config, mut local: Value) -> Value {
+    if local.is_null() || !local.get("movedTo").is_some_and(Value::is_null) {
+        return local;
+    }
+    let actor_url = local.get("actorUrl").and_then(Value::as_str).unwrap_or("");
+    let query = local.get("handle").and_then(Value::as_str)
+        .and_then(|h| h.split('@').nth(1)).unwrap_or("");
+    if let Some(channel) = lookup_hub_channel(cfg, actor_url, query, true).await {
+        if local.get("onHub") == Some(&Value::Bool(true)) {
+            local["state"] = json!("live");
+        }
+        local["channel"] = json!({
+            "actor": channel["actor"],
+            "name": channel["name"],
+            "handle": channel["handle"],
+            "verified": channel["verified"],
+            "trackCount": channel["track_count"],
+            "detached": channel["detached"],
+        });
+    }
+    local
 }
 
 pub async fn hub_status(State(state): State<AppState>, Extension(session): Extension<Session>, req: Request) -> Response {
@@ -1253,7 +1282,10 @@ pub async fn hub_status(State(state): State<AppState>, Extension(session): Exten
         .run(move |conn| Ok(load_site(conn, site_ref.as_ref())?.map(|s| hub_snapshot_local(conn, &cfg, &base, &s))))
         .await;
     match snap {
-        Ok(Some(v)) => Reply::new().set(axum::http::header::CACHE_CONTROL, "private, no-store").json(&v).finish(&method, &hdrs),
+        Ok(Some(v)) => {
+            let snap = hub_snapshot(&state.cfg, v).await;
+            Reply::new().set(axum::http::header::CACHE_CONTROL, "private, no-store").json(&snap).finish(&method, &hdrs)
+        },
         Ok(None) => Reply::new().status(StatusCode::NOT_FOUND).end().finish(&method, &hdrs),
         Err(e) => respond(&state, Err(e), &method, &hdrs),
     }
@@ -1308,6 +1340,7 @@ pub async fn hub_join(State(state): State<AppState>, Extension(session): Extensi
         .run(move |conn| Ok(hub_snapshot_local(conn, &cfg, &base, &site)))
         .await
         .unwrap_or(Value::Null);
+    let status = hub_snapshot(&state.cfg, status).await;
     json_reply(
         StatusCode::OK,
         json!({
@@ -1351,7 +1384,7 @@ pub async fn hub_leave(State(state): State<AppState>, Extension(session): Extens
                 .map(|(id, _)| id)
                 .collect();
             let pend: Vec<(String, String)> = conn
-                .prepare("SELECT id, follower_uri FROM pending_follows WHERE ward_slug = ? AND status = 'pending'")?
+                .prepare("SELECT id, follower_uri FROM ap_pending_follows WHERE ward_slug = ? AND status = 'pending'")?
                 .query_map([&slug], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
                 .filter_map(Result::ok)
                 .filter(|(_, u)| hub_invite::is_hub_actor(&cfg, u))
@@ -1376,6 +1409,7 @@ pub async fn hub_leave(State(state): State<AppState>, Extension(session): Extens
         .run(move |conn| Ok(hub_snapshot_local(conn, &cfg2, &base, &site)))
         .await
         .unwrap_or(Value::Null);
+    let status = hub_snapshot(&state.cfg, status).await;
     json_reply(StatusCode::OK, json!({ "ok": true, "status": status }), &method, &hdrs)
 }
 
