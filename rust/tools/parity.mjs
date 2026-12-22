@@ -31,6 +31,35 @@ if (!fs.existsSync(binary)) {
   console.error(`Geen Rust-binary op ${binary}. Eerst: cargo build --manifest-path rust/Cargo.toml`);
   process.exit(2);
 }
+// De opmaakblokken die Node inline meestuurt en Rust één keer uit
+// rust-design.css laadt (zie de omzetregels in rust/tools/ejs2jinja/partials).
+// Hun tekst is vast, dus hun grootte ook: die lezen we uit de EJS-bron.
+const nodeOpmaak = [
+  ['post-card', /\n<style>\n\/\* =+\n   POST-LIST-ITEM[\s\S]*?<\/style>\n?/g],
+  ['search-styles', /\n<style>\n  \/\* ── Het vlak: de balk bovenaan[\s\S]*?<\/style>\n?/g],
+  ['topnav', /\n<style>\n\/\* =+\n   TOP-NAV — responsive[\s\S]*?<\/style>\n?/g],
+  ['profile-header', /\n<style>\n\/\* Profile header \(v9 collapse pattern\) \*\/[\s\S]*?<\/style>\n?/g],
+].map(([naam, re]) => {
+  const bron = fs.readFileSync(path.join(root, `src/views/partials/${naam}.ejs`), 'utf8').match(re);
+  if (bron?.length !== 1 || /<%/.test(bron[0])) throw new Error(`parity: opmaakblok van ${naam}.ejs niet (vast) gevonden`);
+  return { naam, re, lengte: Buffer.byteLength(bron[0]) };
+});
+
+// Past een lengteverschil (Node min Rust) precies op die blokken: elke
+// kaart haar eigen blok, de andere hoogstens één keer. shells zijn de al
+// gemeten Rust-shellverschillen die er nog bij mogen komen.
+function opmaakVerschil(verschil, shells) {
+  const [kaart, ...rest] = nodeOpmaak.map(b => b.lengte);
+  for (const shell of [0, ...shells]) {
+    for (let keuze = 0; keuze < 1 << rest.length; keuze++) {
+      const vast = rest.reduce((som, l, i) => som + (keuze >> i & 1 ? l : 0), 0);
+      const kaarten = verschil + shell - vast;
+      if (kaarten >= 0 && kaarten % kaart === 0 && kaarten + vast > 0) return kaarten + vast;
+    }
+  }
+  return undefined;
+}
+
 const work = fs.mkdtempSync(path.join(process.env.PARITY_TMP || os.tmpdir(), 'klonkt-parity-'));
 
 // ── De database ──────────────────────────────────────────────────────
@@ -2895,20 +2924,25 @@ try {
         }
         // Het Rust-cassettelabel heeft alleen tekst. Vergelijk ook hier de
         // rest van Node's HTML, zonder de oude hoesregel op het label.
-        // Node stuurt de opmaak van de postkaart met elke kaart mee; Rust laadt
-        // die één keer uit rust-design.css (zie ejs2jinja/partials/post-card.py).
+        // Node stuurt de opmaak van postkaart, zoeken, topnav en profielkop inline
+        // mee; Rust laadt die één keer uit rust-design.css (zie ejs2jinja/partials).
         if (/html/.test(a.headers['content-type'] || '')) {
           const sleutel = JSON.stringify([verzoek.node.path, verzoek.node.headers]);
           const vast = a.body;
-          a = { ...a, body: a.body
-            .replace(/(<div class="tape-label-main">\n)        (?:<img class="tape-label-thumb" src="[^"]*" alt="" loading="lazy">)?\n/g, '$1')
-            .replace(/\n<style>\n\/\* =+\n   POST-LIST-ITEM[\s\S]*?<\/style>\n?/g, '') };
+          let body = a.body
+            .replace(/(<div class="tape-label-main">\n)        (?:<img class="tape-label-thumb" src="[^"]*" alt="" loading="lazy">)?\n/g, '$1');
+          for (const { re } of nodeOpmaak) body = body.replace(re, '');
+          a = { ...a, body };
           if (verzoek.node.method === 'GET') {
             cassetteLengtes.set(sleutel, Buffer.byteLength(vast) - Buffer.byteLength(a.body));
           }
           // HEAD bevat geen HTML. Gebruik het aantal verwijderde bytes
-          // uit de voorafgaande GET van hetzelfde verzoek.
-          const delta = cassetteLengtes.get(sleutel);
+          // uit de voorafgaande GET van hetzelfde verzoek. Zonder zo'n GET
+          // (een HEAD met andere koppen) mag Node precies een aantal vaste
+          // opmaakblokken langer zijn, eventueel op de al gemeten Rust-shell na.
+          const delta = cassetteLengtes.get(sleutel) ?? (verzoek.node.method === 'HEAD'
+            ? opmaakVerschil(Number(a.headers['content-length']) - Number(b.headers['content-length']), rustShellLengtes)
+            : undefined);
           if (verzoek.node.method === 'HEAD' && delta && a.headers['content-length'] !== undefined) {
             a.headers['content-length'] = String(Number(a.headers['content-length']) - delta);
             label += ' (≈ Node-opmaak)';

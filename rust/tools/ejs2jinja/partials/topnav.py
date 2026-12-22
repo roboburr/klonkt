@@ -1,3 +1,5 @@
+import re
+
 # topnav.ejs. `permissions.canCreatePost(user, site)` rekent render.rs vooraf
 # uit, als `permissions_canCreatePost`.
 RENAME = {
@@ -37,3 +39,14 @@ MAP = {
     # Alleen in de tak voor admin en moderator: daar is capitalize gelijk.
     '#fd94e557833d': '{{ user.role|capitalize }}',
 }
+
+
+# De opmaak staat in Rust één keer in assets/css/rust-design.css in plaats van
+# bij elke paginawissel inline. parity.mjs haalt hetzelfde blok uit de Node-uitvoer.
+STYLE_BLOCK = re.compile(r'\n<style>\n/\* =+\n   TOP-NAV — responsive[\s\S]*?</style>\n?')
+
+
+def TRANSFORM(html):
+    html, n = STYLE_BLOCK.subn('', html, count=1)
+    assert n == 1, 'topnav: stijlblok niet gevonden'
+    return html

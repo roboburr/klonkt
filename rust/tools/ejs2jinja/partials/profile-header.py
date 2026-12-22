@@ -1,3 +1,5 @@
+import re
+
 # profile-header.ejs: de kop met foto, naam, bio en links, en de twee dialogen.
 # De hulpjes uit de preamble (_linkHref, _linkVal, het "lid sinds") zijn
 # filters in src/view.rs.
@@ -34,3 +36,14 @@ MAP = {
     ' } /* !_wardPage */ ': '{% endif %}',
     ' } /* _showProfile */ ': '{% endif %}',
 }
+
+
+# De opmaak staat in Rust één keer in assets/css/rust-design.css in plaats van
+# bij elke paginawissel inline. parity.mjs haalt hetzelfde blok uit de Node-uitvoer.
+STYLE_BLOCK = re.compile(r'\n<style>\n/\* Profile header \(v9 collapse pattern\) \*/[\s\S]*?</style>\n?')
+
+
+def TRANSFORM(html):
+    html, n = STYLE_BLOCK.subn('', html, count=1)
+    assert n == 1, 'profile-header: stijlblok niet gevonden'
+    return html
