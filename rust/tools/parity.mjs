@@ -2962,7 +2962,7 @@ try {
             .replace(/<script(?: nonce="[^"]*")? defer src="\/assets\/js\/rust-video-av1\.js\?v=[^"]*"><\/script>\n/g, '')
             .replace(/^[ \t]*<link data-rust-design rel="stylesheet" href="\/assets\/css\/rust-design\.css\?v=[^"]*">\n/gm, '')
             .replace(/(<script(?: nonce="[^"]*")? src="\/assets\/js\/htmx\.min\.js)\?v=[^"]*(")/g, '$1$2')
-            .replace(/<script(?: nonce="[^"]*")? defer src="\/assets\/js\/rust-page-transitions\.js\?v=[^"]*"><\/script>/g, '');
+            .replace(/<script(?: nonce="[^"]*")? defer src="\/assets\/js\/rust-navigation\.js\?v=[^"]*"><\/script>/g, '');
           const html = zonderShell.replaceAll(
             '<div class="alert msg-guardian-offer" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">',
             '<div class="alert" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;border-left:3px solid #ff6b35;">'

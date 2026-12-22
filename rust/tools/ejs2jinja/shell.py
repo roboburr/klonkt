@@ -41,10 +41,11 @@ MAP = {
 # htmx.min.js wordt een jaar gecachet maar had geen versie, dus een nieuwe
 # htmx bereikte terugkerende bezoekers nooit. In Rust krijgt hij, net als
 # rust-design.css, de versie van de release. Direct erachter, binnen dezelfde
-# voorwaarde (geen htmx in PAP), de overvloeier voor paginawissels.
+# voorwaarde (geen htmx in PAP), rust-navigation.js: de overvloeier voor
+# paginawissels en het dashboard in één verzoek naar de onthouden weergave.
 HTMX = '<script src="/assets/js/htmx.min.js"></script>'
 RUST_HTMX = ('<script src="/assets/js/htmx.min.js?v={{ assetVersion|js_or(\'1\') }}"></script>'
-             '<script defer src="/assets/js/rust-page-transitions.js?v={{ assetVersion|js_or(\'1\') }}"></script>')
+             '<script defer src="/assets/js/rust-navigation.js?v={{ assetVersion|js_or(\'1\') }}"></script>')
 
 
 def TRANSFORM(html):

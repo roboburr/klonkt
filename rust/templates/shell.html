@@ -223,7 +223,7 @@
 </script>
 
 <!-- HTMX — bundled locally from node_modules at boot, zero third-party requests -->
-{% if not (shell_inPap is truthy) %}<script src="/assets/js/htmx.min.js?v={{ assetVersion|js_or('1') }}"></script><script defer src="/assets/js/rust-page-transitions.js?v={{ assetVersion|js_or('1') }}"></script>{% endif %}
+{% if not (shell_inPap is truthy) %}<script src="/assets/js/htmx.min.js?v={{ assetVersion|js_or('1') }}"></script><script defer src="/assets/js/rust-navigation.js?v={{ assetVersion|js_or('1') }}"></script>{% endif %}
 
 {# De cache-buster reikt ook tot wat de modules ONDERLING importeren (shaer-724).
     De bootstrap hangt ?v= aan elke module die hij zelf laadt, maar een import
