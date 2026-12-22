@@ -63,30 +63,82 @@
     font: 600 .82rem/1.35 var(--font-ui, system-ui);
   }
 
-  .msg-thread.is-chat .msg-thread-head {
-    gap: .35rem .45rem;
-    padding: .5rem .4rem;
-    margin-block-end: .65rem;
+  /* Kop en invoerbalk gebruiken dezelfde zachte tint als het gesprek.
+     Ze blijven op hun eigen plaats tijdens het scrollen. */
+  .msg-thread.is-chat {
+    --msg-chat-surface: color-mix(in srgb, var(--paper-2) 94%, var(--accent));
+    --msg-chat-outline: color-mix(in srgb, var(--rule) 85%, var(--accent));
+    --msg-chat-control-size: 2.45rem;
   }
-  .msg-thread.is-chat .msg-thread-name { font: 700 .92rem/1.35 var(--font-ui, system-ui); }
-  .msg-thread.is-chat .msg-thread-handle { margin-block-start: .1rem; }
+  .msg-thread.is-chat .msg-thread-head,
+  .msg-thread.is-chat .msg-chat-foot {
+    box-sizing: border-box;
+    margin-inline: .25rem;
+    padding: .45rem .5rem;
+    border: 1px solid var(--msg-chat-outline);
+    border-radius: .9rem;
+    background: var(--msg-chat-surface);
+    box-shadow: 0 2px 8px color-mix(in srgb, var(--ink) 5%, transparent);
+  }
+  .msg-thread.is-chat .msg-thread-head { gap: .4rem; margin-block-end: .65rem; }
+  .msg-thread.is-chat .msg-thread-who { min-block-size: 0; gap: .5rem; padding: 0; }
+  .msg-thread.is-chat .msg-thread-avatar { flex-basis: 2.15rem; width: 2.15rem; height: 2.15rem; }
+  .msg-thread.is-chat .msg-thread-name {
+    overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+    font: 700 .92rem/1.35 var(--font-ui, system-ui);
+  }
+  .msg-thread.is-chat .msg-thread-handle {
+    overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+    margin-block-start: .1rem; font-size: .73rem;
+  }
+  .msg-thread.is-chat .msg-chat-back {
+    inline-size: 2.1rem; block-size: 2.1rem; border: 1px solid var(--rule);
+    background: color-mix(in srgb, var(--paper-2) 88%, var(--ink));
+  }
+  .msg-thread.is-chat .msg-chat-back svg { inline-size: 1.15rem; block-size: 1.15rem; }
+  .msg-thread.is-chat .msg-chat-back:hover { background: var(--paper-2); }
   .msg-thread.is-chat .msg-thread-msgs { padding-inline: .3rem; padding-block-end: .7rem; }
-  .msg-thread.is-chat .msg-chat-foot { gap: .4rem; padding: .6rem .5rem .65rem; }
-  .msg-thread.is-chat .msg-chat-compose { gap: .4rem; }
+  .msg-thread.is-chat .msg-chat-foot { gap: .35rem; margin-block-start: .15rem; }
+  .msg-thread.is-chat .msg-chat-compose { position: relative; gap: .35rem; }
   .msg-thread.is-chat .msg-chat-compose textarea {
-    min-block-size: 2.5rem;
-    padding: .58rem .75rem;
+    min-block-size: var(--msg-chat-control-size); padding: .55rem .65rem;
+    border-color: var(--rule); background: var(--paper-2);
     font-family: var(--font-ui, system-ui);
   }
+  .msg-thread.is-chat .msg-chat-foot .msg-wave > .btn,
+  .msg-thread.is-chat .msg-chat-emoji,
+  .msg-thread.is-chat .msg-chat-send {
+    box-sizing: border-box; flex: none;
+    inline-size: var(--msg-chat-control-size); block-size: var(--msg-chat-control-size);
+    min-inline-size: 0; min-block-size: 0; padding: 0; border-radius: 50%;
+  }
+  .msg-thread.is-chat .msg-chat-foot .msg-wave > .btn,
+  .msg-thread.is-chat .msg-chat-emoji {
+    border: 1px solid var(--rule); background: var(--paper-2); color: var(--ink);
+  }
+  .msg-thread.is-chat .msg-chat-emoji[aria-expanded="true"] { color: var(--accent); border-color: var(--accent); }
+  .msg-thread.is-chat .msg-chat-emoji svg,
+  .msg-thread.is-chat .msg-chat-send svg { inline-size: 1.25rem; block-size: 1.25rem; flex: none; }
   .msg-thread.is-chat .msg-chat-send:hover:not(:disabled) {
     background: color-mix(in srgb, var(--accent) 88%, var(--ink));
   }
+  /* De envelop in de Berichten-kop is een pictogramknop. De algemene
+     btn-padding mag de beschikbare breedte van het SVG niet verkleinen. */
+  #berichten .fd-message-head .btn.fd-compose {
+    box-sizing: border-box; flex: none; inline-size: 2.65rem; block-size: 2.65rem;
+    min-inline-size: 2.65rem; min-block-size: 2.65rem; padding: 0;
+    border-radius: .75rem; background: var(--paper-2); border-color: var(--rule);
+  }
+  #berichten .fd-message-head .btn.fd-compose:not([hidden]) { display: grid; place-items: center; }
+  #berichten .fd-message-head .fd-compose svg { inline-size: 1.4rem; block-size: 1.4rem; flex: none; }
   @media (max-width: 560px) {
     .msg-thread .msg-sub { --msg-avatar-size: 1.75rem; max-inline-size: 96%; padding: .4rem .5rem .3rem; column-gap: .4rem; }
-    .msg-thread.is-chat .msg-thread-head { padding-inline: .25rem; }
-    .msg-thread.is-chat .msg-chat-foot { padding-inline: .3rem; }
+    .msg-thread.is-chat .msg-thread-head,
+    .msg-thread.is-chat .msg-chat-foot { margin-inline: .1rem; padding-inline: .35rem; }
+    .msg-thread.is-chat .msg-chat-compose { gap: .25rem; }
   }
   @media (pointer: coarse) {
-    .msg-thread.is-chat .msg-chat-compose textarea { min-block-size: 2.75rem; }
+    .msg-thread.is-chat { --msg-chat-control-size: 2.75rem; }
+    .msg-thread.is-chat .msg-chat-back { inline-size: 2.75rem; block-size: 2.75rem; }
   }
 </style>
