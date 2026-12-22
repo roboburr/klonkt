@@ -1544,6 +1544,7 @@ fn is_playable_mime(value: &str) -> bool {
 /// De gedeelde stream-proxy voor /news/media en /hub/audio. Geeft Range,
 /// Content-Length en de mediatypen van de bron door, zonder een hele video
 /// in het geheugen op te slaan.
+/// De bezoeker maakt daarbij alleen verbinding met zijn eigen Klonkt-server.
 pub(crate) async fn proxy_safe_media(
     state: &AppState,
     method: &Method,

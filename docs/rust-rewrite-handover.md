@@ -58,6 +58,10 @@ wordt.
 
 - **Niet uitrollen** naar de servers zonder zijn uitdrukkelijke toestemming.
   Node blijft de server tot de big bang.
+- **Privacy bij externe media.** Hub- en Fediverse-audio/video gaat via de
+  eigen Klonkt-mediaproxy, zodat de mediaserver niet het IP-adres van de
+  bezoeker krijgt. Stream de body met backpressure en begrens de omvang,
+  ook bij een antwoord zonder Content-Length.
 - **Een bug in Node repareer je alleen in Rust.** Node-code blijft
   onveranderd. Zo'n verschil krijgt in `rust/tools/parity.mjs` een
   `bewust: '... (shaer-xxxx)'`, een alinea onder "In Rust gerepareerd, in
