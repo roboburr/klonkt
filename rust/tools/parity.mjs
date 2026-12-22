@@ -2812,8 +2812,8 @@ try {
     console.log(`\n${p.naam}${p.apart ? ' (elk een eigen database)' : ''}`);
     const koeken = {};
     const cassetteLengtes = new Map();
-    const av1Lengtes = new Map();
-    let av1ShellLengte = 0;
+    const rustHtmlLengtes = new Map();
+    const rustShellLengtes = new Set();
     // Wat een server in een body teruggaf (een token), per server.
     const vangsten = {};
     const vervang = (pad, wie) => pad.replace(/\{(\w+)\}/g, (_, n) => {
@@ -2918,24 +2918,30 @@ try {
         // gemarkeerde stijlblok valt weg bij de HTML-vergelijking met Node.
         if (/html/.test(b.headers['content-type'] || '')) {
           const sleutel = JSON.stringify([verzoek.rust.path, verzoek.rust.headers]);
-          const html = b.body.replace(/<script(?: nonce="[^"]*")? defer src="\/assets\/js\/rust-video-av1\.js\?v=[^"]*"><\/script>\n/g, '');
+          // De lokale AV1-keuze en kaartopmaak horen alleen bij Rust.
+          const zonderShell = b.body
+            .replace(/<script(?: nonce="[^"]*")? defer src="\/assets\/js\/rust-video-av1\.js\?v=[^"]*"><\/script>\n/g, '')
+            .replace(/^[ \t]*<link data-rust-design rel="stylesheet" href="\/assets\/css\/rust-design\.css\?v=[^"]*">\n/gm, '');
+          const html = zonderShell.replaceAll(
+            '<div class="alert msg-guardian-offer" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">',
+            '<div class="alert" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;border-left:3px solid #ff6b35;">'
+          );
           if (verzoek.rust.method === 'GET') {
-            const lengte = Buffer.byteLength(b.body) - Buffer.byteLength(html);
-            av1Lengtes.set(sleutel, lengte);
-            if (lengte) av1ShellLengte = lengte;
+            rustHtmlLengtes.set(sleutel, Buffer.byteLength(b.body) - Buffer.byteLength(html));
+            const shellLengte = Buffer.byteLength(b.body) - Buffer.byteLength(zonderShell);
+            if (shellLengte) rustShellLengtes.add(shellLengte);
           }
           // HEAD met ActivityPub Accept kan een HTML-shell geven waar GET
-          // doorverwijst. Alleen het eerder gemeten scriptbyteverschil telt.
-          const delta = av1Lengtes.get(sleutel) ||
-            (Number(b.headers['content-length']) - Number(a.headers['content-length']) === av1ShellLengte ? av1ShellLengte : 0);
+          // doorverwijst. Alleen de eerder gemeten shellverschillen tellen.
+          const kopLengte = Number(b.headers['content-length']) - Number(a.headers['content-length']);
+          const delta = rustHtmlLengtes.get(sleutel) || (rustShellLengtes.has(kopLengte) ? kopLengte : 0);
           if (verzoek.rust.method === 'HEAD' && delta && b.headers['content-length'] !== undefined) {
             b.headers['content-length'] = String(Number(b.headers['content-length']) - delta);
-            label += ' (≈ Rust-video)';
+            label += ' (≈ Rust-shell)';
           }
-          // De lokale AV1-keuze zit alleen in de Rust-shell.
           if (html !== b.body) {
             b = { ...b, body: html };
-            label += ' (≈ Rust-video)';
+            label += ' (≈ Rust-shell)';
             for (const r of [a, b]) for (const k of ['content-length', 'etag']) delete r.headers[k];
           }
           // Alleen de Rust-dashboardpaginering heeft een lijst-id, kaart-id's

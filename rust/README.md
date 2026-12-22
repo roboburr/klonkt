@@ -10,6 +10,12 @@
 De big-bang-herschrijving van de Node-server. Aanpak, stand en volgorde:
 [docs/rust-rewrite.md](../docs/rust-rewrite.md).
 
+Bij de vormgeving van Rust gebruiken we geen eenzijdige linker accentstrepen
+op kaarten, citaten, meldingen of geselecteerde rijen. Gebruik een rustige
+achtergrond of een gelijkmatige rand rondom. Functionele scheidingslijnen in
+een lay-out en tussen knopsegmenten blijven behouden. De Rust-specifieke
+kaartopmaak staat in `src/assets/css/rust-design.css`.
+
 Vanuit de wortel van de repo:
 
 ```bash

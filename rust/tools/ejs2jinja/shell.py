@@ -36,3 +36,7 @@ MAP = {
     "= inPapManagement ? ' pap-main' : '' ": "{{ ' pap-main' if shell_inPap else '' }}",
     " if (!(typeof bodyClass === 'string' && bodyClass.indexOf('on-auth') >= 0)) { ": "{% if not (bodyClass is string and 'on-auth' in bodyClass) %}",
 }
+
+
+def TRANSFORM(html):
+    return html.replace('<link rel="stylesheet" href="/assets/css/style.css?v=123">', '<link rel="stylesheet" href="/assets/css/style.css?v=123">\n<link data-rust-design rel="stylesheet" href="/assets/css/rust-design.css?v={{ assetVersion|js_or(\'1\') }}">', 1)

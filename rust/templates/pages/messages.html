@@ -8,7 +8,7 @@
       answers here (accept/reject travels the same C2S pipeline as the apps). #}
   {% if guardianOffers is defined and guardianOffers|length %}
     {% for o in guardianOffers %}
-    <div class="alert" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;border-left:3px solid #ff6b35;">
+    <div class="alert msg-guardian-offer" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
       <span style="font-size:1.4em;">&#128735;</span>
       <div style="flex:1;min-width:200px;">
         <strong>{{ o['shaer:candidateHandle']|js_or(o['shaer:candidate']) }}</strong><br>

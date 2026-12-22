@@ -1,0 +1,86 @@
+/* Vormgeving van Klonkt Rust, ook voor de losse Guardian-weergave.
+   Gedeelde en ingesloten oudere styles gebruiken soms een accentstrook.
+   Geef deze kaders een gelijkmatige rand en toon de status via kleur. */
+html blockquote,
+html .post-content blockquote,
+html .pe-editor blockquote,
+html .re-editor blockquote,
+html .changelog-body blockquote,
+html .fd-reply-source {
+  border: 1px solid var(--rule);
+  border-radius: .65rem;
+  background: var(--paper-2);
+}
+html blockquote,
+html .post-content blockquote,
+html .pe-editor blockquote { padding: .6em .9em; }
+html .re-editor blockquote { padding: .4rem .7rem; }
+
+/* De ingesprongen reacties blijven als groep herkenbaar. */
+html .comment-replies {
+  margin-inline-start: .55rem;
+  padding: .7rem .85rem;
+  border: 1px solid var(--rule);
+  border-radius: .65rem;
+}
+
+/* Verzendstatus, concepten en modusgebonden instellingen. */
+html .msg-sent { border: 1px solid color-mix(in srgb, var(--accent) 25%, var(--rule)); }
+html .pal-row.is-draft {
+  border: 1px solid var(--rule);
+  background: color-mix(in srgb, var(--accent) 5%, var(--paper-2));
+}
+html .pal-row.is-draft:hover { border-color: var(--accent); }
+html .set-card--mode {
+  border: 1px solid var(--rule);
+  background: color-mix(in srgb, var(--accent) 4%, var(--paper-2));
+}
+
+html .admin-todo,
+html .install-choice-note {
+  border: 1px solid var(--rule);
+  border-radius: .65rem;
+}
+html .ax-viewer-note { border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--rule)); }
+html .conn-guardians { border: 1px solid color-mix(in srgb, #35a2ff 35%, var(--rule)); }
+html .mig-report {
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--rule));
+  border-radius: .65rem;
+}
+html .mig-report.is-done { border-color: color-mix(in srgb, #3fa843 40%, var(--rule)); }
+html .msg-guardian-offer {
+  border: 1px solid color-mix(in srgb, #ff6b35 40%, var(--rule));
+  border-radius: .65rem;
+  background: color-mix(in srgb, #ff6b35 6%, var(--paper-2));
+}
+
+/* De actieve track en het geselecteerde PAP-account houden hun highlight. */
+html .post-audio-track.pat-playing,
+html .post-album-track-compact.pat-playing {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent);
+}
+html .pap-user-link[aria-current] {
+  border-radius: .5rem;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+/* PAP-meldingen, met een subtiele statuskleur rondom. */
+html .pap-error,
+html .pap-notice,
+html .pap-reason {
+  --pap-status: #b74934;
+  border: 1px solid color-mix(in srgb, var(--pap-status) 40%, var(--rule));
+  border-radius: .55rem;
+  padding: .55rem .8rem;
+  background: color-mix(in srgb, var(--pap-status) 5%, var(--paper-2));
+}
+html .pap-notice { --pap-status: #2a9d5e; }
+html .pap-reason { --pap-status: #d97706; }
+
+/* Guardian heeft een eigen palet. */
+html .md-item-card.is-help {
+  border: 1px solid color-mix(in srgb, var(--md-primary) 40%, var(--md-outline-var));
+}
+html .md-item-card.is-proposal {
+  border: 1px solid color-mix(in srgb, var(--md-warn) 40%, var(--md-outline-var));
+}

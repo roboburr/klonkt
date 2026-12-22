@@ -11,3 +11,7 @@ MAP = {
 
 # De opmaak van de Rust-gesprekken wijkt bewust af van de Node-view.
 SUFFIX = '{% include "partials/rust-chat-style.html" -%}\n'
+
+
+def TRANSFORM(html):
+    return html.replace('<div class="alert" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;border-left:3px solid #ff6b35;">', '<div class="alert msg-guardian-offer" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">', 1)
