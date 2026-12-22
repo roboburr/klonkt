@@ -680,15 +680,16 @@ pub(crate) fn page_timeline(
     lang: &'static str,
     more_base: &str,
     post_url: &str,
+    page_size: usize,
 ) -> (Vec<Value>, bool, BTreeSet<String>) {
     static MUSIC_P: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?is)<p>🎵[\s\S]*?</p>\s*").unwrap());
     let mut csp_origins = BTreeSet::new();
     let embeds_ok = embeds_allowed_for(conn, site);
     let may_play = playback_allowed_for(conn, site);
-    let has_more = raw_rows.len() > FEED_PAGE;
-    let mut timeline = Vec::with_capacity(raw_rows.len().min(FEED_PAGE));
+    let has_more = raw_rows.len() > page_size;
+    let mut timeline = Vec::with_capacity(raw_rows.len().min(page_size));
 
-    for mut row in raw_rows.into_iter().take(FEED_PAGE) {
+    for mut row in raw_rows.into_iter().take(page_size) {
         if !embeds_ok {
             row.insert("embed_json".into(), Value::Null);
         }
@@ -925,7 +926,7 @@ pub async fn news_page(State(state): State<AppState>, Extension(session): Extens
             } else {
                 timeline_rows_with_reactions(conn, pap, slug, FEED_PAGE + 1, offset)?
             };
-            let (timeline, has_more, csp_origins) = page_timeline(conn, site.as_ref(), rows, lang, "", "/news");
+            let (timeline, has_more, csp_origins) = page_timeline(conn, site.as_ref(), rows, lang, "", "/news", FEED_PAGE);
             let mut reply = if append {
                 let data = page_data! {
                     "timeline": timeline,

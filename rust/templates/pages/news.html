@@ -89,6 +89,7 @@
       <a class="btn fd-load-more-btn" href="{{ next }}" hx-get="{{ next }}&amp;append=1"
          data-fd-feed-more hx-target="#tl-feed" hx-swap="beforeend show:none"
          hx-select="#tl-feed > li" hx-select-oob="#fd-feed-pager" hx-sync="#reader-feed:drop"
+         hx-trigger="click, intersect once"
          hx-indicator="this" hx-disabled-elt="this">{{ t('feed.load_more') }} ↓</a>{% endif %}
   </nav>{% endif %}
 

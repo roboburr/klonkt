@@ -8,3 +8,19 @@ MAP = {
         "{% set lm_base = moreBase if moreBase is defined and (moreBase is truthy) else '' %}"
     ),
 }
+
+
+# Rust: op het dashboard laadt Berichten 24 gesprekken per keer (zie
+# DASHBOARD_PAGE in social-web/src/routes/messages.rs). Daar haalt de knop de
+# volgende vanzelf op zodra hij in beeld komt; elders blijft het een knop.
+CLICK = 'hx-target="{{ lm_target }}" hx-swap="beforeend">'
+
+
+def TRANSFORM(html):
+    assert html.count(CLICK) == 1, 'load-more: knop niet gevonden'
+    return html.replace(
+        CLICK,
+        'hx-target="{{ lm_target }}" hx-swap="beforeend"'
+        '{% if lm_path == \'/messages\' and (dashboard is defined and (dashboard is truthy)) %} hx-trigger="click, intersect once"{% endif %}>',
+        1,
+    )

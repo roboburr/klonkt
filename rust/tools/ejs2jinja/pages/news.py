@@ -13,7 +13,9 @@ MAP = {
 
 
 # Voor het dashboard worden de volgende berichten door HTMX uit de gewone
-# feedfragmenten geselecteerd. De pager wordt afzonderlijk vervangen.
+# feedfragmenten geselecteerd. De pager wordt afzonderlijk vervangen. Rust
+# laadt 24 posts per keer en haalt de volgende vanzelf op zodra de knop in
+# beeld komt (DASHBOARD_PAGE in social-web/src/routes/messages.rs).
 def TRANSFORM(html):
     start = html.index('  {% if (inDashboard is truthy) and ((offset is truthy) or (hasMore is truthy)) %}')
     end = html.index('\n\n{% include "partials/tl-styles.html" %}', start)
@@ -27,5 +29,6 @@ def TRANSFORM(html):
       <a class="btn fd-load-more-btn" href="{{ next }}" hx-get="{{ next }}&amp;append=1"
          data-fd-feed-more hx-target="#tl-feed" hx-swap="beforeend show:none"
          hx-select="#tl-feed > li" hx-select-oob="#fd-feed-pager" hx-sync="#reader-feed:drop"
+         hx-trigger="click, intersect once"
          hx-indicator="this" hx-disabled-elt="this">{{ t('feed.load_more') }} ↓</a>{% endif %}
   </nav>{% endif %}''' + html[end:]

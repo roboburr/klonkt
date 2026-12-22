@@ -171,19 +171,22 @@ async fn preview_meer_laden_behoudt_filter_en_volgende_pagina() {
     assert!(initial.body.contains("hx-swap=\"beforeend show:none\""));
     assert!(initial.body.contains("hx-select=\"#tl-feed > li\""));
     assert!(initial.body.contains("hx-select-oob=\"#fd-feed-pager\""));
-    assert!(initial.body.contains("offset=72&amp;append=1"));
-    assert_eq!(initial.body.matches("data-fd-note=").count(), 72);
+    // Rust laadt op het dashboard 24 per keer (Node 72) en haalt de volgende
+    // vanzelf op zodra de knop in beeld komt.
+    assert!(initial.body.contains("offset=24&amp;append=1"));
+    assert!(initial.body.contains("hx-trigger=\"click, intersect once\""));
+    assert_eq!(initial.body.matches("data-fd-note=").count(), 24);
     assert!(initial.body.contains("data-fd-note=\"https://other.example/paging/145\""));
     assert!(!initial.body.contains("paging Bob"));
     let headers = [("host", "klonkt.test"), ("cookie", &god), ("hx-request", "true"), ("hx-target", "tl-feed")];
-    let second = t.send("GET", &format!("{base}&offset=72&append=1"), &headers, "").await;
+    let second = t.send("GET", &format!("{base}&offset=24&append=1"), &headers, "").await;
     assert_eq!(second.status, 200);
     assert_eq!(second.header("x-klonkt-pane").as_deref(), Some("feed"));
     assert!(!second.body.contains("<!DOCTYPE"));
-    assert_eq!(second.body.matches("data-fd-note=").count(), 72);
-    assert!(second.body.contains("data-fd-note=\"https://other.example/paging/73\""));
+    assert_eq!(second.body.matches("data-fd-note=").count(), 24);
+    assert!(second.body.contains("data-fd-note=\"https://other.example/paging/121\""));
     assert!(!second.body.contains("data-fd-note=\"https://other.example/paging/145\""));
-    assert!(second.body.contains("offset=144&amp;append=1"));
+    assert!(second.body.contains("offset=48&amp;append=1"));
     assert!(second.body.contains("id=\"fd-feed-pager\" data-fd-feed-appended"));
     assert!(second.body.contains("filter=post&amp;q=paging&amp;actor=https%3A%2F%2Fother.example%2Fusers%2Falice"));
     let last = t.send("GET", &format!("{base}&offset=144&append=1"), &headers, "").await;

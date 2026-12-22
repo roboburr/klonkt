@@ -3,6 +3,6 @@
   {% if (hasMore is truthy) %}
     <button type="button" class="btn load-more-btn"
       hx-get="{{ lm_base }}{{ lm_path }}?append=1&offset={{ nextOffset }}{{ ('&dashboard=1' if (dashboard is truthy) and lm_path == '/messages' else '') }}"
-      hx-target="{{ lm_target }}" hx-swap="beforeend">{{ t('feed.load_more') }}</button>
+      hx-target="{{ lm_target }}" hx-swap="beforeend"{% if lm_path == '/messages' and (dashboard is defined and (dashboard is truthy)) %} hx-trigger="click, intersect once"{% endif %}>{{ t('feed.load_more') }}</button>
   {% endif %}
 </div>

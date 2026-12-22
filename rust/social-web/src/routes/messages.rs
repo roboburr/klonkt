@@ -43,6 +43,11 @@ use crate::sites;
 use crate::{js, page_data};
 
 const FEED_PAGE: usize = 72;
+/// Wat het dashboard (/news/preview) per keer van Krant en Berichten laat zien.
+/// Node bouwt er 72 tegelijk; met tientallen berichten en posts werd de pagina
+/// zo 1 MB HTML en duurde elke wissel ernaartoe een halve seconde. Rust begint
+/// met 24 en laadt de volgende 24 zodra de knop onderaan in beeld komt.
+const DASHBOARD_PAGE: usize = 24;
 const DASHBOARD_FILTERS: [&str; 7] = ["latest", "today", "yesterday", "likes", "video", "audio", "post"];
 
 fn base_url(state: &AppState, headers: &HeaderMap) -> String {
@@ -341,7 +346,8 @@ pub async fn messages_page(State(state): State<AppState>, Extension(session): Ex
         .db
         .run(move |conn| {
             let site = load_site(conn, site_ref.as_ref())?;
-            let inbox = inbox_page_data(conn, &base, site.as_ref(), offset, FEED_PAGE);
+            let page_size = if dashboard { DASHBOARD_PAGE } else { FEED_PAGE };
+            let inbox = inbox_page_data(conn, &base, site.as_ref(), offset, page_size);
             if append {
                 let data = page_data! {
                     "items": inbox["items"].clone(),
@@ -1058,7 +1064,7 @@ pub async fn preview_page(State(state): State<AppState>, Extension(session): Ext
                 "q": q.clone(),
                 "actor": actor.clone(),
                 "offset": offset,
-                "pageSize": FEED_PAGE,
+                "pageSize": DASHBOARD_PAGE,
                 "dashboardUrl": dashboard_url,
                 "previewLayout": layout.clone(),
                 "moreBase": "",
@@ -1093,9 +1099,9 @@ pub async fn preview_page(State(state): State<AppState>, Extension(session): Ext
                 let rows = if slug.is_empty() {
                     Vec::new()
                 } else {
-                    dashboard_timeline(conn, pap, &slug, &filter, &q, &actor, offset, FEED_PAGE + 1, &tz)
+                    dashboard_timeline(conn, pap, &slug, &filter, &q, &actor, offset, DASHBOARD_PAGE + 1, &tz)
                 };
-                let (timeline, has_more, origins) = page_timeline(conn, site.as_ref(), rows, lang, "", &post_url);
+                let (timeline, has_more, origins) = page_timeline(conn, site.as_ref(), rows, lang, "", &post_url, DASHBOARD_PAGE);
                 csp_origins = origins;
                 if !actor.is_empty() {
                     let post = timeline.iter().find(|r| r.get("author_uri").and_then(Value::as_str) == Some(actor.as_str()));
@@ -1140,14 +1146,14 @@ pub async fn preview_page(State(state): State<AppState>, Extension(session): Ext
                 }
                 common.insert("timeline".into(), Value::Array(timeline));
                 common.insert("hasMore".into(), json!(has_more));
-                common.insert("nextOffset".into(), json!(offset + FEED_PAGE));
+                common.insert("nextOffset".into(), json!(offset + DASHBOARD_PAGE));
             }
 
             if pane.is_empty() || pane == "messages" {
                 let limit = if !pane.is_empty() {
-                    msg_count.map(|c| c.clamp(FEED_PAGE, 1000)).unwrap_or(FEED_PAGE)
+                    msg_count.map(|c| c.clamp(DASHBOARD_PAGE, 1000)).unwrap_or(DASHBOARD_PAGE)
                 } else {
-                    FEED_PAGE
+                    DASHBOARD_PAGE
                 };
                 common.insert("inbox".into(), inbox_page_data(conn, &base, site.as_ref(), 0, limit));
                 common.insert("guardianOffers".into(), Value::Array(pending_guardian_offers(conn, &base, site.as_ref())));
