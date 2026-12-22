@@ -2943,6 +2943,9 @@ try {
           if (/^\/(?:news\/preview|hub)(?:\?|$)/.test(verzoek.rust.path)) {
             const voor = b.body;
             const na = voor
+              .replace('data-msg-compose="Message"', 'data-msg-compose="Write a private message…"')
+              .replace('data-msg-compose="Bericht"', 'data-msg-compose="Schrijf een privébericht…"')
+              .replace('data-msg-compose="Nachricht"', 'data-msg-compose="Schreibe eine Privatnachricht…"')
               .replace(/(<li class="tl-item") data-fd-note="[^"]*"/g, '$1')
               .replace('<ol id="fd-hub-feed-list" class="tl-feed">', '<ol class="tl-feed">')
               .replace(/(<nav class="fd-filters"[^>]* hx-swap="outerHTML") hx-sync="#reader-feed:replace"/g, '$1')
