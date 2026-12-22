@@ -15,6 +15,7 @@ import { renderPage } from '../middleware/render.js';
 import { premiumUnlocked } from '../services/PatreonService.js';
 import { mailerConfigured, sendMail } from '../config/mailer.js';
 import { addSubscriber, confirm, unsubscribe } from '../services/SubscriberService.js';
+import { formText } from '../services/FormInput.js';
 
 const router = express.Router();
 
@@ -46,7 +47,7 @@ router.post('/nieuwsbrief', async (req, res, next) => {
   if (!premiumUnlocked()) return next();
   const site = res.locals.site;
   if (!site) return next();
-  const email = (req.body.email || '').trim();
+  const email = formText(req.body.email).trim();
   const doubleOptin = mailerConfigured();
   const r = addSubscriber(site.id, email, 'widget', { doubleOptin });
   if (!r.ok) return show(req, res, r.error === 'invalid_email' ? 'invalid' : 'error', { nlPrefill: email });

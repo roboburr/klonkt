@@ -7,6 +7,9 @@
 
 import 'dotenv/config';
 import express from 'express';
+// Voor de eerste route: een gooiende async route geeft een foutpagina in
+// plaats van een hangend verzoek (shaer-oeru).
+import './middleware/async-errors.js';
 import helmet from 'helmet';
 import session from 'express-session';
 import bodyParser from 'body-parser';
@@ -81,6 +84,8 @@ import { migrateHashtagTags } from './services/hashtag-backfill.js';
 import { startDoorWorker } from './services/door-watch.js';
 import { startWakeWatch } from './services/wake.js';
 import { assetUrl, moduleImports } from './services/AssetUrl.js';
+import { jsonScript } from './services/JsonScript.js';
+import { dbDate, dbTime } from './services/DbTime.js';
 
 // SESSION_SECRET: use the env var if set. Otherwise auto-generate a strong one
 // and persist it next to the database, so it stays stable across restarts and
@@ -116,6 +121,9 @@ const app = express();
 // Ook voor views die buiten renderPage om getekend worden (res.render).
 app.locals.asset = assetUrl;
 app.locals.assetImports = moduleImports;
+app.locals.jsonScript = jsonScript;
+app.locals.dbDate = dbDate;
+app.locals.dbTime = dbTime;
 const server = http.createServer(app);
 
 // Per-request CSP nonce for the strict script-src (nonce + strict-dynamic). Must be set

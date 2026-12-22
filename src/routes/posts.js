@@ -42,6 +42,8 @@ import MusicMeta from '../services/MusicMeta.js';
 import { mediaDir } from '../config/paths.js';
 import { cirkelKandidaten, eigenTags, eigenTitel, kiesVerwant } from '../services/related-posts.js';
 import { papActorSuspended } from '../services/PapAccounts.js';
+import { formText } from '../services/FormInput.js';
+import { dbDate } from '../services/DbTime.js';
 
 const POST_IMAGES_DIR = mediaDir('POST_IMAGES_PATH', 'post-images');
 fs.mkdirSync(POST_IMAGES_DIR, { recursive: true });
@@ -389,8 +391,8 @@ router.post('/posts/create', requireAuth, (req, res) => {
   const paidEur = String(req.body.paid_min_eur || '').replace(',', '.').trim();
   const paidMinCents = paid && paidEur ? Math.round(parseFloat(paidEur) * 100) : null;
   const nsfw = req.body.nsfw ? 1 : 0;
-  const cw = (req.body.content_warning || '').trim().slice(0, 200);
-  const coverAlt = (req.body.cover_alt || '').trim().slice(0, 1500) || null; // cover alt text (a11y)
+  const cw = formText(req.body.content_warning).trim().slice(0, 200);
+  const coverAlt = formText(req.body.cover_alt).trim().slice(0, 1500) || null; // cover alt text (a11y)
   const language = /^[a-z]{2,3}(-[A-Za-z]{2,4})?$/.test(req.body.language || '') ? req.body.language : (res.locals.lang || null); // BCP-47 content language
 
   // Content arrives as user-authored HTML from the WYSIWYG editor — sanitize
@@ -542,8 +544,8 @@ router.post('/posts/:slug/save', requireAuth, (req, res) => {
   const paidEur = String(req.body.paid_min_eur || '').replace(',', '.').trim();
   const paidMinCents = paid && paidEur ? Math.round(parseFloat(paidEur) * 100) : null;
   const nsfw = req.body.nsfw ? 1 : 0;
-  const cw = (req.body.content_warning || '').trim().slice(0, 200);
-  const coverAlt = (req.body.cover_alt || '').trim().slice(0, 1500) || null; // cover alt text (a11y)
+  const cw = formText(req.body.content_warning).trim().slice(0, 200);
+  const coverAlt = formText(req.body.cover_alt).trim().slice(0, 1500) || null; // cover alt text (a11y)
   const language = /^[a-z]{2,3}(-[A-Za-z]{2,4})?$/.test(req.body.language || '') ? req.body.language : (res.locals.lang || null); // BCP-47 content language
   const newSlug = req.body.slug;
   const action = req.body.action || 'save';
@@ -695,7 +697,7 @@ router.get('/archive', (req, res) => {
   const grouped = {};
   for (const post of posts) {
     if (!post.published_at) continue;
-    const d = new Date(post.published_at);
+    const d = dbDate(post.published_at);
     const year = d.getFullYear();
     const month = d.getMonth();
     const monthName = ['januari','februari','maart','april','mei','juni','juli','augustus','september','oktober','november','december'][month];

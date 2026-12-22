@@ -153,6 +153,7 @@ import { TRACK_KOLOMMEN,
   buildLibrary, libraryId,
   licentieUri, channelCategory,
 } from './music/index.js';
+import { dbDate } from './DbTime.js';
 export {
   playlistOpenTracks, siteOpenTracks, openTrack, trackHostPosts,
   buildTrackAudio, buildTrackCollection, buildTrackCreate,
@@ -303,7 +304,12 @@ function mixtapesFromNote(note) {
  */
 export function channelUrls(base, site) {
   if (papEnabled()) return [{ type: 'Link', href: actorId(base, site.slug), mediaType: 'application/activity+json' }];
-  const isPrimair = site.slug === site.primary_slug;
+  // primary_slug zet alleen de actor-route; zonder hem werd de hoofdsite in de
+  // outbox-byline /user/<slug>, een pagina die er niet meer is (shaer-oeru, uit
+  // de Rust-port). Dan zelf opzoeken, zoals de lokale actor-kortsluiting doet.
+  const primair = site.primary_slug !== undefined ? site.primary_slug
+    : db.prepare('SELECT slug FROM sites WHERE is_primary = 1').pluck().get();
+  const isPrimair = site.slug === primair;
   const pagina = `${base}/${isPrimair ? '' : 'user/' + encodeURIComponent(site.slug)}`;
   const uit = [{ type: 'Link', href: pagina, mediaType: 'text/html' }];
   if (isPrimair) uit.push({ type: 'Link', href: `${base}/feed.xml`, mediaType: 'application/rss+xml' });
@@ -479,7 +485,7 @@ export function buildActor(base, site) {
     actor.icon = { type: 'Image', url: u };
   }
   // Account creation date — shown by Mastodon + read by indexers (additive, standard AS2).
-  if (site.created_at) { try { actor.published = new Date(site.created_at).toISOString(); } catch { /* skip bad date */ } }
+  if (site.created_at) { try { actor.published = dbDate(site.created_at).toISOString(); } catch { /* skip bad date */ } }
   // FEP-7628: former identities this account claims. The OLD server checks for
   // exactly this back-reference before it will move followers here, so the
   // list must be on the public actor, not tucked away in settings.
@@ -2131,7 +2137,7 @@ export function getInteractions(postId, base, site) {
     while (!isTop(anc) && guard++ < 12) anc = byId.get(anc.parent);
     anc.children.push(n);
   }
-  const byTime = (a, b) => new Date(a.created_at) - new Date(b.created_at);
+  const byTime = (a, b) => dbDate(a.created_at) - dbDate(b.created_at);
   tops.sort(byTime).forEach((t) => t.children.sort(byTime));
 
   return {

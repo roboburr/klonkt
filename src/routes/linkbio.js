@@ -14,13 +14,12 @@ import express from 'express';
 import db from '../config/database.js';
 import { renderPage } from '../middleware/render.js';
 import { premiumUnlocked } from '../services/PatreonService.js';
-import { PLATFORMS } from '../services/PlatformIcons.js';
+import { PLATFORMS, parseProfileLinks } from '../services/PlatformIcons.js';
 
 const router = express.Router();
 
 function parseLinks(site) {
-  if (!site || !site.profile_links) return [];
-  try { return JSON.parse(site.profile_links) || []; } catch { return []; }
+  return site ? parseProfileLinks(site.profile_links) : [];
 }
 
 router.get('/links', (req, res, next) => {

@@ -25,7 +25,9 @@ export function safeUrl(u) {
 function safeJson(s) {
   try {
     const v = s ? JSON.parse(s) : [];
-    return Array.isArray(v) ? v : [];
+    // Ook de items zelf: een null in de lijst brak op m.url de hele Cirkel
+    // (shaer-oeru, uit de Rust-port: shaer-bxby).
+    return Array.isArray(v) ? v.filter((m) => m && typeof m === 'object' && !Array.isArray(m)) : [];
   } catch { return []; }
 }
 // The cover image + (separately) a cover video from a remote note's media. NEVER use a video/audio

@@ -1756,8 +1756,13 @@ router.get('/ap/users/:slug/tracks/:id', (req, res) => {
 router.get('/ap/users/:slug/posts/:id/tracks', (req, res) => {
   const site = publicSite(req.params.slug);
   if (!site) return res.status(404).end();
+  // Dezelfde poort als de Note voor een vreemde: een fans-only of besloten post
+  // bestaat hier niet, en van een betaalde post gaat alleen de teaser mee
+  // (shaer-oeru, uit de Rust-port).
   const post = db.prepare(
-    "SELECT id, slug, title, excerpt, content, cover_image_url, tags FROM posts WHERE id = ? AND site_id = ? AND status = 'published'"
+    `SELECT id, slug, title, excerpt, content, cover_image_url, tags, paid FROM posts
+      WHERE id = ? AND site_id = ? AND status = 'published'
+        AND (fan_only IS NULL OR fan_only = 0) AND IFNULL(ap_visibility, 'public') IN ('public', 'quiet')`
   ).get(req.params.id, site.id);
   if (!post) return res.status(404).end();
   const col = AP.buildPostTrackCollection(baseUrl(req), site, post);

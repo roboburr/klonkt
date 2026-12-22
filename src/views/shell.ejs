@@ -221,12 +221,12 @@ const _embedUrl = _postAudio
 <% if (safeSite.twitter)     { %><meta name="twitter:creator" content="<%- _e(safeSite.twitter) %>"><meta name="twitter:site" content="<%- _e(safeSite.twitter) %>"><% } %>
 
 <% if (_jsonLd) { %>
-<script type="application/ld+json"><%- JSON.stringify(_jsonLd) %></script>
+<script type="application/ld+json"><%- jsonScript(_jsonLd) %></script>
 <% } %>
 <% if (typeof musicLd !== 'undefined' && musicLd) { %>
 <%# Music posts also carry standard schema.org MusicRecording/MusicAlbum data (Phase 1 of
     music federation): real web standard, read by search engines + generic consumers. %>
-<script type="application/ld+json"><%- JSON.stringify(musicLd) %></script>
+<script type="application/ld+json"><%- jsonScript(musicLd) %></script>
 <% } %>
 
 <!-- Self-hosted fonts (privacy-first) -->
@@ -368,7 +368,7 @@ const _embedUrl = _postAudio
     query. De map vertaalt de OPGELOSTE URL naar de vorm met de hash van de
     inhoud, dus een gewijzigde lib.js krijgt een nieuwe URL en een ongewijzigde
     post.js houdt de zijne. Hij moet in de head staan, voor de eerste import. %>
-<script type="importmap"><%- JSON.stringify({ imports: assetImports() }) %></script>
+<script type="importmap"><%- jsonScript({ imports: assetImports() }) %></script>
 
 <%# Alleen in het volledige document. HTMX kan een style in een noscript uit
     een fragment alsnog activeren, waardoor gesprekken open blijven staan. %>
@@ -455,7 +455,7 @@ const _embedUrl = _postAudio
      player-API's + gedeelde mutual-exclusion registry met de site-speler. -->
 <script src="<%= asset('/assets/js/embed-player.js') %>" defer></script>
 <% if (site && site.enable_audio_player && audioTracks && audioTracks.length > 0) { %>
-  <script>window.PCMS_SITE_TRACKS = <%- JSON.stringify(audioTracks) %>;</script>
+  <script>window.PCMS_SITE_TRACKS = <%- jsonScript(audioTracks) %>;</script>
 <% } %>
 
 <!-- Install-app button: detects platform + shows install instructions modal -->

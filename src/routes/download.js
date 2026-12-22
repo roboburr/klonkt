@@ -20,6 +20,7 @@ import { renderPage } from '../middleware/render.js';
 import { premiumUnlocked } from '../services/PatreonService.js';
 import { addSubscriber } from '../services/SubscriberService.js';
 import { postNeighbors } from './posts.js';
+import { formText } from '../services/FormInput.js';
 
 const router = express.Router();
 
@@ -99,7 +100,7 @@ router.post('/download/:id', (req, res, next) => {
   if (!site) return next();
   const track = dlTrack(site.id, req.params.id);
   if (!track) return next();
-  const email = (req.body.email || '').trim();
+  const email = formText(req.body.email).trim();
   const r = addSubscriber(site.id, email, 'download', { doubleOptin: false });
   if (!r.ok) {
     return renderPage(req, res, 'pages/download', {

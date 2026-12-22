@@ -12,6 +12,8 @@
 import { liveVersion, liveKey, livePage } from '../services/LiveState.js';
 import { buildRevision } from '../services/BuildVersion.js';
 import { assetUrl, assetHash, moduleImports } from '../services/AssetUrl.js';
+import { jsonScript } from '../services/JsonScript.js';
+import { dbDate, dbTime } from '../services/DbTime.js';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -301,6 +303,9 @@ export async function renderPage(req, res, viewName, data = {}) {
     // asset('/assets/...') -> de URL met de hash van de inhoud (services/AssetUrl.js).
     asset: assetUrl,
     assetImports: moduleImports,
+    jsonScript,
+    dbDate,
+    dbTime,
     fediverseCssVersion,
     fediverseCssFallback: data.dashboard && isPartial && req.get('X-Klonkt-Fediverse-CSS') !== fediverseCssVersion,
     bodyClass: data.bodyClass || 'on-home',

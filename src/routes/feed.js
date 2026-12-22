@@ -13,6 +13,7 @@ import express from 'express';
 import db from '../config/database.js';
 import { siteOpenTracks } from '../services/ActivityPubService.js';
 import { nietDirectSql } from '../services/PostAccessService.js';
+import { dbDate } from '../services/DbTime.js';
 
 const router = express.Router();
 
@@ -110,7 +111,7 @@ function stuurFeed(req, res, { alleenTracks }) {
       <title>${escapeXml(p.title || '(untitled)')}</title>
       <link>${escapeXml(base + '/' + p.slug)}</link>
       <guid isPermaLink="true">${escapeXml(base + '/' + p.slug)}</guid>
-      <pubDate>${new Date(p.published_at).toUTCString()}</pubDate>
+      <pubDate>${dbDate(p.published_at).toUTCString()}</pubDate>
       <author>${escapeXml((p.author_email || 'noreply@localhost') + ' (' + p.author_username + ')')}</author>
       <description>${escapeXml(p.excerpt || '')}</description>
     </item>` })),
@@ -176,7 +177,7 @@ ${posts.map(p => `  <entry>
     <link href="${escapeXml(base + '/' + p.slug)}" />
     <id>${escapeXml(base + '/' + p.slug)}</id>
     <updated>${new Date(p.updated_at || p.published_at).toISOString()}</updated>
-    <published>${new Date(p.published_at).toISOString()}</published>
+    <published>${dbDate(p.published_at).toISOString()}</published>
     <author><name>${escapeXml(p.author_username)}</name></author>
     <summary>${escapeXml(p.excerpt || '')}</summary>
   </entry>`).join('\n')}

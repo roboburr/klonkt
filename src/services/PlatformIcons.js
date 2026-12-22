@@ -153,9 +153,14 @@ export function buildProfileLinks(body) {
 }
 
 /** sites.profile_links terug als lijst; een kapotte waarde is een lege lijst. */
+// Alleen echte regels: een null of een los getal in de lijst gaf elders een
+// 500 op null.platform (shaer-oeru, uit de Rust-port: shaer-5jer).
 export function parseProfileLinks(json) {
   if (!json) return [];
-  try { const a = JSON.parse(json); return Array.isArray(a) ? a : []; } catch { return []; }
+  try {
+    const a = JSON.parse(json);
+    return Array.isArray(a) ? a.filter((l) => l && typeof l === 'object' && !Array.isArray(l)) : [];
+  } catch { return []; }
 }
 
 export default { PLATFORMS, PLATFORM_ORDER, listPlatforms, CONTACT_PLATFORMS, linkHref, buildProfileLinks, parseProfileLinks };

@@ -5,6 +5,33 @@ Versions follow [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- **Pages no longer fail on odd data.** A `null` among a site's profile links
+  gave a 500 on the home page, `/links` and `/downloads`; a `null` in a remote
+  post's media did the same to the whole Cirkel.
+- **Bad form input no longer hangs a request.** A newsletter or show signup
+  with an e-mail field sent twice (or as a number) left the request hanging
+  until it timed out. Every async route that throws now shows the error page.
+- **No redirect loop on `?owt[]=`.** A list-shaped sign-in token sent the page
+  to itself forever.
+- **The author link in the outbox points to the site again**, not to a
+  `/user/…` page that no longer exists.
+- **Database times are read as UTC.** On a server outside UTC, the RSS feed,
+  the `published` date of the actor and its tracks, and what counts as unread
+  were off by an hour or two.
+
+### Security
+- **No script injection through JSON in pages.** A track title, post title or
+  remote display name containing `</script>` could break out of the page's
+  data blocks (embed player, structured data, site tracks, guardian state).
+- **Fans-only and paid posts stay behind the wall in public collections.** A
+  playlist or track collection borrowed the title, text and cover of a
+  fans-only post, and the full text of a paid post without an excerpt. Now a
+  fans-only post lends nothing, and a paid post only its teaser.
+
+These came out of the Rust port's comparison with Node, where they were fixed
+on purpose.
+
 ## [2.0.11] · 2026-12-22
 
 ### Changed

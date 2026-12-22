@@ -60,7 +60,7 @@ test('elk vendorbestand dat een module ophaalt draagt een versie', () => {
 test('de importmap komt uit de inhoud, en de bootstrap importeert kaal', () => {
   // Geen nummer meer in de shell: de map wordt per pagina uit de bestanden
   // gebouwd, en de bootstrap laat hem het werk doen.
-  assert.match(SHELL, /<script type="importmap"><%- JSON\.stringify\(\{ imports: assetImports\(\) \}\) %><\/script>/);
+  assert.match(SHELL, /<script type="importmap"><%- jsonScript\(\{ imports: assetImports\(\) \}\) %><\/script>/);
   assert.match(SHELL, /import\('\/assets\/js\/mod\/' \+ name \+ '\.js'\)/, 'de bootstrap hangt zelf geen versie aan een module');
   assert.doesNotMatch(SHELL, /MOD_V|assetSuffix/, 'geen handnummer en geen revisie meer');
   const kaart = moduleImports();

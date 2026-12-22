@@ -132,6 +132,7 @@ export function needFor(req) {
 
 import { papEnabled } from '../config/features.js';
 import { canFederate } from './PapAccounts.js';
+import { dbTime } from './DbTime.js';
 
 /** Het token achter een header, zonder iets te controleren of bij te werken. */
 export function inspectBearer(authHeader) {
@@ -192,7 +193,7 @@ export function exchangeCode({ code, client_id, redirect_uri, code_verifier }) {
   // Single use: delete immediately, whatever happens next (replay protection).
   if (row) db.prepare('DELETE FROM oauth_codes WHERE code = ?').run(row.code);
   if (!row) return { error: 'invalid_grant' };
-  if (Date.parse(row.expires_at) < Date.now()) return { error: 'invalid_grant', error_description: 'code expired' };
+  if (dbTime(row.expires_at) < Date.now()) return { error: 'invalid_grant', error_description: 'code expired' };
   if (row.client_id !== String(client_id || '')) return { error: 'invalid_grant', error_description: 'client mismatch' };
   if (row.redirect_uri !== String(redirect_uri || '')) return { error: 'invalid_grant', error_description: 'redirect_uri mismatch' };
   const expected = b64url(sha256(String(code_verifier || '')));

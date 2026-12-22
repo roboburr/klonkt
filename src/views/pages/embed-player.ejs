@@ -63,7 +63,7 @@
 <audio id="ep-audio" preload="none" playsinline></audio>
 <script>
 (function(){
-  var TRACKS = <%- JSON.stringify(embedTracks) %>;
+  var TRACKS = <%- jsonScript(embedTracks) %>;
   var audio = document.getElementById('ep-audio');
   var playBtn = document.getElementById('ep-play');
   var titleEl = document.getElementById('ep-title');

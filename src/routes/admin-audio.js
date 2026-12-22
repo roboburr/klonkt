@@ -26,6 +26,7 @@ import * as ActivityPubService from '../services/ActivityPubService.js';
 import { postsEmbeddingTrack } from '../services/music/index.js';
 import { t as i18nT, resolveLang } from '../services/i18n.js';
 import { stripUpload, STRIP_FAILED } from '../services/MediaPrivacy.js';
+import { formText } from '../services/FormInput.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // Audio files live OUTSIDE storage/media so the public /media static
@@ -199,7 +200,7 @@ router.post('/upload', requireGod, (req, res) => {
     // Ownership/licence. credit falls back to the artist; these go both into the
     // DB and into the ID3 tags of the mp3 (copyright + comment).
     const finalCredit  = (req.body.credit  || '').trim() || finalArtist || null;
-    const finalLicense = (req.body.license || '').trim() || null;
+    const finalLicense = formText(req.body.license).trim() || null;
     const finalLinkSpotify    = platformLink(req.body.link_spotify, LINK_DOMAINS.spotify);
     const finalLinkYoutube    = platformLink(req.body.link_youtube, LINK_DOMAINS.youtube);
     const finalLinkSoundcloud = platformLink(req.body.link_soundcloud, LINK_DOMAINS.soundcloud);

@@ -13,6 +13,7 @@ import { setSetting } from '../services/SettingsService.js';
 import { createPendingAccount, enrollmentEnabled, papDeparted } from '../services/PapAccounts.js';
 import { getPapCommunity } from '../services/PapCommunity.js';
 import { endSessionsOf } from '../services/AccountSessions.js';
+import { formText } from '../services/FormInput.js';
 
 const router = express.Router();
 
@@ -211,7 +212,7 @@ router.get('/reset-request', (req, res) => {
 });
 
 router.post('/reset-request', registerLimiter, async (req, res) => {
-  const email = (req.body.email || '').trim().toLowerCase();
+  const email = formText(req.body.email).trim().toLowerCase();
   let devResetUrl = null;
 
   if (email) {

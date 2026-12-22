@@ -5,6 +5,35 @@ Versies volgen [SemVer](https://semver.org/lang/nl/) (`1.0.0-beta.N` tijdens de 
 
 ## [Unreleased]
 
+### Opgelost
+- **Pagina's vallen niet meer om over vreemde gegevens.** Een `null` tussen de
+  profiellinks gaf een 500 op de voorpagina, `/links` en `/downloads`; een
+  `null` in de media van een post van elders deed dat met de hele Cirkel.
+- **Rare formulierinvoer laat een verzoek niet meer hangen.** Een aanmelding
+  voor de nieuwsbrief of de agenda met het e-mailveld dubbel (of als getal)
+  bleef hangen tot de time-out. Elke async route die gooit toont nu de
+  foutpagina.
+- **Geen doorstuurlus meer op `?owt[]=`.** Een inlogtoken in lijstvorm stuurde
+  de pagina eindeloos naar zichzelf.
+- **De auteurslink in de outbox wijst weer naar de site**, niet naar een
+  `/user/…`-pagina die er niet meer is.
+- **Tijden uit de database worden als UTC gelezen.** Op een server buiten UTC
+  liepen de RSS-feed, de `published`-datum van de actor en de tracks, en wat
+  als ongelezen telt een of twee uur verkeerd.
+
+### Beveiliging
+- **Geen scriptinjectie meer via JSON in pagina's.** Een tracktitel, posttitel
+  of weergavenaam van elders met `</script>` erin kon uit de gegevensblokken
+  van een pagina breken (embedspeler, gestructureerde gegevens, sitetracks,
+  guardian-status).
+- **Fans-only en betaalde posts blijven achter de muur in publieke collecties.**
+  Een playlist- of trackcollectie leende de titel, tekst en hoes van een
+  fans-only post, en de volledige tekst van een betaalde post zonder excerpt.
+  Nu leent een fans-only post niets, en een betaalde post alleen zijn teaser.
+
+Deze kwamen uit de vergelijking van de Rust-port met Node, waar ze bewust
+gerepareerd waren.
+
 ## [2.0.11] · 2026-12-22
 
 ### Gewijzigd

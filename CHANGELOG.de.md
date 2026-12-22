@@ -5,6 +5,37 @@ Versionen folgen [SemVer](https://semver.org/lang/de/) (`1.0.0-beta.N` während 
 
 ## [Unreleased]
 
+### Behoben
+- **Seiten fallen nicht mehr über seltsame Daten.** Ein `null` zwischen den
+  Profillinks führte zu einem 500 auf der Startseite, `/links` und
+  `/downloads`; ein `null` in den Medien eines fremden Beitrags tat das mit dem
+  ganzen Cirkel.
+- **Seltsame Formulareingaben lassen eine Anfrage nicht mehr hängen.** Eine
+  Anmeldung zum Newsletter oder zur Agenda mit doppeltem (oder numerischem)
+  E-Mail-Feld hing bis zum Timeout. Jede async-Route, die wirft, zeigt jetzt
+  die Fehlerseite.
+- **Keine Weiterleitungsschleife mehr bei `?owt[]=`.** Ein Anmeldetoken in
+  Listenform leitete die Seite endlos auf sich selbst weiter.
+- **Der Autorenlink im Outbox zeigt wieder auf die Site**, nicht auf eine
+  `/user/…`-Seite, die es nicht mehr gibt.
+- **Zeiten aus der Datenbank werden als UTC gelesen.** Auf einem Server
+  außerhalb von UTC lagen der RSS-Feed, das `published`-Datum des Actors und
+  der Tracks und was als ungelesen zählt ein bis zwei Stunden daneben.
+
+### Sicherheit
+- **Keine Skript-Injektion mehr über JSON in Seiten.** Ein Tracktitel,
+  Beitragstitel oder fremder Anzeigename mit `</script>` konnte aus den
+  Datenblöcken einer Seite ausbrechen (Embed-Player, strukturierte Daten,
+  Site-Tracks, Guardian-Status).
+- **Fans-only- und bezahlte Beiträge bleiben in öffentlichen Sammlungen hinter
+  der Mauer.** Eine Playlist- oder Track-Sammlung übernahm Titel, Text und
+  Cover eines Fans-only-Beitrags und den vollen Text eines bezahlten Beitrags
+  ohne Auszug. Jetzt gibt ein Fans-only-Beitrag nichts her, ein bezahlter nur
+  seinen Teaser.
+
+Diese stammen aus dem Vergleich des Rust-Ports mit Node, wo sie bewusst
+behoben waren.
+
 ## [2.0.11] · 2026-12-22
 
 ### Geändert
