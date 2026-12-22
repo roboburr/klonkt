@@ -2812,6 +2812,8 @@ try {
     console.log(`\n${p.naam}${p.apart ? ' (elk een eigen database)' : ''}`);
     const koeken = {};
     const cassetteLengtes = new Map();
+    const av1Lengtes = new Map();
+    let av1ShellLengte = 0;
     // Wat een server in een body teruggaf (een token), per server.
     const vangsten = {};
     const vervang = (pad, wie) => pad.replace(/\{(\w+)\}/g, (_, n) => {
@@ -2915,6 +2917,27 @@ try {
         // De rustweergave van gesprekken heeft eigen opmaak. Alleen dat
         // gemarkeerde stijlblok valt weg bij de HTML-vergelijking met Node.
         if (/html/.test(b.headers['content-type'] || '')) {
+          const sleutel = JSON.stringify([verzoek.rust.path, verzoek.rust.headers]);
+          const html = b.body.replace(/<script(?: nonce="[^"]*")? defer src="\/assets\/js\/rust-video-av1\.js\?v=[^"]*"><\/script>\n/g, '');
+          if (verzoek.rust.method === 'GET') {
+            const lengte = Buffer.byteLength(b.body) - Buffer.byteLength(html);
+            av1Lengtes.set(sleutel, lengte);
+            if (lengte) av1ShellLengte = lengte;
+          }
+          // HEAD met ActivityPub Accept kan een HTML-shell geven waar GET
+          // doorverwijst. Alleen het eerder gemeten scriptbyteverschil telt.
+          const delta = av1Lengtes.get(sleutel) ||
+            (Number(b.headers['content-length']) - Number(a.headers['content-length']) === av1ShellLengte ? av1ShellLengte : 0);
+          if (verzoek.rust.method === 'HEAD' && delta && b.headers['content-length'] !== undefined) {
+            b.headers['content-length'] = String(Number(b.headers['content-length']) - delta);
+            label += ' (≈ Rust-video)';
+          }
+          // De lokale AV1-keuze zit alleen in de Rust-shell.
+          if (html !== b.body) {
+            b = { ...b, body: html };
+            label += ' (≈ Rust-video)';
+            for (const r of [a, b]) for (const k of ['content-length', 'etag']) delete r.headers[k];
+          }
           const vast = b.body;
           b = { ...b, body: b.body.replace(/<style data-rust-chat-style>[\s\S]*?<\/style>\n/g, '') };
           if (b.body !== vast) {

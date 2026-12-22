@@ -29,7 +29,7 @@
 
     <div class="upd-status">
       {% if not (canCheck is truthy) %}
-        <span class="upd-badge warn">&#9888; {{ t('aupd.no_source') }}</span>
+        <span class="upd-badge warn">&#9888; {{ t('aupd.latest_failed') if (rustUpdater is truthy) else t('aupd.no_source') }}</span>
       {% elif (upToDate is truthy) %}
         <span class="upd-badge ok">&#10003; {{ t('aupd.uptodate') }}</span>
       {% else %}
@@ -37,7 +37,9 @@
       {% endif %}
     </div>
 
-    {% if (canCheck is truthy) and (canSelfUpdate is truthy) %}
+    {% if (rustUpdater is truthy) %}
+      {% include "partials/admin-update-progress.html" %}
+    {% elif (canCheck is truthy) and (canSelfUpdate is truthy) %}
     <form method="post" action="/admin/updates/run" class="set-form"
           data-confirm="{{ t('aupd.run_confirm') }}">
       <button type="submit" class="btn btn-primary">
@@ -50,7 +52,7 @@
     {% endif %}
 
     <p class="set-help" style="margin-top:1rem">
-      {{ t('aupd.help') }}
+      {{ progressCopy.help if (rustUpdater is truthy) else t('aupd.help') }}
     </p>
   </section>
 

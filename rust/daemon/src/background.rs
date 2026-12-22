@@ -276,6 +276,18 @@ pub async fn process_departures(state: &AppState, now_ms: i64) {
 
 /// Start alle achtergrondtaken zoals `src/server.js` dat doet.
 pub fn start_all(state: AppState) {
+    // Eigen video-uploads worden buiten het verzoek, één voor één, verwerkt.
+    {
+        let cfg = state.cfg.clone();
+        tokio::spawn(async move {
+            let mut iv = tokio::time::interval(Duration::from_secs(30));
+            iv.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            loop {
+                iv.tick().await;
+                crate::video_transcode::process_one(&cfg).await;
+            }
+        });
+    }
     // 1. PAP departures (alleen in PAP-modus).
     if state.cfg.pap {
         let st = state.clone();

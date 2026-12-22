@@ -10,6 +10,8 @@ RENAME = {
     'assetSuffix': 'shell_assetSuffix', 'MOD_V': 'shell_MOD_V',
 }
 MAP = {
+    # Alleen de Rust-weergave kiest waar mogelijk de lokale AV1-variant.
+    "- include('partials/live-styles') ": "<script defer src=\"/assets/js/rust-video-av1.js?v={{ assetVersion|js_or('1') }}\"></script>\n{% include \"partials/live-styles.html\" %}",
     "- _e((typeof palette !== 'undefined' && palette) ? palette : (safeSite.palette || 'klonkt')) ": '{{ shell_palette|attr }}',
     "- _e((typeof layoutTheme !== 'undefined' && layoutTheme) ? layoutTheme.id : 'top') ": '{{ shell_layout|attr }}',
     "= _shouldIndex ? 'index,follow' : 'noindex,nofollow' ": '{{ shell_robots }}',

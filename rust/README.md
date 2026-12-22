@@ -103,6 +103,41 @@ kan de Rust-server nog niet bijwerken. Zie ook de release-eisen in
 [de overdracht](../docs/rust-rewrite-handover.md) en
 [de multi-instance-installatie](../deploy/MULTI-INSTANCE.md).
 
+## Dev-updater en overdracht
+
+Op `dev.klonkt.com` bouwt de updater de gekozen revisie uit broncode in een
+eigen releasemap. Beheer → Updates toont de fase en een geschatte resterende
+tijd op basis van eerdere updates. De actieve release blijft tijdens de build
+en de geïsoleerde proef bereikbaar. Bij een mislukte omschakeling wordt de
+vorige systemd-service teruggezet. De dev-updater in `tools/dev-update/` is
+specifiek voor deze instance.
+
+De Rust-server ondersteunt op Linux één door systemd geactiveerde TCP-socket.
+Bij een volgende dev-update behoudt `klonkt-dev-rust.socket` de luisterpoort;
+nieuwe verbindingen wachten in de socket terwijl de oude server zijn lopende
+verzoeken afsluit en de nieuwe server start. De wachtrij is begrensd. Tijdens
+de herstart worden federatieverzoeken tijdelijk gebufferd op TCP-niveau en
+kunnen externe servers na een time-out een bezorging opnieuw proberen. Een
+afzonderlijk blijvend federatieproces is nog geen onderdeel van deze updater.
+Elke instance behoudt zijn eigen luisterpoort en actieve release.
+
+## Lokale video-uploads
+
+Rust kan voor nieuwe eigen video-uploads een kleinere AV1/MP4-variant maken.
+Op Linux is daarvoor FFmpeg met `libsvtav1` en AAC nodig. Het origineel is
+onmiddellijk beschikbaar en blijft bewaard. Een kleine wachtrij op schijf en
+een hostlock zorgen ervoor dat één encoder per systeemgebruiker draait. Geef
+bij meerdere systeemgebruikers dezelfde toegankelijke `KLONKT_VIDEO_ENCODE_LOCK`
+op. De encoder gebruikt één CPU, maximaal 720p, een doelbitrate van 900 kbit/s
+voor beeld en 128 kbit/s voor geluid. Een variant wordt alleen gepubliceerd
+als die kleiner is dan het origineel.
+
+AV1-geschikte browsers krijgen via het normale `/media/`-pad met `?av1=1`
+de afgeleide als die klaar is, onder dezelfde toegangscontrole. Andere
+browsers gebruiken het origineel. De interne `.klonkt-av1`-map is privé en
+moet bij een externe bestandsserver eveneens afgeschermd blijven. Externe
+Hub- en Fediverse-media blijven via de lokale streamingproxy lopen.
+
 `cargo test --workspace` voert ook de unit-tests van de deelcrates uit.
 Gebruik bijvoorbeeld `cargo test -p klonkt-storage --manifest-path
 rust/Cargo.toml` om één crate te testen.

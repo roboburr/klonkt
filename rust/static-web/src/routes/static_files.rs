@@ -9,21 +9,21 @@
 //! verborgen bestand, een bereik dat niet kan), viel serve-static door naar
 //! de rest van de app: hier is dat `None`, en het verzoek gaat verder.
 //!
-//! NOG NIET: een bestand gaat in zijn geheel (of het gevraagde bereik) door
-//! het geheugen in plaats van gestreamd (geen `tokio::fs`, `tokio-util` of
-//! `futures` in de crate). `/media/thumb/:w/*` en `/img/a/:w` verkleinen met
-//! ffmpeg naar WebP en vallen op het origineel terug als dat niet lukt.
+//! Bestanden en bytebereiken worden in begrensde delen gestreamd.
+//! `/media/thumb/:w/*` en `/img/a/:w` verkleinen met ffmpeg naar WebP en
+//! vallen op het origineel terug als dat niet lukt.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::SystemTime;
 
-use axum::body::Body;
+use axum::body::{Body, Bytes};
 use axum::http::header::{
     ACCEPT_RANGES, CACHE_CONTROL, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_SECURITY_POLICY, CONTENT_TYPE, ETAG,
     LAST_MODIFIED, LOCATION, X_CONTENT_TYPE_OPTIONS,
 };
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode};
 use axum::response::Response;
+use tokio::io::{AsyncReadExt, AsyncSeekExt, SeekFrom};
 
 use crate::app::AppState;
 use crate::http::mime_types::TYPES;
@@ -56,9 +56,17 @@ fn mounted<'a>(path: &'a str, prefix: &str) -> Option<&'a str> {
 pub async fn handle(state: &AppState, method: &Method, headers: &HeaderMap, path: &str, query: Option<&str>) -> Option<Response> {
     let cfg = &state.cfg;
     let (dev, pap) = (cfg.is_dev, cfg.pap);
+    // De AV1-wachtrij en afgeleiden zijn intern. Ook de thumbnailroutes
+    // mogen er niet rechtstreeks bij; een afgeleide hoort bij het origineel.
+    if mounted(path, "/media")
+        .and_then(js::decode_uri_component)
+        .is_some_and(|p| p.split('/').any(|part| part == ".klonkt-av1"))
+    {
+        return Some(av1_unavailable());
+    }
     if let Some(rest) = mounted(path, "/assets") {
         let mount = Mount { root: &cfg.assets_dir, max_age: if dev { 0 } else { 31_536_000 }, immutable: false, preset: vec![] };
-        if let Some(r) = serve_static(&mount, method, headers, path, rest, query).await {
+        if let Some(r) = serve_static(&mount, method, headers, path, rest, query, false).await {
             return Some(r);
         }
     }
@@ -86,11 +94,19 @@ pub async fn handle(state: &AppState, method: &Method, headers: &HeaderMap, path
             preset.push((CACHE_CONTROL, "public, no-cache".to_owned()));
         }
         let mount = Mount { root: &cfg.media_path, max_age: if pap || dev { 0 } else { 31_536_000 }, immutable: !pap && !dev, preset };
-        if let Some(r) = serve_static(&mount, method, headers, path, rest, query).await {
+        let av1 = query.is_some_and(|q| url::form_urlencoded::parse(q.as_bytes()).any(|(k, v)| k == "av1" && v == "1"));
+        if let Some(r) = serve_static(&mount, method, headers, path, rest, query, av1).await {
             return Some(r);
         }
     }
     None
+}
+
+fn av1_unavailable() -> Response {
+    let mut res = Response::new(Body::empty());
+    *res.status_mut() = StatusCode::NOT_FOUND;
+    res.headers_mut().insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    res
 }
 
 const THUMB_SIZES: [f64; 7] = [96.0, 128.0, 256.0, 320.0, 480.0, 640.0, 1280.0];
@@ -265,7 +281,7 @@ fn posix_normalize(p: &str) -> String {
 }
 
 /// `express.static`: `rest` is `req.url` onder de mount (nog gecodeerd).
-async fn serve_static(m: &Mount<'_>, method: &Method, headers: &HeaderMap, original: &str, rest: &str, query: Option<&str>) -> Option<Response> {
+async fn serve_static(m: &Mount<'_>, method: &Method, headers: &HeaderMap, original: &str, rest: &str, query: Option<&str>, av1: bool) -> Option<Response> {
     if *method != Method::GET && *method != Method::HEAD {
         return None;
     }
@@ -289,6 +305,21 @@ async fn serve_static(m: &Mount<'_>, method: &Method, headers: &HeaderMap, origi
     let dotted = parts.iter().any(|p| p.len() > 1 && p.starts_with('.'));
     if dotted && parts.last().is_some_and(|l| l.starts_with('.')) {
         return None;
+    }
+    if av1 {
+        // De gewone pad- en PAP-controles gelden voor het bronbestand. Een
+        // missende variant krijgt een aparte 404, zodat de speler het
+        // originele bestand kan blijven gebruiken.
+        let Some(variant) = crate::video_transcode::variant_path(m.root, &target) else {
+            return Some(av1_unavailable());
+        };
+        let Some(meta) = std::fs::metadata(&variant).ok().filter(std::fs::Metadata::is_file) else {
+            return Some(av1_unavailable());
+        };
+        let mut preset = m.preset.clone();
+        preset.push((HeaderName::from_static("x-klonkt-video-codec"), "av1".into()));
+        let alternate = Mount { root: m.root, max_age: m.max_age, immutable: m.immutable, preset };
+        return Some(send_file(&alternate, method, headers, &variant, &meta).await.unwrap_or_else(av1_unavailable));
     }
     let has_slash = raw.ends_with('/');
     if has_slash {
@@ -514,24 +545,28 @@ async fn send_file(m: &Mount<'_>, method: &Method, req: &HeaderMap, path: &Path,
     }
     h.insert(CONTENT_LENGTH, HeaderValue::from(len));
     let body = if *method == Method::HEAD {
-        Vec::new()
+        Body::empty()
     } else {
-        let p: PathBuf = path.to_path_buf();
-        tokio::task::spawn_blocking(move || read_slice(&p, start, len)).await.ok().and_then(Result::ok).unwrap_or_default()
+        let mut file = tokio::fs::File::open(path).await.ok()?;
+        file.seek(SeekFrom::Start(start)).await.ok()?;
+        let stream = futures_util::stream::try_unfold((file, len), |(mut file, remaining)| async move {
+            if remaining == 0 {
+                return Ok(None);
+            }
+            let mut chunk = vec![0; remaining.min(64 * 1024) as usize];
+            let read = file.read(&mut chunk).await?;
+            if read == 0 {
+                return Err(std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "mediabestand is ingekort"));
+            }
+            chunk.truncate(read);
+            Ok(Some((Bytes::from(chunk), (file, remaining - read as u64))))
+        });
+        Body::from_stream(stream)
     };
-    let mut res = Response::new(Body::from(body));
+    let mut res = Response::new(body);
     *res.status_mut() = status;
     *res.headers_mut() = h;
     Some(res)
-}
-
-fn read_slice(path: &Path, start: u64, len: u64) -> std::io::Result<Vec<u8>> {
-    use std::io::{Read, Seek, SeekFrom};
-    let mut f = std::fs::File::open(path)?;
-    f.seek(SeekFrom::Start(start))?;
-    let mut buf = Vec::with_capacity(len as usize);
-    f.take(len).read_to_end(&mut buf)?;
-    Ok(buf)
 }
 
 /// `Date.prototype.toUTCString()`.

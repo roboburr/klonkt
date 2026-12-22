@@ -352,3 +352,50 @@ async fn admin_epk_newsletter_shows_en_push() {
     assert_eq!(un_r.status, 200);
     assert_eq!(t.one::<i64>("SELECT COUNT(*) FROM push_subscriptions", []), 0);
 }
+
+#[tokio::test]
+async fn dev_update_progress_alleen_voor_beheerder() {
+    let tmp = TempDir::new();
+    let path = tmp.0.join("update-status.json");
+    let t = TestApp::new(&[
+        ("PUBLIC_BASE_URL", "http://klonkt.test"),
+        ("KLONKT_DEFAULT_LANG", "nl"),
+        ("KLONKT_UPDATE_STATUS", path.to_str().unwrap()),
+        ("KLONKT_UPDATE_SCRIPT", "/bin/true"),
+    ]);
+    t.exec("INSERT INTO users (id, username, email, password_hash, role) VALUES ('u1', 'baas', 'baas@t.test', ?, 'god')", [HASH]);
+    t.exec("INSERT INTO users (id, username, email, password_hash, role) VALUES ('u2', 'lid', 'lid@t.test', ?, 'member')", [HASH]);
+    t.exec("INSERT INTO sites (id, slug, title, owner_id, is_primary) VALUES ('s1', 'baas', 'BaasSite', 'u1', 1)", []);
+    let url = "/admin/updates/status";
+    assert_eq!(t.get_with(url, &[("host", "klonkt.test")]).await.status, 302);
+    let member = login(&t, "lid").await;
+    assert_eq!(t.get_with(url, &[("host", "klonkt.test"), ("cookie", &member)]).await.status, 403);
+    let god = login(&t, "baas").await;
+    let headers = [("host", "klonkt.test"), ("cookie", god.as_str())];
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+    let mut progress = serde_json::json!({
+        "phase": "building", "startedAt": now - 20, "phaseStartedAt": now - 10, "updatedAt": now,
+        "phaseEstimate": 60, "totalEstimate": 120,
+        "completed": ["checking", "staging", "waiting_build"],
+        "target": "0123456789abcdef0123456789abcdef01234567", "secret": "NOOIT-LEKKEN",
+    });
+    std::fs::write(&path, progress.to_string()).unwrap();
+    let active = t.get_with(url, &headers).await;
+    assert_eq!(active.status, 200, "{}", active.body);
+    assert_eq!(active.header("cache-control"), Some("private, no-store"));
+    assert!(active.body.contains("Rust bouwen") && active.body.contains("aria-current=\"step\""), "{}", active.body);
+    assert!(active.body.contains("Geschatte resterende tijd") && active.body.contains("0123456789ab"), "{}", active.body);
+    assert!(!active.body.contains("NOOIT-LEKKEN") && !active.body.contains("action=\"/admin/updates/run\""));
+    let page = t.get_with("/admin/updates", &headers).await;
+    assert_eq!(page.status, 200, "{}", page.body);
+    assert!(page.body.contains("hx-get=\"/admin/updates/status\""));
+    progress["updatedAt"] = serde_json::json!(now - 60);
+    std::fs::write(&path, progress.to_string()).unwrap();
+    let stale = t.get_with(url, &headers).await;
+    assert!(stale.body.contains("Updateproces onderbroken") && stale.body.contains("action=\"/admin/updates/run\""), "{}", stale.body);
+    progress["phase"] = serde_json::json!("ready");
+    progress["finishedAt"] = serde_json::json!(now);
+    std::fs::write(&path, progress.to_string()).unwrap();
+    let ready = t.get_with(url, &headers).await;
+    assert!(ready.body.contains("Update voltooid") && ready.body.contains("Ververs voor de actuele versie"), "{}", ready.body);
+}

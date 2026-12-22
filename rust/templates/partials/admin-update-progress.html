@@ -1,0 +1,45 @@
+<div class="upd-progress" id="upd-progress" hx-get="/admin/updates/status" hx-trigger="every 3s" hx-swap="outerHTML" aria-live="polite">
+  <h3>{{ progressCopy.heading }}</h3>
+  <p class="upd-current" role="status">{% if updateProgress.active %}<span class="upd-spinner" aria-hidden="true"></span> {% endif %}{{ progressCopy.labels[updateProgress.phase] }}</p>
+  {% if updateProgress.target %}<code>{{ updateProgress.target }}</code>{% endif %}
+  {% if updateProgress.phase != 'idle' and updateProgress.phase != 'up_to_date' %}
+  <ol class="upd-phases">
+    {% for phase in progressCopy.phases %}
+      <li{% if phase in updateProgress.completed %} class="is-done"{% elif phase == updateProgress.phase %} class="is-current" aria-current="step"{% elif phase == updateProgress.failedPhase %} class="is-failed"{% endif %}>
+        <span class="upd-phase-marker" aria-hidden="true">{% if phase in updateProgress.completed %}✓{% elif phase == updateProgress.failedPhase %}×{% else %}{{ loop.index }}{% endif %}</span>
+        <span>{{ progressCopy.labels[phase] }}</span>
+      </li>
+    {% endfor %}
+  </ol>
+  {% endif %}
+  {% if updateProgress.elapsed is not none %}<p class="set-help">{{ progressCopy.elapsed }} · {{ (updateProgress.elapsed // 60) }}m {{ updateProgress.elapsed % 60 }}s</p>{% endif %}
+  {% if updateProgress.active %}
+    {% if updateProgress.totalRemaining is not none %}
+      <p class="set-help">{{ progressCopy.estimate }} · {{ updateProgress.totalRemaining // 60 }}m {{ updateProgress.totalRemaining % 60 }}s</p>
+    {% elif updateProgress.phaseRemaining is not none %}
+      <p class="set-help">{{ progressCopy.phaseEstimate }} · {{ updateProgress.phaseRemaining // 60 }}m {{ updateProgress.phaseRemaining % 60 }}s</p>
+    {% else %}<p class="set-help">{{ progressCopy.unknown }}</p>{% endif %}
+  {% else %}
+    {% if updateProgress.phase == 'ready' %}<p><a class="btn" href="/admin/updates">{{ progressCopy.reload }}</a></p>{% endif %}
+    {% if canSelfUpdate %}
+      <form method="post" action="/admin/updates/run" class="set-form" data-confirm="{{ t('aupd.run_confirm') }}">
+        <button type="submit" class="btn btn-primary">{{ progressCopy.action }}</button>
+      </form>
+    {% endif %}
+  {% endif %}
+  <style>
+.upd-progress { border-top: 1px solid var(--rule); padding-top: 1rem; }
+.upd-progress h3 { font-size: 1.05rem; margin: 0 0 .35rem; }
+.upd-current { display: flex; align-items: center; gap: .55rem; margin: .5rem 0; font-weight: 650; }
+.upd-spinner { display: inline-block; flex: none; width: 1rem; height: 1rem; border: 2px solid var(--rule); border-top-color: var(--accent); border-radius: 50%; animation: update-spin .85s linear infinite; }
+@keyframes update-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .upd-spinner { animation: none; } }
+.upd-phases { display: grid; list-style: none; padding: 0; margin: .8rem 0; gap: .4rem; }
+.upd-phases li { display: flex; align-items: center; gap: .55rem; color: var(--ink-muted); font-size: .85rem; }
+.upd-phase-marker { display: inline-grid; place-items: center; flex: none; width: 1.4rem; height: 1.4rem; border: 1px solid var(--rule); border-radius: 50%; font-variant-numeric: tabular-nums; }
+.upd-phases .is-current { color: var(--ink); font-weight: 650; }
+.upd-phases .is-current .upd-phase-marker { color: var(--accent); border-color: var(--accent); }
+.upd-phases .is-done .upd-phase-marker { background: #d1fae5; color: #065f46; border-color: transparent; }
+.upd-phases .is-failed .upd-phase-marker { background: #fee2e2; color: #991b1b; border-color: transparent; }
+  </style>
+</div>

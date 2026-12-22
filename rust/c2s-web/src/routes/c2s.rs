@@ -19,6 +19,7 @@ use axum::response::Response;
 use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
 use rusqlite::types::Value as Sql;
 use serde_json::{Map, Value, json};
+use tokio::io::AsyncWriteExt;
 
 use super::actor::UserSlug;
 use super::{client_key, query_param, respond};
@@ -2424,6 +2425,15 @@ fn max_bytes_for(mime: &str) -> usize {
     }
 }
 
+/// Ruim ook bij een afgebroken upload het onvoltooide tijdelijke bestand op.
+struct PendingUpload<'a>(&'a Path);
+
+impl Drop for PendingUpload<'_> {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(self.0);
+    }
+}
+
 async fn make_poster(file_path: &Path, mime: &str) -> Option<&'static str> {
     let fp = file_path.to_path_buf();
     if mime.starts_with("video/") {
@@ -2523,37 +2533,35 @@ pub async fn upload_media(
         }
 
         let max_bytes = max_bytes_for(&mime);
-        let mut buf: Vec<u8> = Vec::new();
-        while let Ok(Some(chunk)) = field.chunk().await {
-            if buf.len() + chunk.len() > max_bytes {
-                return oauth::json_error(StatusCode::PAYLOAD_TOO_LARGE, "file_too_large", true)
-                    .finish(&method, &headers);
-            }
-            buf.extend_from_slice(&chunk);
-        }
-
         let dir = state.cfg.reply_media_path.clone();
         let now_ms = jiff::Timestamp::now().as_millisecond();
         let filename = format!("{now_ms}-{}{ext}", random::hex::<6>());
         let dest = dir.join(&filename);
-        let dest_w = dest.clone();
-        let write_res = tokio::task::spawn_blocking(move || -> std::io::Result<()> {
-            std::fs::create_dir_all(&dir)?;
-            std::fs::write(&dest_w, &buf)
-        })
-        .await;
-        match write_res {
-            Ok(Ok(())) => {}
-            Ok(Err(e)) => {
-                tracing::warn!("uploadMedia schrijf-fout: {e}");
-                return oauth::json_error(StatusCode::INTERNAL_SERVER_ERROR, "upload_failed", true)
-                    .finish(&method, &headers);
+        let tmp = dir.join(format!(".{filename}.uploading"));
+        let io_error = |e: std::io::Error| {
+            tracing::warn!("uploadMedia schrijf-fout: {e}");
+            (StatusCode::INTERNAL_SERVER_ERROR, "upload_failed")
+        };
+        // Ook een video van honderden MiB blijft tijdens de upload op schijf.
+        // Het definitieve pad verschijnt pas wanneer het hele bestand binnen is.
+        let write_res: Result<(), (StatusCode, &'static str)> = async {
+            tokio::fs::create_dir_all(&dir).await.map_err(io_error)?;
+            let mut file = tokio::fs::OpenOptions::new().write(true).create_new(true).open(&tmp).await.map_err(io_error)?;
+            let _pending = PendingUpload(&tmp);
+            let mut received = 0;
+            while let Some(chunk) = field.chunk().await.map_err(|_| (StatusCode::BAD_REQUEST, "upload_failed"))? {
+                if received + chunk.len() > max_bytes {
+                    return Err((StatusCode::PAYLOAD_TOO_LARGE, "file_too_large"));
+                }
+                received += chunk.len();
+                file.write_all(&chunk).await.map_err(io_error)?;
             }
-            Err(e) => {
-                tracing::warn!("uploadMedia taak-fout: {e}");
-                return oauth::json_error(StatusCode::INTERNAL_SERVER_ERROR, "upload_failed", true)
-                    .finish(&method, &headers);
-            }
+            file.flush().await.map_err(io_error)?;
+            drop(file);
+            tokio::fs::rename(&tmp, &dest).await.map_err(io_error)
+        }.await;
+        if let Err((status, error)) = write_res {
+            return oauth::json_error(status, error, true).finish(&method, &headers);
         }
 
         let url = format!("/media/reply-media/{filename}");
@@ -2571,6 +2579,9 @@ pub async fn upload_media(
                     Ok(())
                 })
                 .await;
+        }
+        if mime.starts_with("video/") {
+            crate::video_transcode::enqueue(&state.cfg, &dest).await;
         }
         let mut out = Map::new();
         out.insert("url".into(), json!(url));

@@ -41,6 +41,7 @@ pub fn settings_routes() -> Router<AppState> {
         .route("/admin/stats", get(admin_stats::page))
         .route("/admin/stats/exclude-ip", post(admin_stats::exclude_ip))
         .route("/admin/updates", get(admin_updates::page))
+        .route("/admin/updates/status", get(admin_updates::status))
         .route("/admin/updates/run", post(admin_updates::run_post))
         .route("/admin/patreon/connect", get(admin_patreon::connect))
         .route("/admin/patreon/callback", get(admin_patreon::callback))

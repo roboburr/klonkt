@@ -98,6 +98,8 @@ pub struct Config {
     pub git_dir: Option<PathBuf>,
     pub branch: Option<String>,
     pub update_script: Option<PathBuf>,
+    /// `KLONKT_UPDATE_STATUS`: privé voortgangsbestand van een broncode-updater.
+    pub update_status: Option<PathBuf>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -222,6 +224,7 @@ impl Config {
             git_dir: non_empty("KLONKT_GIT_DIR").map(PathBuf::from),
             branch: non_empty("KLONKT_BRANCH"),
             update_script: non_empty("KLONKT_UPDATE_SCRIPT").map(PathBuf::from),
+            update_status: non_empty("KLONKT_UPDATE_STATUS").map(PathBuf::from),
             smtp: SmtpEnv {
                 host: get("SMTP_HOST").unwrap_or_default(),
                 port: get("SMTP_PORT").unwrap_or_default(),

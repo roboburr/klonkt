@@ -54,6 +54,14 @@ wordt.
   hergebruik van dezelfde broncodebuild, een mislukte build en een rollback.
   Test de afzonderlijke instances met hun eigen data en de juiste runtimebestanden.
 
+De dev-updater gebruikt `rust/tools/dev-update/` en een systemd-luistersocket
+per instance. De build en proef lopen terwijl de vorige release bereikbaar
+blijft. Houd de luistersocket actief bij de serviceherstart, zodat nieuwe
+verbindingen tijdens de overdracht kunnen wachten. Verifieer dit voor de
+algemene multi-instance-updater, inclusief ActivityPub-bezorging en rollback.
+Voor eigen AV1-video-uploads is een vergelijkbare hostlock beschikbaar via
+`KLONKT_VIDEO_ENCODE_LOCK`. Zie [de Rust-README](../rust/README.md).
+
 ## Regels die Robin gaf
 
 - **Niet uitrollen** naar de servers zonder zijn uitdrukkelijke toestemming.
@@ -222,9 +230,8 @@ en `maybeCrawlThread`.
 
 ### Losse eindjes (staan ook in rust-rewrite.md)
 
-- **Downloads en statische bestanden:** ze gaan door het geheugen in plaats
-  van gestreamd (er zit geen `tokio::fs`, `tokio-util` of `futures` in de
-  crate).
+- **Downloads en statische bestanden:** Rust streamt lokale media en de
+  externe audio-/videoproxy met backpressure en ondersteunt bytebereiken.
 - **Verkleinen** (`/media/thumb`, `/img/a`): Rust stuurt altijd naar het
   origineel. Dat hoort bij stap 6, media.
 - **`OPTIONS` op een pad van één segment zonder route:** Node geeft 200,

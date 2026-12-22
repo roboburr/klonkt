@@ -23,3 +23,6 @@ sha2 = "0.11.3"
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "fs", "net", "process", "signal", "sync", "time", "io-util"] }
 tracing = "0.1.44"
 url = "2.5.9"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"

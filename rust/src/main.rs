@@ -50,7 +50,7 @@ async fn main() -> ExitCode {
         }
     }
     let addr = format!("{}:{}", cfg.host, cfg.port);
-    let listener = match TcpListener::bind(&addr).await {
+    let listener = match listen(&addr).await {
         Ok(l) => l,
         Err(e) => {
             eprintln!("❌ kan niet luisteren op {addr}: {e}");
@@ -80,6 +80,46 @@ async fn main() -> ExitCode {
         return ExitCode::FAILURE;
     }
     ExitCode::SUCCESS
+}
+
+async fn listen(addr: &str) -> std::io::Result<TcpListener> {
+    #[cfg(target_os = "linux")]
+    if std::env::var("LISTEN_PID").ok().and_then(|v| v.parse::<u32>().ok()) == Some(std::process::id()) {
+        use std::os::fd::FromRawFd;
+        use std::io::{Error, ErrorKind};
+
+        let count = std::env::var("LISTEN_FDS").ok().and_then(|v| v.parse::<u32>().ok());
+        if count == Some(1) {
+            // systemd geeft luisterdescriptors vanaf fd 3 door. Controleer
+            // dat deze descriptor bestaat en daadwerkelijk luistert voordat
+            // het eigendom ervan wordt overgenomen.
+            let fd = 3;
+            let mut accepting: libc::c_int = 0;
+            let mut size = std::mem::size_of_val(&accepting) as libc::socklen_t;
+            // SAFETY: de pointers verwijzen naar lokale waarden met de
+            // juiste grootte. De descriptor wordt door systemd aangeleverd.
+            let flags = unsafe { libc::fcntl(fd, libc::F_GETFD) };
+            if flags < 0 || unsafe {
+                libc::getsockopt(fd, libc::SOL_SOCKET, libc::SO_ACCEPTCONN,
+                    (&mut accepting as *mut libc::c_int).cast(), &mut size)
+            } < 0 || accepting != 1 {
+                return Err(Error::new(ErrorKind::InvalidInput, "systemd gaf geen geldige luistersocket door"));
+            }
+            // SAFETY: de descriptor is open en eigendom van dit proces.
+            // Geef hem niet door aan kindprocessen zoals ffmpeg.
+            if unsafe { libc::fcntl(fd, libc::F_SETFD, flags | libc::FD_CLOEXEC) } < 0 {
+                return Err(Error::last_os_error());
+            }
+            // SAFETY: de luisterdescriptor is hierboven gevalideerd en wordt
+            // vanaf nu uitsluitend door deze TcpListener beheerd.
+            let listener = unsafe { std::net::TcpListener::from_raw_fd(fd) };
+            listener.set_nonblocking(true)?;
+            return TcpListener::from_std(listener);
+        } else if count != Some(0) {
+            return Err(Error::new(ErrorKind::InvalidInput, "Klonkt verwacht één systemd-luistersocket"));
+        }
+    }
+    TcpListener::bind(addr).await
 }
 
 /// Stoppen op Ctrl-C of SIGTERM (pm2 en systemd sturen die), na de lopende verzoeken.

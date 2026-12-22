@@ -57,6 +57,54 @@ async fn assets_en_media() {
 }
 
 #[tokio::test]
+async fn video_variant_gebruikt_hetzelfde_mediapad_en_bytebereik() {
+    let (t, media) = app();
+    let source = media.join("av1-test.mp4");
+    let original = vec![b'x'; 5 * 1024 * 1024];
+    std::fs::write(&source, &original).unwrap();
+
+    let absent = t.get_with("/media/av1-test.mp4?av1=1", &[HOST]).await;
+    assert_eq!(absent.status, 404);
+    assert_eq!(absent.header("cache-control"), Some("no-store"));
+
+    let variant = klonkt::video_transcode::variant_path(&media, &source).unwrap();
+    std::fs::create_dir_all(variant.parent().unwrap()).unwrap();
+    std::fs::write(&variant, "av1-video").unwrap();
+
+    let head = t.send("HEAD", "/media/av1-test.mp4?av1=1", &[HOST], "").await;
+    assert_eq!(head.status, 200);
+    assert_eq!(head.header("x-klonkt-video-codec"), Some("av1"));
+    assert_eq!(head.header("content-length"), Some("9"));
+    assert!(head.body.is_empty());
+
+    let range = t.get_with("/media/av1-test.mp4?av1=1", &[HOST, ("range", "bytes=4-8")]).await;
+    assert_eq!(range.status, 206);
+    assert_eq!(range.header("content-type"), Some("video/mp4"));
+    assert_eq!(range.header("content-range"), Some("bytes 4-8/9"));
+    assert_eq!(range.body, "video");
+
+    let ordinary = t.get_with("/media/av1-test.mp4", &[HOST, ("range", "bytes=0-4")]).await;
+    assert_eq!(ordinary.status, 206);
+    assert_eq!(ordinary.body, "xxxxx");
+    let full = t.get_with("/media/av1-test.mp4", &[HOST]).await;
+    assert_eq!(full.status, 200);
+    assert_eq!(full.body.as_bytes(), original.as_slice());
+
+    let internal = variant.strip_prefix(&media).unwrap().to_string_lossy();
+    for path in [format!("/media/{internal}"), format!("/media/thumb/96/{internal}")] {
+        assert_eq!(t.get_with(&path, &[HOST]).await.status, 404);
+    }
+    let pap = TestApp::new(&[("KLONKT_MODE", "pap"), ("MEDIA_PATH", media.to_str().unwrap())]);
+    pap.exec("INSERT INTO users (id, username, email, password_hash, role, pap_suspended_at) VALUES ('av1-owner', 'av1-owner', 'av1@example.test', 'hash', 'member', CURRENT_TIMESTAMP)", []);
+    pap.exec("INSERT INTO pap_media_owners (path, user_id) VALUES ('av1-test.mp4', 'av1-owner')", []);
+    assert_eq!(pap.get_with("/media/av1-test.mp4", &[HOST]).await.status, 404);
+    assert_eq!(pap.get_with("/media/av1-test.mp4?av1=1", &[HOST]).await.status, 404);
+    std::fs::remove_file(&source).unwrap();
+    assert_eq!(t.get_with("/media/av1-test.mp4?av1=1", &[HOST]).await.status, 404);
+    std::fs::remove_file(variant).unwrap();
+}
+
+#[tokio::test]
 async fn themas_en_verkleinen() {
     let (t, _media) = app();
     let r = t.get_with("/themes/sidebar/1.0.0/layout.css", &[HOST]).await;

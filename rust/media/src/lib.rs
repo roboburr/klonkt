@@ -5,6 +5,7 @@ pub mod music_meta;
 pub mod musicbrainz;
 pub mod playlists;
 pub mod thumbnails;
+pub mod video_transcode;
 
 pub(crate) use klonkt_config::config;
 mod ap {

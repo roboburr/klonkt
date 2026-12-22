@@ -867,8 +867,12 @@ pub async fn upload_reply_media(
         .unwrap_or_default();
     let filename = format!("{}{ext}", crate::random::uuid_v4());
     let dir = state.cfg.reply_media_path.clone();
-    if let Err(e) = std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(dir.join(&filename), &bytes)) {
+    let dest = dir.join(&filename);
+    if let Err(e) = std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(&dest, &bytes)) {
         return json_reply(StatusCode::INTERNAL_SERVER_ERROR, json!({ "error": e.to_string() }), &method, &hdrs);
+    }
+    if mime.starts_with("video/") {
+        crate::video_transcode::enqueue(&state.cfg, &dest).await;
     }
     let short_name: String = orig.chars().take(120).collect();
     json_reply(
