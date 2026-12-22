@@ -5,6 +5,12 @@ Versions follow [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- **Klonkt-PAP: Last activity includes app use.** In instance management, an
+  account's Last activity now also counts the last time the app (Shaer, over
+  ActivityPub C2S) used the account, not only moderation actions and reports.
+  Signing out of the app does not reset it.
+
 ## [2.0.10] · 2026-12-22
 
 ### Changed

@@ -10,14 +10,21 @@ const links = `account_events(account, kind, id, stamp) AS (
 )`;
 
 export function papDirectory() {
+  // Laatste activiteit: beheer rond het account, en wanneer de app het voor het
+  // laatst gebruikte (account_app_use, en de tokens van voor die tabel).
   return db.prepare(`WITH ${links}, recent AS (
     SELECT account, MAX(${isoSql('stamp')}) AS latest FROM account_events GROUP BY account
+  ), used AS (
+    SELECT account, MAX(stamp) AS latest FROM (
+      SELECT user_id AS account, ${isoSql('used_at')} AS stamp FROM account_app_use
+      UNION ALL SELECT user_id, ${isoSql('last_used_at')} FROM oauth_tokens WHERE last_used_at IS NOT NULL
+    ) GROUP BY account
   )
   SELECT u.id, u.username, u.email, u.role, u.readonly, u.pap_moderator, u.pap_status, u.pap_suspended_at, u.pap_closing_at, u.pap_delete_at,
     ${isoSql('u.created_at')} AS created_at,
-    max(coalesce(${isoSql('u.created_at')}, ''), coalesce(recent.latest, '')) AS last_action,
+    max(coalesce(${isoSql('u.created_at')}, ''), coalesce(recent.latest, ''), coalesce(used.latest, '')) AS last_action,
     (SELECT slug FROM sites WHERE owner_id = u.id ORDER BY is_primary DESC, created_at, id LIMIT 1) AS slug
-    FROM users u LEFT JOIN recent ON recent.account = u.id
+    FROM users u LEFT JOIN recent ON recent.account = u.id LEFT JOIN used ON used.account = u.id
     ORDER BY last_action DESC, u.username COLLATE NOCASE, u.id`).all();
 }
 

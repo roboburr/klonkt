@@ -128,6 +128,7 @@ export const ACCOUNT_TABLES = {
     ['comments', 'author_id'], ['messages', 'author_id'], ['conversations', 'user_a_id'], ['conversations', 'user_b_id'],
     ['notifications', 'user_id'], ['oauth_codes', 'user_id'], ['oauth_tokens', 'user_id'],
     ['pap_media_owners', 'user_id'], ['posts', 'author_id'], ['push_subscriptions', 'user_id'], ['site_members', 'user_id'],
+    ['account_app_use', 'user_id'],
   ],
 };
 

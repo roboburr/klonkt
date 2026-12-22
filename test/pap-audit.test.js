@@ -83,3 +83,54 @@ test('mengt rapporten en auditregels chronologisch en sorteert accounts op dezel
   assert.equal(readPapActivity(account, 'invalid'), null);
   assert.equal(papDirectory()[0].id, account);
 });
+
+test('laatste activiteit telt het laatste app-gebruik mee, ook na uitloggen', async () => {
+  const { createHash } = await import('node:crypto');
+  const { papDirectory } = await import('../src/services/PapActivity.js');
+  const { verifyBearer } = await import('../src/services/OAuthService.js');
+  const user = 'app-user';
+  db.prepare("INSERT INTO users (id, username, email, password_hash, created_at) VALUES (?, ?, 'app@example.test', 'unused', '2025-01-01 00:00:00')").run(user, user);
+  db.prepare("INSERT INTO sites (id, slug, title, owner_id) VALUES ('app-site', 'appuser', 'App', ?)").run(user);
+  const last = () => papDirectory().find(account => account.id === user).last_action;
+  assert.equal(last(), '2025-01-01T00:00:00Z');
+
+  // Een token van voor account_app_use telt ook.
+  db.prepare("INSERT INTO oauth_tokens (token_hash, client_id, user_id, site_slug, scope, last_used_at) VALUES ('oud', 'c', ?, 'appuser', 'read', '2026-01-02 03:04:05')").run(user);
+  assert.equal(last(), '2026-01-02T03:04:05Z');
+
+  const token = 'app-token-'.padEnd(40, 'x');
+  db.prepare("INSERT INTO oauth_tokens (token_hash, client_id, user_id, site_slug, scope) VALUES (?, 'c', ?, 'appuser', 'read write')")
+    .run(createHash('sha256').update(token).digest('base64url'), user);
+  const used = () => db.prepare('SELECT used_at FROM account_app_use WHERE user_id = ?').pluck().get(user);
+  assert.ok(verifyBearer('Bearer ' + token, ['read']));
+  const first = used();
+  assert.match(first, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/);
+  assert.ok(Math.abs(Date.parse(first) - Date.now()) < 5000);
+  assert.equal(last(), first, 'het app-gebruik is nu het laatste');
+
+  // Hoogstens een keer per minuut geschreven.
+  const ago = s => new Date(Date.now() - s * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z');
+  db.prepare('UPDATE account_app_use SET used_at = ? WHERE user_id = ?').run(ago(30), user);
+  verifyBearer('Bearer ' + token, ['read']);
+  assert.equal(used(), ago(30));
+  db.prepare('UPDATE account_app_use SET used_at = ? WHERE user_id = ?').run(ago(120), user);
+  verifyBearer('Bearer ' + token, ['read']);
+  assert.ok(Date.parse(used()) > Date.parse(ago(10)));
+
+  // Uitloggen gooit de tokens weg; de laatste activiteit blijft staan.
+  const stamp = used();
+  db.prepare('DELETE FROM oauth_tokens WHERE user_id = ?').run(user);
+  assert.equal(last(), stamp);
+
+  // Een geweigerd verzoek (geschorst) telt niet.
+  db.prepare("INSERT INTO oauth_tokens (token_hash, client_id, user_id, site_slug, scope) VALUES (?, 'c', ?, 'appuser', 'read write')")
+    .run(createHash('sha256').update(token).digest('base64url'), user);
+  db.prepare("UPDATE users SET pap_suspended_at = '2030-01-01' WHERE id = ?").run(user);
+  db.prepare('UPDATE account_app_use SET used_at = ? WHERE user_id = ?').run(ago(300), user);
+  assert.equal(verifyBearer('Bearer ' + token, ['read']), null);
+  assert.equal(used(), ago(300));
+
+  // Beheer telt nog steeds mee als het later is.
+  db.prepare("INSERT INTO pap_audit_events (actor_id, action, target_id, target_name, created_at) VALUES ('m', 'account.suspended', ?, ?, '2099-01-01T00:00:00Z')").run(user, user);
+  assert.equal(last(), '2099-01-01T00:00:00Z');
+});

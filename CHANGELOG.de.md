@@ -5,6 +5,12 @@ Versionen folgen [SemVer](https://semver.org/lang/de/) (`1.0.0-beta.N` während 
 
 ## [Unreleased]
 
+### Geändert
+- **Klonkt-PAP: Letzte Aktivität zählt die App-Nutzung mit.** In der
+  Instanzverwaltung zählt die letzte Aktivität eines Kontos jetzt auch, wann
+  die App (Shaer, über ActivityPub C2S) das Konto zuletzt benutzt hat, nicht
+  nur Moderation und Meldungen. Abmelden in der App setzt sie nicht zurück.
+
 ## [2.0.10] · 2026-12-22
 
 ### Geändert

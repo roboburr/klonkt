@@ -5,6 +5,12 @@ Versies volgen [SemVer](https://semver.org/lang/nl/) (`1.0.0-beta.N` tijdens de 
 
 ## [Unreleased]
 
+### Gewijzigd
+- **Klonkt-PAP: Laatste activiteit telt het app-gebruik mee.** In het
+  instantiebeheer telt de laatste activiteit van een account nu ook de laatste
+  keer dat de app (Shaer, via ActivityPub C2S) het account gebruikte, niet
+  alleen moderatie en meldingen. Uitloggen in de app zet hem niet terug.
+
 ## [2.0.10] · 2026-12-22
 
 ### Gewijzigd
