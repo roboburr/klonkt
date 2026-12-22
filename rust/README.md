@@ -69,6 +69,29 @@ met een afweging tussen RAM bij het compileren en snelheid tijdens gebruik.
 Een grote wijziging in gedeelde code of een eerste installatie kan meer
 geheugen kosten dan een update van een afzonderlijke routecrate.
 
+## Meerdere instances op één VPS
+
+Gebruik voor broncode-updates van alle Rust-instances op dezelfde
+Linux-server het buildscript. Het gebruikt `flock` om builds van dezelfde
+servergebruiker achter elkaar uit te voeren, met één Cargo-buildjob per keer.
+
+```bash
+rust/tools/build-release.sh
+# Met de geheugenarme linkstap op Linux met lld:
+rust/tools/build-release.sh --lld
+```
+
+De standaardlock is `${XDG_CACHE_HOME:-$HOME/.cache}/klonkt/rust-build.lock`.
+Als de instances verschillende systeemgebruikers hebben, wijs dan met
+`KLONKT_BUILD_LOCK` voor alle buildprocessen hetzelfde toegankelijke
+lockbestand aan. Bewaar dit bestand tussen updates.
+
+Bij dezelfde broncoderevisie en toolchain kan de VPS één build maken en de
+plaatselijk gebouwde executable voor alle instances hergebruiken. Bewaar
+ook de bijbehorende runtimebestanden. Iedere instance behoudt zijn eigen
+configuratie, database en mediaopslag. Ververs de instances achter elkaar,
+zodat meerdere builds en herstarts elkaar niet belasten.
+
 `cargo test --workspace` voert ook de unit-tests van de deelcrates uit.
 Gebruik bijvoorbeeld `cargo test -p klonkt-storage --manifest-path
 rust/Cargo.toml` om één crate te testen.
