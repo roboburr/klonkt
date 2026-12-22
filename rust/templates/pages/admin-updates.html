@@ -1,4 +1,4 @@
-<div class="container admin-page">
+{% if (rustUpdater is truthy) %}{% include "partials/admin-update-console.html" %}{% else %}<div class="container admin-page">
   <h1>{{ t('aupd.title') }}</h1>
   <p><a href="/admin" class="btn">&larr; {{ t('aupd.back_admin') }}</a></p>
 
@@ -95,3 +95,4 @@
 .upd-ch-date { color: var(--ink-muted); flex-shrink: 0; font-size: .8rem; font-variant-numeric: tabular-nums; }
 .upd-ch-msg { word-break: break-word; }
 </style>
+{% endif -%}

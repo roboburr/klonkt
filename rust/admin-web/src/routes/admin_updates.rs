@@ -6,7 +6,7 @@ use std::process::Stdio;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use axum::extract::{Extension, Request, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderName, StatusCode};
 use axum::response::Response;
 use serde_json::{Value, json};
 
@@ -143,8 +143,23 @@ fn progress_copy(lang: &str) -> Value {
     };
     let mut labels: serde_json::Map<String, Value> = PHASES.into_iter().zip(phases).map(|(k, v)| (k.into(), json!(v))).collect();
     labels.extend([("idle", idle), ("ready", ready), ("up_to_date", up_to_date), ("failed", failed), ("interrupted", interrupted), ("rollback", rollback)].map(|(k, v)| (k.into(), json!(v))));
+    let (completed_steps, target, requested, request_failed) = match lang {
+        "en" => (
+            "Steps completed", "Target revision", "Update requested. The progress will appear below.",
+            "Could not start a new update. An update may already be running.",
+        ),
+        "de" => (
+            "Abgeschlossene Phasen", "Zielrevision", "Update angefordert. Der Fortschritt wird unten angezeigt.",
+            "Ein neues Update konnte nicht gestartet werden. Möglicherweise läuft bereits ein Update.",
+        ),
+        _ => (
+            "Afgeronde fasen", "Doelrevisie", "Update aangevraagd. De voortgang verschijnt hieronder.",
+            "Kon geen nieuwe update starten. Mogelijk draait er al een update.",
+        ),
+    };
     json!({"heading": heading, "action": action, "help": help, "elapsed": elapsed, "estimate": estimate,
-        "phaseEstimate": phase_estimate, "unknown": unknown, "reload": reload, "labels": labels, "phases": PHASES})
+        "phaseEstimate": phase_estimate, "unknown": unknown, "reload": reload, "labels": labels, "phases": PHASES,
+        "completedSteps": completed_steps, "target": target, "requested": requested, "requestFailed": request_failed})
 }
 
 fn is_god(page: &PageRequest) -> bool {
@@ -161,6 +176,20 @@ pub async fn status(State(state): State<AppState>, Extension(session): Extension
         return Reply::new().status(StatusCode::FORBIDDEN).end().finish(&page.method, &page.headers);
     }
     let progress = update_progress(&state.cfg);
+    // De versiekaart is een momentopname van het draaiende proces en de GitHub-branch.
+    // Na de geslaagde live-check herlaadt een open dashboard één keer zijn actuele versie
+    // en assets. Het vorige faselabel komt uit het HTMX-fragment; een nieuwe pagina die
+    // al in `ready` staat herlaadt zichzelf niet opnieuw.
+    let previous_phase = page.headers.get("x-klonkt-updater-phase");
+    let was_pending = previous_phase.and_then(|v| v.to_str().ok())
+        .is_some_and(|phase| PHASES.contains(&phase) || matches!(phase, "idle" | "rollback" | "failed" | "interrupted" | "up_to_date"));
+    let is_hx = page.headers.get("hx-request").and_then(|v| v.to_str().ok()) == Some("true");
+    // Een nog open oude updater-pagina stuurt het faselabel niet mee en heeft
+    // de nieuwe console-opmaak nog niet. Ververs ook die pagina één keer.
+    if is_hx && (previous_phase.is_none() || (was_pending && progress["phase"].as_str() == Some("ready"))) {
+        return Reply::new().cache_control("private, no-store")
+            .set(HeaderName::from_static("hx-redirect"), "/admin/updates").end().finish(&page.method, &page.headers);
+    }
     let st = state.clone();
     let p = page.clone();
     let res = state.db.run(move |conn| {

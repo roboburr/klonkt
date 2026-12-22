@@ -386,6 +386,13 @@ async fn dev_update_progress_alleen_voor_beheerder() {
     assert!(active.body.contains("Rust bouwen") && active.body.contains("aria-current=\"step\""), "{}", active.body);
     assert!(active.body.contains("Geschatte resterende tijd") && active.body.contains("0123456789ab"), "{}", active.body);
     assert!(!active.body.contains("NOOIT-LEKKEN") && !active.body.contains("action=\"/admin/updates/run\""));
+    let legacy_poll = t.get_with(url, &[("host", "klonkt.test"), ("cookie", god.as_str()), ("hx-request", "true")]).await;
+    assert_eq!(legacy_poll.status, 200);
+    assert_eq!(legacy_poll.header("hx-redirect"), Some("/admin/updates"));
+    let active_poll = t.get_with(url, &[("host", "klonkt.test"), ("cookie", god.as_str()),
+        ("hx-request", "true"), ("x-klonkt-updater-phase", "checking")]).await;
+    assert_eq!(active_poll.header("hx-redirect"), None);
+    assert!(active_poll.body.contains("Rust bouwen"));
     let page = t.get_with("/admin/updates", &headers).await;
     assert_eq!(page.status, 200, "{}", page.body);
     assert!(page.body.contains("hx-get=\"/admin/updates/status\""));
@@ -398,4 +405,14 @@ async fn dev_update_progress_alleen_voor_beheerder() {
     std::fs::write(&path, progress.to_string()).unwrap();
     let ready = t.get_with(url, &headers).await;
     assert!(ready.body.contains("Update voltooid") && ready.body.contains("Ververs voor de actuele versie"), "{}", ready.body);
+    let ready_poll = t.get_with(url, &[("host", "klonkt.test"), ("cookie", god.as_str()),
+        ("hx-request", "true"), ("x-klonkt-updater-phase", "building")]).await;
+    assert_eq!(ready_poll.status, 200);
+    assert_eq!(ready_poll.header("hx-redirect"), Some("/admin/updates"));
+    assert_eq!(ready_poll.header("cache-control"), Some("private, no-store"));
+    let next_poll = t.get_with(url, &[("host", "klonkt.test"), ("cookie", god.as_str()),
+        ("hx-request", "true"), ("x-klonkt-updater-phase", "ready")]).await;
+    assert_eq!(next_poll.status, 200);
+    assert_eq!(next_poll.header("hx-redirect"), None);
+    assert!(next_poll.body.contains("Update voltooid"));
 }
