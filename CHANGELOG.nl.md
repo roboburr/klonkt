@@ -5,6 +5,8 @@ Versies volgen [SemVer](https://semver.org/lang/nl/) (`1.0.0-beta.N` tijdens de 
 
 ## [Unreleased]
 
+## [2.0.12] · 2026-12-22
+
 ### Opgelost
 - **Pagina's vallen niet meer om over vreemde gegevens.** Een `null` tussen de
   profiellinks gaf een 500 op de voorpagina, `/links` en `/downloads`; een

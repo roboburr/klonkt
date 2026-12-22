@@ -5,6 +5,8 @@ Versions follow [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.0.12] · 2026-12-22
+
 ### Fixed
 - **Pages no longer fail on odd data.** A `null` among a site's profile links
   gave a 500 on the home page, `/links` and `/downloads`; a `null` in a remote

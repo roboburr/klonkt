@@ -5,6 +5,8 @@ Versionen folgen [SemVer](https://semver.org/lang/de/) (`1.0.0-beta.N` während 
 
 ## [Unreleased]
 
+## [2.0.12] · 2026-12-22
+
 ### Behoben
 - **Seiten fallen nicht mehr über seltsame Daten.** Ein `null` zwischen den
   Profillinks führte zu einem 500 auf der Startseite, `/links` und
