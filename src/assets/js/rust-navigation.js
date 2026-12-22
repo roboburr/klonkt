@@ -1,4 +1,5 @@
-// Paginawissels in de Rust-shell. Alleen de Rust-shell laadt dit bestand.
+// Paginawissels en het dashboard in de Rust-shell. Alleen de Rust-shell laadt
+// dit bestand.
 
 // 1. Een korte overvloeier (View Transitions).
 //
@@ -62,4 +63,60 @@
       try { history.replaceState(history.state, '', url); } catch (_) {}
     }
   }, true);
+})();
+
+// 3. Lange gesprekken in Berichten op het dashboard.
+//
+// De server laat van een lang gesprek alleen de nieuwste berichten zien, met
+// bovenaan "Meer laden" (shorten_threads in social-web/src/routes/messages.rs).
+// Die knop vervangt de lijst door het hele gesprek. Hier: een verversing van
+// de kolom vraagt zo'n geopend gesprek heel terug (?full=), het bijladen
+// gebruikt hetzelfde venster als de kolom (messageCount), en daarna blijft
+// staan wat je las en worden de antwoord- en bewerkknoppen zichtbaar, zoals
+// messages.js dat bij het indexeren doet.
+(function () {
+  function scrollBox(el) {
+    for (var node = el.parentElement; node; node = node.parentElement) {
+      var overflow = getComputedStyle(node).overflowY;
+      if ((overflow === 'auto' || overflow === 'scroll') && node.scrollHeight > node.clientHeight) return node;
+    }
+    return document.scrollingElement || document.documentElement;
+  }
+  document.addEventListener('htmx:configRequest', function (evt) {
+    var info = evt.detail || {};
+    if (info.verb !== 'get' || !info.parameters) return;
+    var target = info.target;
+    if (target && target.dataset && target.dataset.fdLive === 'messages') {
+      var keys = [];
+      target.querySelectorAll('.msg-thread[data-thread]').forEach(function (thread) {
+        if (thread.querySelector(':scope > .msg-thread-msgs[data-thread-full]')) keys.push(thread.dataset.thread);
+      });
+      if (keys.length) info.parameters.full = keys;
+      return;
+    }
+    var button = evt.target;
+    if (!button || !button.classList || !button.classList.contains('msg-thread-older-btn')) return;
+    var pane = button.closest('[data-fd-live="messages"]');
+    if (pane) info.parameters.messageCount = pane.querySelectorAll('#msg-list > .msg-item').length;
+  });
+  document.addEventListener('htmx:beforeSwap', function (evt) {
+    // htmx 1.9 vuurt dit op het doel af (de lijst), niet op de knop.
+    var info = evt.detail || {};
+    var list = info.target;
+    var path = (info.requestConfig && info.requestConfig.path) || '';
+    if (!info.shouldSwap || !list || !list.matches || !list.matches('.msg-thread-msgs') || !/[?&]thread=/.test(path)) return;
+    var thread = list.closest('.msg-thread');
+    var box = scrollBox(list);
+    var fromBottom = box.scrollHeight - box.scrollTop;
+    // De wissel gebeurt direct na dit event, in dezelfde taak; dit loopt
+    // daarna, nog voor het tekenen.
+    queueMicrotask(function () {
+      if (!thread || !thread.isConnected) return;
+      var dialog = document.getElementById('fd-message-reply');
+      if (dialog && dialog.showModal) {
+        thread.querySelectorAll(':is([data-msg-reply], [data-msg-edit])[hidden]').forEach(function (b) { b.hidden = false; });
+      }
+      box.scrollTop = box.scrollHeight - fromBottom;
+    });
+  });
 })();

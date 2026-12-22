@@ -49,4 +49,24 @@ def TRANSFORM(html):
 '''
     html = html.replace('                <button type="submit" class="msg-chat-send"', emoji + '                <button type="submit" class="msg-chat-send"', 1)
     wave_copy = ''' data-rust-wave-sent="{{ t('guardian.waved') }}" data-rust-wave-failed="{{ t('msg.reply_failed') }}"'''
-    return html.replace('class="msg-wave"', 'class="msg-wave"' + wave_copy).replace('class="msg-quickreply"', 'class="msg-quickreply"' + wave_copy.replace('guardian.waved', 'msg.reply_sent'))
+    html = html.replace('class="msg-wave"', 'class="msg-wave"' + wave_copy).replace('class="msg-quickreply"', 'class="msg-quickreply"' + wave_copy.replace('guardian.waved', 'msg.reply_sent'))
+    # Rust: op het dashboard toont een lang gesprek alleen zijn nieuwste
+    # berichten (shorten_threads in social-web/src/routes/messages.rs).
+    # Bovenaan staat dan "Meer laden", dat de lijst vervangt door het hele
+    # gesprek; de tekst van de rest staat verborgen mee, zodat zoeken het
+    # gesprek blijft vinden. data-thread-full laat rust-navigation.js bij een
+    # verversing vragen om het gesprek heel te laten.
+    assert html.count(THREAD_LIST) == 1, 'msg-item: berichtenlijst niet gevonden'
+    return html.replace(THREAD_LIST, OLDER, 1)
+
+
+THREAD_LIST = '<ul class="msg-thread-msgs" id="{{ _tid }}">'
+OLDER = (
+    '<ul class="msg-thread-msgs" id="{{ _tid }}"{% if (n.threadFull is defined) and (n.threadFull is truthy) %} data-thread-full{% endif %}>'
+    '{% if (n.olderCount is defined) and (n.olderCount is truthy) %}'
+    '<li class="msg-thread-older"><button type="button" class="fd-load-more-btn msg-thread-older-btn"'
+    ' hx-get="{{ _base }}/messages?dashboard=1&amp;thread={{ n.key|encodeURIComponent }}"'
+    ' hx-target="closest .msg-thread-msgs" hx-select=".msg-thread-msgs" hx-swap="outerHTML"'
+    ' hx-indicator="this" hx-disabled-elt="this">↑ {{ t(\'feed.load_more\') }}</button>'
+    '<span hidden>{{ n.olderText }}</span></li>{% endif %}'
+)

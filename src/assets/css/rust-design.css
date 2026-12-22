@@ -931,3 +931,10 @@ body.on-fedi-desktop #search-toggle {
 ::view-transition-group(root) { animation-duration: 30ms; }
 ::view-transition-old(root),
 ::view-transition-new(root) { animation-timing-function: cubic-bezier(.2, 0, 0, 1); }
+
+/* Berichten op het dashboard: "Meer laden" bovenaan een ingekort gesprek
+   (Rust, shorten_threads in messages.rs). Dezelfde knop als onder de Krant,
+   kleiner, en weg zolang het gesprek dichtgeklapt is. */
+.msg-thread-older { list-style: none; display: flex; justify-content: center; padding-block: .1rem .3rem; }
+.fd-load-more-btn.msg-thread-older-btn { min-height: 34px; padding: .38rem 1.05rem; font-size: .82rem; cursor: pointer; }
+.msg-thread.is-collapsed:not(.is-search-open) .msg-thread-older { display: none; }

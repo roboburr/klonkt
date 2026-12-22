@@ -198,6 +198,60 @@ async fn preview_meer_laden_behoudt_filter_en_volgende_pagina() {
 }
 
 #[tokio::test]
+async fn dashboard_kort_lange_gesprekken_in() {
+    // Rust: op het dashboard toont een lang gesprek alleen zijn nieuwste 12
+    // berichten, met "Meer laden" bovenaan en de rest als zoektekst.
+    let t = setup();
+    let god = login(&t, "u1").await;
+    t.db.conn().unwrap().execute_batch(
+        "WITH RECURSIVE n(i) AS (VALUES(2) UNION ALL SELECT i+1 FROM n WHERE i<31)
+         INSERT INTO ap_mentions (id, slug, actor_uri, actor_handle, actor_name, object_uri, note_url, content, visibility, wave, created_at)
+         SELECT i, 'kid', 'https://other.example/users/alice', '@alice@other.example', 'Alice',
+                'https://other.example/notes/m' || i, 'https://other.example/notes/m' || i,
+                '<p>bericht ' || i || ' &amp; zo</p>', 'direct', 0,
+                strftime('%Y-%m-%d %H:%M:%S', '2026-12-18 12:05:00', '+' || i || ' minutes') FROM n;"
+    ).unwrap();
+    // Gelezen, anders blijven ongelezen berichten altijd staan.
+    let rd = t.send("POST", "/messages/read", &[FORM, ("host", "klonkt.test"), ("cookie", &god)], "").await;
+    assert_eq!(rd.status, 302);
+    let hx = [("host", "klonkt.test"), ("cookie", god.as_str()), ("hx-request", "true"), ("hx-target", "fd-message-pane")];
+
+    let short = t.send("GET", "/news/preview", &hx, "").await;
+    assert_eq!(short.status, 200);
+    assert!(short.body.contains("data-thread=\"actor:alice@other.example\""), "{}", short.body);
+    assert!(short.body.contains("hx-get=\"/messages?dashboard=1&amp;thread=actor%3Aalice%40other.example\""));
+    assert!(short.body.contains("<p>bericht 20 &amp; zo</p>"));
+    assert!(!short.body.contains("<p>bericht 19 &amp; zo</p>"));
+    // De weggelaten tekst staat er verborgen, voor het zoekveld.
+    assert!(short.body.contains("<span hidden>Alice Hoi DM Alice bericht 2 &amp; zo"));
+    assert!(short.body.contains("Alice bericht 19 &amp; zo</span>"));
+    assert!(!short.body.contains("data-thread-full"));
+
+    let all = t
+        .send("GET", "/messages?dashboard=1&thread=actor%3Aalice%40other.example&messageCount=24",
+              &[("host", "klonkt.test"), ("cookie", &god), ("hx-request", "true")], "")
+        .await;
+    assert_eq!(all.status, 200);
+    assert!(!all.body.contains("<!DOCTYPE"));
+    assert!(all.body.contains("<p>bericht 2 &amp; zo</p>") && all.body.contains("<p>bericht 31 &amp; zo</p>"));
+    assert!(all.body.contains("data-thread-full"));
+    assert!(!all.body.contains("msg-thread-older") && !all.body.contains("id=\"load-more\""));
+
+    // Een verversing met het geopende gesprek laat het heel.
+    let kept = t.send("GET", "/news/preview?full=actor%3Aalice%40other.example", &hx, "").await;
+    assert!(kept.body.contains("<p>bericht 2 &amp; zo</p>") && kept.body.contains("data-thread-full"));
+
+    let gone = t
+        .send("GET", "/messages?dashboard=1&thread=actor%3Aniemand%40nergens", &[("host", "klonkt.test"), ("cookie", &god), ("hx-request", "true")], "")
+        .await;
+    assert_eq!(gone.status, 404);
+
+    // De gewone Berichten-pagina blijft alles laten zien, zoals Node.
+    let page = t.send("GET", "/messages", &[("host", "klonkt.test"), ("cookie", &god)], "").await;
+    assert!(page.body.contains("<p>bericht 2 &amp; zo</p>") && !page.body.contains("msg-thread-older"));
+}
+
+#[tokio::test]
 async fn zwaai_en_los_emoji_bericht_worden_verstuurd() {
     use std::sync::{Arc, Mutex};
     use axum::{Json, Router, http::StatusCode, routing::{get, post}};

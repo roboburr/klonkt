@@ -2567,6 +2567,43 @@ function vraag(port, { method = 'GET', path: p, headers = {}, body }, wacht = 0)
   });
 }
 
+// De begintekens van de berichten die direct in een <ul class="msg-thread-msgs">
+// staan (diepte 1), vanaf het einde van de openingstag. Een bericht kan zelf
+// lijsten bevatten (een peiling); die tellen niet mee.
+function lijstBerichten(html, vanaf) {
+  const tag = /<(\/?)(li|ul)\b[^>]*>/g;
+  tag.lastIndex = vanaf;
+  const begin = [];
+  let diepte = 0;
+  for (let m; (m = tag.exec(html));) {
+    if (m[1]) {
+      if (diepte === 0) return { begin, einde: m.index };
+      diepte--;
+    } else {
+      if (diepte === 0 && m[2] === 'li') begin.push(m.index);
+      diepte++;
+    }
+  }
+  throw new Error('lijst zonder einde');
+}
+
+function inkortingGelijk(node, rust) {
+  const kop = /<ul class="msg-thread-msgs" id="([^"]+)">(<li class="msg-thread-older">[\s\S]*?<\/li>)/g;
+  const lijsten = [...rust.matchAll(kop)];
+  for (const m of lijsten.reverse()) {
+    rust = rust.slice(0, m.index + m[0].length - m[2].length) + rust.slice(m.index + m[0].length);
+    const open = `<ul class="msg-thread-msgs" id="${m[1]}">`;
+    const r = lijstBerichten(rust, m.index + open.length);
+    const plek = node.indexOf(open);
+    if (plek < 0) throw new Error(`gesprek ${m[1]} ontbreekt bij Node`);
+    const n = lijstBerichten(node, plek + open.length);
+    const weg = n.begin.length - r.begin.length;
+    if (weg <= 0) throw new Error(`gesprek ${m[1]}: Node heeft er niet meer (${n.begin.length} tegen ${r.begin.length})`);
+    node = node.slice(0, n.begin[0]) + node.slice(n.begin[weg]);
+  }
+  return { node, rust };
+}
+
 async function start(naam, cmd, args, env) {
   const port = await vrijePoort();
   const log = [];
@@ -3002,6 +3039,17 @@ try {
               label += ' (≈ Rust-paginering)';
               for (const r of [a, b]) for (const k of ['content-length', 'etag']) delete r.headers[k];
             }
+          }
+          // Rust toont van een lang gesprek op het dashboard alleen de nieuwste
+          // berichten, met "Meer laden" bovenaan (shorten_threads in
+          // messages.rs). Haal die regel uit Rust en evenveel oudste berichten
+          // uit dezelfde lijst bij Node; de rest moet gelijk zijn.
+          if (b.body.includes('<li class="msg-thread-older">')) {
+            const ingekort = inkortingGelijk(a.body, b.body);
+            a = { ...a, body: ingekort.node };
+            b = { ...b, body: ingekort.rust };
+            label += ' (≈ Rust-gesprekinkorting)';
+            for (const r of [a, b]) for (const k of ['content-length', 'etag']) delete r.headers[k];
           }
           const vast = b.body;
           b = { ...b, body: b.body.replace(/<style data-rust-chat-style>[\s\S]*?<\/style>\n/g, '') };

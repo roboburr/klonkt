@@ -1,0 +1,5 @@
+{#- Rust: een gesprek helemaal, voor "Meer laden" bovenaan een ingekort gesprek
+    op het dashboard (GET /messages?dashboard=1&thread=). htmx neemt er alleen
+    de lijst .msg-thread-msgs uit; geen load-more, want die zou als OOB-swap de
+    knop onder de gesprekken overschrijven. -#}
+{% for n in items %}{% with n = n, seen = seen %}{% include "partials/msg-item.html" %}{% endwith %}{% endfor %}
