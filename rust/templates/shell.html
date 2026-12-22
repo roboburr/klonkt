@@ -615,7 +615,7 @@
         // — in hub is '/' de hub-overview, niet de tijdlijn van deze artiest.
         var base = body.dataset.siteBase || '';
         if (window.htmx) {
-          window.htmx.ajax('GET', base + '/?partial=1', { target: '#pcms-main', swap: 'innerHTML' });
+          window.htmx.ajax('GET', base + '/?partial=1', { target: '#pcms-main', swap: 'innerHTML settle:0ms' });
           history.pushState({}, '', base + '/');
         } else {
           location.href = base + '/';
@@ -675,7 +675,7 @@
   // trage oude response anders een nieuwe pagina overschrijven → "kale content").
   function doNav(dest) {
     try { window.htmx.trigger('#pcms-main', 'htmx:abort'); } catch (_) {}
-    window.htmx.ajax('GET', dest, { target: '#pcms-main', swap: 'innerHTML' });
+    window.htmx.ajax('GET', dest, { target: '#pcms-main', swap: 'innerHTML settle:0ms' });
   }
 
   document.addEventListener('click', function (e) {

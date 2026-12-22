@@ -48,7 +48,18 @@ RUST_HTMX = ('<script src="/assets/js/htmx.min.js?v={{ assetVersion|js_or(\'1\')
              '<script defer src="/assets/js/rust-navigation.js?v={{ assetVersion|js_or(\'1\') }}"></script>')
 
 
+# Een paginawissel in #pcms-main zonder de 20 ms settle-wachttijd van htmx.
+# Met de view transition (rust-navigation.js) wacht het nieuwe beeld op het
+# einde van de settle-fase; zolang staat het oude bevroren. De vertraging is
+# voor CSS-overgangen op attributen, die midden in een view transition toch
+# niet te zien zijn. Gemeten op dev: ~27 ms eerder het nieuwe beeld.
+NAV_SWAP = "{ target: '#pcms-main', swap: 'innerHTML' }"
+RUST_NAV_SWAP = "{ target: '#pcms-main', swap: 'innerHTML settle:0ms' }"
+
+
 def TRANSFORM(html):
     assert html.count(HTMX) == 1, 'shell: htmx-tag niet gevonden'
     html = html.replace(HTMX, RUST_HTMX, 1)
+    assert html.count(NAV_SWAP) == 2, 'shell: de twee navigatie-swaps niet gevonden'
+    html = html.replace(NAV_SWAP, RUST_NAV_SWAP)
     return html.replace('<link rel="stylesheet" href="/assets/css/style.css?v=123">', '<link rel="stylesheet" href="/assets/css/style.css?v=123">\n<link data-rust-design rel="stylesheet" href="/assets/css/rust-design.css?v={{ assetVersion|js_or(\'1\') }}">', 1)
