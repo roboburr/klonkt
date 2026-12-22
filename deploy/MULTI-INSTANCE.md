@@ -150,6 +150,22 @@ valid on another.
 The three data paths are the only ones you need. Media subdirectories such as
 `media/avatars` and `media/post-images` follow `MEDIA_PATH` on their own.
 
+## Rust release requirement (alpha)
+
+Before Rust becomes the default server on `main` or `stable`, the shared
+updater and systemd template must support locally built, versioned releases.
+Each instance must be able to select its own release. Instances on the same
+revision and toolchain may share one executable and its matching runtime
+files, while other instances continue running their own selected release.
+The host uses a common build lock to serialize source builds, including
+updates targeting different revisions. Each selected instance is switched
+and restarted only after the new release has been built and checked.
+
+The Rust branch's build lock is already available in
+[`rust/tools/build-release.sh`](../rust/tools/build-release.sh). Integration
+with `klonkt-update` and the instance service template is tracked in the
+[Rust handover](../docs/rust-rewrite-handover.md).
+
 ## Updating them all at once
 
 ```bash

@@ -87,10 +87,21 @@ Als de instances verschillende systeemgebruikers hebben, wijs dan met
 lockbestand aan. Bewaar dit bestand tussen updates.
 
 Bij dezelfde broncoderevisie en toolchain kan de VPS één build maken en de
-plaatselijk gebouwde executable voor alle instances hergebruiken. Bewaar
-ook de bijbehorende runtimebestanden. Iedere instance behoudt zijn eigen
-configuratie, database en mediaopslag. Ververs de instances achter elkaar,
-zodat meerdere builds en herstarts elkaar niet belasten.
+plaatselijk gebouwde executable voor de instances op die versie hergebruiken.
+Een instance moet zijn eigen versie kunnen kiezen. Bewaar daarom per
+bronrevisie een aparte releasemap met de bijbehorende binary, templates,
+assets en Rust-runtimebestanden. Iedere instance behoudt zijn eigen actieve
+releaseverwijzing, configuratie, database en mediaopslag. Zo kan één instance
+worden bijgewerkt terwijl een andere zijn eerdere versie blijft gebruiken.
+De gedeelde buildlock geldt ook voor gelijktijdige updates naar verschillende
+revisies.
+
+Voordat Rust de standaardserver op `main` of `stable` wordt, moeten de
+bestaande installer, `klonkt-update` en de systemd-multi-instance-template
+op deze releasekeuze worden aangesloten en getest. De huidige Node-updater
+kan de Rust-server nog niet bijwerken. Zie ook de release-eisen in
+[de overdracht](../docs/rust-rewrite-handover.md) en
+[de multi-instance-installatie](../deploy/MULTI-INSTANCE.md).
 
 `cargo test --workspace` voert ook de unit-tests van de deelcrates uit.
 Gebruik bijvoorbeeld `cargo test -p klonkt-storage --manifest-path

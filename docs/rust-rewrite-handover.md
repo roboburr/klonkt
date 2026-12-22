@@ -24,6 +24,36 @@ regels je je houdt, en wat er nu ligt.
 | Issues | `~/work/shaer-frontend/.beads`: `bd` altijd vanuit `~/work/shaer-frontend`, nooit in deze repo. `.beads/interactions.jsonl` daar niet committen. |
 | Pushen | `git@github.com:roboburr/klonkt.git` en `klonkt-vps:git-repos/prutfolio.git`, met de ssh-URL's (de https-origin faalt). De lokale remote `prutfolio` niet veranderen. Controleer daarna met `git ls-remote` op beide. |
 
+## Release-eis: meerdere Klonkts op één VPS
+
+Robin wil een instance afzonderlijk kunnen bijwerken en andere instances op
+hun huidige versie laten draaien. Dit moet in de updater en installer zijn
+afgerond en getest voordat Rust de standaardserver van `main` of `stable`
+wordt.
+
+- Eén gedeelde, lokale broncodebuild per revisie en toolchain. Gebruik één
+  serverbrede buildlock (`flock` via `rust/tools/build-release.sh`), één
+  Cargo-buildjob en hergebruik de buildcache. Bij meerdere bouwgebruikers
+  moet dezelfde `KLONKT_BUILD_LOCK` worden ingesteld.
+- Bewaar elke gebouwde revisie in een eigen releasemap met een bijpassende
+  binary én runtimebestanden (templates, assets, vertalingen, platforms en
+  service worker). Instances met dezelfde versie mogen die release delen.
+- Iedere instance houdt een eigen actieve releaseverwijzing, `.env`, poort,
+  database en media-/audio-opslag. Een update kan één gekozen instance of
+  meerdere gekozen instances omschakelen. Andere instances houden hun
+  oude release. Herstart gekozen instances achter elkaar.
+- Bouw en controleer de nieuwe release voordat de verwijzing van een
+  instance wordt omgezet. Houd de vorige release beschikbaar voor rollback.
+  Ruim een oude release pas op als geen instance die gebruikt.
+- Sluit dit aan op de bestaande split-layout in `deploy/MULTI-INSTANCE.md`,
+  `scripts/install.sh`, `scripts/klonkt-refresh-updater.sh` en
+  `deploy/klonkt@.service`. De huidige Node-installer en Node-updater moeten
+  hun werking behouden zolang die installaties ondersteund worden.
+- Verifieer in de bestaande updater-tests een update van één instance naast
+  een instance die op een vorige versie blijft, twee gelijktijdige updates,
+  hergebruik van dezelfde broncodebuild, een mislukte build en een rollback.
+  Test de afzonderlijke instances met hun eigen data en de juiste runtimebestanden.
+
 ## Regels die Robin gaf
 
 - **Niet uitrollen** naar de servers zonder zijn uitdrukkelijke toestemming.
