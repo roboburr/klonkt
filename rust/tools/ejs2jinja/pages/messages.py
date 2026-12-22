@@ -8,3 +8,6 @@ MAP = {
     '#54ef8e678c6e': "{% set _seen = seenAt if (seenAt is defined and (seenAt is truthy)) else 0 %}",
     '#1e24ddfd664d': "{% for n in items %}",
 }
+
+# De opmaak van de Rust-gesprekken wijkt bewust af van de Node-view.
+SUFFIX = '{% include "partials/rust-chat-style.html" -%}\n'

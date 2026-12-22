@@ -2912,6 +2912,16 @@ try {
             for (const r of [a, b]) for (const k of ['content-length', 'etag']) delete r.headers[k];
           }
         }
+        // De rustweergave van gesprekken heeft eigen opmaak. Alleen dat
+        // gemarkeerde stijlblok valt weg bij de HTML-vergelijking met Node.
+        if (/html/.test(b.headers['content-type'] || '')) {
+          const vast = b.body;
+          b = { ...b, body: b.body.replace(/<style data-rust-chat-style>[\s\S]*?<\/style>\n/g, '') };
+          if (b.body !== vast) {
+            label += ' (≈ Rust-chatopmaak)';
+            for (const r of [a, b]) for (const k of ['content-length', 'etag']) delete r.headers[k];
+          }
+        }
         if (geval.bewust) {
           // Een fout in Node die Rust wel repareert: niet vergelijken, wel tonen.
           bewust++;
