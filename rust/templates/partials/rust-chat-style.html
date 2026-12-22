@@ -1,11 +1,11 @@
 <style data-rust-chat-style>
-  /* Vaste rastergebieden houden de avatar naast het bericht, ook als tijd of
-     acties ontbreken. Verzonden en ontvangen berichten spiegelen elkaar. */
+  /* Vaste rastergebieden houden de avatar in de berichtkop, ook als de tijd
+     ontbreekt. De inhoud gebruikt daaronder de volle breedte van de bubbel. */
   .msg-thread-msgs { gap: .65rem; }
   .msg-thread .msg-sub {
     --msg-avatar-size: 1.9rem;
     grid-template-columns: var(--msg-avatar-size) minmax(0, 1fr);
-    grid-template-areas: "avatar time" "avatar body" "actions actions";
+    grid-template-areas: "avatar time" "avatar name";
     gap: .18rem .6rem;
     max-inline-size: min(92%, 38rem);
     padding: .5rem .65rem .4rem;
@@ -15,7 +15,7 @@
   }
   .msg-thread .msg-sub.msg-sent {
     grid-template-columns: minmax(0, 1fr) var(--msg-avatar-size);
-    grid-template-areas: "time avatar" "body avatar" "actions actions";
+    grid-template-areas: "time avatar" "name avatar";
     border-radius: .95rem .95rem .35rem .95rem;
     background: color-mix(in srgb, var(--accent) 10%, var(--paper-2));
     border-color: color-mix(in srgb, var(--accent) 22%, var(--rule));
@@ -37,8 +37,11 @@
     font: 500 .72rem/1.35 var(--font-ui, system-ui);
     font-variant-numeric: tabular-nums;
   }
-  .msg-thread .msg-sub > .msg-body { grid-area: body; }
-  .msg-thread .msg-sub > .msg-actions { grid-area: actions; margin-block-start: .06rem; }
+  .msg-thread .msg-sub > .msg-body { display: contents; }
+  .msg-thread .msg-sub > .msg-body > .msg-line { grid-area: name; min-inline-size: 0; }
+  .msg-thread .msg-sub > .msg-body > :not(.msg-line),
+  .msg-thread .msg-sub > .msg-actions { grid-column: 1 / -1; min-inline-size: 0; }
+  .msg-thread .msg-sub > .msg-actions { margin-block-start: .06rem; }
   .msg-thread .msg-sub .msg-line { min-block-size: 0; gap: .25rem .4rem; }
   .msg-thread .msg-sub .msg-who { font: 700 .88rem/1.35 var(--font-ui, system-ui); }
   .msg-thread .msg-sub .msg-what {
