@@ -928,6 +928,6 @@ body.on-fedi-desktop #search-toggle {
    Bewust geen benoemde delen: die komen boven de vaste balken te liggen en
    verliezen hun glas (backdrop-filter) zolang de overgang loopt. Oud en nieuw
    delen één tijdsverloop, zodat hun dekking samen steeds 1 is en niets dimt. */
-::view-transition-group(root) { animation-duration: 80ms; }
+::view-transition-group(root) { animation-duration: 30ms; }
 ::view-transition-old(root),
 ::view-transition-new(root) { animation-timing-function: cubic-bezier(.2, 0, 0, 1); }
