@@ -21,7 +21,7 @@
 // Alles gedelegeerd op document, met een slot: de module kan een tweede keer
 // geladen worden en mag dan geen tweede stel luisteraars neerzetten.
 
-import { initForm as initReplyEditor } from './reply-editor.js';
+import { initForm as initReplyEditor, initEmojiPicker } from './reply-editor.js';
 
 (function () {
   'use strict';
@@ -73,7 +73,10 @@ import { initForm as initReplyEditor } from './reply-editor.js';
     }
     // Het invoerveld van de chat verschijnt alleen als er een bericht is om op
     // te antwoorden: zonder doel weet de route niet waar het heen moet.
-    l?.querySelectorAll('[data-msg-chat-compose]').forEach(form => { form.hidden = !conversationTarget(form); });
+    l?.querySelectorAll('[data-msg-chat-compose]').forEach(form => {
+      form.hidden = !conversationTarget(form);
+      initEmojiPicker(form, form.querySelector('textarea'));
+    });
   }
 
   /* ── De chat (dashboard) ────────────────────────────────────────────────

@@ -20,6 +20,149 @@
 
   var MOBILE = '(max-width: 700px)';
 
+// Unicode-emoji's blijven gewone tekst, ook in een federated reply. Dezelfde
+// kiezer kan in de rijke editor en het gewone chatveld gebruikt worden.
+const REPLY_EMOJIS = (
+  '😀 😃 😄 😁 😆 😅 😂 🤣 😊 🙂 🙃 😉 😌 😍 🥰 😘 😋 😛 😜 🤪 😎 🤩 🥳 ' +
+  '😇 🤗 🤔 🤭 🫢 🤫 🫡 😏 😐 😑 🙄 😬 😮 😯 😲 😳 🥺 😢 😭 😔 😞 😤 😠 😡 🤯 ' +
+  '😴 😪 😷 🤒 🤕 🤢 🤮 👻 💀 🤖 👽 💩 🤡 😺 😸 😹 😻 🙈 🙉 🙊 ' +
+  '❤️ 🩷 🧡 💛 💚 💙 🩵 💜 🤎 🖤 🩶 🤍 💔 ❤️‍🔥 💕 💖 💗 💝 💯 ✨ ⭐ 🌟 💫 🔥 ' +
+  '👍 👎 👏 🙌 🫶 👋 🤝 🙏 ✌️ 🤞 🤟 🤘 🤙 👌 🤌 💪 👊 ✊ 🤛 🤜 ☝️ 👆 👇 ' +
+  '🎵 🎶 🎧 🎤 🎸 🥁 🎹 🎷 🎺 🎻 📻 🎙️ 💿 🎼 🎥 🎬 📸 🎨 🎭 🎉 🎊 🎁 🎈 🎂 ' +
+  '☀️ 🌈 🌙 ☁️ ❄️ ⚡ 🌧️ 🌊 🌍 🌱 🌻 🌷 🌹 🌴 🍀 🦋 🐈 🐕 🐻 🐝 🐙 ' +
+  '🍕 🍔 🍟 🍓 🍒 🍎 🍉 ☕ 🍵 🍺 🍻 🥂 🍷 🍹 🍰 🍦 🏠 🚀 ✈️ 🚗 🚲 ' +
+  '✅ ❌ ❗ ❓ 💬 💭 💡 💤 💥 🎯 🏆 ⚽ 🏳️‍🌈 🏳️‍⚧️'
+).split(' ');
+let closeOpenEmojiPicker;
+let emojiPanelId = 0;
+
+export function initEmojiPicker(form, editor) {
+  const trigger = form.querySelector('[data-re-emoji]');
+  if (!trigger || !editor || trigger.__reEmoji) return;
+  trigger.__reEmoji = true;
+  trigger.hidden = false;
+  const plain = editor instanceof HTMLTextAreaElement;
+  let bookmark;
+  let panel;
+
+  // Focus naar de kiezer verplaatsen mag de selectie in een contenteditable
+  // niet vergeten; bij een textarea houdt het veld zelf zijn selectiebereik.
+  function remember() {
+    if (plain) {
+      bookmark = [editor.selectionStart, editor.selectionEnd];
+      return;
+    }
+    const selection = document.getSelection();
+    if (selection.rangeCount && editor.contains(selection.getRangeAt(0).commonAncestorContainer)) {
+      bookmark = selection.getRangeAt(0).cloneRange();
+    }
+  }
+  for (const event of ['pointerup', 'keyup', 'input', 'focusout']) editor.addEventListener(event, remember);
+  trigger.addEventListener('pointerdown', remember);
+
+  function insert(emoji) {
+    editor.focus();
+    if (plain) {
+      const [start, end] = bookmark || [editor.value.length, editor.value.length];
+      if (editor.maxLength >= 0 && editor.value.length - (end - start) + emoji.length > editor.maxLength) return;
+      editor.setRangeText(emoji, start, end, 'end');
+      editor.dispatchEvent(new Event('input', { bubbles: true }));
+    } else {
+      const selection = document.getSelection();
+      const range = bookmark && editor.contains(bookmark.commonAncestorContainer) ? bookmark : document.createRange();
+      if (range !== bookmark) { range.selectNodeContents(editor); range.collapse(false); }
+      selection.removeAllRanges();
+      selection.addRange(range);
+      // Dit houdt de normale browser-undo intact, net als het plakken van tekst.
+      if (!document.execCommand('insertText', false, emoji)) {
+        range.deleteContents();
+        const node = document.createTextNode(emoji);
+        range.insertNode(node);
+        range.setStartAfter(node);
+        range.collapse(true);
+        selection.removeAllRanges();
+        selection.addRange(range);
+        editor.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+    }
+    remember();
+  }
+
+  trigger.addEventListener('click', () => {
+    if (panel) { closeOpenEmojiPicker(); return; }
+    closeOpenEmojiPicker?.();
+    remember();
+    const controller = new AbortController();
+    const { signal } = controller;
+    panel = document.createElement('div');
+    panel.id = 're-emoji-panel-' + (++emojiPanelId);
+    panel.className = 're-emoji-picker is-open';
+    panel.setAttribute('role', 'group');
+    panel.setAttribute('aria-label', trigger.getAttribute('aria-label') || 'Emoji');
+    trigger.setAttribute('aria-controls', panel.id);
+    trigger.setAttribute('aria-expanded', 'true');
+    for (const emoji of REPLY_EMOJIS) {
+      const item = document.createElement('button');
+      item.type = 'button';
+      item.textContent = emoji;
+      item.tabIndex = -1;
+      panel.append(item);
+    }
+    if (plain) form.append(panel);
+    else trigger.closest('.re-toolbar').after(panel);
+
+    function close() {
+      controller.abort();
+      panel.remove();
+      panel = null;
+      trigger.removeAttribute('aria-controls');
+      trigger.setAttribute('aria-expanded', 'false');
+      closeOpenEmojiPicker = undefined;
+    }
+    closeOpenEmojiPicker = close;
+    panel.addEventListener('click', event => {
+      const item = event.target.closest('button');
+      if (!item) return;
+      close();
+      insert(item.textContent);
+    }, { signal });
+    panel.addEventListener('keydown', event => {
+      const items = [...panel.children];
+      const current = items.indexOf(document.activeElement);
+      const columns = getComputedStyle(panel).gridTemplateColumns.split(' ').length;
+      const steps = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: columns, ArrowUp: -columns };
+      let next;
+      if (event.key in steps) next = Math.max(0, Math.min(items.length - 1, current + steps[event.key]));
+      else if (event.key === 'Home') next = 0;
+      else if (event.key === 'End') next = items.length - 1;
+      else return;
+      event.preventDefault();
+      if (items[current]) items[current].tabIndex = -1;
+      items[next].tabIndex = 0;
+      items[next].focus();
+    }, { signal });
+    function outside(event) {
+      if (!panel.contains(event.target) && !trigger.contains(event.target)) close();
+    }
+    document.addEventListener('pointerdown', outside, { capture: true, signal });
+    document.addEventListener('focusin', outside, { signal });
+    document.addEventListener('keydown', event => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+      trigger.focus();
+    }, { capture: true, signal });
+    document.addEventListener('htmx:beforeCleanupElement', event => {
+      if (event.detail.elt.contains(trigger)) close();
+    }, { signal });
+    form.closest('dialog')?.addEventListener('close', close, { signal });
+    form.addEventListener('submit', close, { signal });
+    panel.firstElementChild.tabIndex = 0;
+    panel.firstElementChild.focus({ preventScroll: true });
+  });
+}
+
 export function initForm(form, signal) {
     if (form.__re) return;
     form.__re = true;
@@ -40,6 +183,7 @@ export function initForm(form, signal) {
     ed.hidden = false;
     bar.hidden = false;
     if (lang) lang.hidden = false;
+    initEmojiPicker(form, ed);
 
     // ── Media attachments: picker (📎), drag/drop and paste ──────────────
     var attWrap = form.querySelector('.re-attachments');

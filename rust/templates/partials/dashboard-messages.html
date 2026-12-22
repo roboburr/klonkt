@@ -1,4 +1,5 @@
 <div id="fd-message-pane" data-fd-live="messages" data-revision="{{ revisions.messages }}" data-live-url="{{ dashboardUrl }}">
+  {% if (canMutate is truthy) and not (movedTo is truthy) %}<link data-rust-emoji-chat rel="stylesheet" href="/assets/css/reply-editor.css?v={{ assetVersion|js_or('1') }}">{% endif %}
   {% if (notifUnread is truthy) %}<div class="fd-unread"><span>{{ notifUnread }} ongelezen</span>
     {% if (canMutate is truthy) %}<form method="post" action="{{ moreBase }}/messages/read?dashboard=1"><button>Markeer als gelezen</button></form>{% endif %}
   </div>{% endif %}

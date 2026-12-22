@@ -2959,6 +2959,15 @@ try {
             label += ' (≈ Rust-chatopmaak)';
             for (const r of [a, b]) for (const k of ['content-length', 'etag']) delete r.headers[k];
           }
+          // De Unicode-emojikiezer heeft alleen in Rust een knop in de antwoorden en chat.
+          const zonderEmojiKnop = b.body
+            .replace(/^[ \t]*<button type="button"(?: class="msg-chat-emoji")? data-re-emoji title="Emoji" aria-label="Emoji" aria-expanded="false" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"\/><path d="M8 14a4 4 0 0 0 8 0M9 10h\.01M15 10h\.01"\/><\/svg><\/button>\n/gm, '')
+            .replace(/^[ \t]*<link data-rust-emoji-chat rel="stylesheet" href="\/assets\/css\/reply-editor\.css\?v=[^\"]*">\n/gm, '');
+          if (zonderEmojiKnop !== b.body) {
+            b = { ...b, body: zonderEmojiKnop };
+            label += ' (≈ Rust-emoji)';
+            for (const r of [a, b]) for (const k of ['content-length', 'etag']) delete r.headers[k];
+          }
         }
         if (geval.bewust) {
           // Een fout in Node die Rust wel repareert: niet vergelijken, wel tonen.

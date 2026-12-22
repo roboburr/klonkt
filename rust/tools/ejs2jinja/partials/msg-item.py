@@ -42,3 +42,9 @@ MAP = {
     '#ac28a54d851f': "{{ n.post_title|js_or(n.post_slug) }}",
     '#39bb5db0e9a9': "{% if (_thandle is truthy) and _thandle != _tlabel %}",
 }
+
+
+def TRANSFORM(html):
+    emoji = '''                <button type="button" class="msg-chat-emoji" data-re-emoji title="Emoji" aria-label="Emoji" aria-expanded="false" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 14a4 4 0 0 0 8 0M9 10h.01M15 10h.01"/></svg></button>
+'''
+    return html.replace('                <button type="submit" class="msg-chat-send"', emoji + '                <button type="submit" class="msg-chat-send"', 1)

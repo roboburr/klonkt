@@ -109,6 +109,7 @@
                 <input type="hidden" name="message_id" value="">
                 <textarea name="text" id="{{ _tid }}-text" rows="1" maxlength="5000" required
                           placeholder="{{ t('msg.chat_ph') }}" aria-label="{{ t('msg.chat_ph') }}"></textarea>
+                <button type="button" class="msg-chat-emoji" data-re-emoji title="Emoji" aria-label="Emoji" aria-expanded="false" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 14a4 4 0 0 0 8 0M9 10h.01M15 10h.01"/></svg></button>
                 <button type="submit" class="msg-chat-send" aria-label="{{ t('fedi.send') }}" title="{{ t('fedi.send') }}">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2 11 13"/><path d="m22 2-7 20-4-9-9-4z"/></svg>
                 </button>
