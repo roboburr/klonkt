@@ -5,6 +5,8 @@ Versies volgen [SemVer](https://semver.org/lang/nl/) (`1.0.0-beta.N` tijdens de 
 
 ## [Unreleased]
 
+## [2.0.11] · 2026-12-22
+
 ### Gewijzigd
 - **Klonkt-PAP: Laatste activiteit telt het app-gebruik mee.** In het
   instantiebeheer telt de laatste activiteit van een account nu ook de laatste

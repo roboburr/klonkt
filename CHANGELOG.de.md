@@ -5,6 +5,8 @@ Versionen folgen [SemVer](https://semver.org/lang/de/) (`1.0.0-beta.N` während 
 
 ## [Unreleased]
 
+## [2.0.11] · 2026-12-22
+
 ### Geändert
 - **Klonkt-PAP: Letzte Aktivität zählt die App-Nutzung mit.** In der
   Instanzverwaltung zählt die letzte Aktivität eines Kontos jetzt auch, wann

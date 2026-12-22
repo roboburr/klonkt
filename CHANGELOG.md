@@ -5,6 +5,8 @@ Versions follow [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.0.11] · 2026-12-22
+
 ### Changed
 - **Klonkt-PAP: Last activity includes app use.** In instance management, an
   account's Last activity now also counts the last time the app (Shaer, over
