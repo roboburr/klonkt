@@ -141,4 +141,12 @@
     .msg-thread.is-chat { --msg-chat-control-size: 2.75rem; }
     .msg-thread.is-chat .msg-chat-back { inline-size: 2.75rem; block-size: 2.75rem; }
   }
+  #rust-wave-feedback {
+    position: fixed; z-index: 9999; inset: auto auto calc(5rem + env(safe-area-inset-bottom)) 50%;
+    transform: translateX(-50%); max-inline-size: calc(100vw - 2rem); padding: .5rem .85rem;
+    border: 1px solid var(--rule); border-radius: .6rem; background: var(--paper); color: var(--ink);
+    box-shadow: 0 .2rem .75rem rgba(0,0,0,.2); font: .85rem var(--font-ui, system-ui);
+  }
+  #rust-wave-feedback[hidden] { display: none; }
+  #rust-wave-feedback.is-failed { color: var(--danger, #c0392b); }
 </style>

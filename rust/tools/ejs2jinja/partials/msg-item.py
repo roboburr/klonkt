@@ -47,4 +47,6 @@ MAP = {
 def TRANSFORM(html):
     emoji = '''                <button type="button" class="msg-chat-emoji" data-re-emoji title="Emoji" aria-label="Emoji" aria-expanded="false" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 14a4 4 0 0 0 8 0M9 10h.01M15 10h.01"/></svg></button>
 '''
-    return html.replace('                <button type="submit" class="msg-chat-send"', emoji + '                <button type="submit" class="msg-chat-send"', 1)
+    html = html.replace('                <button type="submit" class="msg-chat-send"', emoji + '                <button type="submit" class="msg-chat-send"', 1)
+    wave_copy = ''' data-rust-wave-sent="{{ t('guardian.waved') }}" data-rust-wave-failed="{{ t('msg.reply_failed') }}"'''
+    return html.replace('class="msg-wave"', 'class="msg-wave"' + wave_copy).replace('class="msg-quickreply"', 'class="msg-quickreply"' + wave_copy.replace('guardian.waved', 'msg.reply_sent'))

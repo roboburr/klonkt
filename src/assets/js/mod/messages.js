@@ -654,6 +654,24 @@ import { initForm as initReplyEditor, initEmojiPicker } from './reply-editor.js'
     });
   }
 
+  let waveFeedbackTimer;
+  function waveFeedback(form, failed) {
+    const text = failed ? form.dataset.rustWaveFailed : form.dataset.rustWaveSent;
+    if (!text) return;
+    let notice = document.getElementById('rust-wave-feedback');
+    if (!notice) {
+      notice = document.createElement('div');
+      notice.id = 'rust-wave-feedback';
+      notice.setAttribute('role', 'status');
+      document.body.append(notice);
+    }
+    notice.classList.toggle('is-failed', failed);
+    notice.textContent = text;
+    notice.hidden = false;
+    clearTimeout(waveFeedbackTimer);
+    waveFeedbackTimer = setTimeout(() => { notice.hidden = true; }, failed ? 5000 : 3000);
+  }
+
   // Zwaaien ter plekke: een seintje is geen paginawissel.
   //
   // Het formulier blijft een echt formulier -- zonder JS post het en leidt de
@@ -667,8 +685,9 @@ import { initForm as initReplyEditor, initEmojiPicker } from './reply-editor.js'
   // weigert de route. Vandaar submitter, met een terugval op de eerste knop.
   document.addEventListener('submit', function (e) {
     var f = e.target.closest && e.target.closest('.msg-wave, .msg-quickreply');
-    if (!f || f.dataset.sending) return;
+    if (!f || (!f.dataset.rustWaveSent && f.dataset.sending)) return;
     e.preventDefault();
+    if (f.dataset.sending) return;
     var knoppen = [].slice.call(f.querySelectorAll('button'));
     var knop = e.submitter || knoppen[0];
     if (!knop) return;
@@ -686,13 +705,30 @@ import { initForm as initReplyEditor, initEmojiPicker } from './reply-editor.js'
       .then(function (j) {
         if (!j || !j.ok) throw new Error('geweigerd');
         delete f.dataset.sending;
+        if (f.dataset.rustWaveSent) knoppen.forEach(function (b) { b.disabled = false; });
         if (!f.isConnected) return;
-        if (!refreshMessages(f, j) && j.location) location.assign(j.location);
+        waveFeedback(f, false);
+        if (!refreshMessages(f, j)) {
+          if (j.location) location.assign(j.location);
+          else if (f.dataset.rustWaveSent && window.htmx) {
+            // De server kan de zwaai hebben opgeslagen zonder een revisie terug
+            // te kunnen lezen. Ververs dan de huidige berichtenkolom één keer.
+            const pane = f.closest('#fd-message-pane');
+            if (pane?.dataset.liveUrl) {
+              const url = new URL(pane.dataset.liveUrl, location.href);
+              if (url.origin === location.origin) {
+                url.searchParams.set('messageCount', pane.querySelectorAll('#msg-list > .msg-item').length);
+                window.htmx.ajax('GET', url.pathname + url.search, { source: pane, target: pane, swap: 'outerHTML show:none' }).catch(() => {});
+              }
+            }
+          }
+        }
       })
       .catch(function () {
         // Mislukt: alles terug zoals het was, zodat een tweede poging kan.
         delete f.dataset.sending;
         knoppen.forEach(function (b) { b.disabled = false; });
+        if (f.isConnected) waveFeedback(f, true);
         f.classList.add('is-failed');
         setTimeout(function () { f.classList.remove('is-failed'); }, 600);
       });

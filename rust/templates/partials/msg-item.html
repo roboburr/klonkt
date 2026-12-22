@@ -79,7 +79,7 @@
               {# De zwaai blijft een eigen knop: het is geen antwoord maar een
                   seintje (FEP-633c), en die twee horen niet op een hoop. #}
               {% if (_kan is truthy) and (_rt.actorUri is truthy) %}
-                <form method="post" action="{{ siteUrlBase|js_or('') }}/messages/quick-reply{{ ('?dashboard=1' if (dashboard is truthy) else '') }}" class="msg-wave">
+                <form method="post" action="{{ siteUrlBase|js_or('') }}/messages/quick-reply{{ ('?dashboard=1' if (dashboard is truthy) else '') }}" class="msg-wave" data-rust-wave-sent="{{ t('guardian.waved') }}" data-rust-wave-failed="{{ t('msg.reply_failed') }}">
                   <input type="hidden" name="to" value="{{ _rt.actorUri }}">
                   <button class="btn small" name="text" value="&#128075;" title="{{ t('msg.wave_back') }}">&#128075;</button>
                 </form>
@@ -99,7 +99,7 @@
           {% if (_dashboardReply is truthy) %}
             <div class="msg-chat-foot">
               {% if (_kan is truthy) and (_rt.actorUri is truthy) %}
-                <form method="post" action="{{ _base }}/messages/quick-reply?dashboard=1" class="msg-wave">
+                <form method="post" action="{{ _base }}/messages/quick-reply?dashboard=1" class="msg-wave" data-rust-wave-sent="{{ t('guardian.waved') }}" data-rust-wave-failed="{{ t('msg.reply_failed') }}">
                   <input type="hidden" name="to" value="{{ _rt.actorUri }}">
                   <button class="btn small" name="text" value="&#128075;" title="{{ t('msg.wave_back') }}" aria-label="{{ t('msg.wave_back') }}">&#128075;</button>
                 </form>
@@ -180,7 +180,7 @@
             {% if _t == 'report' and (n.content is truthy) %}<div class="msg-content">{{ n.content }}</div>
             {% elif (_t == 'reply' or _t == 'mention' or _t == 'sent') and (n.content is truthy) %}<div class="msg-content msg-note">{% with nb = n %}{% include "partials/note-body.html" %}{% endwith %}</div>
               {% if _t == 'mention' and (n.wave is truthy) and (n.actorUri is truthy) and (canMutate is truthy) %}
-                <form class="msg-quickreply" method="post" action="{{ siteUrlBase|js_or('') }}/messages/quick-reply{{ ('?dashboard=1' if (dashboard is truthy) else '') }}" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
+                <form class="msg-quickreply" data-rust-wave-sent="{{ t('msg.reply_sent') }}" data-rust-wave-failed="{{ t('msg.reply_failed') }}" method="post" action="{{ siteUrlBase|js_or('') }}/messages/quick-reply{{ ('?dashboard=1' if (dashboard is truthy) else '') }}" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
                   <input type="hidden" name="to" value="{{ n.actorUri }}">
                   <button class="btn small" name="text" value="{{ t('msg.wave_r1') }}">{{ t('msg.wave_r1') }}</button>
                   <button class="btn small" name="text" value="{{ t('msg.wave_r2') }}">{{ t('msg.wave_r2') }}</button>
