@@ -5,6 +5,8 @@ Versies volgen [SemVer](https://semver.org/lang/nl/) (`1.0.0-beta.N` tijdens de 
 
 ## [Unreleased]
 
+## [2.0.13] · 2026-12-22
+
 ### Opgelost
 - **Een site op een emoji-domein werkt ook op Node 20.** In sommige emoji zit
   een onzichtbaar koppelteken, en Node 20 weigert zo'n domein als adres waar

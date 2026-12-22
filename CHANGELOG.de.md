@@ -5,6 +5,8 @@ Versionen folgen [SemVer](https://semver.org/lang/de/) (`1.0.0-beta.N` während 
 
 ## [Unreleased]
 
+## [2.0.13] · 2026-12-22
+
 ### Behoben
 - **Eine Site auf einer Emoji-Domain funktioniert auch mit Node 20.** Manche
   Emojis enthalten ein unsichtbares Verbindungszeichen, und Node 20 lehnt eine

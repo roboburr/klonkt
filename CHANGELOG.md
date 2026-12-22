@@ -5,6 +5,8 @@ Versions follow [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.0.13] · 2026-12-22
+
 ### Fixed
 - **A site on an emoji domain works on Node 20 too.** Some emoji contain an
   invisible joiner, and Node 20 refuses such a domain as an address where
