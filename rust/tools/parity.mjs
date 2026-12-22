@@ -2956,10 +2956,11 @@ try {
         // gemarkeerde stijlblok valt weg bij de HTML-vergelijking met Node.
         if (/html/.test(b.headers['content-type'] || '')) {
           const sleutel = JSON.stringify([verzoek.rust.path, verzoek.rust.headers]);
-          // De lokale AV1-keuze en kaartopmaak horen alleen bij Rust.
+          // De lokale AV1-keuze, kaartopmaak en htmx-versie horen alleen bij Rust.
           const zonderShell = b.body
             .replace(/<script(?: nonce="[^"]*")? defer src="\/assets\/js\/rust-video-av1\.js\?v=[^"]*"><\/script>\n/g, '')
-            .replace(/^[ \t]*<link data-rust-design rel="stylesheet" href="\/assets\/css\/rust-design\.css\?v=[^"]*">\n/gm, '');
+            .replace(/^[ \t]*<link data-rust-design rel="stylesheet" href="\/assets\/css\/rust-design\.css\?v=[^"]*">\n/gm, '')
+            .replace(/(<script(?: nonce="[^"]*")? src="\/assets\/js\/htmx\.min\.js)\?v=[^"]*(")/g, '$1$2');
           const html = zonderShell.replaceAll(
             '<div class="alert msg-guardian-offer" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">',
             '<div class="alert" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;border-left:3px solid #ff6b35;">'
