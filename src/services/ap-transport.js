@@ -25,6 +25,7 @@ import { getCachedActorKey, rememberActorKey, mayRefetchActorKey } from './ap-ke
 import { actorId, canonicalLocalNoteId } from './ap-core.js';
 import { keyFetchSigners, MAX_SIGNERS } from './ap-signers.js';
 import { actingAs, mayActAs } from './acting-user.js';
+import { hostOf } from './SiteHost.js';
 
 let actorOnInstance, deliverOnInstance;
 export function wireLocalTransport(actor, deliver) {
@@ -606,8 +607,7 @@ function keyBinds(actor, keyId) {
  * genormaliseerd.
  */
 function signatureMatches(req, p, hs, pem) {
-  let pubHost = null;
-  if (process.env.PUBLIC_BASE_URL) { try { pubHost = new URL(process.env.PUBLIC_BASE_URL).host; } catch { /* ignore */ } }
+  const pubHost = hostOf(process.env.PUBLIC_BASE_URL);
   const hosts = [...new Set([pubHost, req.headers['x-forwarded-host'], req.headers['host']].filter(Boolean))];
   const target = `${req.method.toLowerCase()} ${String(req.originalUrl || '').replace(/^\/{2,}/, '/')}`;
   const sig = Buffer.from(p.signature, 'base64');

@@ -33,6 +33,7 @@ import * as Guardianship from '../services/guardianship/index.js';
 import PermissionsService from '../services/PermissionsService.js';
 import { parseProfileLinks } from '../services/PlatformIcons.js';
 import { renderPage } from './render.js';
+import { hostOf } from '../services/SiteHost.js';
 
 // Wat een bezoeker in de wardmodus WEL bereikt. Een map telt met alles eronder.
 const OPEN_DIRS = ['/auth', '/account', '/admin', '/guardian', '/audio/stream', '/lang',
@@ -63,9 +64,7 @@ export function seesWholeSite(user, site) {
 
 /** De fediverse-handle van de site: @slug@host. */
 function handleOf(req, site) {
-  let host = '';
-  try { host = new URL(process.env.PUBLIC_BASE_URL || '').host; } catch { /* terugval hieronder */ }
-  if (!host) host = req.get('host') || '';
+  const host = hostOf(process.env.PUBLIC_BASE_URL) || req.get('host') || '';
   return host ? `@${site.slug}@${host}` : `@${site.slug}`;
 }
 

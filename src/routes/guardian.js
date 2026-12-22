@@ -18,6 +18,7 @@ import * as Guardianship from '../services/guardianship/index.js';
 import { t as i18nT, resolveLang } from '../services/i18n.js';
 import { injectCspNonce, renderNoteBody, formatDateTime } from '../middleware/render.js';
 import { emojiName } from '../services/NoteRender.js';
+import { hostOf } from '../services/SiteHost.js';
 
 const router = express.Router();
 const __dir = path.dirname(fileURLToPath(import.meta.url));
@@ -318,7 +319,7 @@ router.get('/api/follow-requests', requireAuth, (req, res) => {
   const site = siteForUser(req);
   if (!site) return res.status(404).json({ error: 'no_site' });
   const items = [];
-  const host = (() => { try { return new URL(process.env.PUBLIC_BASE_URL || '').host; } catch { return ''; } })();
+  const host = hostOf(process.env.PUBLIC_BASE_URL);
   // wardUri is the grouping key for the per-ward panel: the handle is for
   // reading, the URI is what identifies the child across both cases below.
   // Local wards (guardian co-located): read the pending follows directly.

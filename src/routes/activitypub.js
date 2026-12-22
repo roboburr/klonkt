@@ -35,6 +35,7 @@ import { enrollmentEnabled, papActorMuted, papActorVisible, papDeparted, papDepa
 import { starterFeed, starterCursor } from '../services/PapStarterFeed.js';
 import { recordPapMediaOwner } from '../services/PapStorage.js';
 import { stripUpload, STRIP_FAILED } from '../services/MediaPrivacy.js';
+import { hostOf as siteHost } from '../services/SiteHost.js';
 
 const router = express.Router();
 
@@ -107,7 +108,7 @@ let _ver = '1.0.0';
 try { _ver = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url))).version || _ver; } catch { /* keep default */ }
 
 const baseUrl = (req) => (process.env.PUBLIC_BASE_URL || `${req.protocol}://${req.get('host')}`).replace(/\/+$/, '');
-const hostOf = (req) => { try { return new URL(baseUrl(req)).host; } catch { return req.get('host'); } };
+const hostOf = (req) => siteHost(baseUrl(req)) || req.get('host');
 const publicSite = (slug) => db.prepare(`SELECT * FROM sites s WHERE slug = ? AND (is_public IS NULL OR is_public = 1) AND ${papSiteVisible('s.slug')}`).get(slug);
 // Ook wie aan het vertrekken is (shaer-5k8g): zijn nieuwe account moet dit adres
 // nog kunnen opzoeken om te zeggen "dat was ik". Alleen voor WebFinger en de
@@ -416,7 +417,7 @@ router.get('/ap/users/:slug/follow', (req, res) => {
   if (papEnabled()) return res.sendStatus(404);
   const site = db.prepare('SELECT slug, title FROM sites WHERE slug = ?').get(req.params.slug);
   if (!site) return res.status(404).end();
-  const host = new URL(baseUrl(req)).host;
+  const host = hostOf(req);
   const esc = (t) => String(t).replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));
   const handle = `@${site.slug}@${host}`;
   const name = esc(site.title || site.slug);

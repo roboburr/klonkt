@@ -6,6 +6,7 @@
 // with NO patron identity.
 import crypto from 'crypto';
 import db from '../config/database.js';
+import { hostOf } from './SiteHost.js';
 
 // Lazy so a not-yet-installed dependency can never crash app boot; only the
 // paid passkey flow fails until `npm ci` has run.
@@ -16,7 +17,7 @@ const DEFAULT_TTL_DAYS = 32;   // aligns with Patreon's monthly cycle; re-link a
 
 // rpID is the site host; origin is the full base URL.
 export function rpFor(base) {
-  let host = ''; try { host = new URL(base).host.split(':')[0]; } catch { /* keep empty */ }
+  const host = hostOf(base).split(':')[0];
   return { rpID: host, origin: String(base).replace(/\/+$/, '') };
 }
 

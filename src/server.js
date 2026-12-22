@@ -85,6 +85,7 @@ import { startDoorWorker } from './services/door-watch.js';
 import { startWakeWatch } from './services/wake.js';
 import { assetUrl, moduleImports } from './services/AssetUrl.js';
 import { jsonScript } from './services/JsonScript.js';
+import { hostOf } from './services/SiteHost.js';
 import { dbDate, dbTime } from './services/DbTime.js';
 
 // SESSION_SECRET: use the env var if set. Otherwise auto-generate a strong one
@@ -445,14 +446,14 @@ function checkOrigin(req, res, next) {
   if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') return next();
   const origin = req.get('origin');
   if (!origin) return next(); // no Origin → no browser CSRF vector
-  let originHost;
-  try { originHost = new URL(origin).host; } catch { return res.status(403).send('Ongeldige origin'); }
+  const originHost = hostOf(origin);
+  if (!originHost) return res.status(403).send('Ongeldige origin');
   // Behind a reverse proxy the raw Host is the backend bind (e.g. localhost:3000, when the
   // proxy doesn't preserve it — common with Apache .htaccess proxying), so also accept the
   // operator-configured PUBLIC_BASE_URL host and the proxy's X-Forwarded-Host. Both are
   // operator/proxy-controlled and can't be forged via a victim's browser, so this is safe.
   const allowedHosts = [req.get('host'), req.get('x-forwarded-host')];
-  if (process.env.PUBLIC_BASE_URL) { try { allowedHosts.push(new URL(process.env.PUBLIC_BASE_URL).host); } catch { /* ignore bad config */ } }
+  if (process.env.PUBLIC_BASE_URL) allowedHosts.push(hostOf(process.env.PUBLIC_BASE_URL));
   if (!allowedHosts.includes(originHost)) return res.status(403).send('Cross-origin request geweigerd');
   next();
 }

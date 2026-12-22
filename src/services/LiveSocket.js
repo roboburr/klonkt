@@ -4,6 +4,7 @@ import db from '../config/database.js';
 import { getPrimarySite } from '../middleware/site.js';
 import { isWardSite, seesWholeSite } from '../middleware/ward-profile.js';
 import { livePayload, liveKey, liveEvents, liveEventSeq, pruneLiveEvents, dashboardFeedTopic } from './LiveState.js';
+import { originOf } from './SiteHost.js';
 
 // De verbinding geeft uitsluitend revisies door. De gewone HTTP-route controleert
 // opnieuw de rechten en levert het zichtbare deel van de pagina. Het dashboard
@@ -39,14 +40,14 @@ export function attachLiveSocket(server, sessionMiddleware, { pap, papTopic = ()
     let url, origin, expectedOrigin;
     try {
       url = new URL(req.url, 'http://localhost');
-      origin = new URL(req.headers.origin);
+      origin = originOf(req.headers.origin);
       const protocol = req.socket.encrypted || (process.env.NODE_ENV === 'production' || process.env.TRUST_PROXY === '1') && req.headers['x-forwarded-proto'] === 'https' ? 'https:' : 'http:';
-      expectedOrigin = new URL(process.env.PUBLIC_BASE_URL || protocol + '//' + req.headers.host).origin;
+      expectedOrigin = originOf(process.env.PUBLIC_BASE_URL || protocol + '//' + req.headers.host);
     } catch { return socket.destroy(); }
     const topic = url.searchParams.get('view');
     const slug = url.searchParams.get('site');
     if (url.pathname !== '/ws/views' || !['reader', 'fediverse', 'fediverse-dashboard', 'admin', 'admin-site', 'account', 'pap-admin', 'pap-mod'].includes(topic)
-        || origin.origin !== expectedOrigin) return socket.destroy();
+        || !origin || origin !== expectedOrigin) return socket.destroy();
     socket.on('error', () => socket.destroy());
     sessionMiddleware(req, new ServerResponse(req), err => {
       if (err || socket.destroyed) return socket.destroy();

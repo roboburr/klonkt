@@ -213,7 +213,9 @@ router.get('/owa/logout', (req, res) => {
 // Express maakt daar een lijst van, en wie alleen `owt` weghaalde stuurde naar
 // precies dezelfde URL door -- een lus (shaer-oeru, uit de Rust-port).
 function zonder(req, namen) {
-  const u = new URL(req.originalUrl, process.env.PUBLIC_BASE_URL || 'https://localhost');
+  // Alleen pad en query tellen; de basis is er omdat new URL() er een wil. Niet
+  // PUBLIC_BASE_URL: een emoji-domein dat Node niet leest gaf hier een 500.
+  const u = new URL(req.originalUrl, 'https://localhost');
   for (const k of [...u.searchParams.keys()]) {
     if (namen.some((n) => k === n || k.startsWith(n + '['))) u.searchParams.delete(k);
   }

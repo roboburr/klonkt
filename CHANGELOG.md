@@ -5,6 +5,15 @@ Versions follow [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- **A site on an emoji domain works on Node 20 too.** Some emoji contain an
+  invisible joiner, and Node 20 refuses such a domain as an address where
+  Node 24 accepts it. On that site every form was refused with "Ongeldige
+  origin" (signing in, posting, replying), live updates never connected and an
+  OpenWebAuth sign-in ended in a 500. Klonkt now reads its own address itself
+  when Node cannot. Other servers on Node 20 still cannot reach such a site;
+  that takes a newer Node on their side.
+
 ## [2.0.12] · 2026-12-22
 
 ### Fixed

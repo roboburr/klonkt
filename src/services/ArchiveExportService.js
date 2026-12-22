@@ -25,6 +25,7 @@ import HtmlSanitizerService from './HtmlSanitizerService.js';
 import { participantsOfKey } from './conversation-key.js';
 import { wholeConversations } from './ap-timeline.js';
 import { papMediaSuspended } from './PapStorage.js';
+import { hostOf } from './SiteHost.js';
 
 // v2: audio zit er eindelijk echt in. Tot v1 kon dat niet: gehoste audio staat
 // BUITEN MEDIA_ROOT (eigen gated route, zie routes/audio.js), en het archief
@@ -679,7 +680,7 @@ export function buildPersonalData(slug, opts = {}) {
   if (!site) throw new Error(`onbekende site: ${slug}`);
   const user = db.prepare('SELECT * FROM users WHERE id = ?').get(site.owner_id);
   const me = `${origin}/ap/users/${encodeURIComponent(site.slug)}`;
-  const myHandle = `@${site.slug}@${(() => { try { return new URL(origin).host; } catch { return ''; } })()}`;
+  const myHandle = `@${site.slug}@${hostOf(origin)}`;
   const bestanden = new Map();
   const tellingen = { conversations: 0, messages: 0, replies: 0, media: 0, mediaMissing: 0, following: 0, followers: 0, blocks: 0, reactions: 0 };
   const voegMediaToe = (url) => hoesToevoegen(url, origin, bestanden, tellingen, opts.lui);

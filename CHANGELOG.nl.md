@@ -5,6 +5,15 @@ Versies volgen [SemVer](https://semver.org/lang/nl/) (`1.0.0-beta.N` tijdens de 
 
 ## [Unreleased]
 
+### Opgelost
+- **Een site op een emoji-domein werkt ook op Node 20.** In sommige emoji zit
+  een onzichtbaar koppelteken, en Node 20 weigert zo'n domein als adres waar
+  Node 24 het aanneemt. Op die site werd elk formulier geweigerd met
+  "Ongeldige origin" (inloggen, posten, antwoorden), kwam de live-verbinding
+  nooit tot stand en eindigde een OpenWebAuth-inlog in een 500. Klonkt leest
+  zijn eigen adres nu zelf als Node dat niet kan. Andere servers op Node 20
+  bereiken zo'n site nog steeds niet; daar is een nieuwere Node voor nodig.
+
 ## [2.0.12] · 2026-12-22
 
 ### Opgelost

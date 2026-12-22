@@ -5,6 +5,16 @@ Versionen folgen [SemVer](https://semver.org/lang/de/) (`1.0.0-beta.N` während 
 
 ## [Unreleased]
 
+### Behoben
+- **Eine Site auf einer Emoji-Domain funktioniert auch mit Node 20.** Manche
+  Emojis enthalten ein unsichtbares Verbindungszeichen, und Node 20 lehnt eine
+  solche Domain als Adresse ab, die Node 24 annimmt. Auf dieser Site wurde
+  jedes Formular mit "Ongeldige origin" abgelehnt (Anmelden, Posten,
+  Antworten), die Live-Verbindung kam nie zustande und eine
+  OpenWebAuth-Anmeldung endete in einem 500. Klonkt liest seine eigene Adresse
+  jetzt selbst, wenn Node es nicht kann. Andere Server mit Node 20 erreichen
+  eine solche Site weiterhin nicht; dafür brauchen sie ein neueres Node.
+
 ## [2.0.12] · 2026-12-22
 
 ### Behoben
