@@ -86,12 +86,19 @@ opt-level = 3
 members = ["core", "daemon", "auth-web", "account-web", "federation-web", "c2s-web", "social-web", "fedi-web", "media-web", "static-web", "guardian-web", "site-web", "admin-web", "admin-media-web", "foundation", "config", "identity", "text", "storage", "http", "presentation", "content", "federation", "ap-model", "ap-transport", "ap-timeline", "media", "social"]
 resolver = "3"
 
+# De eigen crates bouwen met weinig compilergeheugen: opt-level 0 en veel
+# codegen-units. Uitzondering: de crates waar elke pagina doorheen gaat
+# (renderen, templates, berichten, de bel, de tijdlijn, de database) op
+# opt-level 1. Gemeten op een kopie van de dev-database: het dashboard 35 ->
+# 23 ms. Bij het bouwen (-j 1) per crate 2 tot 4% meer geheugen (core 509 ->
+# 527 MiB; de zwaarste blijft federation) en ~35% meer CPU-tijd. Alles op
+# opt-level 1 was 19 ms, maar ~5x de CPU-tijd en 127 MiB meer piek.
 [profile.release.package.klonkt]
 opt-level = 0
 codegen-units = 64
 
 [profile.release.package.klonkt-core]
-opt-level = 0
+opt-level = 1
 codegen-units = 64
 
 [profile.release.package.klonkt-admin-web]
@@ -103,7 +110,7 @@ opt-level = 0
 codegen-units = 64
 
 [profile.release.package.klonkt-foundation]
-opt-level = 0
+opt-level = 1
 codegen-units = 64
 
 [profile.release.package.klonkt-config]
@@ -115,11 +122,11 @@ opt-level = 0
 codegen-units = 64
 
 [profile.release.package.klonkt-text]
-opt-level = 0
+opt-level = 1
 codegen-units = 64
 
 [profile.release.package.klonkt-storage]
-opt-level = 0
+opt-level = 1
 codegen-units = 64
 
 [profile.release.package.klonkt-http]
@@ -127,11 +134,11 @@ opt-level = 0
 codegen-units = 64
 
 [profile.release.package.klonkt-presentation]
-opt-level = 0
+opt-level = 1
 codegen-units = 64
 
 [profile.release.package.klonkt-content]
-opt-level = 0
+opt-level = 1
 codegen-units = 64
 
 [profile.release.package.klonkt-federation]
@@ -143,7 +150,7 @@ opt-level = 0
 codegen-units = 64
 
 [profile.release.package.klonkt-social]
-opt-level = 0
+opt-level = 1
 codegen-units = 64
 
 [profile.release.package.klonkt-auth-web]
@@ -163,7 +170,7 @@ opt-level = 0
 codegen-units = 64
 
 [profile.release.package.klonkt-social-web]
-opt-level = 0
+opt-level = 1
 codegen-units = 64
 
 [profile.release.package.klonkt-fedi-web]
@@ -199,5 +206,5 @@ opt-level = 0
 codegen-units = 64
 
 [profile.release.package.klonkt-ap-timeline]
-opt-level = 0
+opt-level = 1
 codegen-units = 64

@@ -72,6 +72,12 @@ De releaseprofielen van de eigen crates zijn ingesteld op weinig
 compilergeheugen (`opt-level = 0`, `codegen-units = 64`). Externe
 bibliotheken behouden hun release-optimalisatie. Dit is een proefprofiel
 met een afweging tussen RAM bij het compileren en snelheid tijdens gebruik.
+De crates waar elke pagina doorheen gaat (`core`, `social-web`, `social`,
+`storage`, `ap-timeline`, `content`, `presentation`, `foundation`, `text`)
+staan op `opt-level = 1`. Op een kopie van de dev-database ging het
+dashboard daarmee van 35 naar 23 ms serverwerk; de build kost per crate 2
+tot 4% meer geheugen en ongeveer 35% meer CPU-tijd. De zwaarste crate bij
+het bouwen blijft `federation`, op `opt-level = 0`.
 Een grote wijziging in gedeelde code of een eerste installatie kan meer
 geheugen kosten dan een update van een afzonderlijke routecrate.
 
