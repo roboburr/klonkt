@@ -106,7 +106,9 @@ kan de Rust-server nog niet bijwerken. Zie ook de release-eisen in
 ## Dev-updater en overdracht
 
 Op `dev.klonkt.com` bouwt de updater de gekozen revisie uit broncode in een
-eigen releasemap. Beheer → Updates toont de fase en een geschatte resterende
+eigen releasemap. De compileercheckout houdt een vast bronpad en behoudt de
+Cargo-cache, zodat opeenvolgende builds ongewijzigde crates kunnen hergebruiken.
+Beheer → Updates toont de fase en een geschatte resterende
 tijd op basis van eerdere updates. De actieve release blijft tijdens de build
 en de geïsoleerde proef bereikbaar. Bij een mislukte omschakeling wordt de
 vorige systemd-service teruggezet. De dev-updater in `tools/dev-update/` is

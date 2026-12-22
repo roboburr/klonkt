@@ -39,8 +39,20 @@ if ! test -d "$CARGO_TARGET_DIR"; then
     fi
     mv -T "$seed" "$CARGO_TARGET_DIR"
 fi
+# Houd ook het absolute bronpad voor Cargo stabiel. Een nieuwe releasemap
+# per update zou anders alle lokale crates opnieuw laten compileren. Alleen
+# deze aparte bouwcheckout verandert, onder hetzelfde gedeelde slot.
+build_source="$cache_parent/rust-source"
+mkdir -p -m 700 "$build_source"
+if ! test -d "$build_source/.git"; then git init --quiet "$build_source"; fi
+test -z "$(git -C "$build_source" status --porcelain --untracked-files=no)"
+git -C "$build_source" fetch --quiet --depth 1 --no-tags "$stage/src" "$revision"
+git -C "$build_source" checkout --quiet --detach FETCH_HEAD
+test "$(git -C "$build_source" rev-parse HEAD)" = "$revision"
+test -z "$(git -C "$build_source" status --porcelain --untracked-files=no)"
+
 printf 'Building revision %s with shared cache and build lock\n' "$revision"
-cd "$stage/src"
+cd "$build_source"
 cargo +1.97.1 rustc --manifest-path rust/Cargo.toml --release --locked -j 1 \
     --bin klonkt -- -C link-arg=-fuse-ld=lld -C link-arg=-Wl,--threads=1 2>&1 | tee "$stage/build.log"
 install -m 755 "$CARGO_TARGET_DIR/release/klonkt" "$stage/klonkt"
