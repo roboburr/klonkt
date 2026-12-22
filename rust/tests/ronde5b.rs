@@ -220,3 +220,132 @@ async fn acties_csv_en_media_validatie() {
         .await;
     assert_eq!(m_404.status, 404);
 }
+
+#[tokio::test]
+async fn news_media_streamt_video_en_audio_groter_dan_vier_mb() {
+    use axum::extract::Path;
+    use axum::http::{HeaderMap, StatusCode};
+    use axum::response::IntoResponse;
+    use http_body_util::BodyExt;
+    use serde_json::json;
+    use tokio::net::TcpListener;
+
+    const LEN: usize = 5_000_000;
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let host = listener.local_addr().unwrap().to_string();
+    let upstream = axum::Router::new().route(
+        "/{file}",
+        axum::routing::get(|Path(file): Path<String>, headers: HeaderMap| async move {
+            let video = file == "video.mp4";
+            if video {
+                assert_eq!(headers.get("range").unwrap(), "bytes=128-");
+            } else {
+                assert!(headers.get("range").is_none());
+            }
+            let mut response = vec![b'x'; LEN].into_response();
+            *response.status_mut() = if video { StatusCode::PARTIAL_CONTENT } else { StatusCode::OK };
+            let out = response.headers_mut();
+            out.insert("content-type", if video { "video/mp4" } else { "audio/mpeg" }.parse().unwrap());
+            out.insert("accept-ranges", "bytes".parse().unwrap());
+            if video {
+                out.insert("content-range", "bytes 128-5000127/5000128".parse().unwrap());
+            }
+            response
+        }),
+    );
+    let server = tokio::spawn(async move { axum::serve(listener, upstream).await.unwrap() });
+    let t = setup().restart(&[
+        ("PUBLIC_BASE_URL", "http://klonkt.test"),
+        ("KLONKT_HUB_URL", "http://127.0.0.1:9"),
+        ("AP_ALLOW_HOSTS", &host),
+    ]);
+    t.exec(
+        "UPDATE ap_timeline SET media_json=?1 WHERE id='https://other.example/notes/1'",
+        [json!([
+            {"url":format!("http://{host}/video.mp4"),"type":"video/mp4","name":"video.mp4"},
+            {"url":format!("http://{host}/audio.mp3"),"type":"audio/mpeg","name":"Track"}
+        ]).to_string()],
+    );
+    let god = login(&t, "u1").await;
+    let path = format!("/news/media?note={}", enc("https://other.example/notes/1"));
+    let video = t.send("GET", &format!("{path}&track=0"), &[("host", "klonkt.test"), ("cookie", &god), ("range", "bytes=128-")], "").await;
+    assert_eq!(video.status, 206);
+    assert_eq!(video.header("content-type"), Some("video/mp4"));
+    assert_eq!(video.header("content-length"), Some("5000000"));
+    assert_eq!(video.header("content-range"), Some("bytes 128-5000127/5000128"));
+    assert_eq!(video.header("accept-ranges"), Some("bytes"));
+    assert_eq!(video.bytes, vec![b'x'; LEN]);
+    let audio = t.send("GET", &format!("{path}&track=1"), &[("host", "klonkt.test"), ("cookie", &god)], "").await;
+    assert_eq!(audio.status, 200);
+    assert_eq!(audio.header("content-type"), Some("audio/mpeg"));
+    assert_eq!(audio.bytes, vec![b'x'; LEN]);
+
+    // Ook rechtstreeks gebruikt blijft de body zelf begrensd.
+    let capped = klonkt::ap::transport::safe_fetch_media_stream(&t.cfg, &format!("http://{host}/audio.mp3"), vec![]).await.unwrap();
+    assert!(capped.into_body(1024).collect().await.is_err());
+    server.abort();
+}
+
+#[tokio::test]
+async fn news_media_hanteert_afzonderlijke_media_limieten() {
+    use serde_json::json;
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    use tokio::net::TcpListener;
+
+    // Test de lengtecontrole via HEAD; de nepbron hoeft honderden MiB niet op te slaan.
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let host = listener.local_addr().unwrap().to_string();
+    let server = tokio::spawn(async move {
+        loop {
+            let (socket, _) = listener.accept().await.unwrap();
+            tokio::spawn(async move {
+                let mut socket = BufReader::new(socket);
+                let mut line = String::new();
+                socket.read_line(&mut line).await.unwrap();
+                let path = line.split_whitespace().nth(1).unwrap().to_owned();
+                loop {
+                    line.clear();
+                    if socket.read_line(&mut line).await.unwrap() == 0 || line == "\r\n" { break; }
+                }
+                let (mime, mib) = match path.as_str() {
+                    "/video" => ("video/mp4", 500_u64),
+                    "/audio" => ("audio/mpeg", 500),
+                    "/generic-video" | "/generic-audio" => ("application/octet-stream", 500),
+                    "/oversized-video" => ("video/mp4", 601),
+                    _ => panic!("onbekende fixture: {path}"),
+                };
+                let header = format!("HTTP/1.1 200 OK\r\nContent-Type: {mime}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", mib * 1024 * 1024);
+                socket.get_mut().write_all(header.as_bytes()).await.unwrap();
+                // De client vraagt alleen de metadata; geen body genereren.
+                tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+            });
+        }
+    });
+    let t = setup().restart(&[
+        ("PUBLIC_BASE_URL", "http://klonkt.test"),
+        ("KLONKT_HUB_URL", "http://127.0.0.1:9"),
+        ("AP_ALLOW_HOSTS", &host),
+    ]);
+    t.exec(
+        "UPDATE ap_timeline SET media_json=?1 WHERE id='https://other.example/notes/1'",
+        [json!([
+            {"url":format!("http://{host}/video"),"type":"audio/mpeg"},
+            {"url":format!("http://{host}/audio"),"type":"video/mp4"},
+            {"url":format!("http://{host}/generic-video"),"type":"Video/MP4; codecs=avc1"},
+            {"url":format!("http://{host}/generic-audio"),"type":"audio/mpeg"},
+            {"url":format!("http://{host}/oversized-video"),"type":"video/mp4"}
+        ]).to_string()],
+    );
+    let god = login(&t, "u1").await;
+    let path = format!("/news/media?note={}", enc("https://other.example/notes/1"));
+    for (index, status) in [200, 413, 200, 413, 413].into_iter().enumerate() {
+        let response = t.send("HEAD", &format!("{path}&track={index}"), &[("host", "klonkt.test"), ("cookie", &god)], "").await;
+        assert_eq!(response.status, status, "track {index}: MIME en limiet");
+        if status == 200 {
+            assert_eq!(response.header("content-type"), Some("video/mp4"));
+            assert_eq!(response.header("content-length"), Some("524288000"));
+            assert!(response.bytes.is_empty());
+        }
+    }
+    server.abort();
+}

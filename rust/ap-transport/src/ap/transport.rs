@@ -11,8 +11,11 @@
 //!   `401`/`403` of ontbrekende sleutel ondertekend als een aangewezen ondertekenaar.
 
 use std::collections::HashMap;
+use std::future::Future;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::pin::Pin;
 use std::sync::{Arc, LazyLock};
+use std::task::{Context, Poll};
 use std::time::Duration;
 
 use axum::http::header::{ACCEPT, CONTENT_TYPE, DATE, HOST, LOCATION, USER_AGENT};
@@ -21,7 +24,7 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use http_body_util::{BodyExt, Full};
 use hyper::Request as HyperRequest;
-use hyper::body::Bytes;
+use hyper::body::{Body as HyperBody, Bytes, Frame, Incoming, SizeHint};
 use hyper_util::rt::TokioIo;
 use regex::Regex;
 use rsa::pkcs1::{DecodeRsaPrivateKey, DecodeRsaPublicKey};
@@ -47,6 +50,7 @@ use crate::row::JsRow;
 use crate::{js, sites};
 
 const FETCH_TIMEOUT: Duration = Duration::from_secs(8);
+const MEDIA_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_REDIRECTS: usize = 3;
 const MAX_ACTOR_BYTES: usize = 2_000_000;
 const MAX_JSON_BYTES: usize = 3_000_000;
@@ -199,6 +203,112 @@ pub async fn safe_fetch_redirects_limited(
             continue;
         }
         return Ok(resp);
+    }
+    Err("too-many-redirects".into())
+}
+
+/// Een streamend antwoord waarvan de grootte pas wordt begrensd zodra de
+/// route het mediatype heeft bepaald.
+pub struct FetchMediaResponse {
+    pub status: u16,
+    pub headers: HeaderMap,
+    incoming: Incoming,
+}
+
+impl FetchMediaResponse {
+    pub fn into_body(self, max_bytes: usize) -> axum::body::Body {
+        axum::body::Body::new(MediaBody::new(self.incoming, max_bytes, MEDIA_TIMEOUT))
+    }
+}
+
+/// Begrens de body en geef een stilgevallen bron een time-out. De klok loopt
+/// alleen als de afspeelclient op de volgende frame wacht. Zo mag een trage
+/// download langer duren zolang er voortgang is.
+struct MediaBody {
+    inner: Option<Pin<Box<http_body_util::Limited<Incoming>>>>,
+    waiting: Option<Pin<Box<tokio::time::Sleep>>>,
+    timeout: Duration,
+}
+
+impl MediaBody {
+    fn new(incoming: Incoming, max_bytes: usize, timeout: Duration) -> Self {
+        Self {
+            inner: Some(Box::pin(http_body_util::Limited::new(incoming, max_bytes))),
+            waiting: None,
+            timeout,
+        }
+    }
+}
+
+impl HyperBody for MediaBody {
+    type Data = Bytes;
+    type Error = axum::BoxError;
+
+    fn poll_frame(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Result<Frame<Bytes>, Self::Error>>> {
+        let Some(inner) = self.inner.as_mut() else { return Poll::Ready(None) };
+        match inner.as_mut().poll_frame(cx) {
+            Poll::Ready(Some(Ok(frame))) => {
+                self.waiting = None;
+                Poll::Ready(Some(Ok(frame)))
+            }
+            Poll::Ready(result) => {
+                self.inner = None;
+                self.waiting = None;
+                Poll::Ready(result)
+            }
+            Poll::Pending => {
+                let timeout = self.timeout;
+                let waiting = self.waiting.get_or_insert_with(|| Box::pin(tokio::time::sleep(timeout)));
+                if waiting.as_mut().poll(cx).is_ready() {
+                    self.inner = None;
+                    self.waiting = None;
+                    return Poll::Ready(Some(Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "media-timeout").into())));
+                }
+                Poll::Pending
+            }
+        }
+    }
+
+    fn is_end_stream(&self) -> bool {
+        self.inner.as_ref().is_none_or(|body| body.is_end_stream())
+    }
+
+    fn size_hint(&self) -> SizeHint {
+        self.inner.as_ref().map_or_else(|| SizeHint::with_exact(0), |body| body.size_hint())
+    }
+}
+
+/// Media van bekende URL's ophalen met de gebruikelijke SSRF-poort en
+/// redirectlimiet. De afspeelclient bepaalt via backpressure hoe snel de
+/// upstream body wordt gelezen.
+pub async fn safe_fetch_media_stream(
+    cfg: &Config,
+    url: &str,
+    mut headers: Vec<(String, String)>,
+) -> Result<FetchMediaResponse, String> {
+    let mut target = Url::parse(url).map_err(|e| format!("bad-url: {e}"))?;
+    let deadline = tokio::time::Instant::now() + MEDIA_TIMEOUT;
+    for hop in 0..=MAX_REDIRECTS {
+        let response = tokio::time::timeout_at(
+            deadline,
+            send_request_raw(cfg, &target, Method::GET, &headers, None),
+        )
+        .await
+        .map_err(|_| "fetch-timeout".to_owned())??;
+        let status = response.status().as_u16();
+        if (300..400).contains(&status)
+            && hop < MAX_REDIRECTS
+            && let Some(location) = response.headers().get(LOCATION).and_then(|v| v.to_str().ok())
+        {
+            let next = target.join(location).map_err(|e| format!("bad-redirect: {e}"))?;
+            if next.origin() != target.origin() {
+                strip_signature_headers(&mut headers);
+            }
+            target = next;
+            continue;
+        }
+        let (parts, incoming) = response.into_parts();
+        return Ok(FetchMediaResponse { status, headers: parts.headers, incoming });
     }
     Err("too-many-redirects".into())
 }
@@ -881,6 +991,66 @@ mod tests {
     use axum::http::HeaderValue;
     use rsa::pkcs8::{EncodePrivateKey, EncodePublicKey, LineEnding};
     use serde_json::json;
+
+    #[tokio::test]
+    async fn media_body_stopt_bij_stilte() {
+        use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+        use tokio::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let host = listener.local_addr().unwrap().to_string();
+        let cfg = Config::from_lookup(|k| (k == "AP_ALLOW_HOSTS").then(|| host.clone()));
+        let server = tokio::spawn(async move {
+            let (socket, _) = listener.accept().await.unwrap();
+            let mut socket = BufReader::new(socket);
+            let mut line = String::new();
+            loop {
+                line.clear();
+                assert!(socket.read_line(&mut line).await.unwrap() > 0);
+                if line == "\r\n" { break; }
+            }
+            socket.get_mut().write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 8\r\n\r\nabcd").await.unwrap();
+            // Stuur niets meer. De time-out moet ook de upstreamverbinding sluiten.
+            let mut extra = [0; 1024];
+            assert_eq!(socket.read(&mut extra).await.unwrap(), 0);
+        });
+        let response = safe_fetch_media_stream(&cfg, &format!("http://{host}/video"), vec![]).await.unwrap();
+        let mut body = MediaBody::new(response.incoming, 8, Duration::from_millis(100));
+        assert_eq!(body.size_hint().exact(), Some(8));
+        assert_eq!(body.frame().await.unwrap().unwrap().into_data().unwrap(), "abcd");
+        let next = tokio::time::timeout(Duration::from_secs(2), body.frame()).await.unwrap().unwrap();
+        assert_eq!(next.unwrap_err().downcast::<std::io::Error>().unwrap().kind(), std::io::ErrorKind::TimedOut);
+        assert!(body.frame().await.is_none());
+        tokio::time::timeout(Duration::from_secs(2), server).await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
+    async fn media_body_behoudt_voortgang_en_trailers() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let host = listener.local_addr().unwrap().to_string();
+        let cfg = Config::from_lookup(|k| (k == "AP_ALLOW_HOSTS").then(|| host.clone()));
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut request = [0; 1024];
+            assert!(socket.read(&mut request).await.unwrap() > 0);
+            socket.write_all(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nTrailer: X-End\r\nConnection: close\r\n\r\n").await.unwrap();
+            // De totale duur is langer dan de time-out, maar de stream maakt voortgang.
+            for _ in 0..6 {
+                socket.write_all(b"1\r\nx\r\n").await.unwrap();
+                tokio::time::sleep(Duration::from_millis(80)).await;
+            }
+            socket.write_all(b"0\r\nX-End: done\r\n\r\n").await.unwrap();
+        });
+        let response = safe_fetch_media_stream(&cfg, &format!("http://{host}/video"), vec![]).await.unwrap();
+        let body = MediaBody::new(response.incoming, 100, Duration::from_millis(300));
+        let collected = tokio::time::timeout(Duration::from_secs(3), body.collect()).await.unwrap().unwrap();
+        assert_eq!(collected.trailers().unwrap().get("x-end").unwrap(), "done");
+        assert_eq!(collected.to_bytes(), "xxxxxx");
+        server.await.unwrap();
+    }
 
     #[test]
     fn ssrf_blokkeert_prive_adressen() {

@@ -6,8 +6,8 @@ use std::sync::LazyLock;
 use std::time::Duration;
 
 use axum::extract::{Extension, Multipart, Request, State};
-use axum::http::header::{CACHE_CONTROL, CONTENT_DISPOSITION, CONTENT_RANGE, CONTENT_TYPE, ACCEPT_RANGES, RANGE};
-use axum::http::{HeaderMap, HeaderName, Method, StatusCode};
+use axum::http::header::{CACHE_CONTROL, CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, ACCEPT_RANGES, RANGE};
+use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode};
 use axum::response::Response;
 use regex::Regex;
 use rusqlite::{Connection, OptionalExtension, params};
@@ -26,8 +26,7 @@ use crate::ap::guardianship::{
 use crate::ap::polls::vote_on_poll;
 use crate::ap::publish::{moved_lock, resolve_remote_note, send_interaction};
 use crate::ap::reactions::{BoostedNote, get_reaction, set_reaction};
-use crate::ap::timeline::safe_url_str;
-use crate::ap::transport::safe_fetch;
+use crate::ap::transport::safe_fetch_media_stream;
 use crate::ap::{actor_id, is_truthy};
 use crate::app::AppState;
 use crate::archive_export::{following_csv, import_following};
@@ -44,7 +43,8 @@ use crate::{js, page_data};
 
 const FEED_PAGE: usize = 72;
 const MAX_FOLLOWING_CSV_BYTES: usize = 512 * 1024;
-const MAX_HUB_MEDIA_BYTES: usize = 250 * 1024 * 1024;
+const MAX_HUB_AUDIO_BYTES: usize = 250 * 1024 * 1024;
+const MAX_HUB_VIDEO_BYTES: usize = 600 * 1024 * 1024;
 
 fn base_url(state: &AppState, headers: &HeaderMap) -> String {
     state
@@ -1530,6 +1530,27 @@ pub async fn news_media(State(state): State<AppState>, Extension(session): Exten
     let Some(resolved) = media.tracks.into_iter().find(|t| t.index == track_idx && !t.url.is_empty()) else {
         return send_status(StatusCode::NOT_FOUND, &method, &hdrs);
     };
+    proxy_safe_media(&state, &method, &hdrs, &resolved.url, &resolved.media_type).await
+}
+
+fn is_playable_mime(value: &str) -> bool {
+    if value == "application/ogg" {
+        return true;
+    }
+    let Some(subtype) = value.strip_prefix("audio/").or_else(|| value.strip_prefix("video/")) else { return false };
+    !subtype.is_empty() && subtype.bytes().all(|b| b.is_ascii_alphanumeric() || b"!#$&^_.+-".contains(&b))
+}
+
+/// De gedeelde stream-proxy voor /news/media en /hub/audio. Geeft Range,
+/// Content-Length en de mediatypen van de bron door, zonder een hele video
+/// in het geheugen op te slaan.
+pub(crate) async fn proxy_safe_media(
+    state: &AppState,
+    method: &Method,
+    hdrs: &HeaderMap,
+    url: &str,
+    fallback_ct: &str,
+) -> Response {
     let mut req_headers = vec![("accept".to_owned(), "audio/*, video/*, */*".to_owned())];
     static RANGE_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^bytes=\d*-\d*$").unwrap());
     if let Some(rv) = hdrs.get(RANGE).and_then(|v| v.to_str().ok()).map(str::trim)
@@ -1537,14 +1558,11 @@ pub async fn news_media(State(state): State<AppState>, Extension(session): Exten
     {
         req_headers.push(("range".to_owned(), rv.to_owned()));
     }
-    let Ok(upstream) = safe_fetch(&state.cfg, Method::GET, &resolved.url, req_headers, None).await else {
-        return send_status(StatusCode::BAD_GATEWAY, &method, &hdrs);
+    let Ok(upstream) = safe_fetch_media_stream(&state.cfg, url, req_headers).await else {
+        return send_status(StatusCode::BAD_GATEWAY, method, hdrs);
     };
-    if !(200..300).contains(&upstream.status) && upstream.status != 206 {
-        return send_status(StatusCode::BAD_GATEWAY, &method, &hdrs);
-    }
-    if upstream.body.len() > MAX_HUB_MEDIA_BYTES {
-        return send_status(StatusCode::PAYLOAD_TOO_LARGE, &method, &hdrs);
+    if !(200..300).contains(&upstream.status) {
+        return send_status(StatusCode::BAD_GATEWAY, method, hdrs);
     }
     let raw_ct = upstream
         .headers
@@ -1556,32 +1574,35 @@ pub async fn news_media(State(state): State<AppState>, Extension(session): Exten
         .unwrap_or("")
         .trim()
         .to_ascii_lowercase();
-    let ok_ct = raw_ct.is_empty()
-        || raw_ct.starts_with("audio/")
-        || raw_ct.starts_with("video/")
-        || raw_ct == "application/ogg"
-        || raw_ct == "application/octet-stream";
-    if !ok_ct {
-        return send_status(StatusCode::BAD_GATEWAY, &method, &hdrs);
-    }
-    let ct = if raw_ct.starts_with("audio/") || raw_ct.starts_with("video/") || raw_ct == "application/ogg" {
-        raw_ct
-    } else if !resolved.media_type.is_empty() {
-        resolved.media_type
+    let fallback_ct = fallback_ct.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
+    let ct = if is_playable_mime(&raw_ct) {
+        raw_ct.as_str()
+    } else if raw_ct.is_empty() || raw_ct == "application/octet-stream" {
+        if is_playable_mime(&fallback_ct) { fallback_ct.as_str() } else { "audio/mpeg" }
     } else {
-        "audio/mpeg".to_owned()
+        return send_status(StatusCode::BAD_GATEWAY, method, hdrs);
     };
-    let mut reply = Reply::new()
-        .status(if upstream.status == 206 { StatusCode::PARTIAL_CONTENT } else { StatusCode::OK })
-        .content_type(&ct)
-        .set(CACHE_CONTROL, "private, max-age=300")
-        .set(HeaderName::from_static("x-content-type-options"), "nosniff");
-    if let Some(cr) = upstream.headers.get(CONTENT_RANGE).and_then(|v| v.to_str().ok()) {
-        reply = reply.set(CONTENT_RANGE, cr);
+    let max_bytes = if ct.starts_with("video/") { MAX_HUB_VIDEO_BYTES } else { MAX_HUB_AUDIO_BYTES };
+    if upstream.headers.get(CONTENT_LENGTH).and_then(|v| v.to_str().ok()).and_then(|v| v.parse::<u64>().ok())
+        .is_some_and(|len| len > max_bytes as u64)
+    {
+        return send_status(StatusCode::PAYLOAD_TOO_LARGE, method, hdrs);
     }
-    if let Some(ar) = upstream.headers.get(ACCEPT_RANGES).and_then(|v| v.to_str().ok()) {
-        reply = reply.set(ACCEPT_RANGES, ar);
+    let Ok(ct) = HeaderValue::from_str(ct) else {
+        return send_status(StatusCode::BAD_GATEWAY, method, hdrs);
+    };
+    let status = if upstream.status == 206 { StatusCode::PARTIAL_CONTENT } else { StatusCode::OK };
+    let mut out_headers = HeaderMap::new();
+    out_headers.insert(CONTENT_TYPE, ct);
+    out_headers.insert(CACHE_CONTROL, HeaderValue::from_static("private, max-age=300"));
+    out_headers.insert(HeaderName::from_static("x-content-type-options"), HeaderValue::from_static("nosniff"));
+    for name in [CONTENT_RANGE, ACCEPT_RANGES, CONTENT_LENGTH] {
+        if let Some(value) = upstream.headers.get(&name) {
+            out_headers.insert(name, value.clone());
+        }
     }
-    let _ = safe_url_str;
-    reply.send_bytes(upstream.body).finish(&method, &hdrs)
+    let mut reply = Response::new(upstream.into_body(max_bytes));
+    *reply.status_mut() = status;
+    *reply.headers_mut() = out_headers;
+    reply
 }

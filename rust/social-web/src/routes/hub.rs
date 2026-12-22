@@ -5,7 +5,6 @@ use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
 use axum::extract::{Extension, Request, State};
-use axum::http::header::{ACCEPT_RANGES, CACHE_CONTROL, CONTENT_RANGE, CONTENT_TYPE, RANGE};
 use axum::http::{HeaderMap, HeaderName, Method, StatusCode};
 use axum::response::Response;
 use minijinja::Value as MjValue;
@@ -14,7 +13,7 @@ use rusqlite::{Connection, OptionalExtension};
 use serde_json::{Map, Value, json};
 
 use super::admin_common::{Gate, access};
-use super::news::{clip_media_text, hub_connect_data, hub_provider_label, playback_allowed_for, send_status};
+use super::news::{clip_media_text, hub_connect_data, hub_provider_label, playback_allowed_for, proxy_safe_media, send_status};
 use super::{query_param, read_body, respond};
 use crate::ap::guardianship::list_guardians;
 use crate::ap::publish::moved_lock;
@@ -33,7 +32,6 @@ use crate::render::{render_page, render_page_extra, row_object};
 use crate::session::Session;
 use crate::{js, page_data};
 
-const MAX_HUB_MEDIA_BYTES: usize = 250 * 1024 * 1024;
 const MAX_HUB_SEARCH_PAGES: usize = 6;
 const MAX_HUB_SEARCH_ITEMS: usize = 20;
 
@@ -598,58 +596,8 @@ pub async fn hub_audio(State(state): State<AppState>, Extension(session): Extens
     let Some(url) = resolved.get("url").and_then(Value::as_str) else {
         return send_status(StatusCode::NOT_FOUND, &method, &hdrs);
     };
-    let mut req_headers = vec![("accept".to_owned(), "audio/*, video/*, */*".to_owned())];
-    static RANGE_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^bytes=\d*-\d*$").unwrap());
-    if let Some(rv) = hdrs.get(RANGE).and_then(|v| v.to_str().ok()).map(str::trim)
-        && RANGE_RE.is_match(rv)
-    {
-        req_headers.push(("range".to_owned(), rv.to_owned()));
-    }
-    let Ok(upstream) = safe_fetch(&state.cfg, Method::GET, url, req_headers, None).await else {
-        return send_status(StatusCode::BAD_GATEWAY, &method, &hdrs);
-    };
-    if !(200..300).contains(&upstream.status) && upstream.status != 206 {
-        return send_status(StatusCode::BAD_GATEWAY, &method, &hdrs);
-    }
-    if upstream.body.len() > MAX_HUB_MEDIA_BYTES {
-        return send_status(StatusCode::PAYLOAD_TOO_LARGE, &method, &hdrs);
-    }
-    let raw_ct = upstream
-        .headers
-        .get(CONTENT_TYPE)
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("")
-        .split(';')
-        .next()
-        .unwrap_or("")
-        .trim()
-        .to_ascii_lowercase();
-    let ok_ct = raw_ct.is_empty()
-        || raw_ct.starts_with("audio/")
-        || raw_ct.starts_with("video/")
-        || raw_ct == "application/ogg"
-        || raw_ct == "application/octet-stream";
-    if !ok_ct {
-        return send_status(StatusCode::BAD_GATEWAY, &method, &hdrs);
-    }
-    let fallback_ct = resolved.get("type").and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or("audio/mpeg");
-    let ct = if raw_ct.starts_with("audio/") || raw_ct.starts_with("video/") || raw_ct == "application/ogg" {
-        raw_ct.as_str()
-    } else {
-        fallback_ct
-    };
-    let mut reply = Reply::new()
-        .status(if upstream.status == 206 { StatusCode::PARTIAL_CONTENT } else { StatusCode::OK })
-        .content_type(ct)
-        .set(CACHE_CONTROL, "private, max-age=300")
-        .set(HeaderName::from_static("x-content-type-options"), "nosniff");
-    if let Some(cr) = upstream.headers.get(CONTENT_RANGE).and_then(|v| v.to_str().ok()) {
-        reply = reply.set(CONTENT_RANGE, cr);
-    }
-    if let Some(ar) = upstream.headers.get(ACCEPT_RANGES).and_then(|v| v.to_str().ok()) {
-        reply = reply.set(ACCEPT_RANGES, ar);
-    }
-    reply.send_bytes(upstream.body).finish(&method, &hdrs)
+    let fallback_ct = resolved.get("type").and_then(Value::as_str).unwrap_or_default();
+    proxy_safe_media(&state, &method, &hdrs, url, fallback_ct).await
 }
 
 // ── GET /hub/recent ──────────────────────────────────────────────────────────
