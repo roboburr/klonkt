@@ -123,22 +123,9 @@ body.on-post[data-grid-cols="4"] .grid-cols-btn[data-cols="4"] {
 /* Feed layout switching is in the v9 style.css (style.css):
    .feed-timeline always rendered, .feed-grid hidden unless on-home + grid-mode. */
 
-/* HTMX loading indicator */
-.pcms-loading {
-  display: none;
-  position: fixed;
-  top: 60px;
-  right: 1rem;
-  width: 24px;
-  height: 24px;
-  border: 3px solid var(--paper-2);
-  border-top-color: var(--accent);
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
-  z-index: 1000;
-}
-.htmx-request .pcms-loading { display: block; }
-@keyframes spin { to { transform: rotate(360deg); } }
+/* De laadindicator #pcms-loading is het dunne balkje uit style.css. Hier stond
+   ooit een tweede, ronde spinner; samen met dat balkje werd hij een uitgerekte,
+   draaiende ovaal (80% breed, 24px hoog) zodra beide regels tegelijk golden. */
 
 /* Load more (Solo, Cirkel, News, Messages) — page size 72, htmx append. */
 .load-more-wrap { display: flex; justify-content: center; margin: 1.5rem 0 .5rem; }
