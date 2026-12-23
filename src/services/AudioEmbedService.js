@@ -640,7 +640,7 @@ ${trackItems}
       // opmaak splitst hier.
       if (kind === 'mixtape') {
         return this.renderTape({
-          domId: albumDomId, id, titleH, artistH, coverH, metaLine, firstUrl,
+          domId: albumDomId, id, titleH, artistH, metaLine, firstUrl,
           albumJson, tracks: pl.tracks, isAdmin,
         });
       }
@@ -704,7 +704,10 @@ ${trackItems}
    * een wachtrij, en een tweede speler ernaast bouwen om een band na te doen zou
    * twee dingen tegelijk laten afspelen.
    */
-  static renderTape({ domId, id, titleH, artistH, coverH, metaLine, firstUrl, albumJson, tracks, isAdmin }) {
+  // Op het label staat alleen tekst: titel, artiest en de metaregel (Robin,
+  // 23-12-2026, zoals de Rust-port in 7eb65346). De hoes zit nog wel in de
+  // afspeelgegevens (albumJson), voor de speler.
+  static renderTape({ domId, id, titleH, artistH, metaLine, firstUrl, albumJson, tracks, isAdmin }) {
     // De nummers als tekst, niet als knoppen. Bewust geen data-pcms-track-url:
     // een aanklikbaar nummer is precies wat een bandje niet heeft (shaer-tmyn;
     // op 18-12 teruggezet na 11d55da3).
@@ -808,7 +811,6 @@ ${isAdmin ? `  <div class="post-album-actions" role="group" aria-label="Mixtape 
         <span class="tape-side">SIDE A${totalLabel ? ` · ${totalLabel}` : ''}</span>
       </div>
       <div class="tape-label-main">
-        ${coverH ? `<img class="tape-label-thumb" src="${coverH}" alt="" loading="lazy">` : ''}
         <div class="tape-label-text">
           <h3 class="tape-title">${titleH}</h3>
           <p class="tape-meta-line">${artistH ? `<span class="tape-artist">${artistH}</span>` : ''}${artistH && metaLine ? ' · ' : ''}<span class="tape-meta">${metaLine}</span></p>

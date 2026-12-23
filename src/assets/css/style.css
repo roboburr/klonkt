@@ -5240,14 +5240,6 @@ body:not(.has-audio-player) #pcms-audio-player.is-hidden {
     min-width: 0;
     flex: 1 1 auto;
 }
-.tape-label-thumb {
-    width: 10cqi;
-    height: 10cqi;
-    border-radius: 1.4cqi;
-    object-fit: cover;
-    flex: none;
-    border: 1px solid color-mix(in srgb, var(--ink) 15%, transparent);
-}
 .tape-label-text {
     min-width: 0;
     flex: 1;

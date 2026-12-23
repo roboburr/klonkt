@@ -132,6 +132,21 @@ test('het bandje is een cassette, geen albumlijst', async () => {
   assert.doesNotMatch(html, /class="post-album"/);
 });
 
+// Op het label alleen tekst (Robin, 23-12-2026, zoals de Rust-port): titel,
+// artiest en de metaregel. De hoes blijft in de afspeelgegevens, voor de speler.
+test('het cassettelabel toont geen hoes, de speler krijgt hem wel', async () => {
+  const AudioEmbedService = (await import('../src/services/AudioEmbedService.js')).default;
+  const pl = {
+    id: 'tape', title: 'De Mixtape', artist: 'robo', kind: 'mixtape', cover: '/media/hoes.jpg',
+    tracks: [{ id: 't1', title: 'Kant A', artist: 'robo', url: '/a.mp3', duration: 100, cover: '/media/hoes.jpg' }],
+  };
+  const html = AudioEmbedService.embedPlaylistShortcodes('<p>[[playlist:tape]]</p>', (id) => (id === 'tape' ? pl : null));
+  const label = html.slice(html.indexOf('<div class="tape-label">'), html.indexOf('<ol class="tape-tracks"'));
+  assert.match(label, /class="tape-title">De Mixtape</);
+  assert.doesNotMatch(label, /<img|hoes\.jpg/, 'geen hoes op het label');
+  assert.match(html, /hoes\.jpg/, 'de hoes zit nog in de afspeelgegevens');
+});
+
 test('de cassetteknop staat in de selectorlijst van de speler', () => {
   // DIT IS DE TEST DIE ONTBRAK. De markup-tests hierboven waren groen terwijl
   // op de knop drukken niets deed: audio-player.js kiest zijn knoppen met een
