@@ -1034,6 +1034,13 @@ gevallen in `parity.mjs`.
   deed; het bewuste verschil "Cassettelabel" vervalt dus. `embed-cases.json`
   is opnieuw gegenereerd en `tests/embed.rs` vergelijkt weer zonder
   uitzondering.
+- **Het chat-template van Berichten.** `pages/messages` sluit sinds de vorige
+  ronde `partials/chat-style` in, maar dat template bestond niet: `/messages`
+  en het dashboard gaven een 500. Het heeft nu een (lege) tabel en is
+  gegenereerd. Wat er in "Berichten en desktopdashboard" daarna nog verschilt
+  (`refreshStaleDisplays` die in Node de naam van een lokale acteur invult en
+  zo de revisietellers ophoogt, en opmaak in de chat) hoort niet bij deze
+  ronde.
 
 ### Volgorde van de volgende stappen
 

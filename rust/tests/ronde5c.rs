@@ -278,7 +278,8 @@ async fn dashboard_kort_lange_gesprekken_in() {
 
     // De gewone Berichten-pagina blijft alles laten zien, zoals Node.
     let page = t.send("GET", "/messages", &[("host", "klonkt.test"), ("cookie", &god)], "").await;
-    assert!(page.body.contains("<p>bericht 2 &amp; zo</p>") && !page.body.contains("msg-thread-older"));
+    // De klasse staat ook in de chatopmaak (partials/chat-style); het gaat om de knop.
+    assert!(page.body.contains("<p>bericht 2 &amp; zo</p>") && !page.body.contains("<li class=\"msg-thread-older\""));
 }
 
 #[tokio::test]
