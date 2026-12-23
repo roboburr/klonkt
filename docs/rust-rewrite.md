@@ -1000,6 +1000,11 @@ gevallen in `parity.mjs`.
   planner kon niets vergeten; alleen de toets ging mee
   (`tests/scheduled_delivery.rs`: teaser, stil blijft stil met zijn tags,
   direct gaat niet naar volgers, en een bijwerking leest de nieuwe teaser).
+- **Een vervallen Patreon-koppeling maakt een post niet openbaar
+  (shaer-1bdd).** Is de premium-laag dicht, dan houdt opslaan `fan_only`,
+  `paid`, `paid_min_cents` en het plan (status en `publish_at`) van de post;
+  met een geldige koppeling beslist het formulier zoals altijd. Toets:
+  `tests/premium_lapsed.rs`.
 
 ### Volgorde van de volgende stappen
 
