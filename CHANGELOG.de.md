@@ -5,6 +5,16 @@ Versionen folgen [SemVer](https://semver.org/lang/de/) (`1.0.0-beta.N` während 
 
 ## [Unreleased]
 
+### Sicherheit
+- **Ein neues Klonkt gehört dem, der den Server betreibt, nicht dem, der es
+  zuerst findet.** Wer als Erster `/auth/register` ausfüllte, wurde Eigentümer,
+  und Bots achten auf neue Sites: Mehrere waren so schon übernommen, bevor der
+  Eigentümer da war. Die Seite fragt jetzt nach einem Einrichtungscode. Klonkt
+  zeigt ihn im Serverlog als fertigen Link und bewahrt ihn in `.setup-code`
+  neben der Datenbank auf, bis das erste Konto existiert. Sites mit einem Konto
+  merken nichts davon. Für unbeaufsichtigte Installationen gibt es
+  `KLONKT_SETUP_CODE`.
+
 ## [2.0.13] · 2026-12-22
 
 ### Behoben

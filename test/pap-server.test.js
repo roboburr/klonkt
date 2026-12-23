@@ -75,6 +75,7 @@ test('PAP serves public Notes and media while the website is management-only', {
       HOST: '127.0.0.1',
       PORT: String(port),
       PUBLIC_BASE_URL: base,
+      KLONKT_SETUP_CODE: 'toets-instelcode',
       DOTENV_CONFIG_PATH: path.join(root, '.env.pap'),
       DATABASE_PATH: database,
       MEDIA_PATH: path.join(root, 'media'),
@@ -119,7 +120,7 @@ test('PAP serves public Notes and media while the website is management-only', {
 
   const password = 'example-password';
   const register = await form('/auth/register', {
-    username: 'admin', email: 'admin@example.test', password, siteName: 'Admin',
+    username: 'admin', email: 'admin@example.test', password, siteName: 'Admin', setupCode: 'toets-instelcode',
   });
   const adminCookie = register.headers.get('set-cookie').split(';')[0];
   assert.match(adminCookie, /^pap\.sid=/);

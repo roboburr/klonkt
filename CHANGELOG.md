@@ -5,6 +5,15 @@ Versions follow [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+### Security
+- **A new Klonkt belongs to whoever runs the server, not to whoever finds it
+  first.** The first person to fill in `/auth/register` became the owner, and
+  bots watch for new sites: several were claimed that way before their owner
+  got there. The page now asks for a setup code. Klonkt shows it in the server
+  log as a ready-made link and keeps it in `.setup-code` next to the database,
+  until the first account exists. Sites that already have an account notice
+  nothing. For unattended installs, set `KLONKT_SETUP_CODE`.
+
 ## [2.0.13] · 2026-12-22
 
 ### Fixed

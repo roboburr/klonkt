@@ -118,9 +118,10 @@ curl -I http://127.0.0.1:3000/   # expect 200 / 302
 pm2 logs klonkt                 # live logs; Ctrl-C to detach
 ```
 
-Register your first user (becomes god) by visiting
-`http://YOUR-SERVER-IP:3000/auth/register` BEFORE you point nginx at it
-(or just wait until SSL is up — registration works the same).
+Your first user (becomes god) needs the setup code from the log, so nobody else
+can claim the site before you. Once SSL is up (step 6), open the link that
+`pm2 logs klonkt --lines 100 --nostream | grep auth/register` shows. The code is
+also in `.setup-code` next to the database.
 
 ---
 

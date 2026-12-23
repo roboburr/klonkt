@@ -143,6 +143,13 @@ sudo chmod 750 /var/lib/klonkt/blog && sudo chmod 600 /var/lib/klonkt/blog/.env
 sudo systemctl enable --now klonkt@blog
 ```
 
+A new instance has no owner yet. Its first account needs the setup code, which
+only you can see:
+
+```bash
+sudo journalctl -u klonkt@blog | grep auth/register   # or: sudo cat /var/lib/klonkt/blog/.setup-code
+```
+
 Every instance needs its own `PORT` and its own `PUBLIC_BASE_URL`. Give each one
 its own `SESSION_SECRET` as well: sharing it would make sessions from one site
 valid on another.

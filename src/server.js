@@ -86,6 +86,7 @@ import { startWakeWatch } from './services/wake.js';
 import { assetUrl, moduleImports } from './services/AssetUrl.js';
 import { jsonScript } from './services/JsonScript.js';
 import { hostOf } from './services/SiteHost.js';
+import { announceSetupCode } from './services/SetupCode.js';
 import { dbDate, dbTime } from './services/DbTime.js';
 
 // SESSION_SECRET: use the env var if set. Otherwise auto-generate a strong one
@@ -729,6 +730,7 @@ server.listen(PORT, HOST, () => {
   console.log(`   ${baseUrl || `http://localhost:${PORT}`}`);
   if (baseUrl) console.log(`   (bound to ${HOST}:${PORT})`);
   console.log('');
+  announceSetupCode(baseUrl || `http://localhost:${PORT}`);
   console.log(`   ✓ Security: Helmet, CSP, secure sessions`);
   console.log(`   ✓ Privacy:  Self-hosted fonts, no third-party requests`);
   if (isPap) {

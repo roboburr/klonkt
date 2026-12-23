@@ -4,7 +4,8 @@
 #                                optionally set PUBLIC_BASE_URL to your domain so
 #                                email/login links are correct)
 #   2. docker compose up -d
-#   3. open your site and create your admin account at /auth/register
+#   3. create your admin account with the link that this shows:
+#      docker compose logs klonkt | grep auth/register
 #
 # The app listens on port 3000. Put a reverse proxy (Caddy/nginx) in front for
 # HTTPS on your domain — see README.

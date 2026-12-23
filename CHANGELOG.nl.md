@@ -5,6 +5,15 @@ Versies volgen [SemVer](https://semver.org/lang/nl/) (`1.0.0-beta.N` tijdens de 
 
 ## [Unreleased]
 
+### Beveiliging
+- **Een nieuwe Klonkt is van wie de server beheert, niet van wie hem het eerst
+  vindt.** De eerste die `/auth/register` invulde werd eigenaar, en bots letten
+  op nieuwe sites: meerdere waren zo al geclaimd voordat de eigenaar er was. De
+  pagina vraagt nu om een instelcode. Klonkt toont die in het serverlog als
+  kant-en-klare link en bewaart hem in `.setup-code` naast de database, tot het
+  eerste account er is. Sites die al een account hebben merken er niets van.
+  Voor een onbemande installatie is er `KLONKT_SETUP_CODE`.
+
 ## [2.0.13] · 2026-12-22
 
 ### Opgelost

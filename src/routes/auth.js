@@ -14,6 +14,7 @@ import { createPendingAccount, enrollmentEnabled, papDeparted } from '../service
 import { getPapCommunity } from '../services/PapCommunity.js';
 import { endSessionsOf } from '../services/AccountSessions.js';
 import { formText } from '../services/FormInput.js';
+import { isSetupMode, checkSetupCode, clearSetupCode } from '../services/SetupCode.js';
 
 const router = express.Router();
 
@@ -36,10 +37,8 @@ function hashToken(raw) {
 }
 
 // First-time setup? Only while there are no users yet may /register create an
-// admin account. Afterwards registration is closed (listeners come via Google).
-function isSetupMode() {
-  return db.prepare('SELECT COUNT(*) AS c FROM users').get().c === 0;
-}
+// admin account, and only with the setup code from the server log
+// (services/SetupCode.js). Afterwards registration is closed.
 
 // ==================== LOGIN ====================
 function showPasswordLogin(req, res, data) {
@@ -154,6 +153,7 @@ router.get('/register', (req, res) => {
     pageJs: 'auth-register',
     pageTitle: t(resolveLang(req), 'setup.title'), bodyClass: 'on-special',
     error: null, username: '', email: '', siteName: '', next,
+    setupCode: checkSetupCode(req.query.code) ? formText(req.query.code) : '',
   });
 });
 
@@ -164,10 +164,17 @@ router.post('/register', registerLimiter, (req, res) => {
     pageJs: 'auth-register',
     pageTitle: t(resolveLang(req), 'setup.title'), bodyClass: 'on-special',
     error, username: username || '', email: email || '', siteName: siteName || '', next,
+    setupCode: checkSetupCode(req.body.setupCode) ? formText(req.body.setupCode) : '',
   });
 
   // Hard-closed once a user exists — prevents a second "admin" via this route.
   if (!isSetupMode()) return res.redirect('/auth/login');
+
+  // Voor al het andere: zonder de code van de server komt niemand verder.
+  if (!checkSetupCode(req.body.setupCode)) {
+    res.status(403);
+    return renderErr(t(resolveLang(req), 'setup.code_wrong'));
+  }
 
   if (!username || !email || !password) return renderErr('Alle velden zijn verplicht');
   if (!/^[a-z0-9_-]{3,32}$/i.test(username)) {
@@ -182,6 +189,7 @@ router.post('/register', registerLimiter, (req, res) => {
     INSERT INTO users (id, username, email, password_hash, role, theme, palette)
     VALUES (?, ?, ?, ?, 'god', 'dark', 'sage')
   `).run(userId, username, email, hash);
+  clearSetupCode();
 
   // Auto-create a personal site (single-tenant restructure follows later).
   // Setup wizard: site name + language come from the form; language = the language
