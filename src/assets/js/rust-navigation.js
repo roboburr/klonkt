@@ -87,11 +87,18 @@
     if (info.verb !== 'get' || !info.parameters) return;
     var target = info.target;
     if (target && target.dataset && target.dataset.fdLive === 'messages') {
-      var keys = [];
+      // Heel geopende gesprekken blijven heel, opengeklapte blijven open
+      // (deel 4); de rest komt weer ingeklapt.
+      var full = [];
+      var unfold = [];
       target.querySelectorAll('.msg-thread[data-thread]').forEach(function (thread) {
-        if (thread.querySelector(':scope > .msg-thread-msgs[data-thread-full]')) keys.push(thread.dataset.thread);
+        var list = thread.querySelector(':scope > .msg-thread-msgs');
+        if (!list) return;
+        if (list.hasAttribute('data-thread-full')) full.push(thread.dataset.thread);
+        else if (!list.hasAttribute('data-thread-folded')) unfold.push(thread.dataset.thread);
       });
-      if (keys.length) info.parameters.full = keys;
+      if (full.length) info.parameters.full = full;
+      if (unfold.length) info.parameters.unfold = unfold;
       return;
     }
     var button = evt.target;
@@ -106,6 +113,7 @@
     var path = (info.requestConfig && info.requestConfig.path) || '';
     if (!info.shouldSwap || !list || !list.matches || !list.matches('.msg-thread-msgs') || !/[?&]thread=/.test(path)) return;
     var thread = list.closest('.msg-thread');
+    var unfolding = list.hasAttribute('data-thread-folded');
     var box = scrollBox(list);
     var fromBottom = box.scrollHeight - box.scrollTop;
     // De wissel gebeurt direct na dit event, in dezelfde taak; dit loopt
@@ -116,7 +124,75 @@
       if (dialog && dialog.showModal) {
         thread.querySelectorAll(':is([data-msg-reply], [data-msg-edit])[hidden]').forEach(function (b) { b.hidden = false; });
       }
-      box.scrollTop = box.scrollHeight - fromBottom;
+      // Een uitgeklapt gesprek (deel 4) heeft nu een bericht om op te
+      // antwoorden; messages.js toont het invoerveld pas als dat er is. Stond
+      // de focus op de pijl terug omdat er nog geen veld was, dan naar het veld.
+      var compose = thread.querySelector('[data-msg-chat-compose][hidden]');
+      if (compose && thread.querySelector(':scope > .msg-thread-msgs > .msg-sub [data-msg-reply]')) {
+        compose.hidden = false;
+        var back = thread.querySelector('[data-msg-chat-back]');
+        if (back && document.activeElement === back && window.matchMedia('(pointer: fine)').matches) {
+          var input = compose.querySelector('textarea');
+          if (input) input.focus({ preventScroll: true });
+        }
+      }
+      // Een chat die net uitklapt, opende leeg en dus 'onderaan'; het
+      // nieuwste bericht hoort boven de invoerbalk, zoals messages.js het
+      // bij het openen zet (toBottom). Anders blijft staan wat je las.
+      if (unfolding && thread.classList.contains('is-chat')) {
+        var chatBox = scrollBox(thread);
+        var foot = thread.querySelector('.msg-chat-foot');
+        var dock = foot ? parseFloat(getComputedStyle(foot).bottom) || 0 : 0;
+        var edge = chatBox === (document.scrollingElement || document.documentElement) ? window.innerHeight : chatBox.getBoundingClientRect().bottom;
+        chatBox.scrollTop += thread.getBoundingClientRect().bottom - (edge - dock);
+      } else {
+        box.scrollTop = box.scrollHeight - fromBottom;
+      }
     });
+  });
+})();
+
+// 4. Ingeklapte gesprekken in Berichten op het dashboard.
+//
+// Een ingeklapt gesprek toont alleen zijn ongelezen berichten, dus de server
+// stuurt de rest niet mee (shorten_threads, data-thread-folded). Zodra je zo'n
+// gesprek aanwijst of er met het toetsenbord op komt, haalt dit de nieuwste
+// berichten op, zodat ze er bij de klik meestal al zijn. Ook voor wat
+// messages.js openzet: de chat, een gesprek met een zoektreffer, of de chat
+// na een verversing van de kolom.
+(function () {
+  function unfold(thread) {
+    var list = thread && thread.querySelector(':scope > .msg-thread-msgs[data-thread-folded]:not([data-thread-loading])');
+    if (!list || !window.htmx) return;
+    list.setAttribute('data-thread-loading', '');
+    // Hetzelfde venster als de kolom, anders vindt de server een gesprek
+    // verder in de lijst niet.
+    var pane = thread.closest('[data-fd-live="messages"]');
+    var count = pane ? pane.querySelectorAll('#msg-list > .msg-item').length : 0;
+    var url = list.getAttribute('data-thread-folded') + (count ? '&messageCount=' + count : '');
+    window.htmx.ajax('GET', url, { source: list, target: list, select: '.msg-thread-msgs', swap: 'outerHTML' });
+  }
+  function head(e) {
+    var who = e.target.closest && e.target.closest('[data-fd-live="messages"] .msg-thread-who');
+    if (who) unfold(who.closest('.msg-thread'));
+  }
+  // Na messages.js, dat in dezelfde gebeurtenis de klassen zet.
+  function soon() {
+    setTimeout(function () {
+      document.querySelectorAll('[data-fd-live="messages"] .msg-thread:is(.is-search-open, :not(.is-collapsed))').forEach(unfold);
+    }, 0);
+  }
+  document.addEventListener('pointerover', head, { passive: true });
+  document.addEventListener('focusin', head);
+  document.addEventListener('click', head);
+  document.addEventListener('input', function (e) { if (e.target && e.target.id === 'msg-q') soon(); });
+  document.addEventListener('htmx:afterSettle', function (e) { if (e.target && e.target.id === 'fd-message-pane') soon(); });
+  document.addEventListener('pcmsNav', soon);
+  // Mislukt het ophalen, dan bij de volgende aanleiding opnieuw.
+  document.addEventListener('htmx:afterRequest', function (e) {
+    var list = e.detail && e.detail.elt;
+    if (list && list.hasAttribute && list.hasAttribute('data-thread-loading') && !e.detail.successful) {
+      list.removeAttribute('data-thread-loading');
+    }
   });
 })();

@@ -89,12 +89,26 @@ fn search_text(html: &str) -> String {
     out.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// Laat van elk lang gesprek alleen de nieuwste berichten staan (dashboard).
-/// Het nieuwste ontvangen bericht blijft altijd: daar richt het antwoordveld
-/// zich op (messages.js, conversationTarget). Ongelezen berichten ook. De
+/// Welke gesprekken in Berichten op het dashboard hoe ver open staan.
+#[derive(Default)]
+struct ThreadView {
+    /// Met "Meer laden" helemaal geopend: blijven heel.
+    full: HashSet<String>,
+    /// Open of al eens geopend (rust-navigation.js stuurt ze mee als
+    /// `unfold`): hun nieuwste berichten. De rest staat ingeklapt.
+    unfolded: HashSet<String>,
+}
+
+/// Kort de gesprekken op het dashboard in. Een ingeklapt gesprek toont alleen
+/// zijn ongelezen ontvangen berichten (pages/messages, .is-collapsed), dus de
+/// rest blijft weg tot de lezer het opent (`threadFolded`; rust-navigation.js
+/// haalt ze dan op). Op dev was dat een derde van de HTML van het dashboard,
+/// allemaal onzichtbaar. Een open gesprek houdt zijn nieuwste berichten, en
+/// altijd het nieuwste ontvangen bericht: daar richt het antwoordveld zich op
+/// (messages.js, conversationTarget). Ongelezen berichten blijven altijd. De
 /// tekst van wat wegvalt gaat mee als `olderText`, zodat zoeken het gesprek
-/// nog vindt. Gesprekken in `full` zijn al helemaal geopend en blijven heel.
-fn shorten_threads(items: &mut [Value], full: &HashSet<String>, seen_at: i64) {
+/// nog vindt.
+fn shorten_threads(items: &mut [Value], view: &ThreadView, seen_at: i64) {
     let ts = |m: &Value| {
         m.get("created_at")
             .and_then(Value::as_str)
@@ -108,24 +122,28 @@ fn shorten_threads(items: &mut [Value], full: &HashSet<String>, seen_at: i64) {
         if to.get("type").and_then(Value::as_str) != Some("thread") {
             continue;
         }
-        if to.get("key").and_then(Value::as_str).is_some_and(|k| full.contains(k)) {
+        let key = to.get("key").and_then(Value::as_str).unwrap_or("");
+        if view.full.contains(key) {
             to.insert("threadFull".into(), Value::Bool(true));
             continue;
         }
+        let folded = !view.unfolded.contains(key);
         let Some(Value::Array(msgs)) = to.get_mut("messages") else { continue };
-        if msgs.len() <= DASHBOARD_THREAD_TAIL {
-            continue;
-        }
-        let mut start = msgs.len() - DASHBOARD_THREAD_TAIL;
-        if let Some(i) = msgs.iter().rposition(|m| !sent(m)) {
-            start = start.min(i);
-        }
-        if let Some(i) = msgs
+        let unread = msgs
             .iter()
-            .position(|m| !sent(m) && !m.get("readInThread").is_some_and(is_truthy) && ts(m) > seen_at)
-        {
-            start = start.min(i);
-        }
+            .position(|m| !sent(m) && !m.get("readInThread").is_some_and(is_truthy) && ts(m) > seen_at);
+        let start = if folded {
+            unread.unwrap_or(msgs.len())
+        } else {
+            if msgs.len() <= DASHBOARD_THREAD_TAIL {
+                continue;
+            }
+            let mut start = msgs.len() - DASHBOARD_THREAD_TAIL;
+            if let Some(i) = msgs.iter().rposition(|m| !sent(m)) {
+                start = start.min(i);
+            }
+            unread.map_or(start, |i| start.min(i))
+        };
         if start == 0 {
             continue;
         }
@@ -144,6 +162,9 @@ fn shorten_threads(items: &mut [Value], full: &HashSet<String>, seen_at: i64) {
             .join(" ");
         to.insert("olderCount".into(), json!(start));
         to.insert("olderText".into(), Value::String(text));
+        if folded {
+            to.insert("threadFolded".into(), Value::Bool(true));
+        }
     }
 }
 const DASHBOARD_FILTERS: [&str; 7] = ["latest", "today", "yesterday", "likes", "video", "audio", "post"];
@@ -232,15 +253,15 @@ fn parse_mentions(raw: Option<&Value>) -> Option<Vec<MentionPerson>> {
     )
 }
 
-/// `dashboard_full`: None op de gewone Berichten-pagina (alles), Some op het
-/// dashboard, met de gesprekken die daar al helemaal open staan.
+/// `dashboard`: None op de gewone Berichten-pagina (alles), Some op het
+/// dashboard, met welke gesprekken daar hoe ver open staan.
 fn inbox_page_data(
     conn: &Connection,
     base: &str,
     site: Option<&Value>,
     offset: usize,
     limit: usize,
-    dashboard_full: Option<&HashSet<String>>,
+    dashboard: Option<&ThreadView>,
 ) -> Value {
     let Some(site) = site else {
         return json!({
@@ -308,8 +329,8 @@ fn inbox_page_data(
         );
     }
     let seen_at = notifications_seen_at(conn, slug);
-    if let Some(full) = dashboard_full {
-        shorten_threads(&mut items, full, seen_at);
+    if let Some(view) = dashboard {
+        shorten_threads(&mut items, view, seen_at);
     }
     json!({
         "items": items,
@@ -445,8 +466,10 @@ pub async fn messages_page(State(state): State<AppState>, Extension(session): Ex
     let dashboard = query_param(q, "dashboard").as_deref() == Some("1");
     let offset = query_param(q, "offset").and_then(|s| s.parse::<usize>().ok()).unwrap_or(0);
     let open_thread = query_param(q, "openThread").filter(|s| !s.is_empty());
-    // Rust: "Meer laden" bovenaan een ingekort gesprek op het dashboard.
+    // Rust: "Meer laden" bovenaan een ingekort gesprek op het dashboard, of
+    // met tail=1 de nieuwste berichten van een ingeklapt gesprek.
     let thread = query_values(q, "thread").into_iter().next().filter(|_| dashboard);
+    let tail = query_param(q, "tail").as_deref() == Some("1");
     let msg_count = query_param(q, "messageCount").and_then(|s| s.parse::<usize>().ok());
     let success = query_param(q, "success").filter(|s| !s.is_empty());
     let error = query_param(q, "error").filter(|s| !s.is_empty());
@@ -464,8 +487,11 @@ pub async fn messages_page(State(state): State<AppState>, Extension(session): Ex
                 // Hetzelfde venster als de kolom zelf (messageCount), zodat
                 // de volgende verversing hetzelfde gesprek laat zien.
                 let limit = msg_count.map_or(DASHBOARD_PAGE, |c| c.clamp(DASHBOARD_PAGE, 1000));
-                let full = HashSet::from([key.clone()]);
-                let inbox = inbox_page_data(conn, &base, site.as_ref(), 0, limit, Some(&full));
+                let view = ThreadView {
+                    full: if tail { HashSet::new() } else { HashSet::from([key.clone()]) },
+                    unfolded: HashSet::from([key.clone()]),
+                };
+                let inbox = inbox_page_data(conn, &base, site.as_ref(), 0, limit, Some(&view));
                 let items: Vec<Value> = inbox["items"]
                     .as_array()
                     .into_iter()
@@ -488,8 +514,8 @@ pub async fn messages_page(State(state): State<AppState>, Extension(session): Ex
                 return render_page(conn, &st, &p, StatusCode::OK, "partials/msg-thread-full", data);
             }
             let page_size = if dashboard { DASHBOARD_PAGE } else { FEED_PAGE };
-            let none_full = HashSet::new();
-            let inbox = inbox_page_data(conn, &base, site.as_ref(), offset, page_size, dashboard.then_some(&none_full));
+            let folded = ThreadView::default();
+            let inbox = inbox_page_data(conn, &base, site.as_ref(), offset, page_size, dashboard.then_some(&folded));
             if append {
                 let data = page_data! {
                     "items": inbox["items"].clone(),
@@ -1140,8 +1166,13 @@ pub async fn preview_page(State(state): State<AppState>, Extension(session): Ext
     let error_q = query_param(qs, "error").filter(|s| !s.is_empty());
     let open_thread = query_param(qs, "openThread").filter(|s| !s.is_empty());
     let msg_count = query_param(qs, "messageCount").and_then(|s| s.parse::<usize>().ok());
-    // Rust: gesprekken die de lezer met "Meer laden" helemaal opende.
-    let full_threads: HashSet<String> = query_values(qs, "full").into_iter().collect();
+    // Rust: gesprekken die de lezer met "Meer laden" helemaal opende, en die
+    // open staan of al eens openstonden (zie shorten_threads).
+    let mut thread_view = ThreadView {
+        full: query_values(qs, "full").into_iter().collect(),
+        unfolded: query_values(qs, "unfold").into_iter().collect(),
+    };
+    thread_view.unfolded.extend(open_thread.clone());
     let is_hx = hdrs.get("hx-request").and_then(|v| v.to_str().ok()) == Some("true");
     let target = hdrs.get("hx-target").and_then(|v| v.to_str().ok()).unwrap_or("");
     let dashboard_append = is_hx && target == "tl-feed" && query_param(qs, "append").as_deref() == Some("1");
@@ -1299,7 +1330,7 @@ pub async fn preview_page(State(state): State<AppState>, Extension(session): Ext
                 } else {
                     DASHBOARD_PAGE
                 };
-                common.insert("inbox".into(), inbox_page_data(conn, &base, site.as_ref(), 0, limit, Some(&full_threads)));
+                common.insert("inbox".into(), inbox_page_data(conn, &base, site.as_ref(), 0, limit, Some(&thread_view)));
                 common.insert("guardianOffers".into(), Value::Array(pending_guardian_offers(conn, &base, site.as_ref())));
                 common.insert("openThread".into(), open_thread.clone().map_or(Value::Null, Value::String));
                 let show_msg_fb = pane.is_empty() && !connect_panel;

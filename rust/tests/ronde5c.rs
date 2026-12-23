@@ -199,8 +199,9 @@ async fn preview_meer_laden_behoudt_filter_en_volgende_pagina() {
 
 #[tokio::test]
 async fn dashboard_kort_lange_gesprekken_in() {
-    // Rust: op het dashboard toont een lang gesprek alleen zijn nieuwste 12
-    // berichten, met "Meer laden" bovenaan en de rest als zoektekst.
+    // Rust: op het dashboard komt een ingeklapt gesprek zonder zijn gelezen
+    // berichten, en toont een open gesprek alleen zijn nieuwste 12, met "Meer
+    // laden" bovenaan. Wat wegvalt staat er als zoektekst.
     let t = setup();
     let god = login(&t, "u1").await;
     t.db.conn().unwrap().execute_batch(
@@ -216,16 +217,34 @@ async fn dashboard_kort_lange_gesprekken_in() {
     assert_eq!(rd.status, 302);
     let hx = [("host", "klonkt.test"), ("cookie", god.as_str()), ("hx-request", "true"), ("hx-target", "fd-message-pane")];
 
-    let short = t.send("GET", "/news/preview", &hx, "").await;
-    assert_eq!(short.status, 200);
-    assert!(short.body.contains("data-thread=\"actor:alice@other.example\""), "{}", short.body);
-    assert!(short.body.contains("hx-get=\"/messages?dashboard=1&amp;thread=actor%3Aalice%40other.example\""));
-    assert!(short.body.contains("<p>bericht 20 &amp; zo</p>"));
-    assert!(!short.body.contains("<p>bericht 19 &amp; zo</p>"));
-    // De weggelaten tekst staat er verborgen, voor het zoekveld.
-    assert!(short.body.contains("<span hidden>Alice Hoi DM Alice bericht 2 &amp; zo"));
-    assert!(short.body.contains("Alice bericht 19 &amp; zo</span>"));
-    assert!(!short.body.contains("data-thread-full"));
+    // Ingeklapt en alles gelezen: geen enkel bericht, wel de zoektekst en het
+    // adres waar rust-navigation.js de nieuwste ophaalt.
+    let folded = t.send("GET", "/news/preview", &hx, "").await;
+    assert_eq!(folded.status, 200);
+    assert!(folded.body.contains("data-thread=\"actor:alice@other.example\""), "{}", folded.body);
+    assert!(folded.body.contains(" data-thread-folded=\"/messages?dashboard=1&amp;tail=1&amp;thread=actor%3Aalice%40other.example\""));
+    assert!(!folded.body.contains("<p>bericht 31 &amp; zo</p>"));
+    assert!(folded.body.contains("<span hidden>Alice Hoi DM Alice bericht 2 &amp; zo"));
+    assert!(folded.body.contains("Alice bericht 31 &amp; zo</span>"));
+
+    // Opengeklapt: de nieuwste 12, los opgehaald of bij een verversing.
+    let tail = t
+        .send("GET", "/messages?dashboard=1&tail=1&thread=actor%3Aalice%40other.example&messageCount=24",
+              &[("host", "klonkt.test"), ("cookie", &god), ("hx-request", "true")], "")
+        .await;
+    assert_eq!(tail.status, 200);
+    let unfolded = t.send("GET", "/news/preview?unfold=actor%3Aalice%40other.example", &hx, "").await;
+    let opened = t.send("GET", "/news/preview?panel=messages&openThread=actor%3Aalice%40other.example", &hx, "").await;
+    for short in [&tail, &unfolded, &opened] {
+        assert!(short.body.contains("hx-get=\"/messages?dashboard=1&amp;thread=actor%3Aalice%40other.example\""), "{}", short.body);
+        assert!(short.body.contains("<p>bericht 20 &amp; zo</p>"));
+        assert!(!short.body.contains("<p>bericht 19 &amp; zo</p>"));
+        // De weggelaten tekst staat er verborgen, voor het zoekveld.
+        assert!(short.body.contains("<span hidden>Alice Hoi DM Alice bericht 2 &amp; zo"));
+        assert!(short.body.contains("Alice bericht 19 &amp; zo</span>"));
+        // Alleen dit gesprek; andere in de kolom blijven ingeklapt.
+        assert!(short.body.contains("<ul class=\"msg-thread-msgs\" id=\"msg-thread-actor%3Aalice%40other.example\"><li class=\"msg-thread-older\">"));
+    }
 
     let all = t
         .send("GET", "/messages?dashboard=1&thread=actor%3Aalice%40other.example&messageCount=24",
@@ -245,6 +264,17 @@ async fn dashboard_kort_lange_gesprekken_in() {
         .send("GET", "/messages?dashboard=1&thread=actor%3Aniemand%40nergens", &[("host", "klonkt.test"), ("cookie", &god), ("hx-request", "true")], "")
         .await;
     assert_eq!(gone.status, 404);
+
+    // Een ongelezen bericht blijft in een ingeklapt gesprek zichtbaar.
+    t.db.conn().unwrap().execute_batch(
+        "INSERT INTO ap_mentions (id, slug, actor_uri, actor_handle, actor_name, object_uri, note_url, content, visibility, wave, created_at)
+         VALUES (32, 'kid', 'https://other.example/users/alice', '@alice@other.example', 'Alice',
+                 'https://other.example/notes/m32', 'https://other.example/notes/m32',
+                 '<p>bericht 32 &amp; zo</p>', 'direct', 0, '2099-01-01 00:00:00');"
+    ).unwrap();
+    let unread = t.send("GET", "/news/preview", &hx, "").await;
+    assert!(unread.body.contains("<p>bericht 32 &amp; zo</p>") && !unread.body.contains("<p>bericht 31 &amp; zo</p>"));
+    assert!(unread.body.contains(" data-thread-folded=") && unread.body.contains("Alice bericht 31 &amp; zo</span>"));
 
     // De gewone Berichten-pagina blijft alles laten zien, zoals Node.
     let page = t.send("GET", "/messages", &[("host", "klonkt.test"), ("cookie", &god)], "").await;

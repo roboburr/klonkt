@@ -55,14 +55,18 @@ def TRANSFORM(html):
     # Bovenaan staat dan "Meer laden", dat de lijst vervangt door het hele
     # gesprek; de tekst van de rest staat verborgen mee, zodat zoeken het
     # gesprek blijft vinden. data-thread-full laat rust-navigation.js bij een
-    # verversing vragen om het gesprek heel te laten.
+    # verversing vragen om het gesprek heel te laten. Een ingeklapt gesprek
+    # komt zonder zijn gelezen berichten; data-thread-folded zegt waar
+    # rust-navigation.js de nieuwste haalt zodra het opengaat.
     assert html.count(THREAD_LIST) == 1, 'msg-item: berichtenlijst niet gevonden'
     return html.replace(THREAD_LIST, OLDER, 1)
 
 
 THREAD_LIST = '<ul class="msg-thread-msgs" id="{{ _tid }}">'
 OLDER = (
-    '<ul class="msg-thread-msgs" id="{{ _tid }}"{% if (n.threadFull is defined) and (n.threadFull is truthy) %} data-thread-full{% endif %}>'
+    '<ul class="msg-thread-msgs" id="{{ _tid }}"{% if (n.threadFull is defined) and (n.threadFull is truthy) %} data-thread-full{% endif %}'
+    '{% if (n.threadFolded is defined) and (n.threadFolded is truthy) %}'
+    ' data-thread-folded="{{ _base }}/messages?dashboard=1&amp;tail=1&amp;thread={{ n.key|encodeURIComponent }}"{% endif %}>'
     '{% if (n.olderCount is defined) and (n.olderCount is truthy) %}'
     '<li class="msg-thread-older"><button type="button" class="fd-load-more-btn msg-thread-older-btn"'
     ' hx-get="{{ _base }}/messages?dashboard=1&amp;thread={{ n.key|encodeURIComponent }}"'

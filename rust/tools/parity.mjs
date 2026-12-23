@@ -2597,6 +2597,14 @@ function inkortingGelijk(node, rust) {
     const plek = node.indexOf(open);
     if (plek < 0) throw new Error(`gesprek ${m[1]} ontbreekt bij Node`);
     const n = lijstBerichten(node, plek + open.length);
+    if (r.begin.length === 0) {
+      // Een ingeklapt gesprek zonder ongelezen berichten: Rust laat de lijst
+      // leeg. Dan bij allebei alleen wat tussen de tags staat weg.
+      if (rust.slice(m.index + open.length, r.einde).trim()) throw new Error(`gesprek ${m[1]}: lege lijst met inhoud`);
+      rust = rust.slice(0, m.index + open.length) + rust.slice(r.einde);
+      node = node.slice(0, plek + open.length) + node.slice(n.einde);
+      continue;
+    }
     const weg = n.begin.length - r.begin.length;
     if (weg <= 0) throw new Error(`gesprek ${m[1]}: Node heeft er niet meer (${n.begin.length} tegen ${r.begin.length})`);
     node = node.slice(0, n.begin[0]) + node.slice(n.begin[weg]);
@@ -3042,11 +3050,13 @@ try {
             }
           }
           // Rust toont van een lang gesprek op het dashboard alleen de nieuwste
-          // berichten, met "Meer laden" bovenaan (shorten_threads in
-          // messages.rs). Haal die regel uit Rust en evenveel oudste berichten
-          // uit dezelfde lijst bij Node; de rest moet gelijk zijn.
+          // berichten, met "Meer laden" bovenaan, en van een ingeklapt gesprek
+          // alleen de ongelezen (shorten_threads in messages.rs; de lijst
+          // draagt dan data-thread-folded). Haal die regel uit Rust en
+          // evenveel oudste berichten uit dezelfde lijst bij Node; de rest
+          // moet gelijk zijn.
           if (b.body.includes('<li class="msg-thread-older">')) {
-            const ingekort = inkortingGelijk(a.body, b.body);
+            const ingekort = inkortingGelijk(a.body, b.body.replace(/ data-thread-folded="[^"]*"/g, ''));
             a = { ...a, body: ingekort.node };
             b = { ...b, body: ingekort.rust };
             label += ' (≈ Rust-gesprekinkorting)';
