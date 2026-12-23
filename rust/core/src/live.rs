@@ -49,6 +49,100 @@ pub fn dashboard_revisions(conn: &Connection, slug: &str) -> rusqlite::Result<Va
     Ok(Value::Object(m))
 }
 
+/// `liveHash` uit `routes/posts.js` (shaer-1lt4): een live-update vervangt
+/// alleen een Krant-item waarvan dit verandert. De eerste zestien tekens van
+/// de base64url-sha1 van `JSON.stringify(item)`.
+pub fn live_hash(item: &Value) -> String {
+    use base64::Engine;
+    use sha1::{Digest, Sha1};
+    let digest = Sha1::digest(js::stringify(item).as_bytes());
+    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(digest).chars().take(16).collect()
+}
+
+/// `LIVE_EVENT_LIMIT`: meer gebeurtenissen in een keer heet overflow.
+pub const LIVE_EVENT_LIMIT: usize = 200;
+
+/// `dashboardFeedTopic(slug)` uit `LiveState.js`.
+pub fn dashboard_feed_topic(slug: &str) -> String {
+    format!("dashboard-feed:{slug}")
+}
+
+/// `liveEventSeq(db)`: de hoogste cursor in de gebeurtenissenlog.
+pub fn live_event_seq(conn: &Connection) -> rusqlite::Result<i64> {
+    conn.query_row("SELECT coalesce(max(seq), 0) FROM live_events", [], |r| r.get(0))
+}
+
+/// Wat `liveEvents` teruggeeft: de nieuwe cursor, de gebeurtenissen en of het
+/// er te veel waren.
+pub struct LiveEvents {
+    pub seq: i64,
+    pub events: Vec<Value>,
+    pub overflow: bool,
+}
+
+/// `liveEvents(db, topic, since)` uit `LiveState.js` (shaer-1lt4): wat er in de
+/// Krant gebeurde na `since`. Te veel in een keer (een backfill, een herstel
+/// van weergavenamen) heet overflow: dan beslist de pagina niets en haalt ze
+/// het vak gewoon op.
+pub fn live_events(conn: &Connection, topic: &str, since: i64) -> rusqlite::Result<LiveEvents> {
+    let mut st = conn.prepare(
+        "SELECT seq, kind, ref, author, media FROM live_events
+    WHERE topic = ? AND seq > ? ORDER BY seq LIMIT ?",
+    )?;
+    type EventRow = (i64, String, Option<String>, Option<String>, Option<String>);
+    let rows: Vec<EventRow> = st
+        .query_map(rusqlite::params![topic, since, (LIVE_EVENT_LIMIT + 1) as i64], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+        })?
+        .collect::<Result<_, _>>()?;
+    if rows.len() > LIVE_EVENT_LIMIT {
+        return Ok(LiveEvents { seq: live_event_seq(conn)?, events: Vec::new(), overflow: true });
+    }
+    let seq = rows.last().map_or(since.max(0), |r| r.0);
+    let events = rows
+        .into_iter()
+        .map(|(_, kind, rf, author, media)| {
+            let mut out = Map::new();
+            out.insert("kind".into(), Value::String(kind.clone()));
+            out.insert("id".into(), rf.map_or(Value::Null, Value::String));
+            if kind == "post" {
+                out.insert("author".into(), Value::String(author.unwrap_or_default()));
+                let media: Vec<Value> = media
+                    .filter(|m| !m.is_empty())
+                    .map(|m| m.split(',').map(|x| Value::String(x.to_owned())).collect())
+                    .unwrap_or_default();
+                out.insert("media".into(), Value::Array(media));
+            }
+            Value::Object(out)
+        })
+        .collect();
+    Ok(LiveEvents { seq, events, overflow: false })
+}
+
+/// `pruneLiveEvents(db)`.
+pub fn prune_live_events(conn: &Connection) -> rusqlite::Result<()> {
+    crate::schema::prune_live_events(conn, crate::schema::LIVE_EVENT_TTL)
+}
+
+/// `frame(ws, version)` uit `LiveSocket.js`: het dashboard krijgt bij zijn
+/// revisies wat er per item in de Krant gebeurde (soort, id, auteur, media),
+/// genoeg om te beslissen of het vak het item kan bevatten, nooit de inhoud.
+fn frame(conn: &Connection, feed_topic: Option<&str>, seq: &mut i64, version: &str) -> rusqlite::Result<String> {
+    let Some(topic) = feed_topic else { return Ok(version.to_owned()) };
+    let LiveEvents { seq: next, events, overflow } = live_events(conn, topic, *seq)?;
+    *seq = next;
+    let mut out = match serde_json::from_str::<Value>(version) {
+        Ok(Value::Object(m)) => m,
+        _ => Map::new(),
+    };
+    out.insert("seq".into(), Value::from(next));
+    out.insert("events".into(), Value::Array(events));
+    if overflow {
+        out.insert("overflow".into(), Value::Bool(true));
+    }
+    Ok(js::stringify(&Value::Object(out)))
+}
+
 /// `livePayload(db, key)` uit `LiveState.js`.
 pub fn live_payload(conn: &Connection, key: &str) -> rusqlite::Result<String> {
     if let Some(slug) = key.strip_prefix("fediverse-dashboard:") {
@@ -171,8 +265,12 @@ pub async fn ws_views(
             let Some(key) = allowed(conn, pap, &topic_c, uid_c.as_deref(), slug_c.as_deref())? else {
                 return Ok(None);
             };
-            let initial = live_payload(conn, &key)?;
-            Ok(Some((key, initial)))
+            let version = live_payload(conn, &key)?;
+            // Het dashboard volgt de Krant per item vanaf nu (shaer-1lt4).
+            let feed_topic = key.strip_prefix("fediverse-dashboard:").map(dashboard_feed_topic);
+            let mut seq = if feed_topic.is_some() { live_event_seq(conn)? } else { 0 };
+            let initial = frame(conn, feed_topic.as_deref(), &mut seq, &version)?;
+            Ok(Some((key, (version, initial, feed_topic, seq))))
         })
         .await;
     let (key, initial) = match check {
@@ -184,6 +282,12 @@ pub async fn ws_views(
         .on_upgrade(move |socket| serve_socket(socket, state, topic, slug, user_id, sid, key, initial))
 }
 
+/// Wanneer de gebeurtenissenlog voor het laatst werd opgeruimd (unix-seconden).
+/// Node ruimt hem elke 60 tikken van zijn ene timer op; hier heeft elke
+/// verbinding een eigen lus, dus ruimt hoogstens een keer per minuut er een op.
+static LAST_PRUNE: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+
+#[allow(clippy::too_many_arguments)]
 async fn serve_socket(
     mut socket: WebSocket,
     state: AppState,
@@ -192,12 +296,13 @@ async fn serve_socket(
     user_id: Option<String>,
     sid: Option<String>,
     key: String,
-    initial: String,
+    (version, initial, feed_topic, seq): (String, String, Option<String>, i64),
 ) {
-    if socket.send(Message::Text(initial.clone().into())).await.is_err() {
+    if socket.send(Message::Text(initial.into())).await.is_err() {
         return;
     }
-    let mut last_version = initial;
+    let mut seq = seq;
+    let mut last_version = version;
     let mut alive = true;
     let mut ticks: u64 = 0;
     let mut interval = tokio::time::interval(Duration::from_secs(1));
@@ -221,6 +326,15 @@ async fn serve_socket(
             _ = interval.tick() => {
                 ticks += 1;
                 let heartbeat = ticks.is_multiple_of(25);
+                let now_s = jiff::Timestamp::now().as_second();
+                let last = LAST_PRUNE.load(std::sync::atomic::Ordering::Relaxed);
+                if now_s - last >= 60
+                    && LAST_PRUNE
+                        .compare_exchange(last, now_s, std::sync::atomic::Ordering::Relaxed, std::sync::atomic::Ordering::Relaxed)
+                        .is_ok()
+                {
+                    let _ = state.db.run(|conn| prune_live_events(conn)).await;
+                }
                 if heartbeat {
                     if !alive {
                         break;
@@ -255,7 +369,20 @@ async fn serve_socket(
                 }
                 if version != last_version {
                     last_version = version.clone();
-                    if socket.send(Message::Text(version.into())).await.is_err() {
+                    let ft = feed_topic.clone();
+                    let mut s = seq;
+                    let Ok((msg, next)) = state
+                        .db
+                        .run(move |conn| {
+                            let msg = frame(conn, ft.as_deref(), &mut s, &version)?;
+                            Ok((msg, s))
+                        })
+                        .await
+                    else {
+                        continue;
+                    };
+                    seq = next;
+                    if socket.send(Message::Text(msg.into())).await.is_err() {
                         break;
                     }
                 }

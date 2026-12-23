@@ -1003,6 +1003,50 @@ CREATE TRIGGER trg_feed_ia_del AFTER DELETE ON ap_interactions WHEN OLD.kind = '
 
 CREATE TABLE live_revisions (topic TEXT PRIMARY KEY, rev INTEGER NOT NULL);
 
+CREATE TABLE live_events (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    topic TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    ref TEXT,
+    author TEXT,
+    media TEXT,
+    at INTEGER NOT NULL DEFAULT (unixepoch())
+  );
+
+CREATE INDEX idx_live_events_topic ON live_events(topic, seq);
+
+CREATE TRIGGER live_event_timeline_INSERT AFTER INSERT ON ap_timeline BEGIN
+      INSERT INTO live_events (topic, kind, ref, author, media)
+      VALUES ('dashboard-feed:' || NEW.slug, 'post', NEW.id, NEW.author_uri, (SELECT group_concat(DISTINCT substr(m.value ->> '$.type', 1, instr(m.value ->> '$.type', '/') - 1))
+  FROM json_each(CASE WHEN json_valid(NEW.media_json) THEN NEW.media_json ELSE '[]' END) m
+  WHERE m.type = 'object' AND instr(m.value ->> '$.type', '/') > 1));
+    END;
+
+CREATE TRIGGER live_event_timeline_UPDATE AFTER UPDATE ON ap_timeline BEGIN
+      INSERT INTO live_events (topic, kind, ref, author, media)
+      VALUES ('dashboard-feed:' || NEW.slug, 'change', NEW.id, NULL, NULL);
+    END;
+
+CREATE TRIGGER live_event_timeline_DELETE AFTER DELETE ON ap_timeline BEGIN
+      INSERT INTO live_events (topic, kind, ref, author, media)
+      VALUES ('dashboard-feed:' || OLD.slug, 'remove', OLD.id, NULL, NULL);
+    END;
+
+CREATE TRIGGER live_event_reaction_INSERT AFTER INSERT ON ap_my_reactions BEGIN
+      INSERT INTO live_events (topic, kind, ref, author, media)
+      VALUES ('dashboard-feed:' || NEW.site_slug, 'reaction', NEW.target_uri, NULL, NULL);
+    END;
+
+CREATE TRIGGER live_event_reaction_UPDATE AFTER UPDATE ON ap_my_reactions BEGIN
+      INSERT INTO live_events (topic, kind, ref, author, media)
+      VALUES ('dashboard-feed:' || NEW.site_slug, 'reaction', NEW.target_uri, NULL, NULL);
+    END;
+
+CREATE TRIGGER live_event_reaction_DELETE AFTER DELETE ON ap_my_reactions BEGIN
+      INSERT INTO live_events (topic, kind, ref, author, media)
+      VALUES ('dashboard-feed:' || OLD.site_slug, 'reaction', OLD.target_uri, NULL, NULL);
+    END;
+
 CREATE TRIGGER live_reader_INSERT AFTER INSERT ON posts BEGIN
       INSERT INTO live_revisions (topic, rev)
       SELECT 'reader:' || NEW.site_id, 1 WHERE NEW.status = 'published' AND coalesce(NEW.ap_visibility, '') <> 'direct'

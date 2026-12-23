@@ -1022,6 +1022,17 @@ gevallen in `parity.mjs`.
   minuut geschreven door `verify_bearer`, alleen voor een verzoek dat
   doorgaat; `pap_directory` neemt hem en `oauth_tokens.last_used_at` mee, en
   vertrek wist hem. Toets: `tests/pap_app_use.rs`.
+- **Het dashboard per item (shaer-1lt4, shaer-510y).** Tabel `live_events`
+  met de triggers op `ap_timeline` en `ap_my_reactions` (opgeruimd na tien
+  minuten), `live_events()` met cursor en overflow boven 200, de
+  `/news/preview/revisions?since=` met `seq`, `events` en `overflow`, en een
+  frame van de live-verbinding dat ze meestuurt. Een Krant-item draagt
+  `liveHash` over precies de velden van Node; daarvoor krijgt elke rij nu
+  `liked` en `boosted` als boolean, blijft een lege `content` null en draagt
+  `fediMedia.embed` ook titel en plaatje. Netto telt alleen het eindresultaat:
+  `sw-live.js` is in Node weer weg en heeft hier niets nodig. Toets:
+  `tests/live_events.rs`; parity: de revisions-gevallen en een speler-item in
+  "Berichten en desktopdashboard".
 
 ### Volgorde van de volgende stappen
 

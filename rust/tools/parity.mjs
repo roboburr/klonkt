@@ -2608,6 +2608,8 @@ const profielen = [
       db.prepare("INSERT INTO ap_following (slug, actor_uri, inbox, handle, name, auto_boost, status) VALUES ('kid', 'https://other.example/users/alice', 'http://127.0.0.1:9/inbox', '@alice@other.example', 'Alice', 0, 'accepted')").run();
       db.prepare("INSERT INTO ap_followers (slug, actor_uri, inbox, handle, name, last_delivery_at) VALUES ('kid', 'https://other.example/users/alice', 'http://127.0.0.1:9/inbox', '@alice@other.example', 'Alice', '2026-12-18 10:00:00')").run();
       db.prepare("INSERT INTO ap_timeline (id, slug, author_uri, author_handle, author_name, content, url, media_json, visibility, published) VALUES ('https://other.example/notes/r5c-1', 'kid', 'https://other.example/users/alice', '@alice@other.example', 'Alice', '<p>Hallo dashboard</p>', 'https://other.example/notes/r5c-1', '[]', 'public', '2026-12-18T11:55:00Z')").run();
+      // Een item met een speler: de liveHash telt de hele vondst mee (shaer-1lt4).
+      db.prepare("INSERT INTO ap_timeline (id, slug, author_uri, author_handle, author_name, content, url, media_json, embed_json, visibility, published) VALUES ('https://other.example/notes/r5c-yt', 'kid', 'https://other.example/users/alice', '@alice@other.example', 'Alice', '<p>Kijk <a href=\"https://www.youtube.com/watch?v=dQw4w9WgXcQ\">video</a></p>', 'https://other.example/notes/r5c-yt', '[]', '{\"url\":\"https://www.youtube.com/watch?v=dQw4w9WgXcQ\",\"kind\":\"oembed\",\"provider\":\"YouTube\",\"title\":\"Demo video\",\"media\":[{\"url\":\"https://i.ytimg.com/vi/dQw4w9WgXcQ/hq.jpg\"}]}', 'public', '2026-12-18T11:50:00Z')").run();
       db.prepare("INSERT INTO ap_interactions (id, post_id, kind, actor_uri, actor_handle, actor_name, object_uri, content, created_at) VALUES (501, 'p-r5c', 'reply', 'https://other.example/users/alice', '@alice@other.example', 'Alice', 'https://other.example/notes/r5c-r1', '<p>Leuke post!</p>', '2026-12-18 12:00:00')").run();
       db.prepare("INSERT INTO ap_mentions (id, slug, actor_uri, actor_handle, actor_name, object_uri, note_url, content, visibility, wave, created_at) VALUES (501, 'kid', 'https://other.example/users/alice', '@alice@other.example', 'Alice', 'https://other.example/notes/r5c-m1', 'https://other.example/notes/r5c-m1', '<p>Hoi DM</p>', 'direct', 1, '2026-12-18 12:05:00')").run();
     },
@@ -2618,6 +2620,11 @@ const profielen = [
       { path: '/messages?append=1&offset=0', koek: 'god:eigen', headers: { 'hx-request': 'true' } },
       { path: '/messages', koek: 'god:eigen' },
       { path: '/news/preview/revisions', koek: 'god:eigen' },
+      { path: '/news/preview/revisions?since=0', koek: 'god:eigen' },
+      { path: '/news/preview/revisions?since=999999', koek: 'god:eigen' },
+      { path: '/news/preview/revisions?since=-1', koek: 'god:eigen' },
+      { path: '/news/preview/revisions?since=1.5', koek: 'god:eigen' },
+      { path: '/news/preview/revisions?since=abc', koek: 'god:eigen' },
       { path: '/news/preview?hub=1&hubBefore=42', koek: 'god:eigen' },
       { path: '/news/preview', koek: 'god:eigen' },
       { path: '/news/preview', koek: 'god:eigen', headers: { 'hx-request': 'true', 'hx-target': 'fd-contacts' } },

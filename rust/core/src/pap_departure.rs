@@ -624,6 +624,10 @@ fn erase(conn: &Connection, cfg: &Config, base: &str, user_id: &str, servers: &H
     for key in keys {
         tx.execute("DELETE FROM live_revisions WHERE substr(topic, -length(?) - 1) = ':' || ?", params![key, key])?;
     }
+    // De korte gebeurtenissenlog (shaer-1lt4) noemt auteurs en object-ids, ook
+    // in de Krant van anderen, en de DELETEs hierboven schreven er net nog bij.
+    // Het zijn alleen hints: wie ze mist haalt zijn vak gewoon op. Dus alles weg.
+    tx.execute("DELETE FROM live_events", [])?;
     tx.commit()?;
     Ok(true)
 }
