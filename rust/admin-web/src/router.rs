@@ -47,6 +47,7 @@ pub fn settings_routes() -> Router<AppState> {
         .route("/admin/patreon/callback", get(admin_patreon::callback))
         .route("/admin/patreon/disconnect", get(admin_patreon::disconnect))
         .route("/admin/paid", get(admin_paid::page).post(admin_paid::save))
+        .route("/admin/paid/connect", get(admin_paid::connect))
         .route("/admin/paid/disconnect", post(admin_paid::disconnect))
         .route("/admin/epk", get(admin_extras::epk_get).post(admin_extras::epk_post))
         .route("/admin/newsletter", get(admin_extras::newsletter_get))

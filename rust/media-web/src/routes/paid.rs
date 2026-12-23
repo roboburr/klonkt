@@ -17,8 +17,19 @@ use crate::passkey;
 use crate::render::{PageRequest, premium_unlocked, primary_site, render_page};
 use crate::{js, page_data, random};
 
-const AUTHORIZE_URL: &str = "https://www.patreon.com/oauth2/authorize";
-const TOKEN_URL: &str = "https://www.patreon.com/api/oauth2/token";
+use crate::paid::TOKEN_URL;
+
+/// Patreon via `safe_fetch`, in de vorm die `paid::exchange_owner_code` vraagt.
+fn patreon(cfg: &crate::config::Config) -> impl Fn(&'static str, String, Vec<(String, String)>, Option<Vec<u8>>) -> std::pin::Pin<Box<dyn Future<Output = paid::Fetched> + Send>> {
+    let cfg = cfg.clone();
+    move |method, url, headers, body| {
+        let cfg = cfg.clone();
+        Box::pin(async move {
+            let method = Method::from_bytes(method.as_bytes()).unwrap_or(Method::GET);
+            safe_fetch(&cfg, method, &url, headers, body).await.map(|r| (r.status, r.body))
+        })
+    }
+}
 
 fn base_url(state: &AppState, headers: &HeaderMap) -> String {
     state
@@ -155,20 +166,7 @@ async fn refresh_creator_token(state: &AppState, site_id: &str, c: &OwnerConfig)
 
 async fn fetch_owner_campaign_id(state: &AppState, site_id: &str, c: &OwnerConfig) -> Option<String> {
     let token = refresh_creator_token(state, site_id, c).await?;
-    let res = safe_fetch(
-        &state.cfg,
-        Method::GET,
-        "https://www.patreon.com/api/oauth2/v2/campaigns",
-        vec![("authorization".into(), format!("Bearer {token}"))],
-        None,
-    )
-    .await
-    .ok()?;
-    if res.status < 200 || res.status >= 300 {
-        return None;
-    }
-    let j: Value = serde_json::from_slice(&res.body).ok()?;
-    j.pointer("/data/0/id").map(js::to_js_string).filter(|s| !s.is_empty())
+    paid::fetch_campaign(&token, &patreon(&state.cfg)).await.map(|(id, _)| id)
 }
 
 struct PatronVerify {
@@ -311,13 +309,7 @@ pub async fn link(State(state): State<AppState>, req: Request) -> Response {
                 return Ok(Reply::new().status(StatusCode::NOT_FOUND).end());
             };
             let client_id = r.cfg.client_id.unwrap_or_default();
-            let url = format!(
-                "{AUTHORIZE_URL}?response_type=code&client_id={}&redirect_uri={}&scope={}&state={}",
-                js::encode_uri_component(&client_id),
-                js::encode_uri_component(&format!("{base}/paid/callback")),
-                js::encode_uri_component("identity identity.memberships"),
-                js::encode_uri_component(&signed),
-            );
+            let url = paid::authorize_url(&client_id, &format!("{base}/paid/callback"), "identity identity.memberships", &signed);
             Ok(Reply::redirect(StatusCode::FOUND, &url, &h_c))
         })
         .await;
@@ -334,6 +326,13 @@ pub async fn callback(State(state): State<AppState>, req: Request) -> Response {
     let code = query_param(q, "code").unwrap_or_default();
     let has_error = query_param(q, "error").is_some_and(|s| !s.is_empty());
     let base = base_url(&state, &hdrs);
+
+    // De eigenaar terug van het koppelen van zijn campagne (shaer-bfa8).
+    let payload = verify_with_cfg(&state.cfg, &state_tok);
+    if let Some(pl) = payload.as_ref().filter(|pl| pl.get("purpose").and_then(Value::as_str) == Some("owner")) {
+        let error = has_error;
+        return owner_callback(&state, &page, pl, &code, error, &base).await;
+    }
 
     let st = state.clone();
     let p = page.clone();
@@ -354,7 +353,6 @@ pub async fn callback(State(state): State<AppState>, req: Request) -> Response {
     };
     let (r, patron_url) = ready_info;
 
-    let payload = verify_with_cfg(&state.cfg, &state_tok);
     let Some(payload) = payload.filter(|pl| {
         pl.get("purpose").and_then(Value::as_str) == Some("patron")
             && pl.get("siteId").and_then(Value::as_str) == Some(r.site_id.as_str())
@@ -445,6 +443,69 @@ pub async fn callback(State(state): State<AppState>, req: Request) -> Response {
         })
         .await;
     respond(&state, res, &method, &hdrs)
+}
+
+/// `ownerCallback`: de eigenaar terug van Patreon. Dezelfde redirect-URI als
+/// de patrons, dus de eigenaar zet maar een regel bij Patreon. De getekende
+/// state zegt welke god begon, en de sessie moet nog die god zijn: een
+/// uitgelekte state koppelt geen campagne van een ander.
+async fn owner_callback(state: &AppState, page: &PageRequest, payload: &Value, code: &str, has_error: bool, base: &str) -> Response {
+    let (method, hdrs) = (&page.method, &page.headers);
+    let user = page.user.clone();
+    let st = state.clone();
+    let payload_c = payload.clone();
+    let site = match state
+        .db
+        .run(move |conn| -> rusqlite::Result<Result<String, StatusCode>> {
+            let Some(site) = primary_site(conn)? else { return Ok(Err(StatusCode::FORBIDDEN)) };
+            let site_id = site.get("id").and_then(Value::as_str).unwrap_or_default().to_owned();
+            let u = user.as_ref().filter(|u| u.is_object());
+            let same = payload_c.get("siteId").and_then(Value::as_str) == Some(site_id.as_str())
+                && u.is_some_and(|u| {
+                    u.get("role").and_then(Value::as_str) == Some("god")
+                        && payload_c.get("user").and_then(Value::as_str) == Some(js::to_js_string(u.get("id").unwrap_or(&Value::Null)).as_str())
+                });
+            if !same {
+                return Ok(Err(StatusCode::FORBIDDEN));
+            }
+            if !premium_unlocked(conn, &st.cfg)? || !paid::crypto_box_ready(&st.cfg) {
+                return Ok(Err(StatusCode::NOT_FOUND));
+            }
+            Ok(Ok(site_id))
+        })
+        .await
+    {
+        Ok(Ok(id)) => id,
+        Ok(Err(StatusCode::FORBIDDEN)) => {
+            return Reply::new().status(StatusCode::FORBIDDEN).send("God role required").finish(method, hdrs);
+        }
+        Ok(Err(status)) => return Reply::new().status(status).end().finish(method, hdrs),
+        Err(e) => return respond(state, Err(e), method, hdrs),
+    };
+    let back = |q: &str| Reply::redirect(StatusCode::FOUND, &format!("/admin/paid?{q}"), hdrs).finish(method, hdrs);
+    if has_error || code.is_empty() {
+        return back("fail=declined");
+    }
+    match connect_owner(state, &site, code, &format!("{base}/paid/callback")).await {
+        Ok(()) => back("connected=1"),
+        Err(fail) => back(&format!("fail={}", js::encode_uri_component(fail))),
+    }
+}
+
+/// `connectOwner`: de code inwisselen, en pas als alles lukte bewaren. Een
+/// mislukte poging laat een bestaande koppeling staan.
+async fn connect_owner(state: &AppState, site_id: &str, code: &str, redirect_uri: &str) -> Result<(), &'static str> {
+    let (cfg, sid) = (state.cfg.clone(), site_id.to_owned());
+    let c = state.db.run(move |conn| paid::get_owner_config(conn, &cfg, &sid)).await.map_err(|_| "token")?;
+    let Some(c) = c.filter(|c| c.client_id.is_some() && c.client_secret.is_some()) else {
+        return Err("unconfigured");
+    };
+    let got = paid::exchange_owner_code(&c, code, redirect_uri, &patreon(&state.cfg)).await?;
+    let (cfg, sid) = (state.cfg.clone(), site_id.to_owned());
+    match state.db.run(move |conn| Ok(paid::store_owner_connect(conn, &cfg, &sid, got))).await {
+        Ok(Ok(())) => Ok(()),
+        _ => Err("token"),
+    }
 }
 
 /// `POST /paid/register`.

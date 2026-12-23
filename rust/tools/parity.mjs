@@ -959,6 +959,15 @@ const upload = (p, veld, naam, type, inhoud) => ({
 // De instelcode van de profielen die een eerste account maken (shaer-jrnb).
 const INSTELCODE = 'parity-instelcode';
 
+// Een OAuth-state zoals /admin/paid/connect hem tekent (CryptoBox.signBlob),
+// met het PAID_SECRET van de profielen: beide servers aanvaarden hem.
+function betaaldState(payload, geheim = 'een-heel-lang-geheim-voor-cryptobox') {
+  const key = crypto.scryptSync(geheim, 'klonkt-paid', 32);
+  const body = { ...payload, exp: Math.floor(Date.now() / 1000) + 3600, nonce: 'parity00parity00' };
+  const b = Buffer.from(JSON.stringify(body)).toString('base64url');
+  return encodeURIComponent(`${b}.${crypto.createHmac('sha256', key).update(b).digest('base64url')}`);
+}
+
 function eersteCases() {
   const reg = (body, extra) => stuur('/auth/register', body ? `${body}&setupCode=${INSTELCODE}` : `setupCode=${INSTELCODE}`, extra);
   return [
@@ -2365,7 +2374,21 @@ const profielen = [
       { path: '/admin/updates', koek: 'god:eigen' },
       { path: '/admin/patreon/disconnect', koek: 'god:eigen' },
       { path: '/admin/paid', koek: 'god:eigen' },
+      // Koppelen met een knop (shaer-bfa8): eerst client id en secret.
+      { path: '/admin/paid/connect', koek: 'lid:eigen' },
+      { path: '/admin/paid/connect', koek: 'god:eigen' },
+      { path: '/admin/paid?fail=unconfigured', koek: 'god:eigen' },
       { ...stuur('/admin/paid', 'client_id=cid1&client_secret=supersecret&campaign_id=camp1&default_min_eur=4.50&patreon_url=https%3A%2F%2Fpatreon.com%2Fx', { origin: 'http://klonkt.test' }), koek: 'god:eigen' },
+      // De state is elke keer anders: alleen dat het naar Patreon gaat.
+      { path: '/admin/paid/connect', koek: 'god:eigen', statusOnly: true },
+      { path: '/admin/paid?connected=1&fail=no_campaign', koek: 'god:eigen' },
+      { path: '/admin/paid?fail=onzin&fail=token', koek: 'god:eigen' },
+      // Terug van Patreon: alleen de god die begon, en weigeren komt terug.
+      { path: `/paid/callback?error=access_denied&state=${betaaldState({ purpose: 'owner', siteId: 's1', user: 'u1' })}`, koek: 'god:eigen' },
+      { path: `/paid/callback?state=${betaaldState({ purpose: 'owner', siteId: 's1', user: 'u1' })}`, koek: 'god:eigen' },
+      { path: `/paid/callback?code=x&state=${betaaldState({ purpose: 'owner', siteId: 's1', user: 'u1' })}`, koek: 'lid:eigen' },
+      { path: `/paid/callback?code=x&state=${betaaldState({ purpose: 'owner', siteId: 's1', user: 'u1' })}` },
+      { path: `/paid/callback?code=x&state=${betaaldState({ purpose: 'owner', siteId: 's-weg', user: 'u1' })}`, koek: 'god:eigen' },
       { path: '/admin/paid?saved=1', koek: 'god:eigen' },
       { ...stuur('/admin/paid/disconnect', '', { origin: 'http://klonkt.test' }), koek: 'god:eigen' },
       { path: '/admin/epk', koek: 'god:eigen' },

@@ -991,6 +991,14 @@ voor de stappen 1 tot en met 4 zijn overgezet:
   op. Het eerste account vraagt de code (403 zonder of met een verkeerde), en het
   bestand gaat weg zodra de gebruiker bestaat. De toetsen geven de code mee via
   `common::config`.
+- **Campagne koppelen met een knop (shaer-bfa8, `10909375`).** `/admin/paid`
+  vraagt alleen nog client id en secret. `/admin/paid/connect` stuurt een god naar
+  Patreon met een getekende state (`purpose: owner`, een uur geldig). De terugweg
+  is dezelfde `/paid/callback` als voor patrons. Alleen de god die begon komt
+  verder; de rest krijgt 403. Token, campagne en eventueel de pagina worden pas
+  bewaard als alles lukte (`paid::exchange_owner_code` en
+  `paid::store_owner_connect`). Een andere client id vergeet het token van de
+  vorige.
 
 ### Volgorde van de volgende stappen
 

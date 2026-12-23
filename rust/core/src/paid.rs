@@ -320,6 +320,13 @@ pub fn sign_blob(payload: &Map<String, Value>, ttl_seconds: f64) -> io::Result<S
     Ok(sign_blob_with(&key, payload, exp, &crate::random::hex::<8>()))
 }
 
+/// [`sign_blob`] met de sleutel uit `cfg`, zoals `/paid/callback` hem controleert.
+pub fn sign_blob_cfg(cfg: &crate::config::Config, payload: &Map<String, Value>, ttl_seconds: f64) -> io::Result<String> {
+    let key = key_for(cfg.paid_secret.as_deref(), &cfg.database_path)?;
+    let exp = (now_ms() / 1000.0).floor() + ttl_seconds;
+    Ok(sign_blob_with(&key, payload, exp, &crate::random::hex::<8>()))
+}
+
 fn now_ms() -> f64 {
     jiff::Timestamp::now().as_millisecond() as f64
 }
@@ -617,6 +624,128 @@ pub fn save_owner_config(
     Ok(())
 }
 
+/// `forgetCreatorToken(siteId)`: het token en de campagne waar het bij hoorde
+/// vergeten, de rest houden. Voor een andere client id: een token ververst
+/// alleen bij de client die het uitgaf (shaer-bfa8).
+pub fn forget_creator_token(conn: &Connection, site_id: &str) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE paid_patreon SET access_token_enc = NULL, refresh_token_enc = NULL,
+      token_exp = 0, campaign_id = NULL, updated_at = CURRENT_TIMESTAMP WHERE site_id = ?",
+        [site_id],
+    )?;
+    Ok(())
+}
+
+pub const AUTHORIZE_URL: &str = "https://www.patreon.com/oauth2/authorize";
+
+/// `authorizeUrl`: waar Patreon om toestemming vraagt. Patrons en de eigenaar
+/// gaan door dezelfde deur met dezelfde redirect-URI (`/paid/callback`); de
+/// getekende state houdt ze uit elkaar.
+pub fn authorize_url(client_id: &str, redirect_uri: &str, scope: &str, state: &str) -> String {
+    format!(
+        "{AUTHORIZE_URL}?response_type=code&client_id={}&redirect_uri={}&scope={}&state={}",
+        js::encode_uri_component(client_id),
+        js::encode_uri_component(redirect_uri),
+        js::encode_uri_component(scope),
+        js::encode_uri_component(state),
+    )
+}
+
+pub const TOKEN_URL: &str = "https://www.patreon.com/api/oauth2/token";
+pub const CAMPAIGNS_URL: &str = "https://www.patreon.com/api/oauth2/v2/campaigns";
+
+/// Een antwoord van Patreon: status en body. De routes halen het met
+/// `safe_fetch`; de toetsen bootsen Patreon na.
+pub type Fetched = Result<(u16, Vec<u8>), String>;
+
+/// `fetchCampaign`: de eigen campagne van dit token, met zijn openbare pagina.
+/// `None` als het token geen campagne heeft of de vraag mislukt.
+pub async fn fetch_campaign<F, Fut>(token: &str, fetch: &F) -> Option<(String, Option<String>)>
+where
+    F: Fn(&'static str, String, Vec<(String, String)>, Option<Vec<u8>>) -> Fut,
+    Fut: Future<Output = Fetched>,
+{
+    let (status, body) = fetch("GET", format!("{CAMPAIGNS_URL}?fields%5Bcampaign%5D=url"), vec![("authorization".into(), format!("Bearer {token}"))], None)
+        .await
+        .ok()?;
+    if !(200..300).contains(&status) {
+        return None;
+    }
+    let j: Value = serde_json::from_slice(&body).ok()?;
+    let c = j.pointer("/data/0")?;
+    let id = c.get("id").filter(|v| is_truthy(v))?;
+    let url = c.pointer("/attributes/url").and_then(Value::as_str).filter(|u| u.starts_with("https://")).map(str::to_owned);
+    Some((js::to_js_string(id), url))
+}
+
+/// Wat een geslaagde koppeling van Patreon meebrengt (shaer-bfa8).
+pub struct OwnerConnect {
+    pub access_token: String,
+    pub refresh_token: Option<String>,
+    pub expires_in: i64,
+    pub campaign_id: String,
+    pub campaign_url: Option<String>,
+}
+
+/// Het eerste deel van `connectOwner`: de code inwisselen bij de eigen client
+/// van de eigenaar en de campagne van het nieuwe token opvragen. De fout is de
+/// code die `/admin/paid?fail=` toont: `token` of `no_campaign`.
+pub async fn exchange_owner_code<F, Fut>(c: &OwnerConfig, code: &str, redirect_uri: &str, fetch: &F) -> Result<OwnerConnect, &'static str>
+where
+    F: Fn(&'static str, String, Vec<(String, String)>, Option<Vec<u8>>) -> Fut,
+    Fut: Future<Output = Fetched>,
+{
+    let (Some(client_id), Some(client_secret)) = (&c.client_id, &c.client_secret) else {
+        return Err("unconfigured");
+    };
+    let form = url::form_urlencoded::Serializer::new(String::new())
+        .append_pair("grant_type", "authorization_code")
+        .append_pair("code", code)
+        .append_pair("client_id", client_id)
+        .append_pair("client_secret", client_secret)
+        .append_pair("redirect_uri", redirect_uri)
+        .finish();
+    let headers = vec![("content-type".into(), "application/x-www-form-urlencoded".into())];
+    let (status, body) = fetch("POST", TOKEN_URL.to_owned(), headers, Some(form.into_bytes())).await.map_err(|_| "token")?;
+    if !(200..300).contains(&status) {
+        return Err("token");
+    }
+    let tok: Value = serde_json::from_slice(&body).map_err(|_| "token")?;
+    let access_token = match tok.get("access_token") {
+        Some(v) if is_truthy(v) => js::to_js_string(v),
+        _ => return Err("token"),
+    };
+    let (campaign_id, campaign_url) = fetch_campaign(&access_token, fetch).await.ok_or("no_campaign")?;
+    let refresh_token = tok.get("refresh_token").filter(|v| is_truthy(v)).map(js::to_js_string);
+    // `parseInt(tok.expires_in, 10) || 0`
+    let expires_in = tok.get("expires_in").map(|v| js::parse_int(&js::to_js_string(v))).filter(|n| n.is_finite()).unwrap_or(0.0) as i64;
+    Ok(OwnerConnect { access_token, refresh_token, expires_in, campaign_id, campaign_url })
+}
+
+/// Het tweede deel van `connectOwner`: pas als alles lukte wordt er iets
+/// bewaard. Geen refresh-token van een eerdere koppeling blijft achter, en een
+/// pagina die de eigenaar zelf gaf wint van die van de campagne.
+pub fn store_owner_connect(conn: &Connection, cfg: &crate::config::Config, site_id: &str, got: OwnerConnect) -> Result<(), String> {
+    let own_url = get_owner_config(conn, cfg, site_id).map_err(|e| e.to_string())?.and_then(|c| c.patreon_url);
+    forget_creator_token(conn, site_id).map_err(|e| e.to_string())?;
+    let keep_url = own_url.is_some() || got.campaign_url.is_none();
+    save_owner_config(
+        conn,
+        cfg,
+        site_id,
+        OwnerConfigPatch {
+            client_id: None,
+            client_secret: None,
+            campaign_id: Some(got.campaign_id),
+            access_token: Some(got.access_token),
+            refresh_token: got.refresh_token,
+            token_exp: Some(jiff::Timestamp::now().as_second() + got.expires_in),
+            default_min_cents: None,
+            patreon_url: if keep_url { None } else { Some(got.campaign_url) },
+        },
+    )
+}
+
 /// `disconnect(siteId)` uit `services/PaidPatreonService.js`.
 pub fn disconnect_owner_config(conn: &Connection, site_id: &str) -> rusqlite::Result<()> {
     conn.execute("DELETE FROM paid_patreon WHERE site_id = ?", [site_id])?;
@@ -626,6 +755,85 @@ pub fn disconnect_owner_config(conn: &Connection, site_id: &str) -> rusqlite::Re
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Patreon zoals de koppeling hem ziet: een token-eindpunt en /campaigns.
+    /// Houdt bij wat er gevraagd werd.
+    struct NepPatreon {
+        token: (u16, Value),
+        campaigns: Value,
+        calls: Mutex<Vec<(String, Vec<(String, String)>, Option<String>)>>,
+    }
+
+    impl NepPatreon {
+        fn new() -> Self {
+            NepPatreon {
+                token: (200, json!({ "access_token": "new-acc", "refresh_token": "new-ref", "expires_in": 2678400 })),
+                campaigns: json!({ "data": [{ "type": "campaign", "id": "777", "attributes": { "url": "https://www.patreon.com/maker" } }] }),
+                calls: Mutex::new(Vec::new()),
+            }
+        }
+
+        fn fetch(&self) -> impl Fn(&'static str, String, Vec<(String, String)>, Option<Vec<u8>>) -> std::future::Ready<Fetched> + '_ {
+            move |_, url, headers, body| {
+                self.calls.lock().unwrap().push((url.clone(), headers, body.map(|b| String::from_utf8(b).unwrap())));
+                std::future::ready(if url.starts_with(TOKEN_URL) {
+                    Ok((self.token.0, serde_json::to_vec(&self.token.1).unwrap()))
+                } else if url.starts_with(CAMPAIGNS_URL) {
+                    Ok((200, serde_json::to_vec(&self.campaigns).unwrap()))
+                } else {
+                    Ok((404, b"{}".to_vec()))
+                })
+            }
+        }
+    }
+
+    fn eigen(client: bool) -> OwnerConfig {
+        OwnerConfig {
+            client_id: client.then(|| "cid".into()),
+            client_secret: client.then(|| "geheim".into()),
+            campaign_id: None,
+            access_token: None,
+            refresh_token: None,
+            token_exp: 0,
+            default_min_cents: 0,
+            patreon_url: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn koppelen_wisselt_de_code_bij_de_eigen_client_en_vraagt_de_campagne() {
+        let p = NepPatreon::new();
+        let got = exchange_owner_code(&eigen(true), "de-code", "https://test.example/paid/callback", &p.fetch()).await.unwrap();
+        assert_eq!((got.access_token.as_str(), got.refresh_token.as_deref(), got.expires_in), ("new-acc", Some("new-ref"), 2678400));
+        assert_eq!((got.campaign_id.as_str(), got.campaign_url.as_deref()), ("777", Some("https://www.patreon.com/maker")));
+        let calls = p.calls.lock().unwrap();
+        let form: Vec<(String, String)> = url::form_urlencoded::parse(calls[0].2.as_deref().unwrap().as_bytes()).into_owned().collect();
+        let want = [("grant_type", "authorization_code"), ("code", "de-code"), ("client_id", "cid"), ("client_secret", "geheim"), ("redirect_uri", "https://test.example/paid/callback")];
+        assert_eq!(form, want.map(|(k, v)| (k.to_owned(), v.to_owned())));
+        assert_eq!(calls[1].0, "https://www.patreon.com/api/oauth2/v2/campaigns?fields%5Bcampaign%5D=url");
+        assert_eq!(calls[1].1, [("authorization".to_owned(), "Bearer new-acc".to_owned())], "/campaigns met het NIEUWE token");
+    }
+
+    #[tokio::test]
+    async fn weigeren_zonder_client_een_afgewezen_code_of_geen_campagne() {
+        let p = NepPatreon::new();
+        assert_eq!(exchange_owner_code(&eigen(false), "c", "r", &p.fetch()).await.err(), Some("unconfigured"));
+        let mut p = NepPatreon::new();
+        p.token = (401, json!({ "error": "invalid_grant" }));
+        assert_eq!(exchange_owner_code(&eigen(true), "c", "r", &p.fetch()).await.err(), Some("token"));
+        let mut p = NepPatreon::new();
+        p.token = (200, json!({ "refresh_token": "x" }));
+        assert_eq!(exchange_owner_code(&eigen(true), "c", "r", &p.fetch()).await.err(), Some("token"));
+        let mut p = NepPatreon::new();
+        p.campaigns = json!({ "data": [] });
+        assert_eq!(exchange_owner_code(&eigen(true), "c", "r", &p.fetch()).await.err(), Some("no_campaign"));
+        // Een pagina die geen https is telt niet; zonder refresh-token geen refresh-token.
+        let mut p = NepPatreon::new();
+        p.token = (200, json!({ "access_token": "nieuw", "expires_in": "60" }));
+        p.campaigns = json!({ "data": [{ "id": 5, "attributes": { "url": "http://x" } }] });
+        let got = exchange_owner_code(&eigen(true), "c", "r", &p.fetch()).await.unwrap();
+        assert_eq!((got.refresh_token, got.expires_in, got.campaign_id.as_str(), got.campaign_url), (None, 60, "5", None));
+    }
 
     fn hex(b: &[u8]) -> String {
         b.iter().map(|x| format!("{x:02x}")).collect()
