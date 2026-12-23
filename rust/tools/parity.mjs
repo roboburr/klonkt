@@ -2670,30 +2670,6 @@ function jsonVerschil(x, y) {
   return uit;
 }
 
-/** Gemounte routers van Node die Rust al rendert. Zie authRelatief. */
-const GEMOUNT = [
-  '/account',
-  '/admin/audio', '/admin/playlists', '/admin/listeners', '/admin/media', '/admin/migrate',
-  '/admin/users', '/admin/sites', '/admin/settings', '/admin/seo', '/admin/stats',
-  '/admin/updates', '/admin/patreon', '/admin/paid', '/admin/epk',
-  '/admin/newsletter', '/admin/shows', '/admin/push',
-  '/admin', '/auth', '/search', '/tag', '/type', '/users',
-];
-
-/** De paden die shell.ejs niet laat indexeren, als het het hele pad zag. */
-const NOINDEX = /^\/(?:search|tag|type|archive|users|account|admin|boosts)(?:$|\/)/;
-
-/** Het pad zoals een gemounte router van Node het ziet (zonder het
- * mountpunt en de query), of null buiten die routers. */
-function authRelatief(pad) {
-  // Express mount zonder op hoofdletters te letten.
-  const klein = pad.toLowerCase();
-  const mount = GEMOUNT.find((m) => klein === m || klein.startsWith(`${m}/`) || klein.startsWith(`${m}?`));
-  if (!mount) return null;
-  const rest = pad.slice(mount.length).split('?')[0];
-  return rest || '/';
-}
-
 /** De nonce uit de CSP van een antwoord, of null. */
 const nonceVan = (r) => (String(r.headers['content-security-policy'] || '').match(/'nonce-([^']+)'/) || [])[1] || null;
 
@@ -2916,41 +2892,6 @@ try {
         // `hangt`: een verzoek waar Node nooit op antwoordt.
         const wacht = geval.hangt ? 3000 : 0;
         let [a, b] = await Promise.all([vraag(node.port, verzoek.node, wacht), vraag(rust.port, verzoek.rust, wacht)]);
-        // BEWUST ANDERS: in een gemounte router (/auth, /admin, /search ...)
-        // is req.path van Node relatief (/login), en zo komt het als
-        // currentPath in de pagina: een canonical naar /login (een 404), de
-        // taalwissel stuurt daarheen terug, en /search of /admin krijgt geen
-        // noindex. Rust gebruikt het hele pad. Hier wordt Node's uitvoer op
-        // die plekken gelijkgezet, zodat de rest van de pagina gewoon
-        // vergeleken wordt.
-        const relatief = authRelatief(verzoek.node.path);
-        const volledig = verzoek.node.path.split('?')[0];
-        if (relatief && /html/.test(a.headers['content-type'] || '')) {
-          const vast = a.body;
-          a = { ...a, body: a.body
-            // canonical en og:url: de oorsprong plus het pad.
-            .replace(/"(https?:\/\/[^/"]+)([^"?]*)"/g, (m, o, pad) => pad === relatief ? `"${o}${volledig}"` : m)
-            .split(`?r=${encodeURIComponent(relatief)}"`).join(`?r=${encodeURIComponent(volledig)}"`)
-            .split(`?r=${relatief}"`).join(`?r=${volledig}"`) };
-          if (NOINDEX.test(volledig) && !NOINDEX.test(relatief)) {
-            a.body = a.body.replace('<meta name="robots" content="index,follow">', '<meta name="robots" content="noindex,nofollow">');
-          }
-          // Het actieve tabje onderaan hangt ook aan het pad (zoeken op /tag/,
-          // home op / ...): in een gemounte router valt het dus elders. Dat
-          // tabje telt hier aan beide kanten niet mee.
-          const zonderTab = (t) => t.replace(/class="bottom-tab-item((?: bottom-tab-\w+)?) is-active"/g, 'class="bottom-tab-item$1"')
-            .replace('aria-label="Home" aria-current=&#34;page&#34;>', 'aria-label="Home" >')
-            .replace(/( aria-label="[^"]*") aria-current="page">/g, '$1>');
-          const eerder = b.body;
-          a.body = zonderTab(a.body);
-          b = { ...b, body: zonderTab(b.body) };
-          // Een HEAD heeft geen body om gelijk te zetten: alleen de lengte
-          // verschilt, net als bij de GET.
-          if (a.body !== vast || b.body !== eerder || verzoek.node.method === 'HEAD') {
-            label += ' (≈ req.path)';
-            for (const r of [a, b]) for (const n of ['content-length', 'etag']) delete r.headers[n];
-          }
-        }
         if (geval.bewaar) {
           const eerste = (r) => [].concat(r.headers['set-cookie'] || [])[0]?.split(';')[0];
           koeken[geval.bewaar] = { node: eerste(a), rust: eerste(b) };
@@ -2967,15 +2908,12 @@ try {
           if (v.rust) b = { ...b, body: b.body.split(v.rust).join(`{${n}}`) };
           if (a.body !== x || b.body !== y) for (const r of [a, b]) for (const k of ['content-length', 'etag']) delete r.headers[k];
         }
-        // Het Rust-cassettelabel heeft alleen tekst. Vergelijk ook hier de
-        // rest van Node's HTML, zonder de oude hoesregel op het label.
         // Node stuurt de opmaak van postkaart, zoeken, topnav en profielkop inline
         // mee; Rust laadt die één keer uit rust-design.css (zie ejs2jinja/partials).
         if (/html/.test(a.headers['content-type'] || '')) {
           const sleutel = JSON.stringify([verzoek.node.path, verzoek.node.headers]);
           const vast = a.body;
-          let body = a.body
-            .replace(/(<div class="tape-label-main">\n)        (?:<img class="tape-label-thumb" src="[^"]*" alt="" loading="lazy">)?\n/g, '$1');
+          let body = a.body;
           for (const { re } of nodeOpmaak) body = body.replace(re, '');
           a = { ...a, body };
           if (verzoek.node.method === 'GET') {
@@ -3001,12 +2939,11 @@ try {
         // gemarkeerde stijlblok valt weg bij de HTML-vergelijking met Node.
         if (/html/.test(b.headers['content-type'] || '')) {
           const sleutel = JSON.stringify([verzoek.rust.path, verzoek.rust.headers]);
-          // De lokale AV1-keuze, kaartopmaak, htmx-versie, paginaovergang en
-          // de navigatie-swap zonder settle-wachttijd horen alleen bij Rust.
+          // De lokale AV1-keuze, kaartopmaak, paginaovergang en de
+          // navigatie-swap zonder settle-wachttijd horen alleen bij Rust.
           const zonderShell = b.body
             .replace(/<script(?: nonce="[^"]*")? defer src="\/assets\/js\/rust-video-av1\.js\?v=[^"]*"><\/script>\n/g, '')
             .replace(/^[ \t]*<link data-rust-design rel="stylesheet" href="\/assets\/css\/rust-design\.css\?v=[^"]*">\n/gm, '')
-            .replace(/(<script(?: nonce="[^"]*")? src="\/assets\/js\/htmx\.min\.js)\?v=[^"]*(")/g, '$1$2')
             .replace(/<script(?: nonce="[^"]*")? defer src="\/assets\/js\/rust-navigation\.js\?v=[^"]*"><\/script>/g, '')
             .replaceAll("{ target: '#pcms-main', swap: 'innerHTML settle:0ms' }", "{ target: '#pcms-main', swap: 'innerHTML' }");
           const html = zonderShell.replaceAll(

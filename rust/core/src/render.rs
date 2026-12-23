@@ -405,7 +405,12 @@ pub fn render_page_extra(
     let can_manage_fedi = !is_pap && !is_viewer && can_admin_site(conn, user.as_ref(), site.as_ref())?;
     let federation = sites::ap_enabled(conn)?;
     let asset_version = cfg.revision.as_deref().map(|r| js::slice_utf16(r, 12).to_owned()).unwrap_or_default();
-    let fediverse_css_version = if asset_version.is_empty() { "49".to_owned() } else { asset_version.clone() };
+    // De dashboard-CSS: een htmx-fragment vraagt hem mee als de pagina een andere
+    // versie heeft dan de server. Die versie is de hash van de inhoud.
+    let fediverse_css_version = [crate::assets::asset_hash("/assets/css/fediverse-dashboard.css"), asset_version.clone()]
+        .into_iter()
+        .find(|v| !v.is_empty())
+        .unwrap_or_else(|| "49".to_owned());
 
     let default_lang = settings::get(conn, "default_lang", "")?;
     let user_lang = user.as_ref().and_then(|u| u.get("lang")).filter(|v| is_truthy(v)).map(js::to_js_string);

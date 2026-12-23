@@ -1,5 +1,5 @@
 {% set _fediQ = p.fediQueueJson|js_or('') %}{% set _fediM = p.fediMedia if (p.fediMedia is truthy) else none %}
-<li class="tl-item"{% if (dashboard is truthy) %} data-fd-note="{{ p.id }}"{% endif %}{% if (_fediQ is truthy) %} data-hub-queue="{{ _fediQ }}"{% endif %}>
+<li class="tl-item"{% if (dashboard is truthy) %} data-fd-note="{{ p.id }}"{% endif %}{% if (p.id is truthy) and (p.liveHash is truthy) %} data-live-key="{{ p.id }}" data-live-hash="{{ p.liveHash }}"{% endif %}{% if (_fediQ is truthy) %} data-hub-queue="{{ _fediQ }}"{% endif %}>
           {% set stamp = p.published|js_or(p.created_at) %}
           {% if (stamp is truthy) or (p.reblog_name is truthy) or (p.is_reply is truthy) %}
             <div class="tl-post-meta">
@@ -79,11 +79,11 @@
                 </div>
                 <ol class="post-album-tracks post-album-tracks-compact" data-album-kind="mixtape">
                   {% for track in _tracks %}{% set i = loop.index0 %}
-                    <li class="post-album-track-compact">
-                      <button type="button" class="pat-row" data-hub-play="{{ track.index }}" aria-label="{{ t('tl.hub_play') }} {{ track.title|js_or('') }}">
+                    <li class="post-album-track-compact post-album-track-compact--static">
+                      <div class="pat-row pat-static">
                         <span class="pat-num">{{ i + 1 }}</span>
                         <span class="pat-meta"><span class="pat-title">{{ track.title|js_or('Track ' ~ (i + 1)) }}</span></span>
-                      </button>
+                      </div>
                     </li>
                   {% endfor %}
                 </ol>

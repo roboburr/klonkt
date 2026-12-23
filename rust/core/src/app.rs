@@ -34,6 +34,7 @@ pub struct AppState {
 impl AppState {
     pub fn new(cfg: Config, db: Db) -> Self {
         let og_fonts = Arc::new(routes::og::FontCache::new(cfg.assets_dir.clone()));
+        crate::assets::init(&cfg.assets_dir);
         let views = Arc::new(crate::view::environment(&cfg.templates_dir, cfg.is_dev));
         AppState {
             federation: FederationState::new(cfg, db),

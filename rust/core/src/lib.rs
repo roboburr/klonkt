@@ -1,6 +1,7 @@
 //! De gedeelde domeinlogica van Klonkt, apart compileerbaar.
 
 pub mod app;
+pub mod assets;
 pub mod routes;
 pub mod access;
 pub mod archive_export;

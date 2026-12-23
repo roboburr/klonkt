@@ -7,11 +7,10 @@ RENAME = {
     '_socialDescr': 'shell_socialDescr', '_socialImage': 'shell_socialImage', '_ogGenerated': 'shell_ogGenerated',
     '_canonical': 'shell_canonical', '_postAudio': 'shell_postAudio', '_embedUrl': 'shell_embedUrl',
     '_ogType': 'shell_ogType', '_jsonLd': 'shell_jsonLd', 'fediAssets': 'shell_fediAssets',
-    'assetSuffix': 'shell_assetSuffix', 'MOD_V': 'shell_MOD_V',
 }
 MAP = {
     # Alleen de Rust-weergave kiest waar mogelijk de lokale AV1-variant.
-    "- include('partials/live-styles') ": "<script defer src=\"/assets/js/rust-video-av1.js?v={{ assetVersion|js_or('1') }}\"></script>\n{% include \"partials/live-styles.html\" %}",
+    "- include('partials/live-styles') ": "<script defer src=\"{{ asset('/assets/js/rust-video-av1.js') }}\"></script>\n{% include \"partials/live-styles.html\" %}",
     "- _e((typeof palette !== 'undefined' && palette) ? palette : (safeSite.palette || 'klonkt')) ": '{{ shell_palette|attr }}',
     "- _e((typeof layoutTheme !== 'undefined' && layoutTheme) ? layoutTheme.id : 'top') ": '{{ shell_layout|attr }}',
     "= _shouldIndex ? 'index,follow' : 'noindex,nofollow' ": '{{ shell_robots }}',
@@ -38,14 +37,14 @@ MAP = {
 }
 
 
-# htmx.min.js wordt een jaar gecachet maar had geen versie, dus een nieuwe
-# htmx bereikte terugkerende bezoekers nooit. In Rust krijgt hij, net als
-# rust-design.css, de versie van de release. Direct erachter, binnen dezelfde
-# voorwaarde (geen htmx in PAP), rust-navigation.js: de overvloeier voor
-# paginawissels en het dashboard in één verzoek naar de onthouden weergave.
-HTMX = '<script src="/assets/js/htmx.min.js"></script>'
-RUST_HTMX = ('<script src="/assets/js/htmx.min.js?v={{ assetVersion|js_or(\'1\') }}"></script>'
-             '<script defer src="/assets/js/rust-navigation.js?v={{ assetVersion|js_or(\'1\') }}"></script>')
+# Direct achter htmx, binnen dezelfde voorwaarde (geen htmx in PAP),
+# rust-navigation.js: de overvloeier voor paginawissels en het dashboard in
+# één verzoek naar de onthouden weergave. Net als rust-design.css met de hash
+# van de inhoud, zoals elk asset (core/src/assets.rs).
+HTMX = '<script src="{{ asset(\'/assets/js/htmx.min.js\') }}"></script>'
+RUST_HTMX = HTMX + '<script defer src="{{ asset(\'/assets/js/rust-navigation.js\') }}"></script>'
+STYLE = '<link rel="stylesheet" href="{{ asset(\'/assets/css/style.css\') }}">'
+RUST_STYLE = STYLE + '\n<link data-rust-design rel="stylesheet" href="{{ asset(\'/assets/css/rust-design.css\') }}">'
 
 
 # Een paginawissel in #pcms-main zonder de 20 ms settle-wachttijd van htmx.
@@ -62,4 +61,5 @@ def TRANSFORM(html):
     html = html.replace(HTMX, RUST_HTMX, 1)
     assert html.count(NAV_SWAP) == 2, 'shell: de twee navigatie-swaps niet gevonden'
     html = html.replace(NAV_SWAP, RUST_NAV_SWAP)
-    return html.replace('<link rel="stylesheet" href="/assets/css/style.css?v=123">', '<link rel="stylesheet" href="/assets/css/style.css?v=123">\n<link data-rust-design rel="stylesheet" href="/assets/css/rust-design.css?v={{ assetVersion|js_or(\'1\') }}">', 1)
+    assert html.count(STYLE) == 1, 'shell: style.css niet gevonden'
+    return html.replace(STYLE, RUST_STYLE, 1)

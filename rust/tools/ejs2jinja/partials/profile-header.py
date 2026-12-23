@@ -10,7 +10,7 @@ RENAME = {
 }
 LINKS = "{% for l in ph_links if ph_platforms[l.platform] is truthy %}{% set meta = ph_platforms[l.platform] %}"
 MAP = {
-    '#486d30311ba9': (
+    '#aaf4d7d38ca2': (
         "{% set ph_wardPage = wardProfile is defined and (wardProfile is truthy) %}"
         "{% set ph_showProfile = (site is truthy) and (ph_wardPage or ((site.profile_enabled is undefined or site.profile_enabled != 0)"
         " and not (bodyClass is defined and 'on-admin' in bodyClass))) %}"

@@ -32,7 +32,7 @@
         <button type="button" class="nav-link nav-fedi-follow profile-fedi-link"
                 data-fedi-actor-slug="{{ site.slug }}"
                 aria-label="{{ t('fedi.profile_follow') }}" title="{{ t('fedi.profile_follow') }}">
-          <img src="/assets/img/fediverse.svg" width="18" height="18" alt="" aria-hidden="true">
+          <img src="{{ asset('/assets/img/fediverse.svg') }}" width="18" height="18" alt="" aria-hidden="true">
           <span class="nav-label">{{ t('fedi.profile_follow') }}</span>
         </button>
       {% endif %}
@@ -69,12 +69,12 @@
         <a class="nav-btn{{ (' is-active' if (topnav_isFediPage is truthy) else '') }}" href="{{ ('#krant' if (topnav_isFediPage is truthy) else topnav_fediUrl) }}"
            aria-label="{{ t('nav.fediverse') }}" title="{{ t('nav.fediverse') }}"
            {% if (topnav_isFediPage is truthy) %}aria-current="page"{% else %}hx-get="{{ topnav_fediUrl }}?partial=1" hx-target="#pcms-main" hx-swap="innerHTML" hx-push-url="{{ topnav_fediUrl }}" hx-indicator="#pcms-loading"{% endif %}>
-          <img src="/assets/img/fediverse.svg" width="22" height="22" alt="">
+          <img src="{{ asset('/assets/img/fediverse.svg') }}" width="22" height="22" alt="">
         </a>
         <a class="nav-btn{{ (' is-active' if (topnav_isHubPage is truthy) else '') }}" href="{{ ('#hub-feed' if (topnav_isHubPage is truthy) else topnav_hubUrl) }}"
            aria-label="{{ t('tl.hub_title') }}" title="{{ t('tl.hub_title') }}"
            {% if (topnav_isHubPage is truthy) %}aria-current="page"{% else %}hx-get="{{ topnav_hubUrl }}?partial=1" hx-target="#pcms-main" hx-swap="innerHTML" hx-push-url="{{ topnav_hubUrl }}" hx-indicator="#pcms-loading"{% endif %}>
-          <img src="/assets/img/klonkt-hub.svg?v=2" width="22" height="22" alt="">
+          <img src="{{ asset('/assets/img/klonkt-hub.svg') }}" width="22" height="22" alt="">
         </a>
       {% endif %}
 

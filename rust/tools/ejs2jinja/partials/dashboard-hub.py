@@ -47,7 +47,7 @@ def TRANSFORM(html):
       <a class="btn fd-load-more-btn" href="{{ latest }}" hx-get="{{ latest }}" hx-target="#reader-feed" hx-sync="#reader-feed:replace" hx-swap="outerHTML scroll:#hub-feed:top">{{ t('tl.hub_latest') }}</a>
     {% endif %}
     {% if _hasNext %}{% set link = hubFeedUrl({'hubBefore': hubNews.before}) %}
-      <a class="btn fd-load-more-btn" href="{{ link }}" hx-get="{{ link }}&amp;append=1"
+      <a class="btn fd-load-more-btn" data-load-more href="{{ link }}" hx-get="{{ link }}&amp;append=1"
          data-fd-feed-more hx-target="#fd-hub-feed-list" hx-swap="beforeend show:none"
          hx-select="#fd-hub-feed-list > li" hx-select-oob="#fd-hub-feed-pager" hx-sync="#reader-feed:drop"
          hx-indicator="this" hx-disabled-elt="this">{{ t('feed.load_more') }}</a>

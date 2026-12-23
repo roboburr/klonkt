@@ -152,6 +152,16 @@ def simple_out(js, ren, kind):
     m = re.fullmatch(r"\(typeof (" + IDENT + r") !== 'undefined' && \1\) \? \1 : ''", s)
     if m:
         return m.group(1) + "|js_or('')" + end
+    # asset('/assets/...'): de URL met de hash van de inhoud (core/src/assets.rs).
+    m = re.fullmatch(r"asset\(('/assets/[^']*')\)", s)
+    if m:
+        return 'asset(' + m.group(1) + ')' + end
+    m = re.fullmatch(r"jsonScript\((" + IDENT + r")\)", s)
+    if m and kind == '-':
+        return m.group(1) + '|json_script|raw }}'
+    m = re.fullmatch(r"jsonScript\(\{\s*imports:\s*assetImports\(\)\s*\}\)", s)
+    if m and kind == '-':
+        return '{"imports": assetImports()}|json_script|raw }}'
     # t('sleutel') en t('sleutel', { k: x, ... })
     m = re.fullmatch(r"t\(('[\w.]+')(?:,\s*\{(.*)\})?\s*\)", s, re.S)
     if m:

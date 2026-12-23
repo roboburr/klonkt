@@ -100,6 +100,10 @@ pub fn environment(dir: &Path, reload: bool) -> Environment<'static> {
         }
         value(serde_json::Value::Object(out))
     });
+    // asset('/assets/...') en assetImports(): de URL met de hash van de inhoud
+    // (assets.rs, services/AssetUrl.js in Node).
+    env.add_function("asset", |url: Value| crate::assets::asset_url(&js_string(&url)));
+    env.add_function("assetImports", || value(serde_json::Value::Object(crate::assets::module_imports())));
     env.add_function("toLocaleMiB", |bytes: Value, lang: Value| -> String {
         let b = f64::try_from(bytes).unwrap_or(0.0);
         format_mib_locale(b, &js_string(&lang))
@@ -271,9 +275,14 @@ pub fn environment(dir: &Path, reload: bool) -> Environment<'static> {
         js_string(&v).split(js::is_js_whitespace).filter(|s| !s.is_empty()).map(str::to_owned).collect()
     });
     env.add_filter("String", |v: Value| js_string_strict(&v));
+    // `jsonScript` (services/JsonScript.js): JSON dat binnen een <script> veilig
+    // is. `<` als \u003c, U+2028 en U+2029 ontsnapt, en niets wordt `null`.
     env.add_filter("json_script", |v: Value| -> Result<Value, Error> {
-        let text = json(v)?;
-        Ok(Value::from_safe_string(text.as_str().unwrap_or_default().replace('<', "\\u003c")))
+        let v = if v.is_undefined() || v.is_none() { Value::from(()) } else { v };
+        let text = if v.is_none() { "null".to_owned() } else { json(v)?.as_str().unwrap_or_default().to_owned() };
+        Ok(Value::from_safe_string(
+            text.replace('<', "\\u003c").replace('\u{2028}', "\\u2028").replace('\u{2029}', "\\u2029"),
+        ))
     });
     env.add_function("emojiHtml", |html: Value, tags: Value| {
         Value::from_safe_string(crate::note_render::emoji_html(&to_json(&html), &to_json(&tags)))

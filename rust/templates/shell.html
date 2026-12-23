@@ -1,9 +1,9 @@
 
-{% set shell_MOD_V = 120 %}<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="{{ shell_lang|attr }}" data-palette="{{ shell_palette|attr }}" data-layout="{{ shell_layout|attr }}">
 <head>
-<script defer src="/assets/js/live-views.js?v={{ assetVersion|js_or('6') }}"></script>
-<script defer src="/assets/js/rust-video-av1.js?v={{ assetVersion|js_or('1') }}"></script>
+<script defer src="{{ asset('/assets/js/live-views.js') }}"></script>
+<script defer src="{{ asset('/assets/js/rust-video-av1.js') }}"></script>
 {% include "partials/live-styles.html" %}
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
@@ -83,12 +83,12 @@
 {% if (shell_site.twitter is truthy) %}<meta name="twitter:creator" content="{{ shell_site.twitter|attr }}"><meta name="twitter:site" content="{{ shell_site.twitter|attr }}">{% endif %}
 
 {% if (shell_jsonLd is truthy) %}
-<script type="application/ld+json">{{ shell_jsonLd|raw }}</script>
+<script type="application/ld+json">{{ shell_jsonLd|json_script|raw }}</script>
 {% endif %}
 {% if musicLd is defined and (musicLd is truthy) %}
 {# Music posts also carry standard schema.org MusicRecording/MusicAlbum data (Phase 1 of
     music federation): real web standard, read by search engines + generic consumers. #}
-<script type="application/ld+json">{{ musicLd|json }}</script>
+<script type="application/ld+json">{{ musicLd|json_script|raw }}</script>
 {% endif %}
 
 <!-- Self-hosted fonts (privacy-first) -->
@@ -96,11 +96,11 @@
 <link rel="preload" href="/assets/fonts/fraunces-latin-full-normal.woff2" as="font" type="font/woff2" crossorigin>
 
 <!-- v9 stylesheet (full palette system) -->
-<link rel="stylesheet" href="/assets/css/style.css?v=123">
-<link data-rust-design rel="stylesheet" href="/assets/css/rust-design.css?v={{ assetVersion|js_or('1') }}">
+<link rel="stylesheet" href="{{ asset('/assets/css/style.css') }}">
+<link data-rust-design rel="stylesheet" href="{{ asset('/assets/css/rust-design.css') }}">
 {% if (shell_fediAssets is truthy) %}
-<link rel="stylesheet" href="/assets/css/fediverse-dashboard.css?v={{ fediverseCssVersion }}">
-<link rel="modulepreload" href="/assets/js/mod/fediverse-dashboard.js?v={{ shell_MOD_V }}{{ shell_assetSuffix }}">
+<link rel="stylesheet" href="{{ asset('/assets/css/fediverse-dashboard.css') }}">
+<link rel="modulepreload" href="{{ asset('/assets/js/mod/fediverse-dashboard.js') }}">
 {% endif %}
 {# De lay-outthema's (experimental/theme): de stylesheet van het thema dat de
     site koos, plus die van een voorproefje voor wie de site beheert. Hun regels
@@ -160,15 +160,15 @@
 <!-- Audio player styles: loaded on every page so the mini-player works
      anywhere (admin previews, post embeds, etc). The player itself is
      a singleton — see the script tag near </body>. -->
-<link rel="stylesheet" href="/assets/css/audio.css?v=30">
+<link rel="stylesheet" href="{{ asset('/assets/css/audio.css') }}">
 <!-- Eigen custom media-embeds (YouTube/SoundCloud/Spotify) in huisstijl. -->
-<link rel="stylesheet" href="/assets/css/embed.css?v=9">
+<link rel="stylesheet" href="{{ asset('/assets/css/embed.css') }}">
 
 {% include "partials/shared-styles.html" %}
 {% include "partials/form-styles.html" %}
 {% if (shell_inPap is truthy) %}
-  <link rel="stylesheet" href="/assets/css/pap.css?v=9">
-  {% if (isAdmin is truthy) %}<script defer src="/assets/js/pap-dashboard.js?v=1"></script>{% endif %}
+  <link rel="stylesheet" href="{{ asset('/assets/css/pap.css') }}">
+  {% if (isAdmin is truthy) %}<script defer src="{{ asset('/assets/js/pap-dashboard.js') }}"></script>{% endif %}
 {% endif %}
 
 <!-- v1 P55 — Inline the saved site accent. The base stylesheet only sets a
@@ -223,27 +223,15 @@
 </script>
 
 <!-- HTMX — bundled locally from node_modules at boot, zero third-party requests -->
-{% if not (shell_inPap is truthy) %}<script src="/assets/js/htmx.min.js?v={{ assetVersion|js_or('1') }}"></script><script defer src="/assets/js/rust-navigation.js?v={{ assetVersion|js_or('1') }}"></script>{% endif %}
+{% if not (shell_inPap is truthy) %}<script src="{{ asset('/assets/js/htmx.min.js') }}"></script><script defer src="{{ asset('/assets/js/rust-navigation.js') }}"></script>{% endif %}
 
-{# De cache-buster reikt ook tot wat de modules ONDERLING importeren (shaer-724).
-    De bootstrap hangt ?v= aan elke module die hij zelf laadt, maar een import
-    BINNEN een module is relatief, en een relatieve specifier erft de query
-    niet: `./lib.js` naast `post.js?v=63` wordt gewoon `/assets/js/mod/lib.js`.
-    Dat bestand wordt met max-age van een jaar geserveerd, dus het bleef bij
-    terugkerende bezoekers staan terwijl de modules eromheen ververst werden --
-    en juist lib.js is gedeeld, dus een fout daarin overleeft elke MOD_V-bump.
-
-    Een importmap lost dat op zonder die elf imports aan te raken: hij vertaalt
-    de OPGELOSTE URL naar zijn geversioneerde vorm. Hij moet in de head staan,
-    voor de eerste module-import. De toets bij dit bestand bewaakt dat elke
-    relatieve import onder assets/js hier een ingang heeft. #}
-<script type="importmap">
-{"imports":{
-  "/assets/js/mod/lib.js": "/assets/js/mod/lib.js?v={{ shell_MOD_V }}{{ shell_assetSuffix }}",
-  "/assets/js/mod/reply-editor.js": "/assets/js/mod/reply-editor.js?v={{ shell_MOD_V }}{{ shell_assetSuffix }}",
-  "/assets/js/shared/post-music-type.js": "/assets/js/shared/post-music-type.js?v={{ shell_MOD_V }}{{ shell_assetSuffix }}"
-}}
-</script>
+{# De importmap geeft ELKE module zijn eigen versie (shaer-724, 18-12).
+    De bootstrap importeert kaal (/assets/js/mod/post.js) en een import binnen
+    een module is relatief (./lib.js), en een relatieve specifier erft geen
+    query. De map vertaalt de OPGELOSTE URL naar de vorm met de hash van de
+    inhoud, dus een gewijzigde lib.js krijgt een nieuwe URL en een ongewijzigde
+    post.js houdt de zijne. Hij moet in de head staan, voor de eerste import. #}
+<script type="importmap">{{ {"imports": assetImports()}|json_script|raw }}</script>
 
 {# Alleen in het volledige document. HTMX kan een style in een noscript uit
     een fragment alsnog activeren, waardoor gesprekken open blijven staan. #}
@@ -325,16 +313,16 @@
 
      ?v=N — cache-buster: bump bij elke audio-player.js wijziging zodat
      Cloudflare (max-age=1y) niet de oude versie blijft serveren. -->
-<script src="/assets/js/audio-player.js?v=68"></script>
+<script src="{{ asset('/assets/js/audio-player.js') }}"></script>
 <!-- Eigen custom media-embeds (YouTube/SoundCloud/Spotify) via de echte
      player-API's + gedeelde mutual-exclusion registry met de site-speler. -->
-<script src="/assets/js/embed-player.js?v=21" defer></script>
+<script src="{{ asset('/assets/js/embed-player.js') }}" defer></script>
 {% if (site is truthy) and (site.enable_audio_player is truthy) and (audioTracks is truthy) and audioTracks|length > 0 %}
-  <script>window.PCMS_SITE_TRACKS = {{ audioTracks|json }};</script>
+  <script>window.PCMS_SITE_TRACKS = {{ audioTracks|json_script|raw }};</script>
 {% endif %}
 
 <!-- Install-app button: detects platform + shows install instructions modal -->
-<script src="/assets/js/install-app.js?v=2" defer></script>
+<script src="{{ asset('/assets/js/install-app.js') }}" defer></script>
 
 <!-- Service Worker registration -->
 <script>
@@ -428,15 +416,9 @@
   if (window.__modBoot) return;
   window.__modBoot = true;
 
-  // ?v=N — cache-buster voor ALLE modules in assets/js/mod, net als bij
-  // audio-player.js hierboven. BUMP BIJ ELKE WIJZIGING IN DIE MAP. Zonder
-  // query staat /assets op max-age=1y, en dan blijft een browser die de
-  // pagina eerder bezocht een jaar lang de oude module draaien: een
-  // reparatie bereikt precies de bezoekers die hem al hebben.
-  // Eén nummer voor de hele map. Te vaak bumpen kost één download; te weinig
-  // bumpen kost een bugfix die nooit aankomt.
-  var MOD_V = {{ shell_MOD_V }};   // zie de importmap in de head
-  var moduleVersion = MOD_V + {{ shell_assetSuffix|json }};
+  // Modules worden kaal geimporteerd; de importmap in de head geeft elk zijn
+  // URL met de hash van de inhoud (services/AssetUrl.js). Zonder die versie
+  // stond een reparatie een jaar in de cache bij wie de oude al had.
 
   // name -> 1 (aan het laden) of de module-namespace (geladen). Een module
   // die `init` exporteert draait die bij ELKE paginawissel waarop hij actief
@@ -452,7 +434,8 @@
     if (!name || !/^[a-z0-9-]+$/.test(name)) return;
     if (loaded[name]) { start(name, loaded[name]); return; }
     loaded[name] = 1;
-    import('/assets/js/mod/' + name + '.js?v=' + moduleVersion).then(function (m) {
+    // Kaal: de importmap in de head maakt er de URL met de hash van.
+    import('/assets/js/mod/' + name + '.js').then(function (m) {
       loaded[name] = m;
       start(name, m);
     }).catch(function (e) {

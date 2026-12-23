@@ -11,7 +11,7 @@
 </div>
 {# Een open tabblad met een oudere shell heeft de stylesheet nog niet geladen. #}
 {% if (fediverseCssFallback is truthy) %}
-  <link rel="stylesheet" href="/assets/css/fediverse-dashboard.css?v={{ fediverseCssVersion }}">
+  <link rel="stylesheet" href="{{ asset('/assets/css/fediverse-dashboard.css') }}">
 {% endif %}
 <div class="fd-layout fd-layout--hub" data-fd-start="hub-feed" data-fd-hub-page>
   <aside id="hub-channels" class="fd-network" tabindex="0" aria-label="{{ t('tl.hub_channels') }}" data-fd-inactive>

@@ -31,9 +31,3 @@ MAP = {
     ' if (!locals.__reAssets) { locals.__reAssets = 1; ': '{% if not (reAssets is defined and (reAssets is truthy)) %}',
     ' } ': '{% endif %}',
 }
-
-
-def TRANSFORM(html):
-    emoji = '''    <button type="button" data-re-emoji title="Emoji" aria-label="Emoji" aria-expanded="false" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 14a4 4 0 0 0 8 0M9 10h.01M15 10h.01"/></svg></button>
-'''
-    return html.replace('    {% if not (re_noAttach is truthy) %}', emoji + '    {% if not (re_noAttach is truthy) %}', 1)

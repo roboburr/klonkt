@@ -7,4 +7,4 @@ MAP = {
 
 
 def TRANSFORM(html):
-    return html.replace('<link rel="stylesheet" href="/guardian/app.css">', '<link rel="stylesheet" href="/guardian/app.css">\n  <link data-rust-design rel="stylesheet" href="/assets/css/rust-design.css?v={{ assetVersion|js_or(\'1\') }}">', 1)
+    return html.replace('<link rel="stylesheet" href="/guardian/app.css">', '<link rel="stylesheet" href="/guardian/app.css">\n  <link data-rust-design rel="stylesheet" href="{{ asset(\'/assets/css/rust-design.css\') }}">', 1)

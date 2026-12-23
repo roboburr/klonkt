@@ -1,5 +1,5 @@
 {% set inDashboard = (dashboard is defined and (dashboard is truthy)) %}
-<div class="tl-wrap"{% if (inDashboard is truthy) %} id="reader-feed" data-fd-live="feed" data-revision="{{ revisions.feed }}" data-fd-selected-actor="{{ actor }}" data-live-url="{{ feedUrl({'offset': offset}) if feedUrl is defined else '' }}"{% endif %}>
+<div class="tl-wrap"{% if (inDashboard is truthy) %} id="reader-feed" data-fd-live="feed" data-revision="{{ revisions.feed }}" data-fd-selected-actor="{{ actor }}" data-live-url="{{ feedUrl({'offset': offset}) if feedUrl is defined else '' }}" data-live-new="{{ t('live.new_items') }}"{% endif %}>
   {% if not (inDashboard is truthy) %}{% with active = 'feed' %}{% include "partials/fedi-tabs.html" %}{% endwith %}{% endif %}
   <div class="tl-titlebar">
     <h1 class="tl-title">{{ t('tl.title') }}</h1>
@@ -86,10 +86,9 @@
     {% elif (offset is truthy) %}{% set prev = feedUrl({'offset': (offset - pageSize) if offset > pageSize else 0}) if feedUrl is defined else '' %}
       <a class="btn fd-load-more-btn" href="{{ prev }}" hx-get="{{ prev }}">← Vorige</a>{% endif %}
     {% if (hasMore is truthy) %}{% set next = feedUrl({'offset': nextOffset}) if feedUrl is defined else '' %}
-      <a class="btn fd-load-more-btn" href="{{ next }}" hx-get="{{ next }}&amp;append=1"
+      <a class="btn fd-load-more-btn" data-load-more href="{{ next }}" hx-get="{{ next }}&amp;append=1"
          data-fd-feed-more hx-target="#tl-feed" hx-swap="beforeend show:none"
          hx-select="#tl-feed > li" hx-select-oob="#fd-feed-pager" hx-sync="#reader-feed:drop"
-         hx-trigger="click, intersect once"
          hx-indicator="this" hx-disabled-elt="this">{{ t('feed.load_more') }} ↓</a>{% endif %}
   </nav>{% endif %}
 

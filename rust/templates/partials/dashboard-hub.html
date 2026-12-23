@@ -1,6 +1,6 @@
 <div id="reader-feed" class="tl-wrap fd-hub-feed" data-fd-hub-feed data-fd-selected-actor="{{ actor|js_or('') }}">
   <div class="fd-hub-brand">
-    <img src="/assets/img/klonkt-hub.svg?v=2" width="56" height="56" alt="">
+    <img src="{{ asset('/assets/img/klonkt-hub.svg') }}" width="56" height="56" alt="">
   </div>
   <div class="fd-hub-heading">
     <div>
@@ -123,11 +123,11 @@
           </div>
           <ol class="post-album-tracks post-album-tracks-compact" data-album-kind="mixtape">
             {% for track in item.tracks %}{% set i = loop.index0 %}
-              <li class="post-album-track-compact">
-                <button type="button" class="pat-row" data-hub-play="{{ track.index }}" aria-label="{{ t('tl.hub_play') }} {{ track.title|js_or('') }}">
+              <li class="post-album-track-compact post-album-track-compact--static">
+                <div class="pat-row pat-static">
                   <span class="pat-num">{{ i + 1 }}</span>
                   <span class="pat-meta"><span class="pat-title">{{ track.title|js_or('Track ' ~ (i + 1)) }}</span></span>
-                </button>
+                </div>
               </li>
             {% endfor %}
           </ol>
@@ -154,7 +154,7 @@
       <a class="btn fd-load-more-btn" href="{{ latest }}" hx-get="{{ latest }}" hx-target="#reader-feed" hx-sync="#reader-feed:replace" hx-swap="outerHTML scroll:#hub-feed:top">{{ t('tl.hub_latest') }}</a>
     {% endif %}
     {% if _hasNext %}{% set link = hubFeedUrl({'hubBefore': hubNews.before}) %}
-      <a class="btn fd-load-more-btn" href="{{ link }}" hx-get="{{ link }}&amp;append=1"
+      <a class="btn fd-load-more-btn" data-load-more href="{{ link }}" hx-get="{{ link }}&amp;append=1"
          data-fd-feed-more hx-target="#fd-hub-feed-list" hx-swap="beforeend show:none"
          hx-select="#fd-hub-feed-list > li" hx-select-oob="#fd-hub-feed-pager" hx-sync="#reader-feed:drop"
          hx-indicator="this" hx-disabled-elt="this">{{ t('feed.load_more') }}</a>

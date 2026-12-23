@@ -7,7 +7,7 @@
 </nav>
 {# Een open tabblad met een oudere shell heeft de stylesheet nog niet geladen. #}
 {% if (fediverseCssFallback is truthy) %}
-  <link rel="stylesheet" href="/assets/css/fediverse-dashboard.css?v={{ fediverseCssVersion }}">
+  <link rel="stylesheet" href="{{ asset('/assets/css/fediverse-dashboard.css') }}">
 {% endif %}
 <div class="fd-layout fd-layout--fedi" data-fd-start="{{ firstSection }}"
      data-live-view="fediverse-dashboard" data-live-site="{{ site.slug if (site is defined and (site is truthy) and (site.slug is truthy)) else '' }}"

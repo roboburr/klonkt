@@ -94,5 +94,5 @@
 </form>
 {# Assets once per render, even when this partial repeats per comment. #}
 {% if not (reAssets is defined and (reAssets is truthy)) %}
-<link rel="stylesheet" href="/assets/css/reply-editor.css?v={{ assetVersion|js_or('1') }}">
+<link rel="stylesheet" href="{{ asset('/assets/css/reply-editor.css') }}">
 {% endif %}
