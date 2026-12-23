@@ -95,6 +95,13 @@ async fn atom_en_de_sitemap() {
     assert_eq!(t.get_with("/atom.xml", &[HOST]).await.status, 500);
     let r = t.get_with("/feed.xml", &[HOST]).await;
     assert!(r.body.contains("<pubDate>Invalid Date</pubDate>"));
+
+    // Geen publicatietijd: dbDate(null) is een ongeldige datum, niet 1970.
+    t.exec("UPDATE posts SET published_at = NULL WHERE id = 'gewoon'", []);
+    let r = t.get_with("/feed.xml", &[HOST]).await;
+    assert!(r.body.contains("<pubDate>Invalid Date</pubDate>"));
+    assert!(!r.body.contains("1970"));
+    assert_eq!(t.get_with("/atom.xml", &[HOST]).await.status, 500);
 }
 
 #[tokio::test]

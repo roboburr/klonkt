@@ -96,6 +96,16 @@ fn new_date(v: &Value) -> Option<Timestamp> {
     }
 }
 
+/// `dbDate(v)` (services/DbTime.js): een getal is een tijdstip, al het andere
+/// wordt tekst. Anders dan `new Date(null)` is niets dus een ongeldige datum.
+fn db_date(v: &Value) -> Option<Timestamp> {
+    match v {
+        Value::Number(n) => js::epoch_ms(n.as_f64()?),
+        Value::String(s) => js::db_date_parse(s.trim()),
+        _ => None,
+    }
+}
+
 /// `Date.parse(d)`, en 0 voor wat niet te lezen is (`wanneer`).
 fn when(v: &Value) -> f64 {
     match v {
@@ -229,7 +239,7 @@ fn rss(conn: &Connection, site: &Map<String, Value>, base: &str, only_tracks: bo
                 esc(or(&[get(p, "title"), &Value::from("(untitled)")])),
                 esc_str(&link),
                 esc_str(&link),
-                utc_string(new_date(get(p, "published_at"))),
+                utc_string(db_date(get(p, "published_at"))),
                 esc_str(&author),
                 esc(or(&[get(p, "excerpt"), &Value::from("")])),
             ),
@@ -326,7 +336,9 @@ fn atom(conn: &Connection, site: &Map<String, Value>, base: &str) -> rusqlite::R
   </entry>",
             esc(or(&[get(p, "title"), &Value::from("(untitled)")])),
             iso_or_throw(or(&[get(p, "updated_at"), get(p, "published_at")]))?,
-            iso_or_throw(get(p, "published_at"))?,
+            db_date(get(p, "published_at"))
+                .and_then(js::iso)
+                .ok_or_else(|| rusqlite::Error::UserFunctionError("RangeError: Invalid time value".into()))?,
             esc(get(p, "author_username")),
             esc(or(&[get(p, "excerpt"), &Value::from("")])),
         ));

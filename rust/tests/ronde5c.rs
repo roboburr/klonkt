@@ -171,10 +171,13 @@ async fn preview_meer_laden_behoudt_filter_en_volgende_pagina() {
     assert!(initial.body.contains("hx-swap=\"beforeend show:none\""));
     assert!(initial.body.contains("hx-select=\"#tl-feed > li\""));
     assert!(initial.body.contains("hx-select-oob=\"#fd-feed-pager\""));
-    // Rust laadt op het dashboard 24 per keer (Node 72) en haalt de volgende
-    // vanzelf op zodra de knop in beeld komt.
+    // Rust laadt op het dashboard 24 per keer (Node 72). De volgende komen
+    // alleen via de knop, drie keer spatie of doortrekken (shaer-1log), niet
+    // vanzelf bij scrollen.
     assert!(initial.body.contains("offset=24&amp;append=1"));
-    assert!(initial.body.contains("hx-trigger=\"click, intersect once\""));
+    assert!(!initial.body.contains("intersect"));
+    assert!(initial.body.contains("data-fd-feed-more"));
+    assert!(initial.body.contains(" data-load-more "));
     assert_eq!(initial.body.matches("data-fd-note=").count(), 24);
     assert!(initial.body.contains("data-fd-note=\"https://other.example/paging/145\""));
     assert!(!initial.body.contains("paging Bob"));
