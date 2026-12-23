@@ -5,6 +5,8 @@ Versions follow [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.0.15] · 2026-12-23
+
 ### Security
 - **A post for specific people stays out of the public outbox, also after an
   edit on the web.** Opening such a post from Shaer in the web editor and

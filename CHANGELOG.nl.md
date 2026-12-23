@@ -5,6 +5,8 @@ Versies volgen [SemVer](https://semver.org/lang/nl/) (`1.0.0-beta.N` tijdens de 
 
 ## [Unreleased]
 
+## [2.0.15] · 2026-12-23
+
 ### Beveiliging
 - **Een bericht voor bepaalde mensen blijft uit de openbare outbox, ook na
   bewerken op het web.** Wie zo'n bericht uit Shaer in de webeditor opende en

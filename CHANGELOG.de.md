@@ -5,6 +5,8 @@ Versionen folgen [SemVer](https://semver.org/lang/de/) (`1.0.0-beta.N` während 
 
 ## [Unreleased]
 
+## [2.0.15] · 2026-12-23
+
 ### Sicherheit
 - **Ein Beitrag für bestimmte Personen bleibt aus dem öffentlichen Outbox, auch
   nach dem Bearbeiten im Web.** Wer einen solchen Beitrag aus Shaer im
