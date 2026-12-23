@@ -10,6 +10,10 @@ Versions follow [SemVer](https://semver.org/).
   When its time came, a paid post was sent to followers with its full text
   instead of the teaser, a quiet post went out as a loud one, and hashtags were
   left off.
+- **Editing a post no longer opens it when a Patreon connection has lapsed.**
+  Without a valid connection the editor hides "paid", "fans only" and
+  "schedule", and saving then read them as switched off: fixing a typo made a
+  paid post free and public. Such a post now keeps what it had.
 
 ## [2.0.15] · 2026-12-23
 

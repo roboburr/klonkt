@@ -541,10 +541,14 @@ router.post('/posts/:slug/save', requireAuth, (req, res) => {
   const { title, content, excerpt, status, pinned, cover_image_url, tags, noindex, type } = req.body;
   // Een direct bericht blijft voor de mensen erin: het vinkje 'alleen voor fans'
   // kan het niet breder maken (ap_visibility verandert hier niet mee).
-  const fanOnly = req.body.fan_only || post.ap_visibility === 'direct' ? 1 : 0;
-  const paid = (premiumUnlocked() && req.body.paid) ? 1 : 0;   // paid posts (klonkt-demo-aki)
+  // Is de premium-laag dicht (de koppeling verviel), dan staan 'alleen voor fans',
+  // 'betaald' en 'plannen' niet in het formulier. Wat er niet staat is dan niet
+  // uitgezet: de post houdt wat hij had (shaer-1bdd).
+  const premium = premiumUnlocked();
+  const fanOnly = (premium ? req.body.fan_only : post.fan_only) || post.ap_visibility === 'direct' ? 1 : 0;
+  const paid = (premium ? req.body.paid : post.paid) ? 1 : 0;   // paid posts (klonkt-demo-aki)
   const paidEur = String(req.body.paid_min_eur || '').replace(',', '.').trim();
-  const paidMinCents = paid && paidEur ? Math.round(parseFloat(paidEur) * 100) : null;
+  const paidMinCents = !premium ? post.paid_min_cents : paid && paidEur ? Math.round(parseFloat(paidEur) * 100) : null;
   const nsfw = req.body.nsfw ? 1 : 0;
   const cw = formText(req.body.content_warning).trim().slice(0, 200);
   const coverAlt = formText(req.body.cover_alt).trim().slice(0, 1500) || null; // cover alt text (a11y)
@@ -581,8 +585,9 @@ router.post('/posts/:slug/save', requireAuth, (req, res) => {
 
   // Release planning: published + future publish_at -> 'scheduled'.
   let publishAt = null;
-  const pa = Date.parse(req.body.publish_at || '');
-  if (req.body.schedule_enabled && finalStatus === 'published' && Number.isFinite(pa) && pa > Date.now()) {
+  const planned = premium ? req.body.schedule_enabled : post.status === 'scheduled';
+  const pa = Date.parse((premium ? req.body.publish_at : post.publish_at) || '');
+  if (planned && finalStatus === 'published' && Number.isFinite(pa) && pa > Date.now()) {
     finalStatus = 'scheduled';
     publishAt = new Date(pa).toISOString();
     publishedAt = null;

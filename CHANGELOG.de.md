@@ -10,6 +10,11 @@ Versionen folgen [SemVer](https://semver.org/lang/de/) (`1.0.0-beta.N` während 
   veröffentlichst.** Zum geplanten Zeitpunkt ging ein bezahlter Beitrag mit dem
   vollen Text statt nur mit dem Teaser an die Follower, ein stiller Beitrag ging
   laut hinaus, und Hashtags fehlten.
+- **Das Bearbeiten öffnet einen Beitrag nicht mehr, wenn die Patreon-Verbindung
+  abgelaufen ist.** Ohne gültige Verbindung blendet der Editor "bezahlt", "nur
+  für Fans" und "planen" aus, und beim Speichern galt das als abgeschaltet: Ein
+  korrigierter Tippfehler machte einen bezahlten Beitrag kostenlos und
+  öffentlich. Ein solcher Beitrag behält jetzt, was er hatte.
 
 ## [2.0.15] · 2026-12-23
 

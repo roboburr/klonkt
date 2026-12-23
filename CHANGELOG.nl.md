@@ -10,6 +10,11 @@ Versies volgen [SemVer](https://semver.org/lang/nl/) (`1.0.0-beta.N` tijdens de 
   plaatst.** Op het geplande moment ging een betaald bericht met de volledige
   tekst naar je volgers in plaats van alleen de teaser, een stil bericht ging
   luid de deur uit, en hashtags vielen weg.
+- **Een bericht bewerken zet het niet meer open als de Patreon-koppeling is
+  vervallen.** Zonder geldige koppeling verbergt de editor "betaald", "alleen
+  voor fans" en "plannen", en opslaan las dat als uitgezet: een spelfout
+  verbeteren maakte een betaald bericht gratis en openbaar. Zo'n bericht houdt nu
+  wat het had.
 
 ## [2.0.15] · 2026-12-23
 
