@@ -80,6 +80,23 @@ export function initializeDatabase() {
     user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
     used_at TEXT NOT NULL
   )`);
+  // Eigen video's in posts, en hoe ver ze zijn met omzetten (VideoConverter.js).
+  // status: uploading -> queued -> converting -> ready | failed.
+  db.exec(`CREATE TABLE IF NOT EXISTS videos (
+    id TEXT PRIMARY KEY,
+    site_id TEXT NOT NULL REFERENCES sites(id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL,
+    name TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL,
+    upload_size INTEGER NOT NULL,
+    size INTEGER,
+    duration REAL,
+    width INTEGER,
+    height INTEGER,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`);
   // Wie hier woonde. De naam blijft bezet, anders neemt een ander het
   // fediverse-adres over; `files` is wat er nog van schijf moet. `held`: een andere
   // server bewaart nog een privégesprek met hem (zie farewell in PapDeparture.js).

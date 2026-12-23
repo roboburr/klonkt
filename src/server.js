@@ -23,6 +23,9 @@ import { bearerSiteSlug } from './services/OAuthService.js';
 import { actingUserMiddleware } from './services/acting-user.js';
 import ThemeService from './services/ThemeService.js';
 import { startScheduler } from './services/Scheduler.js';
+import { startVideoQueue } from './services/VideoConverter.js';
+import { videoFile } from './services/VideoStore.js';
+import videoUploadRoutes from './routes/video-upload.js';
 import { attachLiveSocket } from './services/LiveSocket.js';
 import { SqliteSessionStore } from './services/SqliteSessionStore.js';
 import { ensurePrimarySite } from './services/ensurePrimarySite.js';
@@ -236,6 +239,7 @@ app.use((req, res, next) => {
 initializeDatabase();
 startDepartures(); // PAP: opgeheven accounts wissen als hun termijn om is
 if (!isPap) startScheduler(); // release planning: publish scheduled posts when publish_at is reached
+if (!isPap) startVideoQueue(); // video's uit de webeditor omzetten, een tegelijk
 startDeliveryWorker(); // retry failed fediverse deliveries with backoff
 startDoorWorker(); // shaer-3dwr: de deuren in de lucht volgen, en na een herstart navragen
 // Wakker worden na echte afwezigheid (shaer-xzab.4/.5): aankondigen en inhalen.
@@ -355,6 +359,9 @@ app.get('/img/a/:w', async (req, res) => {
   res.type('webp');
   res.sendFile(file);
 });
+
+// Eigen video's staan buiten de openbare mediamap en vragen eerst of het mag.
+if (!isPap) app.get('/media/video/:file', videoFile);
 
 app.use('/media', express.static(process.env.MEDIA_PATH || './storage/media', {
   // Public media (post covers, avatars) must be cross-origin embeddable by other
@@ -542,6 +549,7 @@ if (isPap) {
   app.use('/paid', paidRoutes);   // paid-posts patron/passkey flow (before the /:slug catch-all)
   app.use('/push', pushRoutes);   // web-push subscribe/test (before the /:slug catch-all)
   app.use('/guardian', guardianRoutes);   // the Guardian PWA (FEP-633c): losse guardians, meekijken, follow-gating, wave, invite (was guardian2, v1 verwijderd)
+  app.use('/posts/video-upload', videoUploadRoutes);
   app.use('/', postsRoutes);
 
   app.get('/manifest.webmanifest', (req, res) => {

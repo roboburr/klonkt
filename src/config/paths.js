@@ -46,6 +46,27 @@ export const AUDIO_ROOT = path.resolve(
 );
 
 /**
+ * Waar eigen video's staan (shaer-3y5a.1). Om dezelfde reden BUITEN MEDIA_ROOT:
+ * een video uit een betaalde post mag niet via de openbare /media-map te halen
+ * zijn. Standaard ernaast, zodat hij met MEDIA_PATH meeverhuist.
+ */
+export const VIDEO_ROOT = path.resolve(process.env.VIDEO_PATH || path.join(path.dirname(MEDIA_ROOT), 'video'));
+
+/**
+ * Het bestand achter een /media-pad, of null als het pad ergens anders uitkomt.
+ * /media/video/ is de uitzondering: dat pad heeft zijn eigen map.
+ */
+export function mediaFile(urlPath) {
+  let rel;
+  try { rel = decodeURIComponent(String(urlPath || '')); } catch { return null; }
+  if (!rel.startsWith('/media/')) return null;
+  const video = rel.startsWith('/media/video/');
+  const root = video ? VIDEO_ROOT : MEDIA_ROOT;
+  const abs = path.resolve(root, rel.slice(video ? '/media/video/'.length : '/media/'.length));
+  return abs.startsWith(root + path.sep) ? abs : null;
+}
+
+/**
  * Het echte pad van een audiobestand, op DEZELFDE manier als de speler het zoekt.
  *
  * Dit bestaat omdat die twee uit elkaar liepen en dat een verhuizing sloopte.

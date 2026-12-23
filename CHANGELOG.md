@@ -5,6 +5,19 @@ Versions follow [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **Put your own video in a post.** Choose Video in the editor and drop a file
+  from your phone or computer. Klonkt converts it to something every browser and
+  app plays, HDR from a phone included, and removes where it was filmed. You can
+  save right away: the post goes live by itself once the video is ready. When
+  the connection drops, the upload continues where it stopped.
+- A video in a paid post is only there for who may read the post. Its link stops
+  working within a day.
+- Admin → Media → Videos shows how much room your videos take. The limits are
+  `VIDEO_MAX_MB` (2 GB per video) and `VIDEO_SITE_MB` (5 GB per site), and
+  Klonkt always leaves 1 GB free on the disk. Videos live in a `video` folder
+  next to your media: include it in your backups.
+
 ## [2.0.16] · 2026-12-23
 
 ### Security

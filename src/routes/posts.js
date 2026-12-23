@@ -43,6 +43,7 @@ import { mediaDir } from '../config/paths.js';
 import { cirkelKandidaten, eigenTags, eigenTitel, kiesVerwant } from '../services/related-posts.js';
 import { papActorSuspended } from '../services/PapAccounts.js';
 import { formText } from '../services/FormInput.js';
+import { renderVideos, waitsForVideo } from '../services/VideoStore.js';
 import { dbDate } from '../services/DbTime.js';
 
 const POST_IMAGES_DIR = mediaDir('POST_IMAGES_PATH', 'post-images');
@@ -427,6 +428,12 @@ router.post('/posts/create', requireAuth, (req, res) => {
     publishAt = new Date(pa).toISOString();
     publishedAt = null;
   }
+  // Een video die nog omgezet wordt: de post gaat vanzelf live als hij klaar is.
+  if (finalStatus === 'published' && waitsForVideo(cleanContent)) {
+    finalStatus = 'scheduled';
+    publishAt = now;
+    publishedAt = null;
+  }
 
   db.prepare(`
     INSERT INTO posts (
@@ -591,6 +598,13 @@ router.post('/posts/:slug/save', requireAuth, (req, res) => {
     finalStatus = 'scheduled';
     publishAt = new Date(pa).toISOString();
     publishedAt = null;
+  }
+  // Een nieuwe video in een post die al live is haalt hem niet offline: die
+  // krijgt een Update als hij klaar is. Een andere post wacht erop.
+  if (finalStatus === 'published' && post.status !== 'published' && waitsForVideo(cleanContent)) {
+    finalStatus = 'scheduled';
+    publishAt = now;
+    publishedAt = post.published_at;
   }
 
   db.prepare(`
@@ -843,7 +857,7 @@ export function renderPostBodyHtml(site, post, req) {
     html = AudioEmbedService.embedExternalLinkShortcodes(html);
     html = html.replace(/\[\[(track|album|playlist):[^\]]+\]\]/gi, '');
   }
-  return html;
+  return renderVideos(html, req?.res?.locals?.lang, post.status === 'scheduled');
 }
 
 // A short public teaser for a paid post: its excerpt, else the first ~280 chars

@@ -806,6 +806,17 @@ a.pagination-item.is-pinned:hover {
     border-radius: 6px;
     margin: .85em auto;
 }
+/* Een eigen video die nog omgezet wordt (of waar dat niet lukte). */
+.video-wait {
+    display: grid;
+    place-items: center;
+    min-height: 9rem;
+    padding: 1rem;
+    border: 1px dashed var(--rule);
+    border-radius: 6px;
+    color: var(--ink-soft);
+    text-align: center;
+}
 .post-content audio, .tl-content audio { width: 100%; display: block; margin: .65em auto; }
 
 /* Mini-player + bottom-tab clearance: alleen volle ruimte reserveren wanneer een

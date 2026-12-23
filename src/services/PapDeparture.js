@@ -123,12 +123,13 @@ export const ACCOUNT_TABLES = {
     ['newsletters', 'site_id'], ['paid_entitlements', 'site_id'], ['paid_patreon', 'site_id'],
     ['playlists', 'site_id'], ['posts', 'site_id'], ['shows', 'site_id'], ['site_members', 'site_id'],
     ['stat_daily', 'site_id'], ['stat_referrer', 'site_id'], ['stat_visitor_day', 'site_id'], ['subscribers', 'site_id'],
+    ['videos', 'site_id'],   // alleen uit de webeditor, en die heeft een PAP niet: geen bestanden
   ],
   user: [
     ['comments', 'author_id'], ['messages', 'author_id'], ['conversations', 'user_a_id'], ['conversations', 'user_b_id'],
     ['notifications', 'user_id'], ['oauth_codes', 'user_id'], ['oauth_tokens', 'user_id'],
     ['pap_media_owners', 'user_id'], ['posts', 'author_id'], ['push_subscriptions', 'user_id'], ['site_members', 'user_id'],
-    ['account_app_use', 'user_id'],
+    ['account_app_use', 'user_id'], ['videos', 'user_id'],
   ],
 };
 

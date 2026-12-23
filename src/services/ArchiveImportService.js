@@ -23,7 +23,7 @@ import zlib from 'zlib';
 import crypto from 'crypto';
 import { randomUUID } from 'crypto';
 import db, { NU_ISO } from '../config/database.js';
-import { MEDIA_ROOT, AUDIO_ROOT } from '../config/paths.js';
+import { mediaFile, AUDIO_ROOT } from '../config/paths.js';
 import { FORMAT_VERSION, parseFollowingCsv } from './ArchiveExportService.js';
 import * as Migration from './MigrationService.js';
 import { normalizeEmojiStory } from './emoji-story.js';
@@ -132,10 +132,7 @@ export function readArchive(bron) {
 
 /** Een pad onder MEDIA_ROOT houden. Een archief van elders is invoer, geen vriend. */
 function veiligMediaPad(urlPad) {
-  if (!urlPad || !urlPad.startsWith('/media/')) return null;
-  const abs = path.resolve(MEDIA_ROOT, decodeURIComponent(urlPad.slice('/media/'.length)));
-  const root = path.resolve(MEDIA_ROOT);
-  return (abs !== root && abs.startsWith(`${root}${path.sep}`)) ? abs : null;
+  return mediaFile(urlPad);
 }
 
 /** Het pad-deel van een originele media-URL, of null als het er niet een van ons is. */

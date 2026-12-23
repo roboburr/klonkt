@@ -7,6 +7,7 @@
 import { pageData, esc, makeSweeper, VENDOR_V } from './lib.js';
 // Dezelfde regel die de server gebruikt -- zie shared/post-music-type.js voor
 // waarom hij daar staat en niet twee keer.
+import { uploadVideo, followConversion } from './video-upload.js';
 import { afleidenUitInsluitingen, SOORTEN } from '../shared/post-music-type.js';
 
 // De oude inline scripts draaiden bij ELKE render; een module draait zijn
@@ -1079,6 +1080,75 @@ function run() {
       };
       vBtn.addEventListener('click', doInsert);
       vUrl.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); doInsert(); } });
+    }
+
+    // Eigen video: uploaden in stukken, de server zet hem om. Hij staat in de
+    // tekst zodra hij binnen is; opslaan kan dan al, en de post gaat live als hij
+    // klaar is met omzetten.
+    const vDrop = document.getElementById('pe-video-drop');
+    const vFile = document.getElementById('pe-video-file');
+    const vList = document.getElementById('pe-video-list');
+    const V = T.video_msgs || {};
+    let uploading = 0;
+    if (vDrop && vFile && vList) {
+      const pick = () => vFile.click();
+      vDrop.addEventListener('click', pick);
+      vFile.addEventListener('click', (e) => e.stopPropagation());
+      vDrop.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); } });
+      ['dragenter', 'dragover'].forEach(ev => vDrop.addEventListener(ev, (e) => { e.preventDefault(); vDrop.classList.add('is-drag'); }));
+      ['dragleave', 'drop'].forEach(ev => vDrop.addEventListener(ev, (e) => { e.preventDefault(); vDrop.classList.remove('is-drag'); }));
+      vDrop.addEventListener('drop', (e) => { if (e.dataTransfer) addVideos(e.dataTransfer.files); });
+      vFile.addEventListener('change', () => { addVideos(Array.from(vFile.files)); vFile.value = ''; });
+      doc.on(window, 'beforeunload', (e) => { if (uploading && vList.isConnected) e.preventDefault(); });
+      if (form) form.addEventListener('submit', (e) => {
+        if (!uploading) return;
+        e.preventDefault(); e.stopImmediatePropagation();
+        vList.scrollIntoView({ block: 'center' });
+        contentStatus.classList.add('is-error');
+        contentStatus.textContent = V.busy_submit;
+      }, true);
+    }
+    async function addVideos(files) {
+      for (const f of Array.from(files || [])) await addVideo(f);
+    }
+    async function addVideo(f) {
+      const li = document.createElement('li');
+      li.className = 'pe-audio-item';
+      const nameEl = document.createElement('span');
+      nameEl.className = 'pe-audio-item-name';
+      nameEl.textContent = f.name;
+      const stateEl = document.createElement('span');
+      stateEl.className = 'pe-audio-item-state';
+      const stopEl = document.createElement('button');
+      stopEl.type = 'button'; stopEl.className = 'pe-video-stop'; stopEl.textContent = '✕';
+      stopEl.setAttribute('aria-label', V.stop); stopEl.title = V.stop;
+      li.append(nameEl, stateEl, stopEl);
+      vList.appendChild(li);
+      const stop = new AbortController();
+      stopEl.addEventListener('click', () => stop.abort());
+      const pct = (label, n) => { stateEl.textContent = label + (n == null ? '' : ' ' + Math.floor(n * 100) + '%'); };
+      uploading++;
+      let up;
+      try {
+        up = await uploadVideo(f, { signal: stop.signal, onProgress: (n) => pct(V.uploading, n), onPause: () => pct(V.waiting) });
+      } catch (err) {
+        if (err.code === 'cancelled') { li.remove(); return; }
+        const gb = err.limit ? ' (' + (err.limit / 1024 ** 3).toLocaleString(undefined, { maximumFractionDigits: 1 }) + ' GB)' : '';
+        stateEl.textContent = '✕ ' + (V[err.code] || V[err.message] || T.audio_up_fail + ': ' + err.message) + gb;
+        li.classList.add('is-fail');
+        return;
+      } finally { uploading--; stopEl.remove(); if (!uploading) { contentStatus.classList.remove('is-error'); contentStatus.textContent = ''; } }
+      if (!editor.isConnected) return;   // intussen een andere pagina
+      editor.focus({ preventScroll: true });
+      document.execCommand('insertHTML', false, '<p><video controls playsinline preload="metadata" poster="' + esc(up.poster) + '" src="' + esc(up.url) + '"></video></p><p><br></p>');
+      updateCharCount();
+      followConversion(up, () => li.isConnected, (s) => {
+        pct(V[s.status], s.status === 'converting' ? s.progress : null);
+        if (s.status === 'failed') li.classList.add('is-fail');
+        if (s.status !== 'ready') return;
+        li.classList.add('is-done');
+        for (const v of editor.querySelectorAll('video')) if (v.getAttribute('src') === s.url) { v.poster = s.poster; v.load(); }
+      });
     }
 
     // Audio: inline upload → transcodes server-side → [[track:id]] chip

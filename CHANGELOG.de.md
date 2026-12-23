@@ -5,6 +5,19 @@ Versionen folgen [SemVer](https://semver.org/lang/de/) (`1.0.0-beta.N` während 
 
 ## [Unreleased]
 
+### Hinzugefügt
+- **Setze dein eigenes Video in einen Beitrag.** Wähle Video im Editor und ziehe
+  eine Datei vom Handy oder Computer hinein. Klonkt wandelt sie in etwas um, das
+  jeder Browser und jede App abspielt, auch HDR vom Handy, und entfernt den
+  Aufnahmeort. Speichern geht sofort: Der Beitrag geht von selbst online, sobald
+  das Video fertig ist. Bricht die Verbindung ab, geht das Hochladen dort weiter.
+- Ein Video in einem bezahlten Beitrag gibt es nur für alle, die den Beitrag
+  lesen dürfen. Der Link dorthin funktioniert höchstens einen Tag.
+- Verwaltung → Medien → Videos zeigt, wie viel Platz deine Videos belegen. Die
+  Grenzen sind `VIDEO_MAX_MB` (2 GB pro Video) und `VIDEO_SITE_MB` (5 GB pro
+  Site), und Klonkt lässt immer 1 GB auf der Festplatte frei. Videos liegen in
+  einem Ordner `video` neben deinen Medien: Nimm ihn in deine Backups auf.
+
 ## [2.0.16] · 2026-12-23
 
 ### Sicherheit

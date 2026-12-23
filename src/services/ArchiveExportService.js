@@ -19,7 +19,8 @@ import path from 'path';
 import crypto from 'crypto';
 import zlib from 'zlib';
 import db, { isoSql } from '../config/database.js';
-import { MEDIA_ROOT, resolveAudioPath } from '../config/paths.js';
+import { mediaFile, resolveAudioPath } from '../config/paths.js';
+import { videoAttachments } from './VideoStore.js';
 import { parseEmojiStory } from './emoji-story.js';
 import HtmlSanitizerService from './HtmlSanitizerService.js';
 import { participantsOfKey } from './conversation-key.js';
@@ -113,7 +114,8 @@ const as2TypeOf = (mime) => (mime.startsWith('video/') ? 'Video' : mime.startsWi
 /**
  * Van een media-URL naar een bestand op schijf.
  *
- * /media is een kale express.static op MEDIA_ROOT, dus het URL-pad IS het pad
+ * /media is een kale express.static op MEDIA_ROOT (op /media/video/ na, zie
+ * mediaFile), dus het URL-pad IS het pad
  * onder die map. Een absolute URL naar onze eigen origin telt net zo goed als
  * een pad -- de content slaat allebei op.
  *
@@ -130,11 +132,7 @@ export function localMediaPath(url, origin) {
       p = u.pathname;
     } catch { return null; }
   }
-  if (!p.startsWith('/media/')) return null;
-  const abs = path.resolve(MEDIA_ROOT, decodeURIComponent(p.slice('/media/'.length)));
-  const root = path.resolve(MEDIA_ROOT);
-  if (abs !== root && !abs.startsWith(`${root}${path.sep}`)) return null;
-  return abs;
+  return mediaFile(p);
 }
 
 /** Alle media waar een post naar wijst, in vaste volgorde en zonder dubbelen. */
@@ -155,6 +153,7 @@ function mediaRefsOf(post, origin) {
   voegToe(post.cover_image_url, post.cover_alt, 'cover');
   voegToe(post.cover_video_url, post.cover_alt, 'coverVideo');
   for (const m of String(post.content || '').matchAll(/<img[^>]+src=["']([^"']+)["'][^>]*>/gi)) voegToe(m[1], null, 'inline');
+  for (const v of videoAttachments(post.content)) { voegToe(v.url, null, 'inline'); voegToe(v.poster, null, 'inline'); }
   try {
     for (const a of JSON.parse(post.c2s_attachments || '[]')) {
       voegToe(a && a.url, a && a.name, 'c2s');

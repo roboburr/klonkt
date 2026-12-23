@@ -5,6 +5,19 @@ Versies volgen [SemVer](https://semver.org/lang/nl/) (`1.0.0-beta.N` tijdens de 
 
 ## [Unreleased]
 
+### Toegevoegd
+- **Zet je eigen video in een bericht.** Kies Video in de editor en sleep er een
+  bestand van je telefoon of computer in. Klonkt zet hem om naar iets dat elke
+  browser en app speelt, ook HDR van een telefoon, en haalt weg waar hij gemaakt
+  is. Opslaan kan meteen: het bericht gaat vanzelf live als de video klaar is.
+  Valt de verbinding weg, dan gaat het uploaden verder waar het was.
+- Een video in een betaald bericht is er alleen voor wie het bericht mag lezen.
+  De link ernaartoe werkt hooguit een dag.
+- Beheer → Media → Video's laat zien hoeveel ruimte je video's innemen. De
+  grenzen zijn `VIDEO_MAX_MB` (2 GB per video) en `VIDEO_SITE_MB` (5 GB per
+  site), en Klonkt houdt altijd 1 GB vrij op de schijf. Video's staan in een map
+  `video` naast je media: neem die mee in je back-ups.
+
 ## [2.0.16] · 2026-12-23
 
 ### Beveiliging

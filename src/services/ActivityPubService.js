@@ -22,6 +22,7 @@ import fs from 'fs';
 import path from 'path';
 import db, { NU_ISO, isoSql } from '../config/database.js';
 import { papEnabled } from '../config/features.js';
+import { videoAttachments } from './VideoStore.js';
 import { papActorSuspended, papActorVisible, papFeedVisibilityChanged, papNoteSuspended, papSiteMuted, papSiteSuspended, papSiteVisible } from './PapAccounts.js';
 import ThemeService from './ThemeService.js';
 import HtmlSanitizerService from './HtmlSanitizerService.js';
@@ -818,6 +819,9 @@ export function buildNote(base, site, post, opts = {}) {
       if (a && a.url) urls.push({ url: abs(a.url), name: a.name || '', mt: a.mediaType, poster: a.poster ? abs(a.poster) : null });
     }
   } catch { /* malformed never blocks the Note */ }
+  // Een video uit de webeditor staat als tag in de tekst. Voor de cover: is de
+  // eerste bijlage een video, dan toont Mastodon de speler.
+  for (const v of videoAttachments(post.content)) urls.push({ ...v, url: abs(v.url), mt: 'video/mp4', poster: v.poster && abs(v.poster) });
   if (post.cover_video_url && !noImages) urls.push({ url: abs(post.cover_video_url), name: post.cover_alt || '' });
   else if (post.cover_image_url && !noImages) urls.push({ url: abs(post.cover_image_url), name: post.cover_alt || '' });
   let body = post.content || '';
@@ -943,6 +947,8 @@ export function buildNote(base, site, post, opts = {}) {
       const a = { type: ty, mediaType: mt, url: x.url };
       if (x.name) a.name = String(x.name).slice(0, 1500); // alt text / description (AS2 `name`)
       if (x.poster) a.icon = { type: 'Image', url: x.poster }; // the video's still (shaer-zowq)
+      if (x.duration) a.duration = `PT${Math.max(1, Math.round(x.duration))}S`;
+      if (x.width && x.height) { a.width = x.width; a.height = x.height; }
       return a; });
   for (const a of openAudio) attachment.push(a); // fedi_open tracks → native Audio players
 
