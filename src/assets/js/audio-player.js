@@ -681,11 +681,13 @@
     return bandDuur() || 0;
   }
 
-  // De seekbalk en tijdweergave werken altijd per track (ook in bandmodus),
-  // terwijl de cassette automatisch doorspeelt naar het volgende nummer en de
-  // twee spoelen via tapeRatio() de positie in de hele mixtape tonen.
+  // EEN BANDJE HEEFT EEN TELLER, geen nummerpositie (shaer-tmyn). In bandmodus
+  // lopen de balk en de teller over de hele band, door de nummers heen; in een
+  // gewone wachtrij over het lopende nummer. Op 9-12 werd dit per nummer
+  // (f9733aad); 18-12 terug naar de band, want een mixtape is een bandje en
+  // geen lijst om uit te kiezen (Bart).
   function displayTimes() {
-    return trackTijd();
+    return tapeMode ? tapeTijden() : trackTijd();
   }
 
   /**
@@ -1227,7 +1229,11 @@
     if (activeEmbed || !dt) return;
     const cur = Math.max(0, Number(dt.cur) || 0);
     const dur = (isFinite(dt.dur) && dt.dur > 0) ? dt.dur : 0;
-    const pct = dur > 0 ? Math.max(0, Math.min(100, (cur / dur) * 100)) : 0;
+    // Op een bandje dezelfde verhouding als de spoelen en als seekToRatio:
+    // die rekent ook met geschatte duren als er nog een ontbreekt.
+    const pct = tapeMode
+      ? tapeRatio() * 100
+      : (dur > 0 ? Math.max(0, Math.min(100, (cur / dur) * 100)) : 0);
     seekFill.style.width = pct + '%';
     sheetSeekFill.style.width = pct + '%';
     currentEl.textContent = formatTime(cur);
@@ -1602,6 +1608,7 @@
 
   if (sheetQueueList) {
     sheetQueueList.addEventListener('click', (e) => {
+      if (tapeMode) return;   // op een bandje kies je geen nummer
       const target = e.target.closest('[data-idx]');
       if (!target) return;
       const idx = parseInt(target.dataset.idx, 10);
@@ -1618,10 +1625,12 @@
       const li = document.createElement('li');
       li.className = 'audio-sheet-queue-item' + (i === currentIndex ? ' is-current' : '');
       li.dataset.idx = String(i);
-      const btn = document.createElement('button');
-      btn.type = 'button';
+      // OP EEN BANDJE KIES JE NIET. De lijst blijft staan -- je mag zien wat
+      // erop staat -- maar als tekst en niet als knop: dezelfde opmaak, zonder
+      // de belofte dat je erin kunt prikken. Zie ook de cassette in de post.
+      const btn = document.createElement(tapeMode ? 'div' : 'button');
+      if (!tapeMode) { btn.type = 'button'; btn.dataset.idx = String(i); }
       btn.className = 'audio-sheet-queue-btn';
-      btn.dataset.idx = String(i);
       btn.setAttribute('aria-current', i === currentIndex ? 'true' : 'false');
       btn.innerHTML = `<span class="aqi-num">${i + 1}.</span> <span class="aqi-title">${escapeHtml(clipText(t.title || 'Untitled', 72))}</span>`
                   + (t.artist ? `<span class="aqi-artist">${escapeHtml(clipText(t.artist, 48))}</span>` : '');
@@ -1795,15 +1804,104 @@
     return m + ':' + (sec < 10 ? '0' : '') + sec;
   }
 
-  // Seekbalk zoekt altijd binnen de lopende track (op desktop en mobiel, ook
-  // bij een cassette), terwijl de speler aan het eind van de track automatisch
-  // doorloopt naar het volgende nummer.
+  /**
+   * Waar op de BAND ligt deze verhouding? Geeft het nummer en de positie erin.
+   *
+   * Dit is de hele truc van hele-band-seek (shaer-tmyn). De balk toont de hele
+   * band, dus aanklikken moet ook over de hele band gaan -- en de keten houdt
+   * maar een nummer vooruit, dus een balk die de hele band belooft maar binnen
+   * het lopende nummer zoekt, ziet eruit alsof het werkt en doet het niet.
+   * Dezelfde omrekening werkt op BEIDE motoren: de blob-motor (iOS) heeft geen
+   * doorlopende tijdlijn, dus daar is dit de enige manier.
+   */
+  function bandPositie(ratio) {
+    const totaal = bandDuur();
+    if (!totaal) return null;
+    const doel = Math.max(0, Math.min(ratio, 1)) * totaal;
+    for (let i = 0; i < queue.length; i++) {
+      const start = bandOffset(i);
+      const eind = start + (Number(queue[i].duration) || 0);
+      if (doel < eind || i === queue.length - 1) {
+        return { index: i, binnen: Math.max(0, Math.min(doel - start, (Number(queue[i].duration) || 0) - 0.25)) };
+      }
+    }
+    return null;
+  }
+
+  /** Naar een plek op de band: binnen de keten, het lopende nummer, of laden. */
+  function naarBandPlek(index, binnen) {
+    const inChain = useMse() && chain.length ? chain.find((s) => s.qIndex === index) : null;
+    if (inChain) {
+      try { audio.currentTime = inChain.start + Math.min(binnen, Math.max(0, (inChain.end - inChain.start) - 0.15)); } catch (er) {}
+      maybeCrossBoundary();
+    } else if (index === currentIndex && isFinite(audio.duration) && audio.duration > 0) {
+      try { audio.currentTime = Math.min(binnen, Math.max(0, audio.duration - 0.25)); } catch (er) {}
+    } else {
+      pendingSeek = binnen;
+      loadTrack(index, !audio.paused);
+      return;
+    }
+    updatePositionState();
+    emitUpdate();
+  }
+
+  /**
+   * Seek op een bandje: de verhouding geldt voor de hele band. Met de hele band
+   * in de MSE-keten is dat een gewone sprong; anders rekenen we om naar nummer
+   * + positie, en ontbreekt er een duur, dan wegen onbekende nummers met het
+   * gemiddelde -- dezelfde weging als tapeRatio(), zodat balk, spoelen en
+   * klikplek elkaar niet tegenspreken (die weging is van Robin, 8f16eb0e).
+   */
+  function seekTape(ratio) {
+    if (useMse() && chain.length && chain[0].qIndex === 0 && chain[chain.length - 1].qIndex === queue.length - 1) {
+      const totalEnd = chain[chain.length - 1].end;
+      try { audio.currentTime = Math.max(0, Math.min(ratio * totalEnd, Math.max(0, totalEnd - 0.15))); } catch (er) {}
+      maybeCrossBoundary();
+      updatePositionState();
+      emitUpdate();
+      return;
+    }
+    const plek = bandPositie(ratio);
+    if (plek) { naarBandPlek(plek.index, plek.binnen); return; }
+    const tt = trackTijd();
+    const curTrackDur = (Number(queue[currentIndex]?.duration) > 0)
+      ? Number(queue[currentIndex].duration)
+      : (isFinite(tt.dur) && tt.dur > 0 ? tt.dur : 0);
+    let knownSum = 0;
+    let knownCount = 0;
+    for (let i = 0; i < queue.length; i++) {
+      const d = (i === currentIndex && curTrackDur > 0) ? curTrackDur : (Number(queue[i]?.duration) || 0);
+      if (d > 0) { knownSum += d; knownCount++; }
+    }
+    const fallbackW = knownCount > 0 ? (knownSum / knownCount) : 1;
+    const weights = queue.map((q, i) => (i === currentIndex && curTrackDur > 0)
+      ? curTrackDur
+      : ((Number(q?.duration) > 0) ? Number(q.duration) : fallbackW));
+    const totalW = weights.reduce((a, b) => a + b, 0);
+    if (!(totalW > 0)) return;
+    const doel = ratio * totalW;
+    let acc = 0;
+    for (let i = 0; i < queue.length; i++) {
+      const w = weights[i];
+      if (doel < acc + w || i === queue.length - 1) {
+        const frac = w > 0 ? Math.max(0, Math.min(1, (doel - acc) / w)) : 0;
+        const bekend = (i === currentIndex && curTrackDur > 0) ? curTrackDur : (Number(queue[i]?.duration) || 0);
+        naarBandPlek(i, bekend > 0 ? Math.min(frac * bekend, Math.max(0, bekend - 0.25)) : 0);
+        return;
+      }
+      acc += w;
+    }
+  }
+
+  // Een bandje zoekt over de hele band (seekTape); een gewone wachtrij binnen
+  // het lopende nummer, en speelt aan het eind door naar het volgende.
   function seekToRatio(rawRatio) {
     const ratio = Math.max(0, Math.min(1, Number(rawRatio) || 0));
     if (activeEmbed) {
       if (activeEmbed.seek && embedDur > 0) activeEmbed.seek(ratio * embedDur);
       return;
     }
+    if (tapeMode && queue.length > 1) { seekTape(ratio); return; }
     if (useMse() && chain.length) {
       const seg = currentSegment();
       if (seg) {
@@ -2210,7 +2308,7 @@
   // Precies daar liep de cassetteknop op vast (21-8): de opmaak klopte, de
   // gegevens klopten, en er gebeurde niets.
   const PLAY_SELECTOR =
-    '.post-audio-track .pat-play, .post-album-tracks .pat-row, .post-album-cover-btn, .post-album-playall, .tape-btn--play, .tape-track-btn';
+    '.post-audio-track .pat-play, .post-album-tracks .pat-row, .post-album-cover-btn, .post-album-playall, .tape-btn--play';
   document.body.addEventListener('click', (e) => {
     // Media-kaarten buiten .fd-layout (bijv. losse /news-pagina) gebruiken dezelfde
     // data-hub-queue + data-hub-play markup als het Fediverse/Hub-dashboard.

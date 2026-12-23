@@ -51,7 +51,7 @@ export function kiesInstance(slug, opts = {}) {
     // precies zoals de unit hem draait (WorkingDirectory is de code, DATA_DIR de data).
     const basis = env.DATA_DIR || path.dirname(kandidaat);
     const absoluut = (p) => (p && !path.isAbsolute(p) ? path.resolve(basis, p) : p);
-    for (const k of ['DATABASE_PATH', 'MEDIA_PATH', 'AUDIO_PATH', 'AVATAR_PATH', 'COVER_PATH']) {
+    for (const k of ['DATABASE_PATH', 'MEDIA_PATH', 'AUDIO_PATH', 'VIDEO_PATH', 'AVATAR_PATH', 'COVER_PATH']) {
       if (env[k]) process.env[k] = absoluut(env[k]);
     }
     if (env.PUBLIC_BASE_URL) process.env.PUBLIC_BASE_URL = env.PUBLIC_BASE_URL;

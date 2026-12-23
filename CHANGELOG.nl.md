@@ -5,6 +5,201 @@ Versies volgen [SemVer](https://semver.org/lang/nl/) (`1.0.0-beta.N` tijdens de 
 
 ## [Unreleased]
 
+## [2.1.0] · 2026-12-23
+
+### Toegevoegd
+- **Zet je eigen video in een bericht.** Kies Video in de editor en sleep er een
+  bestand van je telefoon of computer in. Klonkt zet hem om naar iets dat elke
+  browser en app speelt, ook HDR van een telefoon, en haalt weg waar hij gemaakt
+  is. Opslaan kan meteen: het bericht gaat vanzelf live als de video klaar is.
+  Valt de verbinding weg, dan gaat het uploaden verder waar het was.
+- Een video in een betaald bericht is er alleen voor wie het bericht mag lezen.
+  De link ernaartoe werkt hooguit een dag.
+- Beheer → Media → Video's laat zien hoeveel ruimte je video's innemen. De
+  grenzen zijn `VIDEO_MAX_MB` (2 GB per video) en `VIDEO_SITE_MB` (5 GB per
+  site), en Klonkt houdt altijd 1 GB vrij op de schijf. Video's staan in een map
+  `video` naast je media: neem die mee in je back-ups.
+
+## [2.0.16] · 2026-12-23
+
+### Beveiliging
+- **Een gepland bericht volgt nu dezelfde regels als een bericht dat je meteen
+  plaatst.** Op het geplande moment ging een betaald bericht met de volledige
+  tekst naar je volgers in plaats van alleen de teaser, een stil bericht ging
+  luid de deur uit, en hashtags vielen weg.
+- **Een bericht bewerken zet het niet meer open als de Patreon-koppeling is
+  vervallen.** Zonder geldige koppeling verbergt de editor "betaald", "alleen
+  voor fans" en "plannen", en opslaan las dat als uitgezet: een spelfout
+  verbeteren maakte een betaald bericht gratis en openbaar. Zo'n bericht houdt nu
+  wat het had.
+
+## [2.0.15] · 2026-12-23
+
+### Beveiliging
+- **Een bericht voor bepaalde mensen blijft uit de openbare outbox, ook na
+  bewerken op het web.** Wie zo'n bericht uit Shaer in de webeditor opende en
+  "alleen voor fans" uitzette, zag de pagina dicht blijven, maar de tekst kwam
+  in de openbare ActivityPub-outbox. Die volgt nu dezelfde regel als elke
+  andere openbare lijst, en de editor kan zo'n bericht niet meer breder maken.
+
+## [2.0.14] · 2026-12-23
+
+### Beveiliging
+- **Een nieuwe Klonkt is van wie de server beheert, niet van wie hem het eerst
+  vindt.** De eerste die `/auth/register` invulde werd eigenaar, en bots letten
+  op nieuwe sites: meerdere waren zo al geclaimd voordat de eigenaar er was. De
+  pagina vraagt nu om een instelcode. Klonkt toont die in het serverlog als
+  kant-en-klare link en bewaart hem in `.setup-code` naast de database, tot het
+  eerste account er is. Sites die al een account hebben merken er niets van.
+  Voor een onbemande installatie is er `KLONKT_SETUP_CODE`. De installer en
+  `klonkt-add-instance.sh` eindigen met de link; `klonkt-setup-link.sh` toont
+  hem opnieuw.
+
+## [2.0.13] · 2026-12-22
+
+### Opgelost
+- **Een site op een emoji-domein werkt ook op Node 20.** In sommige emoji zit
+  een onzichtbaar koppelteken, en Node 20 weigert zo'n domein als adres waar
+  Node 24 het aanneemt. Op die site werd elk formulier geweigerd met
+  "Ongeldige origin" (inloggen, posten, antwoorden), kwam de live-verbinding
+  nooit tot stand en eindigde een OpenWebAuth-inlog in een 500. Klonkt leest
+  zijn eigen adres nu zelf als Node dat niet kan. Andere servers op Node 20
+  bereiken zo'n site nog steeds niet; daar is een nieuwere Node voor nodig.
+
+## [2.0.12] · 2026-12-22
+
+### Opgelost
+- **Pagina's vallen niet meer om over vreemde gegevens.** Een `null` tussen de
+  profiellinks gaf een 500 op de voorpagina, `/links` en `/downloads`; een
+  `null` in de media van een post van elders deed dat met de hele Cirkel.
+- **Rare formulierinvoer laat een verzoek niet meer hangen.** Een aanmelding
+  voor de nieuwsbrief of de agenda met het e-mailveld dubbel (of als getal)
+  bleef hangen tot de time-out. Elke async route die gooit toont nu de
+  foutpagina.
+- **Geen doorstuurlus meer op `?owt[]=`.** Een inlogtoken in lijstvorm stuurde
+  de pagina eindeloos naar zichzelf.
+- **De auteurslink in de outbox wijst weer naar de site**, niet naar een
+  `/user/…`-pagina die er niet meer is.
+- **Tijden uit de database worden als UTC gelezen.** Op een server buiten UTC
+  liepen de RSS-feed, de `published`-datum van de actor en de tracks, en wat
+  als ongelezen telt een of twee uur verkeerd.
+
+### Beveiliging
+- **Geen scriptinjectie meer via JSON in pagina's.** Een tracktitel, posttitel
+  of weergavenaam van elders met `</script>` erin kon uit de gegevensblokken
+  van een pagina breken (embedspeler, gestructureerde gegevens, sitetracks,
+  guardian-status).
+- **Fans-only en betaalde posts blijven achter de muur in publieke collecties.**
+  Een playlist- of trackcollectie leende de titel, tekst en hoes van een
+  fans-only post, en de volledige tekst van een betaalde post zonder excerpt.
+  Nu leent een fans-only post niets, en een betaalde post alleen zijn teaser.
+
+Deze kwamen uit de vergelijking van de Rust-port met Node, waar ze bewust
+gerepareerd waren.
+
+## [2.0.11] · 2026-12-22
+
+### Gewijzigd
+- **Klonkt-PAP: Laatste activiteit telt het app-gebruik mee.** In het
+  instantiebeheer telt de laatste activiteit van een account nu ook de laatste
+  keer dat de app (Shaer, via ActivityPub C2S) het account gebruikte, niet
+  alleen moderatie en meldingen. Uitloggen in de app zet hem niet terug.
+
+## [2.0.10] · 2026-12-22
+
+### Gewijzigd
+- **De Krant beslist zelf welke updates tellen.** De controle die updates
+  overslaat die de open weergave niet kunnen raken (een ander account in een
+  gefilterde Krant, posts zonder geluid bij Audio, likes op posts buiten
+  beeld) draait nu in de pagina in plaats van in de service worker. Het werkt
+  hetzelfde, met minder bewegende delen; twee tabbladen met dezelfde weergave
+  halen elk hun eigen update op.
+
+## [2.0.9] · 2026-12-22
+
+### Gewijzigd
+- **Het dashboard werkt per post bij, niet per vak.** Een nieuwe post schuift
+  bovenaan de Krant erbij zonder dat de Krant opnieuw laadt. Ben je naar
+  beneden gescrold, aan het typen of speelt er iets, dan wacht een kleine pil
+  "N nieuw ↑" en voegt ze in als je erop tikt of terugscrolt. Bewerkte,
+  gelikete en verwijderde posts veranderen op hun plek; een post waar je mee
+  bezig bent wacht tot je klaar bent. De service worker beslist per wijziging
+  of die de open weergave kan raken (een Krant gefilterd op één account slaat
+  de posts van anderen over, het filter Audio posts zonder geluid) en haalt de
+  Krant één keer op voor alle open tabbladen. Berichten en Connect verversen
+  zichzelf in de pagina, zoals eerst.
+
+## [2.0.8] · 2026-12-21
+
+### Toegevoegd
+- **Bewust meer laden, zonder de knop te zoeken.** Onderaan een feed laden drie
+  korte tikken op de spatiebalk (binnen 800 ms), na een korte pauze, de
+  volgende pagina. De toets ingedrukt houden of erop blijven hameren telt niet,
+  ook niet vlak na een keer laden. Op een aanraakscherm trek je voorbij het eind tot de knop oplicht, en
+  laat je los. Nog steeds geen eindeloze scroller: het laadt alleen als je het
+  vraagt.
+
+### Gewijzigd
+- **Betaalde posts: je Patreon-campagne koppel je met één knop.** Beheer →
+  Betaalde posts vraagt alleen nog je Patreon client id en secret, plus een
+  standaardbedrag. "Koppel met Patreon" stuurt je één keer naar Patreon; het
+  creator-token, je campagne en de openbare pagina komen vanzelf terug, dus het
+  campagne-id en de twee tokens hoef je niet meer over te tikken. Bestaande
+  koppelingen blijven werken. Sla je een andere client id op, dan vergeten we
+  het oude token: koppel daarna opnieuw.
+
+## [2.0.7] · 2026-12-18
+
+### Opgelost
+- **Goedkeuren en weigeren werkt in de app.** Een volgverzoek beantwoorden vanuit
+  Shaer mislukte altijd: de server kende daar alleen adopties, dus het verzoek
+  bleef openstaan. Alleen de webpagina werkte. De app, het web en het antwoord
+  van een guardian op een andere server gaan nu door dezelfde code, in beide
+  richtingen.
+- **Een guardian ziet wie zijn kind wil volgen.** Wonen ze op dezelfde server, dan
+  kwam dat verzoek nooit in de app van de guardian, en bleef het kind wachten.
+  Een ja van een guardian op een andere server kwam aan maar werd niet gelezen.
+- **Een guardian ziet hoe een volgverzoek ervoor staat.** Wonen een kind en zijn
+  guardians op dezelfde server, dan zei de app "0 of 0 guardians approved", en
+  kreeg wie al geantwoord had de knoppen opnieuw. Nu krijgt hij de echte
+  telling, hoeveel er nodig zijn, en of jij al stemde.
+
+## [2.0.6] · 2026-12-18
+
+### Opgelost
+- **Een update bereikt ook de speler.** De audiospeler en de stylesheets werden
+  een jaar gecachet onder een handnummer, dus na 2.0.5 draaide een terugkerende
+  bezoeker nog de oude speler: de cassette zei 41:01, de teller telde per
+  nummer. Elke URL van een script, stylesheet of module draagt nu een hash
+  van de inhoud: alleen een bestand dat echt veranderd is krijgt een nieuwe
+  URL, dus een update laat bezoekers niet meer alles opnieuw ophalen.
+
+## [2.0.5] · 2026-12-18
+
+### Gewijzigd
+- **De guardianpagina is gemaakt voor meer dan een persoon onder je hoede.** Een
+  nieuwe indeling zet iedereen voor wie je zorgt naast elkaar, en het
+  boei-logo staat op zichzelf.
+
+### Opgelost
+- **Een mixtape is weer een bandje.** Sinds 9 december deed de webspeler hem als
+  playlist: nummers om uit te kiezen, en een balk voor alleen het lopende
+  nummer. Nu lopen de balk en de teller weer over de hele band, spoelt een klik
+  op de balk naar die plek, ook als die drie nummers verderop ligt, en is de
+  lijst op de cassette, in de speler en in de Hub iets om te lezen en niet om
+  uit te kiezen. Terug- en vooruitspoelen blijven de manier om te bewegen.
+
+### Beveiliging
+- **Een foto vertelt niet meer waar hij genomen is.** Een telefoon schrijft de
+  plek in een foto, vaak op een paar meter, en alles onder /media is openbaar.
+  Elke upload verliest nu alles naast het beeld of het geluid voordat hij
+  bewaard wordt: de plek, de camera, commentaar. Er wordt niets opnieuw
+  gecodeerd; een foto houdt zijn stand en zijn kleuren, een film of opname zijn
+  titel, artiest en hoes. Een bestand dat niet te lezen is wordt geweigerd in
+  plaats van bewaard zoals het kwam. Voor wat er al stond zoekt
+  `scripts/strip-media-places.mjs` de bestanden met een plek op en maakt alleen
+  die schoon.
+
 ## [2.0.4] · 2026-12-17
 
 ### Opgelost

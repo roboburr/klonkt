@@ -123,11 +123,13 @@ export const ACCOUNT_TABLES = {
     ['newsletters', 'site_id'], ['paid_entitlements', 'site_id'], ['paid_patreon', 'site_id'],
     ['playlists', 'site_id'], ['posts', 'site_id'], ['shows', 'site_id'], ['site_members', 'site_id'],
     ['stat_daily', 'site_id'], ['stat_referrer', 'site_id'], ['stat_visitor_day', 'site_id'], ['subscribers', 'site_id'],
+    ['videos', 'site_id'],   // alleen uit de webeditor, en die heeft een PAP niet: geen bestanden
   ],
   user: [
     ['comments', 'author_id'], ['messages', 'author_id'], ['conversations', 'user_a_id'], ['conversations', 'user_b_id'],
     ['notifications', 'user_id'], ['oauth_codes', 'user_id'], ['oauth_tokens', 'user_id'],
     ['pap_media_owners', 'user_id'], ['posts', 'author_id'], ['push_subscriptions', 'user_id'], ['site_members', 'user_id'],
+    ['account_app_use', 'user_id'], ['videos', 'user_id'],
   ],
 };
 
@@ -346,6 +348,10 @@ const erase = db.transaction((userId, servers) => {
   for (const key of [userId, ...sites.flatMap((s) => [s.id, s.slug])]) {
     db.prepare("DELETE FROM live_revisions WHERE substr(topic, -length(@key) - 1) = ':' || @key").run({ key });
   }
+  // De korte gebeurtenissenlog (shaer-1lt4) noemt auteurs en object-ids, ook in
+  // de Krant van anderen, en de DELETEs hierboven schreven er net nog bij. Het
+  // zijn alleen hints: wie ze mist haalt zijn vak gewoon op. Dus alles weg.
+  db.prepare('DELETE FROM live_events').run();
   return true;
 });
 

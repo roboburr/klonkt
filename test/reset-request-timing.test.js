@@ -44,6 +44,7 @@ test('reset-aanvraag: geen wachten op SMTP, en een rem op het formulier', { time
       HOST: '127.0.0.1',
       PORT: String(port),
       PUBLIC_BASE_URL: base,
+      KLONKT_SETUP_CODE: 'toets-instelcode',
       DOTENV_CONFIG_PATH: path.join(root, '.env.pap'),
       DATABASE_PATH: path.join(root, 'db.sqlite'),
       MEDIA_PATH: path.join(root, 'media'),
@@ -73,7 +74,7 @@ test('reset-aanvraag: geen wachten op SMTP, en een rem op het formulier', { time
     if (await request('/').catch(() => null) || child.exitCode !== null) break;
     await new Promise((r) => setTimeout(r, 50));
   }
-  await form('/auth/register', { username: 'admin', email: 'admin@example.test', password: 'example-password', siteName: 'Admin' });
+  await form('/auth/register', { username: 'admin', email: 'admin@example.test', password: 'example-password', siteName: 'Admin', setupCode: 'toets-instelcode' });
 
   const meet = async (email) => {
     const t0 = Date.now();

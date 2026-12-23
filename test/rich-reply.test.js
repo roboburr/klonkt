@@ -230,6 +230,7 @@ test('fedi-node tekent die video, met zijn poster', async () => {
   const html = await ejs.renderFile(partial, {
     n: { noteId: 'x', content: '', actor_name: 'Bob', media: [{ url: 'https://elders.test/media/clip.mp4', mediaType: 'video/mp4', poster: 'https://elders.test/media/clip.jpg' }], children: [] },
     t: (k) => k, emojiHtml: (s) => s || '', emojiName: (s) => s || '', avatar: (u) => u, formatDateTime: (d) => String(d), canManageSite: false, _base: '', postSlug: 'hallo', siteAvatar: null,
+    asset: (await import('../src/services/AssetUrl.js')).assetUrl,
   });
   assert.match(html, /<video controls playsinline preload="metadata" poster="https:\/\/elders\.test\/media\/clip\.jpg" src="https:\/\/elders\.test\/media\/clip\.mp4">/);
 });

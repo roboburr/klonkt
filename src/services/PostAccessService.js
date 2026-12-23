@@ -120,7 +120,11 @@ export const openbaarSql = (a = '') =>
  * titel 'Alleen voor vrienden' heet in plaats van '(zonder titel)'.
  */
 export function listingRow(post, viewer) {
-  if (!post || postAccess(post, viewer) !== 'fan') return post;
+  const access = post ? postAccess(post, viewer) : null;
+  // De eigen video van een betaalde post staat achter de muur, dus een tegel kan
+  // hem niet laten zien: dan liever de titel dan een leeg kader.
+  if (access === 'paid') return { ...post, content: String(post.content || '').replace(/<video\b[^>]*\bsrc="\/media\/video\/[^>]*>(?:\s*<\/video>)?/g, '') };
+  if (access !== 'fan') return post;
   return { ...post, content: '', content_rendered: '', tags: null, locked: true };
 }
 

@@ -7,6 +7,9 @@
 
 import 'dotenv/config';
 import express from 'express';
+// Voor de eerste route: een gooiende async route geeft een foutpagina in
+// plaats van een hangend verzoek (shaer-oeru).
+import './middleware/async-errors.js';
 import helmet from 'helmet';
 import session from 'express-session';
 import bodyParser from 'body-parser';
@@ -20,6 +23,9 @@ import { bearerSiteSlug } from './services/OAuthService.js';
 import { actingUserMiddleware } from './services/acting-user.js';
 import ThemeService from './services/ThemeService.js';
 import { startScheduler } from './services/Scheduler.js';
+import { startVideoQueue } from './services/VideoConverter.js';
+import { videoFile } from './services/VideoStore.js';
+import videoUploadRoutes from './routes/video-upload.js';
 import { attachLiveSocket } from './services/LiveSocket.js';
 import { SqliteSessionStore } from './services/SqliteSessionStore.js';
 import { ensurePrimarySite } from './services/ensurePrimarySite.js';
@@ -80,6 +86,12 @@ import { apWants, startDeliveryWorker, selfHealTimeline, migrateReactions } from
 import { migrateHashtagTags } from './services/hashtag-backfill.js';
 import { startDoorWorker } from './services/door-watch.js';
 import { startWakeWatch } from './services/wake.js';
+import { assetUrl, moduleImports } from './services/AssetUrl.js';
+import { jsonScript } from './services/JsonScript.js';
+import { hostOf } from './services/SiteHost.js';
+import { openbaarSql } from './services/PostAccessService.js';
+import { announceSetupCode } from './services/SetupCode.js';
+import { dbDate, dbTime } from './services/DbTime.js';
 
 // SESSION_SECRET: use the env var if set. Otherwise auto-generate a strong one
 // and persist it next to the database, so it stays stable across restarts and
@@ -112,6 +124,12 @@ const isDev = process.env.NODE_ENV !== 'production';
 const isPap = papEnabled();
 
 const app = express();
+// Ook voor views die buiten renderPage om getekend worden (res.render).
+app.locals.asset = assetUrl;
+app.locals.assetImports = moduleImports;
+app.locals.jsonScript = jsonScript;
+app.locals.dbDate = dbDate;
+app.locals.dbTime = dbTime;
 const server = http.createServer(app);
 
 // Per-request CSP nonce for the strict script-src (nonce + strict-dynamic). Must be set
@@ -221,6 +239,7 @@ app.use((req, res, next) => {
 initializeDatabase();
 startDepartures(); // PAP: opgeheven accounts wissen als hun termijn om is
 if (!isPap) startScheduler(); // release planning: publish scheduled posts when publish_at is reached
+if (!isPap) startVideoQueue(); // video's uit de webeditor omzetten, een tegelijk
 startDeliveryWorker(); // retry failed fediverse deliveries with backoff
 startDoorWorker(); // shaer-3dwr: de deuren in de lucht volgen, en na een herstart navragen
 // Wakker worden na echte afwezigheid (shaer-xzab.4/.5): aankondigen en inhalen.
@@ -341,6 +360,9 @@ app.get('/img/a/:w', async (req, res) => {
   res.sendFile(file);
 });
 
+// Eigen video's staan buiten de openbare mediamap en vragen eerst of het mag.
+if (!isPap) app.get('/media/video/:file', videoFile);
+
 app.use('/media', express.static(process.env.MEDIA_PATH || './storage/media', {
   // Public media (post covers, avatars) must be cross-origin embeddable by other
   // Klonkt sites in their CIRCLE. Helmet sets CORP=same-origin by default, which
@@ -416,7 +438,7 @@ if (!isPap) {
     if (!seg.includes('/')) {
       try {
         const post = db.prepare(
-          "SELECT id FROM posts WHERE site_id = ? AND slug = ? AND status = 'published' AND (fan_only IS NULL OR fan_only = 0)"
+          `SELECT id FROM posts WHERE site_id = ? AND slug = ? AND status = 'published' AND ${openbaarSql()}`
         ).get(site.id, seg);
         if (post) return res.redirect(302, `/ap/notes/${post.id}`);
       } catch { /* fall through to normal HTML handling */ }
@@ -433,14 +455,14 @@ function checkOrigin(req, res, next) {
   if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') return next();
   const origin = req.get('origin');
   if (!origin) return next(); // no Origin → no browser CSRF vector
-  let originHost;
-  try { originHost = new URL(origin).host; } catch { return res.status(403).send('Ongeldige origin'); }
+  const originHost = hostOf(origin);
+  if (!originHost) return res.status(403).send('Ongeldige origin');
   // Behind a reverse proxy the raw Host is the backend bind (e.g. localhost:3000, when the
   // proxy doesn't preserve it — common with Apache .htaccess proxying), so also accept the
   // operator-configured PUBLIC_BASE_URL host and the proxy's X-Forwarded-Host. Both are
   // operator/proxy-controlled and can't be forged via a victim's browser, so this is safe.
   const allowedHosts = [req.get('host'), req.get('x-forwarded-host')];
-  if (process.env.PUBLIC_BASE_URL) { try { allowedHosts.push(new URL(process.env.PUBLIC_BASE_URL).host); } catch { /* ignore bad config */ } }
+  if (process.env.PUBLIC_BASE_URL) allowedHosts.push(hostOf(process.env.PUBLIC_BASE_URL));
   if (!allowedHosts.includes(originHost)) return res.status(403).send('Cross-origin request geweigerd');
   next();
 }
@@ -527,6 +549,7 @@ if (isPap) {
   app.use('/paid', paidRoutes);   // paid-posts patron/passkey flow (before the /:slug catch-all)
   app.use('/push', pushRoutes);   // web-push subscribe/test (before the /:slug catch-all)
   app.use('/guardian', guardianRoutes);   // the Guardian PWA (FEP-633c): losse guardians, meekijken, follow-gating, wave, invite (was guardian2, v1 verwijderd)
+  app.use('/posts/video-upload', videoUploadRoutes);
   app.use('/', postsRoutes);
 
   app.get('/manifest.webmanifest', (req, res) => {
@@ -716,6 +739,7 @@ server.listen(PORT, HOST, () => {
   console.log(`   ${baseUrl || `http://localhost:${PORT}`}`);
   if (baseUrl) console.log(`   (bound to ${HOST}:${PORT})`);
   console.log('');
+  announceSetupCode(baseUrl || `http://localhost:${PORT}`);
   console.log(`   ✓ Security: Helmet, CSP, secure sessions`);
   console.log(`   ✓ Privacy:  Self-hosted fonts, no third-party requests`);
   if (isPap) {

@@ -26,6 +26,7 @@
  */
 
 import db from '../../config/database.js';
+import { dbTime } from '../DbTime.js';
 
 let _s = null;
 function stmts() {
@@ -68,7 +69,7 @@ export function helpStatus(rows, now = Date.now()) {
   const list = rows || [];
   const pickups = list.filter((r) => r.kind === 'pickup');
   const done = list.find((r) => r.kind === 'handled') || null;
-  const stamp = (r) => { const t = Date.parse(r.created_at); return isNaN(t) ? null : t; };
+  const stamp = (r) => { const t = dbTime(r.created_at); return isNaN(t) ? null : t; };
   const oudste = pickups.map(stamp).filter((t) => t !== null).sort((a, b) => a - b)[0];
   return {
     // Namen erbij: "door wie" was de hele vraag. Zonder dat is het een vinkje.

@@ -640,7 +640,7 @@ ${trackItems}
       // opmaak splitst hier.
       if (kind === 'mixtape') {
         return this.renderTape({
-          domId: albumDomId, id, titleH, artistH, coverH, metaLine, firstUrl,
+          domId: albumDomId, id, titleH, artistH, metaLine, firstUrl,
           albumJson, tracks: pl.tracks, isAdmin,
         });
       }
@@ -704,15 +704,20 @@ ${trackItems}
    * een wachtrij, en een tweede speler ernaast bouwen om een band na te doen zou
    * twee dingen tegelijk laten afspelen.
    */
-  static renderTape({ domId, id, titleH, artistH, coverH, metaLine, firstUrl, albumJson, tracks, isAdmin }) {
+  // Op het label staat alleen tekst: titel, artiest en de metaregel (Robin,
+  // 23-12-2026, zoals de Rust-port in 7eb65346). De hoes zit nog wel in de
+  // afspeelgegevens (albumJson), voor de speler.
+  static renderTape({ domId, id, titleH, artistH, metaLine, firstUrl, albumJson, tracks, isAdmin }) {
+    // De nummers als tekst, niet als knoppen. Bewust geen data-pcms-track-url:
+    // een aanklikbaar nummer is precies wat een bandje niet heeft (shaer-tmyn;
+    // op 18-12 teruggezet na 11d55da3).
     const totalSec = tracks.reduce((s, t) => s + (t.duration > 0 ? t.duration : 0), 0);
     const fmtDur = (sec) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
     const totalLabel = totalSec > 0 ? fmtDur(totalSec) : '';
     const lijst = tracks.map((t, i) => {
       const tTitle = this.escape(t.title || ('Track ' + (i + 1)));
-      const tUrl = this.escape(t.url || '');
       const dur = t.duration > 0 ? fmtDur(t.duration) : '—:—';
-      return `      <li class="tape-track" data-tape-index="${i}"><button type="button" class="tape-track-btn" data-tape-track="${i}" data-pcms-album-id="${domId}" data-pcms-track-url="${tUrl}" aria-label="Speel ${tTitle}"><span class="tape-track-eq" aria-hidden="true"><i></i><i></i><i></i></span><span class="tape-track-title">${tTitle}</span><span class="tape-track-dur">${dur}</span></button></li>`;
+      return `      <li class="tape-track" data-tape-index="${i}"><span class="tape-track-eq" aria-hidden="true"><i></i><i></i><i></i></span><span class="tape-track-title">${tTitle}</span><span class="tape-track-dur">${dur}</span></li>`;
     }).join('\n');
 
     const spoel = (richting, label, pad) => `    <button type="button" class="tape-btn tape-btn--${richting}" data-tape-go="${richting}" aria-label="${label}" title="${label}">
@@ -806,7 +811,6 @@ ${isAdmin ? `  <div class="post-album-actions" role="group" aria-label="Mixtape 
         <span class="tape-side">SIDE A${totalLabel ? ` · ${totalLabel}` : ''}</span>
       </div>
       <div class="tape-label-main">
-        ${coverH ? `<img class="tape-label-thumb" src="${coverH}" alt="" loading="lazy">` : ''}
         <div class="tape-label-text">
           <h3 class="tape-title">${titleH}</h3>
           <p class="tape-meta-line">${artistH ? `<span class="tape-artist">${artistH}</span>` : ''}${artistH && metaLine ? ' · ' : ''}<span class="tape-meta">${metaLine}</span></p>

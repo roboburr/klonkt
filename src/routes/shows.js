@@ -16,6 +16,7 @@ import { premiumUnlocked } from '../services/PatreonService.js';
 import { mailerConfigured, sendMail } from '../config/mailer.js';
 import { addSubscriber } from '../services/SubscriberService.js';
 import { getSetting } from '../services/SettingsService.js';
+import { formText } from '../services/FormInput.js';
 
 const router = express.Router();
 
@@ -48,7 +49,7 @@ router.post('/shows/notify', async (req, res, next) => {
   if (!premiumUnlocked() || !agendaOn()) return next();
   const site = res.locals.site;
   if (!site) return next();
-  const email = (req.body.email || '').trim();
+  const email = formText(req.body.email).trim();
   const doubleOptin = mailerConfigured();
   const r = addSubscriber(site.id, email, 'notify', { doubleOptin });
   if (!r.ok) {

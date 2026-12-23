@@ -57,7 +57,7 @@ const _showHeaderFollow = !_papManagement && !_isAdmin && !_isSpecial && site &&
         <button type="button" class="nav-link nav-fedi-follow profile-fedi-link"
                 data-fedi-actor-slug="<%= site.slug %>"
                 aria-label="<%= t('fedi.profile_follow') %>" title="<%= t('fedi.profile_follow') %>">
-          <img src="/assets/img/fediverse.svg" width="18" height="18" alt="" aria-hidden="true">
+          <img src="<%= asset('/assets/img/fediverse.svg') %>" width="18" height="18" alt="" aria-hidden="true">
           <span class="nav-label"><%= t('fedi.profile_follow') %></span>
         </button>
       <% } %>
@@ -97,12 +97,12 @@ const _showHeaderFollow = !_papManagement && !_isAdmin && !_isSpecial && site &&
         <a class="nav-btn<%= _isFediPage ? ' is-active' : '' %>" href="<%= _isFediPage ? '#krant' : _fediUrl %>"
            aria-label="<%= t('nav.fediverse') %>" title="<%= t('nav.fediverse') %>"
            <% if (_isFediPage) { %>aria-current="page"<% } else { %>hx-get="<%= _fediUrl %>?partial=1" hx-target="#pcms-main" hx-swap="innerHTML" hx-push-url="<%= _fediUrl %>" hx-indicator="#pcms-loading"<% } %>>
-          <img src="/assets/img/fediverse.svg" width="22" height="22" alt="">
+          <img src="<%= asset('/assets/img/fediverse.svg') %>" width="22" height="22" alt="">
         </a>
         <a class="nav-btn<%= _isHubPage ? ' is-active' : '' %>" href="<%= _isHubPage ? '#hub-feed' : _hubUrl %>"
            aria-label="<%= t('tl.hub_title') %>" title="<%= t('tl.hub_title') %>"
            <% if (_isHubPage) { %>aria-current="page"<% } else { %>hx-get="<%= _hubUrl %>?partial=1" hx-target="#pcms-main" hx-swap="innerHTML" hx-push-url="<%= _hubUrl %>" hx-indicator="#pcms-loading"<% } %>>
-          <img src="/assets/img/klonkt-hub.svg?v=2" width="22" height="22" alt="">
+          <img src="<%= asset('/assets/img/klonkt-hub.svg') %>" width="22" height="22" alt="">
         </a>
       <% } %>
 

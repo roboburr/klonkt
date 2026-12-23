@@ -17,7 +17,7 @@
       editor (owner-only) may not render, so make sure the stylesheet is on the
       page either way. %>
   <% if (n.media && n.media.length) { %>
-    <% if (!locals.__reAssets) { locals.__reAssets = 1; %><link rel="stylesheet" href="/assets/css/reply-editor.css?v=<%= locals.assetVersion || '1' %>"><% } %>
+    <% if (!locals.__reAssets) { locals.__reAssets = 1; %><link rel="stylesheet" href="<%= asset('/assets/css/reply-editor.css') %>"><% } %>
     <div class="re-reply-media">
       <% n.media.forEach(function (m) { %>
         <% if ((m.mediaType || '').indexOf('image/') === 0) { %>

@@ -23,3 +23,4 @@ preview/
 # Sessiesleutel, per installatie gegenereerd (server.js maakt hem bij de eerste
 # start). Hoort nooit in de repo: hij tekent sessies en dient als thumbnail-sleutel.
 .session-secret
+.setup-code

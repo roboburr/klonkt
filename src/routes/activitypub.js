@@ -34,6 +34,8 @@ import { papEnabled } from '../config/features.js';
 import { enrollmentEnabled, papActorMuted, papActorVisible, papDeparted, papDepartedStatus, papFeedVisibilityChanged, papNoteSuspended, papSiteMaySend, papSiteMuted, papSiteSuspended, papSiteVisible } from '../services/PapAccounts.js';
 import { starterFeed, starterCursor } from '../services/PapStarterFeed.js';
 import { recordPapMediaOwner } from '../services/PapStorage.js';
+import { stripUpload, STRIP_FAILED } from '../services/MediaPrivacy.js';
+import { hostOf as siteHost } from '../services/SiteHost.js';
 
 const router = express.Router();
 
@@ -106,7 +108,7 @@ let _ver = '1.0.0';
 try { _ver = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url))).version || _ver; } catch { /* keep default */ }
 
 const baseUrl = (req) => (process.env.PUBLIC_BASE_URL || `${req.protocol}://${req.get('host')}`).replace(/\/+$/, '');
-const hostOf = (req) => { try { return new URL(baseUrl(req)).host; } catch { return req.get('host'); } };
+const hostOf = (req) => siteHost(baseUrl(req)) || req.get('host');
 const publicSite = (slug) => db.prepare(`SELECT * FROM sites s WHERE slug = ? AND (is_public IS NULL OR is_public = 1) AND ${papSiteVisible('s.slug')}`).get(slug);
 // Ook wie aan het vertrekken is (shaer-5k8g): zijn nieuwe account moet dit adres
 // nog kunnen opzoeken om te zeggen "dat was ik". Alleen voor WebFinger en de
@@ -415,7 +417,7 @@ router.get('/ap/users/:slug/follow', (req, res) => {
   if (papEnabled()) return res.sendStatus(404);
   const site = db.prepare('SELECT slug, title FROM sites WHERE slug = ?').get(req.params.slug);
   if (!site) return res.status(404).end();
-  const host = new URL(baseUrl(req)).host;
+  const host = hostOf(req);
   const esc = (t) => String(t).replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));
   const handle = `@${site.slug}@${host}`;
   const name = esc(site.title || site.slug);
@@ -973,7 +975,7 @@ queueRoute('follows', (id, slug, me) => Guardianship.followsCollection(id, slug,
 // waiting on its guardians. Owner-only like the rest — who a child wants to
 // follow is nobody else's business.
 queueRoute('outgoing-follows', (id, slug, me) => Guardianship.outgoingFollowsCollection(id, slug, me));
-queueRoute('wards', (id, slug) => Guardianship.wardsCollection(id, slug));
+queueRoute('wards', (id, slug, me) => Guardianship.wardsCollection(id, slug, me));
 // Availability (FEP-633c 3.6.1) is never public: the ward reads its
 // guardians' real states here and nowhere else.
 queueRoute('guardians', (id, slug) => Guardianship.guardiansCollection(id, slug));
@@ -1446,7 +1448,7 @@ router.put('/ap/users/:slug/openDoors', express.json({ limit: '4kb', type: ['app
 router.post('/ap/users/:slug/uploadMedia', (req, res, next) => {
   const auth = OAuth.verifyBearer(req.headers.authorization, OAuth.needFor(req));
   if (!auth || auth.site.slug !== req.params.slug) return res.status(403).end();
-  apMediaUpload.single('file')(req, res, (err) => {
+  apMediaUpload.single('file')(req, res, async (err) => {
     // Te groot is 413 en geen 400: een client die zijn eigen grens niet kent
     // moet aan de STATUS kunnen zien dat dit over de maat ging en niet over de
     // vorm, en `limit` geeft hem het getal in plaats van een gok.
@@ -1467,6 +1469,10 @@ router.post('/ap/users/:slug/uploadMedia', (req, res, next) => {
       try { fs.unlinkSync(req.file.path); } catch { /* best effort */ }
       return res.status(413).json({ error: 'File too large', limit: maxBytes });
     }
+    // Wat er naast het beeld of geluid in zit -- de plek waar het gemaakt is --
+    // gaat eruit voordat het onder /media komt (shaer-5la3). Lukt dat niet, dan
+    // bewaren we het niet.
+    if (!(await stripUpload(req.file))) return res.status(422).json({ error: STRIP_FAILED });
     if (papEnabled()) {
       if (papSiteSuspended(auth.site.slug)) {
         try { fs.unlinkSync(req.file.path); } catch { /* best effort */ }
@@ -1751,8 +1757,13 @@ router.get('/ap/users/:slug/tracks/:id', (req, res) => {
 router.get('/ap/users/:slug/posts/:id/tracks', (req, res) => {
   const site = publicSite(req.params.slug);
   if (!site) return res.status(404).end();
+  // Dezelfde poort als de Note voor een vreemde: een fans-only of besloten post
+  // bestaat hier niet, en van een betaalde post gaat alleen de teaser mee
+  // (shaer-oeru, uit de Rust-port).
   const post = db.prepare(
-    "SELECT id, slug, title, excerpt, content, cover_image_url, tags FROM posts WHERE id = ? AND site_id = ? AND status = 'published'"
+    `SELECT id, slug, title, excerpt, content, cover_image_url, tags, paid FROM posts
+      WHERE id = ? AND site_id = ? AND status = 'published'
+        AND (fan_only IS NULL OR fan_only = 0) AND IFNULL(ap_visibility, 'public') IN ('public', 'quiet')`
   ).get(req.params.id, site.id);
   if (!post) return res.status(404).end();
   const col = AP.buildPostTrackCollection(baseUrl(req), site, post);

@@ -36,6 +36,7 @@
 import crypto from 'crypto';
 import db from '../config/database.js';
 import { AP_CONTEXT, actorId, pagedCollection, PAGINA_GROOTTE } from './ap-core.js';
+import { stripImage } from './MediaPrivacy.js';
 
 // ── Vertaaltabel ──────────────────────────────────────────────────
 
@@ -408,10 +409,13 @@ async function haalBijlage(url, { safeFetch, mediaRoot, fs, path, maxBytes, subm
   // in mappen eronder.
   const rel = doel ? doel.rel : (submap ? `${submap}/${naam}` : naam);
   const abs = doel ? doel.abs : (submap ? path.join(mediaRoot, submap, naam) : path.join(mediaRoot, naam));
+  // Een foto van voor shaer-5la3 kan zijn plek nog dragen. Wat we niet kunnen
+  // lezen blijft zoals het op de bron stond: het is al van deze persoon.
+  const schoon = stripImage(buf) || buf;
   fs.mkdirSync(path.dirname(abs), { recursive: true });
-  fs.writeFileSync(abs, buf);
+  fs.writeFileSync(abs, schoon);
   // doel.rel is al een volledig /media/-pad; de submap-variant is dat nog niet.
-  return { url: doel ? doel.rel : `/media/${rel}`, mediaType: type, size: buf.length, filename: naam, storage_path: abs };
+  return { url: doel ? doel.rel : `/media/${rel}`, mediaType: type, size: schoon.length, filename: naam, storage_path: abs };
 }
 
 /**

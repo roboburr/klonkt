@@ -22,6 +22,7 @@ import fs from 'fs';
 import path from 'path';
 import db, { NU_ISO, isoSql } from '../config/database.js';
 import { papEnabled } from '../config/features.js';
+import { videoAttachments } from './VideoStore.js';
 import { papActorSuspended, papActorVisible, papFeedVisibilityChanged, papNoteSuspended, papSiteMuted, papSiteSuspended, papSiteVisible } from './PapAccounts.js';
 import ThemeService from './ThemeService.js';
 import HtmlSanitizerService from './HtmlSanitizerService.js';
@@ -153,6 +154,8 @@ import { TRACK_KOLOMMEN,
   buildLibrary, libraryId,
   licentieUri, channelCategory,
 } from './music/index.js';
+import { dbDate } from './DbTime.js';
+import { openbaarSql } from './PostAccessService.js';
 export {
   playlistOpenTracks, siteOpenTracks, openTrack, trackHostPosts,
   buildTrackAudio, buildTrackCollection, buildTrackCreate,
@@ -303,7 +306,12 @@ function mixtapesFromNote(note) {
  */
 export function channelUrls(base, site) {
   if (papEnabled()) return [{ type: 'Link', href: actorId(base, site.slug), mediaType: 'application/activity+json' }];
-  const isPrimair = site.slug === site.primary_slug;
+  // primary_slug zet alleen de actor-route; zonder hem werd de hoofdsite in de
+  // outbox-byline /user/<slug>, een pagina die er niet meer is (shaer-oeru, uit
+  // de Rust-port). Dan zelf opzoeken, zoals de lokale actor-kortsluiting doet.
+  const primair = site.primary_slug !== undefined ? site.primary_slug
+    : db.prepare('SELECT slug FROM sites WHERE is_primary = 1').pluck().get();
+  const isPrimair = site.slug === primair;
   const pagina = `${base}/${isPrimair ? '' : 'user/' + encodeURIComponent(site.slug)}`;
   const uit = [{ type: 'Link', href: pagina, mediaType: 'text/html' }];
   if (isPrimair) uit.push({ type: 'Link', href: `${base}/feed.xml`, mediaType: 'application/rss+xml' });
@@ -479,7 +487,7 @@ export function buildActor(base, site) {
     actor.icon = { type: 'Image', url: u };
   }
   // Account creation date — shown by Mastodon + read by indexers (additive, standard AS2).
-  if (site.created_at) { try { actor.published = new Date(site.created_at).toISOString(); } catch { /* skip bad date */ } }
+  if (site.created_at) { try { actor.published = dbDate(site.created_at).toISOString(); } catch { /* skip bad date */ } }
   // FEP-7628: former identities this account claims. The OLD server checks for
   // exactly this back-reference before it will move followers here, so the
   // list must be on the public actor, not tucked away in settings.
@@ -811,6 +819,9 @@ export function buildNote(base, site, post, opts = {}) {
       if (a && a.url) urls.push({ url: abs(a.url), name: a.name || '', mt: a.mediaType, poster: a.poster ? abs(a.poster) : null });
     }
   } catch { /* malformed never blocks the Note */ }
+  // Een video uit de webeditor staat als tag in de tekst. Voor de cover: is de
+  // eerste bijlage een video, dan toont Mastodon de speler.
+  for (const v of videoAttachments(post.content)) urls.push({ ...v, url: abs(v.url), mt: 'video/mp4', poster: v.poster && abs(v.poster) });
   if (post.cover_video_url && !noImages) urls.push({ url: abs(post.cover_video_url), name: post.cover_alt || '' });
   else if (post.cover_image_url && !noImages) urls.push({ url: abs(post.cover_image_url), name: post.cover_alt || '' });
   let body = post.content || '';
@@ -936,6 +947,8 @@ export function buildNote(base, site, post, opts = {}) {
       const a = { type: ty, mediaType: mt, url: x.url };
       if (x.name) a.name = String(x.name).slice(0, 1500); // alt text / description (AS2 `name`)
       if (x.poster) a.icon = { type: 'Image', url: x.poster }; // the video's still (shaer-zowq)
+      if (x.duration) a.duration = `PT${Math.max(1, Math.round(x.duration))}S`;
+      if (x.width && x.height) { a.width = x.width; a.height = x.height; }
       return a; });
   for (const a of openAudio) attachment.push(a); // fedi_open tracks → native Audio players
 
@@ -1375,7 +1388,9 @@ export function outboxSlice(siteId, { fanOnly = false, metDirect = false, dmVoor
   // post voor alleen de mensen erin alleen als hij de maker IS: de eigen app,
   // of de instantie waar het account naartoe verhuisde (metDirect). Zo'n post
   // heeft ook fan_only, dus zonder die tweede regel ging hij mee naar elke volger.
-  const fanClause = !fanOnly ? 'AND (p.fan_only IS NULL OR p.fan_only = 0)'
+  // Voor een vreemde de gedeelde regel en niet alleen fan_only: haalt iemand dat
+  // vinkje op het web van een direct bericht af, dan stond de tekst hier openbaar.
+  const fanClause = !fanOnly ? 'AND ' + openbaarSql('p.')
     : metDirect ? '' : "AND COALESCE(p.ap_visibility, '') <> 'direct'";
   // De directe berichten die aan DEZE lezer gericht waren (dmVoor = zijn
   // geverifieerde actor). Uit ap_outbox, waar ze sinds shaer-tqc wonen; de
@@ -2131,7 +2146,7 @@ export function getInteractions(postId, base, site) {
     while (!isTop(anc) && guard++ < 12) anc = byId.get(anc.parent);
     anc.children.push(n);
   }
-  const byTime = (a, b) => new Date(a.created_at) - new Date(b.created_at);
+  const byTime = (a, b) => dbDate(a.created_at) - dbDate(b.created_at);
   tops.sort(byTime).forEach((t) => t.children.sort(byTime));
 
   return {
@@ -2363,7 +2378,25 @@ function isDirectPost(post) {
   try { return ((db.prepare('SELECT ap_visibility FROM posts WHERE id = ?').get(post.id) || {}).ap_visibility) === 'direct'; } catch { return false; }
 }
 
+/**
+ * De hele post, ook als de aanroeper een paar velden vergat.
+ *
+ * buildNote beslist op paid, excerpt, ap_visibility, tags en meer, en een
+ * ontbrekend veld is daar `undefined`: het ruimste gedrag. De planner gaf paid
+ * niet mee, dus een geplande betaalde post ging met de volledige tekst naar elke
+ * volger. Wat de aanroeper wel meegeeft wint; de rij vult aan.
+ */
+function helePost(post) {
+  let rij = null;
+  try { rij = post && post.id ? db.prepare('SELECT * FROM posts WHERE id = ?').get(post.id) : null; } catch { /* dan wat we kregen */ }
+  if (!rij) return post;
+  const uit = { ...rij };
+  for (const [k, v] of Object.entries(post)) if (v !== undefined) uit[k] = v;
+  return uit;
+}
+
 export async function deliverCreate(site, post) {
+  post = helePost(post);
   if (movedLock(site).locked) { console.warn('[AP] Create niet bezorgd, account verhuisd:', site && site.slug); return; }
   if (isDirectPost(post)) return;
   const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
@@ -2505,6 +2538,7 @@ export async function deliverTrackDelete(site, trackId) {
 // Tell followers an already-published post changed (Update + edited Note) so
 // Mastodon refreshes the cached copy (e.g. after fixing content).
 export async function deliverUpdate(site, post) {
+  post = helePost(post);
   const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
   if (!base || !site || !site.slug || !post || !post.id) return;
   if (isDirectPost(post)) return;
@@ -2602,7 +2636,7 @@ async function doResyncFeaturedPins(site, alsoRemove = []) {
   const featured = `${me}/featured`;
   const note = (id) => noteId(base, id);
   const pinned = db.prepare(
-    `SELECT id FROM posts WHERE site_id = ? AND status = 'published' AND (fan_only IS NULL OR fan_only = 0)
+    `SELECT id FROM posts WHERE site_id = ? AND status = 'published' AND ${openbaarSql()}
        AND pinned IS NOT NULL AND pinned > 0
      ORDER BY pinned DESC, ${isoSql('COALESCE(published_at, created_at)')} ASC LIMIT 20`
   ).all(site.id);
@@ -4689,6 +4723,64 @@ export async function decideOwnerFollowRequest(site, id, decision) {
   return { status: 202 };
 }
 
+/**
+ * Het antwoord van een guardian tellen bij de ward die HIER woont, en doen wat
+ * eruit volgt (§5.3, beide richtingen). Null: dit is geen verzoek van een ward.
+ *
+ * EEN PLEK, want dit stond er vier keer en maar een was compleet (shaer-hyak).
+ * De web-PWA telde zelf; de app kreeg op elke Approve een 404 "no_such_offer",
+ * want de outbox kende alleen adopties; en een ja van een guardian elders op
+ * wat een kind wilde volgen kwam aan en werd door niemand gelezen. Een kind dat
+ * iets vroeg wachtte dan op een antwoord dat al gegeven was.
+ */
+async function tallyFollowAnswer(id, guardianUri, decision) {
+  const inkomend = Guardianship.follows.getPending(id);
+  const verzoek = inkomend || Guardianship.outgoing.getPending(id);
+  if (!verzoek) return null;
+  const alle = Guardianship.listGuardians(verzoek.ward_slug).map((g) => g.other_uri);
+  if (!alle.length) return null;              // een gewone eigenaarspoort, geen ward
+  if (!alle.includes(guardianUri)) return { error: 'not_a_guardian' };
+  // Antwoorden is wat een guardian terugtelt (3.6), en de meerderheid loopt over
+  // wie beschikbaar is (3.5). In die volgorde, anders telt hij zelf niet mee.
+  Guardianship.availability.oneAnswer(guardianUri, Date.now());
+  const set = Guardianship.availability.availableSet(verzoek.ward_slug, alle, Date.now());
+  const r = (inkomend ? Guardianship.follows : Guardianship.outgoing).decide(id, guardianUri, decision, set);
+  try {
+    if (inkomend) {
+      if (r.outcome === 'approved') await acceptGatedFollow(r.follow);
+      else if (r.outcome === 'rejected') await rejectGatedFollow(r.follow);
+      if (r.outcome === 'approved' || r.outcome === 'rejected') Guardianship.follows.remove(id);
+    } else if (r.outcome === 'approved') {
+      // Alleen een ja gaat de deur uit. Een nee blijft hier: de follow is nooit
+      // verstuurd, dus er valt niets terug te draaien en niemand te melden dat
+      // een kind naar hem vroeg. De rij blijft staan als het besluit zelf.
+      await performApprovedFollow(r.follow);
+    }
+  } catch (e) {
+    console.warn('[AP] volgbesluit uitvoeren:', id, e.message);
+    return { error: 'delivery', outcome: r.outcome };
+  }
+  return { outcome: r.outcome };
+}
+
+/**
+ * Een guardian HIER antwoordt op een volgverzoek: uit de app (C2S) of uit de
+ * web-PWA. Woont de ward elders, dan gaat het antwoord naar diens server en telt
+ * die; woont hij hier, dan tellen we zelf. Null als we het verzoek niet kennen.
+ */
+export async function answerFollowRequest(guardianSite, id, decision) {
+  if (!guardianSite || typeof id !== 'string' || !id) return null;
+  const review = Guardianship.follows.getReview(guardianSite.slug, id);
+  if (review) {
+    try { await sendFollowDecision(guardianSite, review, decision); }
+    catch (e) { console.warn('[AP] volgbesluit versturen:', id, e.message); return { error: 'delivery' }; }
+    Guardianship.follows.removeReview(guardianSite.slug, id);
+    return { outcome: decision === 'reject' ? 'rejected' : 'sent' };
+  }
+  const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
+  return tallyFollowAnswer(id, actorId(base, guardianSite.slug), decision);
+}
+
 // ── Cross-instance follow-approval (FEP-633c §5.3, modelled on the guardian
 //    offer). Inbound: an Offer(Follow) forwarded by a ward to a guardian (leg
 //    2), or a guardian's Accept/Reject coming back to the ward (leg 4). ──────
@@ -4754,21 +4846,8 @@ async function handleFollowApprovalInbox(act, slugParam) {
   const fo = act.object;
   const followId = typeof fo === 'string' ? fo : (fo && fo.id);
   if (!followId) return false;
-  const pending = Guardianship.follows.getPending(followId);
-  if (!pending) return false;
-  const allGuardians = Guardianship.listGuardians(pending.ward_slug).map((g) => g.other_uri);
-  if (!allGuardians.includes(actorUri)) return false;   // only a real guardian of this ward decides
-  const decision = type === 'Reject' ? 'reject' : 'approve';
-  // §3.5: the quorum runs over the AVAILABLE set. The voter itself was
-  // restored by the one-answer rule when its activity arrived, so answering
-  // is exactly what counts a guardian back in.
-  const guardians = Guardianship.availability.availableSet(pending.ward_slug, allGuardians, Date.now());
-  const r = Guardianship.follows.decide(followId, actorUri, decision, guardians);
-  try {
-    if (r.outcome === 'approved') { await acceptGatedFollow(r.follow); Guardianship.follows.remove(followId); }
-    else if (r.outcome === 'rejected') { await rejectGatedFollow(r.follow); Guardianship.follows.remove(followId); }
-  } catch { /* delivery is retried */ }
-  return true;
+  const r = await tallyFollowAnswer(followId, actorUri, type === 'Reject' ? 'reject' : 'approve');
+  return !!r && r.error !== 'not_a_guardian';           // only a real guardian of this ward decides
 }
 
 // Leg 3: a guardian in /guardian decides on a forwarded follow; send the
@@ -5392,7 +5471,7 @@ wireC2S({
   postIdFromNoteUrl, sendInteraction, setReaction, gateOutgoingFollow,
   followActor, unfollowActor, blockTarget, unblock, deliverDelete,
   deliverOutboxDelete, bakePostContent, bakePostContentWithMentions,
-  deliverCreate, decideOwnerFollowRequest, retractFollowRequest, reportPost,
+  deliverCreate, decideOwnerFollowRequest, answerFollowRequest, retractFollowRequest, reportPost,
   deliverUpdate, deliverOutboxUpdate, mentionedPeople,
 });
 // En de tijdlijn-leeskant zijn ene werktuig (stap 5): liked/boosted komen
@@ -5441,7 +5520,7 @@ export default {
   getInteractions, getInteractionById, setInteractionBoosted, setInteractionLiked, buildReplyNote, getOutboxNote, getSentNotes, deliverReply, resolveRemoteNote, noteAudience, mayReadNote, mayReadSentNote, getSentRow, buildSentCreate,
   listOutbox, deliverOutboxDelete, deliverOutboxUpdate, deliverDirectNote,
   webfingerResolve, followActor, resolveRemoteActor, unfollowActor, handleMoveInbox, moveAccount, listFollowing, setAutoBoost, backfillFromOutbox, getTimeline, timelineRowsByIds, contentWarning, getDirectMessages, readMarkers, markRead, unreadPerConversation, messageRowsByUri, replyRowsByUri, conversationHeads, conversationHistory, inboxPage, inboxRandomPage, isoStamp, timelineAttachments, timelineEmojis, timelineObjectLinks, timelineQuote, timelineEmbed, applyQuoteProps, deliverToActor, sendInteraction, voteOnPoll, voteOnRemotePoll,
-  acceptGatedFollow, rejectGatedFollow, isWardGuardian, outboxAudience, sendFollowDecision,
+  acceptGatedFollow, rejectGatedFollow, isWardGuardian, outboxAudience, sendFollowDecision, answerFollowRequest,
   gateOutgoingFollow, performApprovedFollow, recordGuardianEvent, listGuardianEvents, GUARDIAN_EVENT_KEEP,
   parseOwnPoll, pollTally, ownPollView, deliverPollUpdate, maybeCrawlThread, sendReport, localMentionSlugs, previewCard,
   autoBoostCount, boostedCount, setReaction, getReaction, getReactionsFor, canonicalReactionUri, migrateReactions, upsertBoostedNote, getCirkelPosts, getCirkelNear, getCirkelMembers, recheckCirkelOnce, selfHealTimeline,

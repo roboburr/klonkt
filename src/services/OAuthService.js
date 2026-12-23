@@ -18,7 +18,7 @@
  */
 
 import crypto from 'crypto';
-import db from '../config/database.js';
+import db, { NU_ISO } from '../config/database.js';
 
 const CODE_TTL_MS = 10 * 60 * 1000;
 
@@ -132,6 +132,7 @@ export function needFor(req) {
 
 import { papEnabled } from '../config/features.js';
 import { canFederate } from './PapAccounts.js';
+import { dbTime } from './DbTime.js';
 
 /** Het token achter een header, zonder iets te controleren of bij te werken. */
 export function inspectBearer(authHeader) {
@@ -192,7 +193,7 @@ export function exchangeCode({ code, client_id, redirect_uri, code_verifier }) {
   // Single use: delete immediately, whatever happens next (replay protection).
   if (row) db.prepare('DELETE FROM oauth_codes WHERE code = ?').run(row.code);
   if (!row) return { error: 'invalid_grant' };
-  if (Date.parse(row.expires_at) < Date.now()) return { error: 'invalid_grant', error_description: 'code expired' };
+  if (dbTime(row.expires_at) < Date.now()) return { error: 'invalid_grant', error_description: 'code expired' };
   if (row.client_id !== String(client_id || '')) return { error: 'invalid_grant', error_description: 'client mismatch' };
   if (row.redirect_uri !== String(redirect_uri || '')) return { error: 'invalid_grant', error_description: 'redirect_uri mismatch' };
   const expected = b64url(sha256(String(code_verifier || '')));
@@ -210,6 +211,16 @@ export function exchangeCode({ code, client_id, redirect_uri, code_verifier }) {
 // read + write, which only c2s gives: closed by default, so a route nobody
 // thought about refuses a narrow token instead of serving it. A token that
 // lacks the scope gets null, exactly like an unknown one.
+// Laatste app-gebruik van het account (beheer: laatste activiteit). Hoogstens
+// een keer per minuut geschreven; alleen voor een verzoek dat ook doorgaat.
+function markAppUse(userId) {
+  try {
+    db.prepare(`INSERT INTO account_app_use (user_id, used_at) VALUES (?, ${NU_ISO})
+      ON CONFLICT(user_id) DO UPDATE SET used_at = excluded.used_at
+      WHERE used_at < strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-60 seconds')`).run(userId);
+  } catch { /* niet fataal */ }
+}
+
 export function verifyBearer(authHeader, need = FULL, { pendingOutbox = false } = {}) {
   const m = /^Bearer\s+([A-Za-z0-9_-]{20,})$/i.exec(String(authHeader || '').trim());
   if (!m) return null;
@@ -223,6 +234,7 @@ export function verifyBearer(authHeader, need = FULL, { pendingOutbox = false } 
   if (!user || !site) return null;
   if (papEnabled() && (site.owner_id !== user.id || user.pap_status === 'rejected' || user.pap_suspended_at || user.pap_closing_at
     || (!pendingOutbox && [].concat(need).some((scope) => scope?.startsWith('write')) && !canFederate(user)))) return null;
+  markAppUse(user.id);
   return { user, site, scope: row.scope, client_id: row.client_id };
 }
 

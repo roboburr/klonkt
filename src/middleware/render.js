@@ -11,6 +11,9 @@
 
 import { liveVersion, liveKey, livePage } from '../services/LiveState.js';
 import { buildRevision } from '../services/BuildVersion.js';
+import { assetUrl, assetHash, moduleImports } from '../services/AssetUrl.js';
+import { jsonScript } from '../services/JsonScript.js';
+import { dbDate, dbTime } from '../services/DbTime.js';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -202,7 +205,9 @@ export async function renderPage(req, res, viewName, data = {}) {
   const canManageFedi = !isPap && !_isViewer && PermissionsService.canAdminSite(_u, _site);
   const federationEnabled = apEnabled();
   const assetVersion = buildRevision?.slice(0, 12) || '';
-  const fediverseCssVersion = assetVersion || '49';
+  // De dashboard-CSS: een htmx-fragment vraagt hem mee als de pagina een andere
+  // versie heeft dan de server. Die versie is nu de hash van de inhoud.
+  const fediverseCssVersion = assetHash('/assets/css/fediverse-dashboard.css') || assetVersion || '49';
 
   // Interface language: session choice (this session) → logged-in user's own preference
   // (users.lang) → admin-set default (Admin → Settings) → env → browser → nl.
@@ -295,6 +300,12 @@ export async function renderPage(req, res, viewName, data = {}) {
       || (data.site && data.site.title) || 'Klonkt',
     appVersion: APP_VERSION,
     assetVersion,
+    // asset('/assets/...') -> de URL met de hash van de inhoud (services/AssetUrl.js).
+    asset: assetUrl,
+    assetImports: moduleImports,
+    jsonScript,
+    dbDate,
+    dbTime,
     fediverseCssVersion,
     fediverseCssFallback: data.dashboard && isPartial && req.get('X-Klonkt-Fediverse-CSS') !== fediverseCssVersion,
     bodyClass: data.bodyClass || 'on-home',
@@ -315,7 +326,11 @@ export async function renderPage(req, res, viewName, data = {}) {
     socialDescr: data.socialDescr || '',
     socialImage: data.socialImage || '',
     cspNonce: () => '',
-    currentPath: req.path,
+    // Het hele pad, ook onder een gemounte router (shaer-coq7). req.path is
+    // daar het pad zonder mountpunt: /auth/login werd /login (een 404 als
+    // canonical en og:url, en de taalwissel stuurde daarheen), /search werd /
+    // (geen noindex, en het tabje 'home' stond aan). Zoals de Rust-port.
+    currentPath: (req.originalUrl || req.url || '/').split('?')[0].replace(/^\/+/, '/'),
     // Absolute origin (for building absolute URLs like the generated og:image).
     ogOrigin: (process.env.PUBLIC_BASE_URL || `${req.protocol}://${req.get('host') || ''}`).replace(/\/+$/, ''),
     ...data,

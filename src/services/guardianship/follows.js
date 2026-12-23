@@ -98,6 +98,15 @@ export function decide(id, guardianUri, decision, guardiansOfWard) {
   return { outcome: 'waiting', follow };
 }
 
+/** De stand van een lopend volgverzoek op een LOKALE ward, voor wie hem leest. */
+export function tally(id, me) {
+  const rows = db.prepare('SELECT guardian_uri, decision FROM ap_pending_follow_approvals WHERE follow_id = ?').all(id);
+  return {
+    approvals: rows.filter((r) => r.decision === 'approve').length,
+    myVote: rows.some((r) => r.guardian_uri === me),
+  };
+}
+
 export function remove(id) { stmts().del.run(id); }
 
 export const withdrawPendingFollow = db.transaction((id, slug, follower) => {
@@ -182,7 +191,7 @@ export function listReviews(guardianSlug) { return rstmts().bySlug.all(guardianS
 export function removeReview(guardianSlug, id) { rstmts().del.run(guardianSlug, id); }
 
 export default {
-  recordPending, getPending, listForWard, decide, remove, withdrawPendingFollow,
+  recordPending, getPending, listForWard, decide, tally, remove, withdrawPendingFollow,
   recordReview, getReview, listReviews, removeReview,
   listReviewsByDirection, reviewQueueItem,
 };

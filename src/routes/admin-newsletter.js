@@ -18,6 +18,7 @@ import { mailerConfigured, sendMail } from '../config/mailer.js';
 import { confirmedFor, counts } from '../services/SubscriberService.js';
 import { t, resolveLang } from '../services/i18n.js';
 import { getSetting } from '../services/SettingsService.js';
+import { formText } from '../services/FormInput.js';
 
 const router = express.Router();
 
@@ -68,8 +69,8 @@ router.post('/send', requireSiteManager, premiumGate, async (req, res) => {
   if (!site) return res.status(404).send('Geen site.');
   if (!mailerConfigured()) return renderCompose(req, res, { nlMsg: 'SMTP is niet ingesteld — versturen kan nog niet.', nlMsgKind: 'bad' });
 
-  const subject = (req.body.subject || '').trim();
-  const body = (req.body.body || '').trim();
+  const subject = formText(req.body.subject).trim();
+  const body = formText(req.body.body).trim();
   if (!subject || !body) return renderCompose(req, res, { nlMsg: 'Onderwerp en bericht zijn verplicht.', nlMsgKind: 'bad', nlSubject: subject, nlBody: body });
 
   const subs = confirmedFor(site.id);

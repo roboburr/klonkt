@@ -18,6 +18,7 @@ import * as Guardianship from '../services/guardianship/index.js';
 import { t as i18nT, resolveLang } from '../services/i18n.js';
 import { injectCspNonce, renderNoteBody, formatDateTime } from '../middleware/render.js';
 import { emojiName } from '../services/NoteRender.js';
+import { hostOf } from '../services/SiteHost.js';
 
 const router = express.Router();
 const __dir = path.dirname(fileURLToPath(import.meta.url));
@@ -318,7 +319,7 @@ router.get('/api/follow-requests', requireAuth, (req, res) => {
   const site = siteForUser(req);
   if (!site) return res.status(404).json({ error: 'no_site' });
   const items = [];
-  const host = (() => { try { return new URL(process.env.PUBLIC_BASE_URL || '').host; } catch { return ''; } })();
+  const host = hostOf(process.env.PUBLIC_BASE_URL);
   // wardUri is the grouping key for the per-ward panel: the handle is for
   // reading, the URI is what identifies the child across both cases below.
   // Local wards (guardian co-located): read the pending follows directly.
@@ -362,66 +363,21 @@ router.get('/api/events', requireAuth, (req, res) => {
   res.json({ items: AP.listGuardianEvents(site.slug, 50) });
 });
 
-router.post('/api/follow/:id', requireAuth, express.json({ limit: '4kb' }), async (req, res) => {
+// Beide richtingen lopen door hetzelfde antwoord (AP.answerFollowRequest), dat
+// ook de app gebruikt. Het waren twee routes met elk hun eigen telling, en de
+// uitgaande kende geen verzoeken van een kind op een ANDERE server: die kaart
+// gaf 404 op elke knop (shaer-hyak). De paden blijven, want de PWA kiest ze.
+const answerFollow = async (req, res) => {
   const site = siteForUser(req);
   if (!site) return res.status(404).json({ error: 'no_site' });
-  const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
-  const me = AP.actorId(base, site.slug);
   const decision = req.body?.decision === 'reject' ? 'reject' : 'approve';
-
-  // Remote ward: a forwarded copy. Send my Accept/Reject back to the ward,
-  // which tallies quorum and returns the Accept(Follow) to the follower.
-  const review = Guardianship.follows.getReview(site.slug, req.params.id);
-  if (review) {
-    try { await AP.sendFollowDecision(site, review, decision); }
-    catch { return res.status(502).json({ error: 'delivery' }); }
-    Guardianship.follows.removeReview(site.slug, req.params.id);
-    return res.json({ ok: true, outcome: decision === 'reject' ? 'rejected' : 'sent' });
-  }
-
-  // Local ward: decide directly (quorum on this instance).
-  const pending = Guardianship.follows.getPending(req.params.id);
-  if (!pending) return res.status(404).json({ error: 'gone' });
-  const allGuardians = Guardianship.listGuardians(pending.ward_slug).map((g) => g.other_uri);
-  if (!allGuardians.includes(me)) return res.status(403).json({ error: 'not_a_guardian' });
-  // Acting from the dashboard is an answer (3.6), and the quorum runs over
-  // the available set (3.5): both applied here, the same as over the wire.
-  Guardianship.availability.oneAnswer(me, Date.now());
-  const guardians = Guardianship.availability.availableSet(pending.ward_slug, allGuardians, Date.now());
-  const r = Guardianship.follows.decide(pending.id, me, decision, guardians);
-  try {
-    if (r.outcome === 'approved') { await AP.acceptGatedFollow(r.follow); Guardianship.follows.remove(r.follow.id); }
-    else if (r.outcome === 'rejected') { await AP.rejectGatedFollow(r.follow); Guardianship.follows.remove(r.follow.id); }
-  } catch (e) { return res.status(502).json({ error: 'delivery', outcome: r.outcome }); }
+  const r = await AP.answerFollowRequest(site, req.params.id, decision);
+  if (!r) return res.status(404).json({ error: 'gone' });
+  if (r.error) return res.status(r.error === 'not_a_guardian' ? 403 : 502).json(r);
   res.json({ ok: true, outcome: r.outcome });
-});
-
-// ── §5.3, the other direction (shaer-p729): the ward wants to follow SOMEONE,
-//    and the guardians decide. Same quorum arithmetic and the same availability
-//    rules as the inbound gate above; only the question is turned around, which
-//    is why it gets its own endpoint rather than a flag on that one.
-router.post('/api/outgoing-follow/:id', requireAuth, express.json({ limit: '4kb' }), async (req, res) => {
-  const site = siteForUser(req);
-  if (!site) return res.status(404).json({ error: 'no_site' });
-  const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
-  const me = AP.actorId(base, site.slug);
-  const decision = req.body?.decision === 'reject' ? 'reject' : 'approve';
-
-  const pending = Guardianship.outgoing.getPending(req.params.id);
-  if (!pending) return res.status(404).json({ error: 'gone' });
-  const allGuardians = Guardianship.listGuardians(pending.ward_slug).map((g) => g.other_uri);
-  if (!allGuardians.includes(me)) return res.status(403).json({ error: 'not_a_guardian' });
-  Guardianship.availability.oneAnswer(me, Date.now());
-  const guardians = Guardianship.availability.availableSet(pending.ward_slug, allGuardians, Date.now());
-  const r = Guardianship.outgoing.decide(pending.id, me, decision, guardians);
-  try {
-    // Only on approval does anything leave the building. A refusal is a local
-    // fact: the follow was never sent, so there is nothing out there to undo
-    // and nobody to inform that a child asked about them.
-    if (r.outcome === 'approved') await AP.performApprovedFollow(r.follow);
-  } catch { return res.status(502).json({ error: 'delivery', outcome: r.outcome }); }
-  res.json({ ok: true, outcome: r.outcome });
-});
+};
+router.post('/api/follow/:id', requireAuth, express.json({ limit: '4kb' }), answerFollow);
+router.post('/api/outgoing-follow/:id', requireAuth, express.json({ limit: '4kb' }), answerFollow);
 
 // ── Wave (FEP-633c §5, shaer:wave): a gentle "thinking of you" from a
 //    guardian to a ward. A private direct note, never a feed post. Warmth

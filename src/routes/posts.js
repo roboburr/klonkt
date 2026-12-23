@@ -9,7 +9,8 @@ import db from '../config/database.js';
 import { POST_TYPES, KEUZE_TYPES } from '../config/post-types.js';
 import { requireAuth, requireSiteManager, isViewer } from '../middleware/auth.js';
 import { dashboardTimeline } from '../services/ap-timeline.js';
-import { dashboardRevision, dashboardRevisions } from '../services/LiveState.js';
+import { createHash } from 'node:crypto';
+import { dashboardRevision, dashboardRevisions, dashboardFeedTopic, liveEvents, liveEventSeq } from '../services/LiveState.js';
 import { apEnabled, getSetting } from '../services/SettingsService.js';
 import { renderPage } from '../middleware/render.js';
 import { recordPageview, recordPostView } from '../services/StatsService.js';
@@ -21,6 +22,7 @@ import PlaylistService from '../services/PlaylistService.js';
 import { audioEnabled } from '../config/features.js';
 import { audioUrl } from '../services/AudioStreamService.js';
 import { toWebp } from '../services/ImageWebpService.js';
+import { stripUpload, STRIP_FAILED } from '../services/MediaPrivacy.js';
 import VideoCoverService from '../services/VideoCoverService.js';
 import ActivityPubService, { decideOwnerFollowRequest, listSentFollowRequests, retractFollowRequest, threadKey } from '../services/ActivityPubService.js';
 import ActivityLogService from '../services/ActivityLogService.js';
@@ -40,6 +42,9 @@ import MusicMeta from '../services/MusicMeta.js';
 import { mediaDir } from '../config/paths.js';
 import { cirkelKandidaten, eigenTags, eigenTitel, kiesVerwant } from '../services/related-posts.js';
 import { papActorSuspended } from '../services/PapAccounts.js';
+import { formText } from '../services/FormInput.js';
+import { renderVideos, waitsForVideo } from '../services/VideoStore.js';
+import { dbDate, dbTime } from '../services/DbTime.js';
 
 const POST_IMAGES_DIR = mediaDir('POST_IMAGES_PATH', 'post-images');
 fs.mkdirSync(POST_IMAGES_DIR, { recursive: true });
@@ -118,6 +123,10 @@ router.post('/posts/upload-image', requireAuth, (req, res) => {
   imageUpload.single('image')(req, res, async (err) => {
     if (err) return res.status(400).json({ error: err.message });
     if (!req.file) return res.status(400).json({ error: 'No file' });
+    // Wat er naast het beeld of geluid in zit -- de plek waar het gemaakt is --
+    // gaat eruit voordat het onder /media komt (shaer-5la3). Lukt dat niet, dan
+    // bewaren we het niet.
+    if (!(await stripUpload(req.file))) return res.status(422).json({ error: STRIP_FAILED });
     const name = toWebp(req.file);
     const url = '/media/post-images/' + name;
     // An animated WebP cover → also make a muted loop MP4 (Safari plays it smoothly where the
@@ -138,7 +147,7 @@ router.post('/posts/upload-image', requireAuth, (req, res) => {
 // Rich replies: media for a reply (image/audio/video). Returns { url, mediaType, name }
 // exactly as the editor's attachments JSON wants it; deliverReply re-validates.
 router.post('/posts/upload-reply-media', requireSiteManager, (req, res) => {
-  replyMediaUpload.single('media')(req, res, (err) => {
+  replyMediaUpload.single('media')(req, res, async (err) => {
     if (err) return res.status(400).json({ error: err.message });
     if (!req.file) return res.status(400).json({ error: 'No file' });
     const mime = String(req.file.mimetype || '');
@@ -146,6 +155,10 @@ router.post('/posts/upload-reply-media', requireSiteManager, (req, res) => {
       try { fs.unlinkSync(req.file.path); } catch { /* best effort */ }
       return res.status(400).json({ error: 'Media must be an image, audio or video file' });
     }
+    // Wat er naast het beeld of geluid in zit -- de plek waar het gemaakt is --
+    // gaat eruit voordat het onder /media komt (shaer-5la3). Lukt dat niet, dan
+    // bewaren we het niet.
+    if (!(await stripUpload(req.file))) return res.status(422).json({ error: STRIP_FAILED });
     res.json({
       url: '/media/reply-media/' + req.file.filename,
       mediaType: mime,
@@ -379,8 +392,8 @@ router.post('/posts/create', requireAuth, (req, res) => {
   const paidEur = String(req.body.paid_min_eur || '').replace(',', '.').trim();
   const paidMinCents = paid && paidEur ? Math.round(parseFloat(paidEur) * 100) : null;
   const nsfw = req.body.nsfw ? 1 : 0;
-  const cw = (req.body.content_warning || '').trim().slice(0, 200);
-  const coverAlt = (req.body.cover_alt || '').trim().slice(0, 1500) || null; // cover alt text (a11y)
+  const cw = formText(req.body.content_warning).trim().slice(0, 200);
+  const coverAlt = formText(req.body.cover_alt).trim().slice(0, 1500) || null; // cover alt text (a11y)
   const language = /^[a-z]{2,3}(-[A-Za-z]{2,4})?$/.test(req.body.language || '') ? req.body.language : (res.locals.lang || null); // BCP-47 content language
 
   // Content arrives as user-authored HTML from the WYSIWYG editor — sanitize
@@ -413,6 +426,12 @@ router.post('/posts/create', requireAuth, (req, res) => {
   if (req.body.schedule_enabled && finalStatus === 'published' && Number.isFinite(pa) && pa > Date.now()) {
     finalStatus = 'scheduled';
     publishAt = new Date(pa).toISOString();
+    publishedAt = null;
+  }
+  // Een video die nog omgezet wordt: de post gaat vanzelf live als hij klaar is.
+  if (finalStatus === 'published' && waitsForVideo(cleanContent)) {
+    finalStatus = 'scheduled';
+    publishAt = now;
     publishedAt = null;
   }
 
@@ -527,13 +546,19 @@ router.post('/posts/:slug/save', requireAuth, (req, res) => {
   }
 
   const { title, content, excerpt, status, pinned, cover_image_url, tags, noindex, type } = req.body;
-  const fanOnly = req.body.fan_only ? 1 : 0;
-  const paid = (premiumUnlocked() && req.body.paid) ? 1 : 0;   // paid posts (klonkt-demo-aki)
+  // Een direct bericht blijft voor de mensen erin: het vinkje 'alleen voor fans'
+  // kan het niet breder maken (ap_visibility verandert hier niet mee).
+  // Is de premium-laag dicht (de koppeling verviel), dan staan 'alleen voor fans',
+  // 'betaald' en 'plannen' niet in het formulier. Wat er niet staat is dan niet
+  // uitgezet: de post houdt wat hij had (shaer-1bdd).
+  const premium = premiumUnlocked();
+  const fanOnly = (premium ? req.body.fan_only : post.fan_only) || post.ap_visibility === 'direct' ? 1 : 0;
+  const paid = (premium ? req.body.paid : post.paid) ? 1 : 0;   // paid posts (klonkt-demo-aki)
   const paidEur = String(req.body.paid_min_eur || '').replace(',', '.').trim();
-  const paidMinCents = paid && paidEur ? Math.round(parseFloat(paidEur) * 100) : null;
+  const paidMinCents = !premium ? post.paid_min_cents : paid && paidEur ? Math.round(parseFloat(paidEur) * 100) : null;
   const nsfw = req.body.nsfw ? 1 : 0;
-  const cw = (req.body.content_warning || '').trim().slice(0, 200);
-  const coverAlt = (req.body.cover_alt || '').trim().slice(0, 1500) || null; // cover alt text (a11y)
+  const cw = formText(req.body.content_warning).trim().slice(0, 200);
+  const coverAlt = formText(req.body.cover_alt).trim().slice(0, 1500) || null; // cover alt text (a11y)
   const language = /^[a-z]{2,3}(-[A-Za-z]{2,4})?$/.test(req.body.language || '') ? req.body.language : (res.locals.lang || null); // BCP-47 content language
   const newSlug = req.body.slug;
   const action = req.body.action || 'save';
@@ -567,11 +592,19 @@ router.post('/posts/:slug/save', requireAuth, (req, res) => {
 
   // Release planning: published + future publish_at -> 'scheduled'.
   let publishAt = null;
-  const pa = Date.parse(req.body.publish_at || '');
-  if (req.body.schedule_enabled && finalStatus === 'published' && Number.isFinite(pa) && pa > Date.now()) {
+  const planned = premium ? req.body.schedule_enabled : post.status === 'scheduled';
+  const pa = Date.parse((premium ? req.body.publish_at : post.publish_at) || '');
+  if (planned && finalStatus === 'published' && Number.isFinite(pa) && pa > Date.now()) {
     finalStatus = 'scheduled';
     publishAt = new Date(pa).toISOString();
     publishedAt = null;
+  }
+  // Een nieuwe video in een post die al live is haalt hem niet offline: die
+  // krijgt een Update als hij klaar is. Een andere post wacht erop.
+  if (finalStatus === 'published' && post.status !== 'published' && waitsForVideo(cleanContent)) {
+    finalStatus = 'scheduled';
+    publishAt = now;
+    publishedAt = post.published_at;
   }
 
   db.prepare(`
@@ -685,7 +718,7 @@ router.get('/archive', (req, res) => {
   const grouped = {};
   for (const post of posts) {
     if (!post.published_at) continue;
-    const d = new Date(post.published_at);
+    const d = dbDate(post.published_at);
     const year = d.getFullYear();
     const month = d.getMonth();
     const monthName = ['januari','februari','maart','april','mei','juni','juli','augustus','september','oktober','november','december'][month];
@@ -824,7 +857,7 @@ export function renderPostBodyHtml(site, post, req) {
     html = AudioEmbedService.embedExternalLinkShortcodes(html);
     html = html.replace(/\[\[(track|album|playlist):[^\]]+\]\]/gi, '');
   }
-  return html;
+  return renderVideos(html, req?.res?.locals?.lang, post.status === 'scheduled');
 }
 
 // A short public teaser for a paid post: its excerpt, else the first ~280 chars
@@ -1047,7 +1080,54 @@ router.post('/authorize_interaction', requireSiteManager, async (req, res) => {
 // Manage / delete your own outbound fediverse replies (site owner only).
 // Messages = Reacties + Meldingen in ONE inbox (your sent replies join the stream).
 // The old /fediverse (manage) and /notifications pages redirect here.
-function inboxPageData(site, offset, limit = FEED_PAGE) {
+// Hoeveel van de nieuwste berichten een gesprek op het dashboard laat zien
+// (uit de Rust-branch, b23a3b4d). Lange gesprekken waren het zwaarste deel van
+// /news/preview: op dev twee gesprekken van 75 en 40 berichten, samen 335 KB
+// HTML, ook dichtgeklapt. De oudere komen bovenaan het gesprek met "Meer
+// laden" (GET /messages?dashboard=1&thread=).
+const DASHBOARD_THREAD_TAIL = 12;
+
+// Alle waarden van een herhaalde queryparameter (?full=a&full=b). De sleutel
+// van een gesprek kan een komma bevatten; qs splitst daar niet op.
+function queryValues(value) {
+  return [].concat(value ?? []).filter(v => typeof v === 'string' && v);
+}
+
+// Platte tekst van een bericht, alleen voor het zoekveld van Berichten.
+function searchText(html) {
+  return String(html || '').replace(/<[^>]*>/g, ' ')
+    .replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&')
+    .split(/\s+/).filter(Boolean).join(' ');
+}
+
+// Laat van elk lang gesprek alleen de nieuwste berichten staan (dashboard).
+// Het nieuwste ontvangen bericht blijft altijd: daar richt het antwoordveld
+// zich op (messages.js, conversationTarget). Ongelezen berichten ook. De tekst
+// van wat wegvalt gaat mee als olderText, zodat zoeken het gesprek nog vindt.
+// Gesprekken in `full` zijn al helemaal geopend en blijven heel.
+function shortenThreads(items, full, seenAt) {
+  const sent = m => m.type === 'sent';
+  for (const thread of items) {
+    if (thread.type !== 'thread' || !Array.isArray(thread.messages)) continue;
+    if (full.has(thread.key)) { thread.threadFull = true; continue; }
+    const msgs = thread.messages;
+    if (msgs.length <= DASHBOARD_THREAD_TAIL) continue;
+    let start = msgs.length - DASHBOARD_THREAD_TAIL;
+    const lastReceived = msgs.findLastIndex(m => !sent(m));
+    if (lastReceived > -1) start = Math.min(start, lastReceived);
+    const firstUnread = msgs.findIndex(m => !sent(m) && !m.readInThread && (dbTime(m.created_at) || 0) > seenAt);
+    if (firstUnread > -1) start = Math.min(start, firstUnread);
+    if (start === 0) continue;
+    thread.olderText = msgs.splice(0, start)
+      .map(m => `${m.name || m.handle || ''} ${searchText(m.content)}`).join(' ');
+    thread.olderCount = start;
+  }
+}
+
+// `dashboardFull`: undefined op de gewone Berichten-pagina (alles), een Set op
+// het dashboard, met de gesprekken die daar al helemaal open staan.
+function inboxPageData(site, offset, limit = FEED_PAGE, dashboardFull) {
   const page = gateEmbeds(site, site ? ActivityPubService.getMessages(site.slug, limit + 1, offset) : []);
   const items = page.slice(0, limit);
   const profiles = new Map(site ? ActivityPubService.listConnections(site.slug).map(person => [person.actor_uri, person]) : []);
@@ -1063,10 +1143,9 @@ function inboxPageData(site, offset, limit = FEED_PAGE) {
       icon: person.icon || cached.icon,
     };
   }
-  return {
-    items, hasMore: page.length > limit, nextOffset: offset + limit,
-    seenAt: site ? ActivityPubService.notificationsSeenAt(site.slug) : 0,
-  };
+  const seenAt = site ? ActivityPubService.notificationsSeenAt(site.slug) : 0;
+  if (dashboardFull) shortenThreads(items, dashboardFull, seenAt);
+  return { items, hasMore: page.length > limit, nextOffset: offset + limit, seenAt };
 }
 
 function pendingGuardianOffers(site) {
@@ -1080,11 +1159,27 @@ function pendingGuardianOffers(site) {
 router.get('/messages', requireSiteManager, (req, res) => {
   const site = res.locals.site;
   const offset = Math.max(0, parseInt(req.query.offset, 10) || 0);
-  const inbox = inboxPageData(site, offset);
+  const dashboard = req.query.dashboard === '1';
   const moreBase = res.locals.siteUrlBase || '';
+  // "Meer laden" bovenaan een ingekort gesprek op het dashboard: dat ene
+  // gesprek helemaal. Hetzelfde venster als de kolom zelf (messageCount),
+  // zodat de volgende verversing hetzelfde gesprek laat zien.
+  const thread = dashboard ? queryValues(req.query.thread)[0] : null;
+  if (thread) {
+    const count = Number(req.query.messageCount);
+    const limit = Number.isSafeInteger(count) ? Math.min(1000, Math.max(FEED_PAGE, count)) : FEED_PAGE;
+    const whole = inboxPageData(site, 0, limit, new Set([thread]));
+    const items = whole.items.filter(n => n.key === thread);
+    if (!items.length) return res.status(404).type('text/plain').send('Not Found');
+    // fragmentOnly: geen live-markering, de shell zet de pagina niet opnieuw op.
+    return renderPage(req, res, 'partials/msg-thread-full', {
+      items, seen: whole.seenAt, dashboard: true, privatePage: true, fragmentOnly: true, mayReply: res.locals.mayReply,
+    });
+  }
+  const inbox = inboxPageData(site, offset, FEED_PAGE, dashboard ? new Set() : undefined);
   if (req.query.append === '1') {
     return renderPage(req, res, 'partials/messages-append', {
-      ...inbox, seen: inbox.seenAt, moreBase, dashboard: req.query.dashboard === '1',
+      ...inbox, seen: inbox.seenAt, moreBase, dashboard,
       privatePage: true, mayReply: res.locals.mayReply,
     });
   }
@@ -1737,7 +1832,10 @@ function pageTimeline(site, res, rawRows, { dashboard = false, usePlayer = dashb
     // the cross-site iframe (a full-page navigation is not a cross-site frame).
     let poll = null;
     if (p.poll_json) { try { poll = JSON.parse(p.poll_json); } catch { /* ignore */ } }
-    return { ...p, content, embedHtml, embedUrl, fediMedia, fediQueueJson, poll };
+    const item = { ...p, content, embedHtml, embedUrl, fediMedia, fediQueueJson, poll };
+    // Een live-update vervangt alleen een item waarvan dit verandert (shaer-1lt4).
+    item.liveHash = createHash('sha1').update(JSON.stringify(item)).digest('base64url').slice(0, 16);
+    return item;
   });
   // Option A: allow the followed Klonkt sites' player iframes (you follow them) by
   // extending ONLY this response's CSP frame-src. The global policy stays locked down.
@@ -1757,7 +1855,12 @@ router.get('/news/preview/revisions', requireSiteManager, (req, res) => {
   const site = res.locals.site;
   if (!site) return res.sendStatus(404);
   res.set('Cache-Control', 'private, no-store');
-  res.json(dashboardRevisions(db, site.slug));
+  // Zonder since is er nog geen beginpunt: alleen de cursor, geen achterstand.
+  const since = Number(req.query.since);
+  const feed = Number.isSafeInteger(since) && since >= 0
+    ? liveEvents(db, dashboardFeedTopic(site.slug), since)
+    : { seq: liveEventSeq(db), events: [], overflow: false };
+  res.json({ ...dashboardRevisions(db, site.slug), seq: feed.seq, events: feed.events, ...(feed.overflow ? { overflow: true } : {}) });
 });
 
 const HUB_PROVIDER_LABELS = {
@@ -2236,7 +2339,8 @@ router.get('/news/preview', requireSiteManager, async (req, res) => {
     const count = pane && Number(req.query.messageCount);
     const limit = Number.isSafeInteger(count) ? Math.min(1000, Math.max(FEED_PAGE, count)) : FEED_PAGE;
     Object.assign(common, {
-      inbox: inboxPageData(site, 0, limit), guardianOffers: pendingGuardianOffers(site),
+      // Gesprekken die de lezer met "Meer laden" helemaal opende, blijven heel.
+      inbox: inboxPageData(site, 0, limit, new Set(queryValues(req.query.full))), guardianOffers: pendingGuardianOffers(site),
       openThread: req.query.openThread,
       messageSuccess: !pane && !connectPanel && req.query.success, messageError: !pane && !connectPanel && req.query.error,
     });

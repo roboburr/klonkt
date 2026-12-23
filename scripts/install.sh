@@ -354,6 +354,21 @@ KLONKT_DIR="$KLONKT_DIR" KLONKT_DATA_ROOT="$KLONKT_DATA_ROOT" \
   bash "$KLONKT_DIR/scripts/klonkt-motd.sh" --install >/dev/null
 ok "/etc/update-motd.d/60-klonkt"
 
+# A fresh instance only takes its first account with the setup code, so the link
+# belongs here: whoever runs this installer is who the site is for. A checkout
+# without the helper is an older Klonkt that asks for no code.
+SETUP=1; SETUP_LINK=""
+if [ -f "$KLONKT_DIR/scripts/klonkt-setup-link.sh" ]; then
+  log "Setup link…"
+  SETUP=0
+  SETUP_LINK="$(KLONKT_DIR="$KLONKT_DIR" bash "$KLONKT_DIR/scripts/klonkt-setup-link.sh" "$ENV")" || SETUP=$?
+  case "$SETUP" in
+    0) ok "ready" ;;
+    3) ok "there already is an account" ;;
+    *) warn "no setup link yet; see below" ;;
+  esac
+fi
+
 echo
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 echo "  Klonkt is running! 🎉"
@@ -371,7 +386,17 @@ if [ -n "$NO_CADDY" ]; then
 else
   echo "  • Open your site:  https://${KLONKT_DOMAIN}"
 fi
-echo "  • First run:       go to /auth/register and create your admin account."
+if [ -n "$SETUP_LINK" ]; then
+  echo
+  echo "  ▶ Create your admin account with this link. Only you have it:"
+  echo
+  echo "      ${SETUP_LINK}"
+elif [ -f "$KLONKT_DIR/scripts/klonkt-setup-link.sh" ] && [ "$SETUP" != 3 ]; then
+  echo "  • First run:       get the link for your admin account with"
+  echo "                     sudo bash ${KLONKT_DIR}/scripts/klonkt-setup-link.sh ${ENV}"
+elif [ "$SETUP" != 3 ]; then
+  echo "  • First run:       go to /auth/register and create your admin account."
+fi
 echo
 echo "  Manage:  systemctl status ${SERVICE} · journalctl -u ${SERVICE} -f · klonkt-update"
 echo "  Status:  shown at every SSH login (sites, versions, upgrades, Docker leftovers)"

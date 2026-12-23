@@ -1,3 +1,4 @@
+<% const _code = typeof setupCode === 'string' ? setupCode : ''; %>
 <div class="container auth-page">
   <h1><%= t('setup.title') %></h1>
   <p class="auth-intro"><%= t('setup.intro') %></p>
@@ -5,7 +6,7 @@
   <div class="setup-lang" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 20px">
     <span style="opacity:.7;font-size:.9rem"><%= t('setup.lang_label') %>:</span>
     <% (typeof langs !== 'undefined' ? langs : []).forEach(function(L){ %>
-      <a href="/lang/<%= L.code %>?r=/auth/register"
+      <a href="/lang/<%= L.code %>?r=<%= encodeURIComponent('/auth/register' + (_code ? '?code=' + encodeURIComponent(_code) : '')) %>"
          style="padding:5px 13px;border-radius:8px;text-decoration:none;font-weight:600;font-size:.9rem;border:1px solid <%= L.active ? 'var(--accent)' : 'var(--rule, #2b3140)' %>;color:<%= L.active ? 'var(--accent)' : 'inherit' %>"><%= L.name %></a>
     <% }) %>
   </div>
@@ -15,9 +16,18 @@
     <% if (typeof next !== 'undefined' && next) { %>
       <input type="hidden" name="next" value="<%= next %>">
     <% } %>
+    <% if (_code) { %>
+      <input type="hidden" name="setupCode" value="<%= _code %>">
+    <% } else { %>
+      <label>
+        <span><%= t('setup.f_code') %></span>
+        <input type="text" name="setupCode" required autofocus maxlength="200" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX" aria-describedby="setup-code-help">
+        <small class="setup-handle-hint" id="setup-code-help"><%= t('setup.code_help') %> <code>.setup-code</code></small>
+      </label>
+    <% } %>
     <label>
       <span><%= t('setup.f_sitename') %></span>
-      <input type="text" name="siteName" value="<%= typeof siteName !== 'undefined' ? siteName : '' %>" required autofocus maxlength="80" placeholder="<%= t('setup.sitename_ph') %>">
+      <input type="text" name="siteName" value="<%= typeof siteName !== 'undefined' ? siteName : '' %>" required<% if (_code) { %> autofocus<% } %> maxlength="80" placeholder="<%= t('setup.sitename_ph') %>">
     </label>
     <label>
       <span><%= t('auth.f_username') %></span>

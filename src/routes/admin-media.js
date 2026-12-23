@@ -14,6 +14,7 @@ import { renderPage } from '../middleware/render.js';
 import { requireGod } from '../middleware/auth.js';
 import { audioEnabled } from '../config/features.js';
 import { mediaDir } from '../config/paths.js';
+import { getVideo, posterUrl, postsWith, removeVideo, siteVideoBytes, usedVideoBytes, videoUrl } from '../services/VideoStore.js';
 
 const POST_IMAGES_DIR = mediaDir('POST_IMAGES_PATH', 'post-images');
 
@@ -118,6 +119,19 @@ function videoEntries(siteId) {
     .sort((a, b) => b._mtime - a._mtime);
 }
 
+// Uit de webeditor (shaer-3y5a.1): die hebben een rij, met hoe ver ze zijn.
+function editorVideos(siteId) {
+  return db.prepare("SELECT * FROM videos WHERE site_id = ? AND status <> 'uploading' ORDER BY created_at DESC, rowid DESC").all(siteId).map((v) => ({
+    file: `${v.id}.mp4`,
+    name: v.name,
+    url: videoUrl(v.id),
+    poster: posterUrl(v.id),
+    status: v.status,
+    kb: Math.round((v.size || v.upload_size) / 1024),
+    usedCount: postsWith(v.id).length,
+  }));
+}
+
 router.get('/videos', requireGod, (req, res) => {
   const site = res.locals.site;
   if (!site) return res.status(404).send('Site required');
@@ -125,7 +139,9 @@ router.get('/videos', requireGod, (req, res) => {
     pageJs: 'admin-videos',
     pageTitleKey: 'admin.t_media',
     bodyClass: 'on-admin',
-    items: videoEntries(site.id),
+    items: [...editorVideos(site.id), ...videoEntries(site.id)],
+    usedBytes: usedVideoBytes(site.id),
+    maxBytes: siteVideoBytes(),
     audioOn: audioEnabled(),
     success: req.query.success || null,
   });
@@ -138,6 +154,12 @@ router.post('/videos/delete', requireGod, (req, res) => {
   if (!site) return res.status(404).json({ error: 'site' });
   const file = path.basename(String(req.body?.file || ''));
   if (!file || !VIDEO_EXT.test(file)) return res.status(400).json({ error: 'bad_file' });
+  const own = getVideo(file.replace(/\.mp4$/, ''));
+  if (own && own.site_id === site.id) {
+    if (postsWith(own.id).length) return res.status(409).json({ error: 'in_use' });
+    removeVideo(own.id);   // wordt hij net omgezet, dan ruimt de wachtrij het resultaat op
+    return res.json({ ok: true });
+  }
   const entry = videoEntries(site.id).find(e => e.file === file);
   if (!entry) return res.status(404).json({ error: 'not_found' });
   if (entry.usedCount) return res.status(409).json({ error: 'in_use' });

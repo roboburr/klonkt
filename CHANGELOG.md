@@ -5,6 +5,193 @@ Versions follow [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.1.0] · 2026-12-23
+
+### Added
+- **Put your own video in a post.** Choose Video in the editor and drop a file
+  from your phone or computer. Klonkt converts it to something every browser and
+  app plays, HDR from a phone included, and removes where it was filmed. You can
+  save right away: the post goes live by itself once the video is ready. When
+  the connection drops, the upload continues where it stopped.
+- A video in a paid post is only there for who may read the post. Its link stops
+  working within a day.
+- Admin → Media → Videos shows how much room your videos take. The limits are
+  `VIDEO_MAX_MB` (2 GB per video) and `VIDEO_SITE_MB` (5 GB per site), and
+  Klonkt always leaves 1 GB free on the disk. Videos live in a `video` folder
+  next to your media: include it in your backups.
+
+## [2.0.16] · 2026-12-23
+
+### Security
+- **A scheduled post now follows the same rules as one you publish right away.**
+  When its time came, a paid post was sent to followers with its full text
+  instead of the teaser, a quiet post went out as a loud one, and hashtags were
+  left off.
+- **Editing a post no longer opens it when a Patreon connection has lapsed.**
+  Without a valid connection the editor hides "paid", "fans only" and
+  "schedule", and saving then read them as switched off: fixing a typo made a
+  paid post free and public. Such a post now keeps what it had.
+
+## [2.0.15] · 2026-12-23
+
+### Security
+- **A post for specific people stays out of the public outbox, also after an
+  edit on the web.** Opening such a post from Shaer in the web editor and
+  unticking "fans only" closed nothing on the page, but did put its text in the
+  public ActivityPub outbox. The outbox now follows the same rule as every
+  other public list, and the editor can no longer widen such a post.
+
+## [2.0.14] · 2026-12-23
+
+### Security
+- **A new Klonkt belongs to whoever runs the server, not to whoever finds it
+  first.** The first person to fill in `/auth/register` became the owner, and
+  bots watch for new sites: several were claimed that way before their owner
+  got there. The page now asks for a setup code. Klonkt shows it in the server
+  log as a ready-made link and keeps it in `.setup-code` next to the database,
+  until the first account exists. Sites that already have an account notice
+  nothing. For unattended installs, set `KLONKT_SETUP_CODE`. The installer and
+  `klonkt-add-instance.sh` end with the link; `klonkt-setup-link.sh` shows it
+  again.
+
+## [2.0.13] · 2026-12-22
+
+### Fixed
+- **A site on an emoji domain works on Node 20 too.** Some emoji contain an
+  invisible joiner, and Node 20 refuses such a domain as an address where
+  Node 24 accepts it. On that site every form was refused with "Ongeldige
+  origin" (signing in, posting, replying), live updates never connected and an
+  OpenWebAuth sign-in ended in a 500. Klonkt now reads its own address itself
+  when Node cannot. Other servers on Node 20 still cannot reach such a site;
+  that takes a newer Node on their side.
+
+## [2.0.12] · 2026-12-22
+
+### Fixed
+- **Pages no longer fail on odd data.** A `null` among a site's profile links
+  gave a 500 on the home page, `/links` and `/downloads`; a `null` in a remote
+  post's media did the same to the whole Cirkel.
+- **Bad form input no longer hangs a request.** A newsletter or show signup
+  with an e-mail field sent twice (or as a number) left the request hanging
+  until it timed out. Every async route that throws now shows the error page.
+- **No redirect loop on `?owt[]=`.** A list-shaped sign-in token sent the page
+  to itself forever.
+- **The author link in the outbox points to the site again**, not to a
+  `/user/…` page that no longer exists.
+- **Database times are read as UTC.** On a server outside UTC, the RSS feed,
+  the `published` date of the actor and its tracks, and what counts as unread
+  were off by an hour or two.
+
+### Security
+- **No script injection through JSON in pages.** A track title, post title or
+  remote display name containing `</script>` could break out of the page's
+  data blocks (embed player, structured data, site tracks, guardian state).
+- **Fans-only and paid posts stay behind the wall in public collections.** A
+  playlist or track collection borrowed the title, text and cover of a
+  fans-only post, and the full text of a paid post without an excerpt. Now a
+  fans-only post lends nothing, and a paid post only its teaser.
+
+These came out of the Rust port's comparison with Node, where they were fixed
+on purpose.
+
+## [2.0.11] · 2026-12-22
+
+### Changed
+- **Klonkt-PAP: Last activity includes app use.** In instance management, an
+  account's Last activity now also counts the last time the app (Shaer, over
+  ActivityPub C2S) used the account, not only moderation actions and reports.
+  Signing out of the app does not reset it.
+
+## [2.0.10] · 2026-12-22
+
+### Changed
+- **The News feed decides for itself which updates matter.** The check that
+  skips updates that can't affect the open view (another account in a filtered
+  feed, posts without sound under Audio, likes on posts not on screen) now runs
+  in the page instead of the service worker. It works the same, with fewer
+  moving parts; two tabs with the same view each fetch their own update.
+
+## [2.0.9] · 2026-12-22
+
+### Changed
+- **The dashboard updates per post, not per pane.** A new post slides in at the
+  top of the News feed without reloading the feed. If you are scrolled down,
+  typing or playing something, a small "N new ↑" pill waits instead and inserts
+  them when you tap it or scroll back up. Edited, liked and deleted posts change
+  in place; a post you are busy with waits until you are done. The service
+  worker decides per change whether it can affect the view you have open (a
+  feed filtered on one account skips everyone else's posts, the Audio filter
+  skips posts without sound) and fetches the feed once for all open tabs. Messages and Connect keep
+  refreshing themselves inside the page, as before.
+
+## [2.0.8] · 2026-12-21
+
+### Added
+- **Load more on purpose, without hunting for the button.** At the bottom of a
+  feed, pause, then press the space bar three times quickly (within 800 ms)
+  to load the next page. Holding or hammering the key does not count, not even
+  right after a load. On a touchscreen, pull up past the end until the button lights up, then
+  let go. Still no endless scrolling: it only loads when you ask.
+
+### Changed
+- **Paid posts: connect your Patreon campaign with one button.** Admin → Paid
+  posts now asks only for your Patreon client id and secret, plus a default
+  amount. "Connect with Patreon" takes you to Patreon once; the creator token,
+  your campaign and its public page come back by themselves, so the campaign id
+  and the two tokens no longer have to be copied over. Existing connections keep
+  working. Saving a different client id forgets the old token: connect again
+  after that.
+
+## [2.0.7] · 2026-12-18
+
+### Fixed
+- **Approve and Reject work in the app.** Answering a follow request from Shaer
+  always failed: the server only knew adoptions there, so the request stayed
+  open. Only the web page worked. The app, the web and a guardian's answer from
+  another server now go through the same code, in both directions.
+- **A guardian sees who their child wants to follow.** If they live on the same
+  server, that request never reached the guardian's app, and the child kept
+  waiting. A yes from a guardian on another server was received but not read.
+- **A guardian sees where a follow request stands.** When a child and its
+  guardians live on the same server, the app said "0 of 0 guardians approved",
+  and offered the buttons again to someone who had already answered. It now
+  gets the real count, how many are needed, and whether you voted.
+
+## [2.0.6] · 2026-12-18
+
+### Fixed
+- **An update reaches the player too.** The audio player and the stylesheets were
+  cached for a year under a hand-kept version number, so after 2.0.5 returning
+  visitors still ran the old player: the cassette said 41:01 while the counter
+  counted per track. Every script, stylesheet and module URL now carries a
+  hash of the file's contents: only a file that actually changed gets a new
+  URL, so an update no longer makes visitors fetch everything again.
+
+## [2.0.5] · 2026-12-18
+
+### Changed
+- **The guardian page is built for more than one person in your care.** A new
+  layout shows everyone you look after side by side, and the buoy logo stands
+  on its own.
+
+### Fixed
+- **A mixtape is a tape again.** Since 9 December the web player treated it as a
+  playlist: tracks you could pick, and a seek bar for the current track only.
+  Now the seek bar and the counter run over the whole tape again, clicking the
+  bar winds to that spot even if it is three tracks on, and the track list on
+  the cassette, in the player and in the Hub is something to read, not to pick
+  from. Rewind and fast-forward stay the way to move around.
+
+### Security
+- **A photo no longer tells where it was taken.** Phones write the place into a
+  photo, often to within a few metres, and everything under /media is public.
+  Every upload now loses everything next to the picture or the sound before it
+  is stored: location, camera, comments. Nothing is re-encoded; a photo keeps
+  which way is up and its colours, a film or recording keeps its title, artist
+  and cover. A file that cannot be read is refused instead of kept as it came.
+  For what was uploaded before, `scripts/strip-media-places.mjs` finds the
+  files that carry a place and cleans just those.
+
 ## [2.0.4] · 2026-12-17
 
 ### Fixed

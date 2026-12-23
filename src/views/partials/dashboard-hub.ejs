@@ -1,6 +1,6 @@
 <div id="reader-feed" class="tl-wrap fd-hub-feed" data-fd-hub-feed data-fd-selected-actor="<%= actor || '' %>">
   <div class="fd-hub-brand">
-    <img src="/assets/img/klonkt-hub.svg?v=2" width="56" height="56" alt="">
+    <img src="<%= asset('/assets/img/klonkt-hub.svg') %>" width="56" height="56" alt="">
   </div>
   <div class="fd-hub-heading">
     <div>
@@ -137,11 +137,11 @@
           </div>
           <ol class="post-album-tracks post-album-tracks-compact" data-album-kind="mixtape">
             <% item.tracks.forEach((track, i) => { %>
-              <li class="post-album-track-compact">
-                <button type="button" class="pat-row" data-hub-play="<%= track.index %>" aria-label="<%= t('tl.hub_play') %> <%= track.title || '' %>">
+              <li class="post-album-track-compact post-album-track-compact--static">
+                <div class="pat-row pat-static">
                   <span class="pat-num"><%= i + 1 %></span>
                   <span class="pat-meta"><span class="pat-title"><%= track.title || ('Track ' + (i + 1)) %></span></span>
-                </button>
+                </div>
               </li>
             <% }); %>
           </ol>
@@ -170,7 +170,7 @@
     <% for (const [cursor, label] of [[hubBefore ? '' : null, t('tl.hub_latest')], [hubNews?.before || null, t('feed.load_more')]]) {
       if (cursor === null) continue;
       const link = hubFeedUrl({ hubBefore: cursor || undefined }); %>
-      <a class="btn fd-load-more-btn" href="<%= link %>" hx-get="<%= link %>" hx-target="#reader-feed" hx-sync="#reader-feed:replace" hx-swap="outerHTML scroll:#hub-feed:top"><%= label %></a>
+      <a class="btn fd-load-more-btn"<% if (cursor) { %> data-load-more<% } %> href="<%= link %>" hx-get="<%= link %>" hx-target="#reader-feed" hx-sync="#reader-feed:replace" hx-swap="outerHTML scroll:#hub-feed:top"><%= label %></a>
     <% } %>
   </nav><% } %>
   <%- include('tl-styles') %>

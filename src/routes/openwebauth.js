@@ -209,28 +209,42 @@ router.get('/owa/logout', (req, res) => {
  * `owt` BEPAALT de identiteit. `zid` start hooguit de stroom en wordt verder
  * genegeerd -- dat onderscheid IS de impersonatie-verdediging uit de FEP.
  */
+// De URL zonder deze parameters, ook in hun lijstvorm (`owt[]=`, `owt[0]=`):
+// Express maakt daar een lijst van, en wie alleen `owt` weghaalde stuurde naar
+// precies dezelfde URL door -- een lus (shaer-oeru, uit de Rust-port).
+function zonder(req, namen) {
+  // Alleen pad en query tellen; de basis is er omdat new URL() er een wil. Niet
+  // PUBLIC_BASE_URL: een emoji-domein dat Node niet leest gaf hier een 500.
+  const u = new URL(req.originalUrl, 'https://localhost');
+  for (const k of [...u.searchParams.keys()]) {
+    if (namen.some((n) => k === n || k.startsWith(n + '['))) u.searchParams.delete(k);
+  }
+  return u.pathname + (u.search || '');
+}
+
 export function owaMiddleware(req, res, next) {
   if (req.method !== 'GET' || !req.query) return next();
+  const { owt, zid } = req.query;
 
-  if (req.query.owt) {
+  // Geen tekst (een lijst of object): geen token en geen stroom, alleen weg ermee.
+  if ((owt !== undefined && typeof owt !== 'string') || (zid !== undefined && typeof zid !== 'string')) {
+    return res.redirect(zonder(req, ['owt', 'zid']));
+  }
+
+  if (owt) {
     let actor = null;
-    try { actor = OWA.redeemToken(req.query.owt); } catch { actor = null; }
+    try { actor = OWA.redeemToken(owt); } catch { actor = null; }
     if (actor) req.session.owa = { actor, at: Date.now() };
     // Het token uit de URL halen: hij is toch al opgebruikt, en zo blijft hij
     // niet in de geschiedenis, de titelbalk of een gedeelde link staan.
-    const u = new URL(req.originalUrl, process.env.PUBLIC_BASE_URL || 'https://localhost');
-    u.searchParams.delete('owt');
-    u.searchParams.delete('zid');
-    return res.redirect(u.pathname + (u.search || ''));
+    return res.redirect(zonder(req, ['owt', 'zid']));
   }
 
-  if (req.query.zid && !OWA.guestActor(req)) {
-    const u = new URL(req.originalUrl, process.env.PUBLIC_BASE_URL || 'https://localhost');
-    u.searchParams.delete('zid');
-    const terug = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '') + u.pathname + (u.search || '');
+  if (zid && !OWA.guestActor(req)) {
+    const terug = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '') + zonder(req, ['zid']);
     // Geen await in een middleware-keten die verder synchroon is: bij een fout
     // gaat de bezoeker gewoon door naar de pagina, alleen zonder inlog.
-    OWA.discoverRedirectEndpoint(req.query.zid)
+    OWA.discoverRedirectEndpoint(zid)
       .then((found) => {
         if (found) return res.redirect(OWA.buildRedirect(found.endpoint, terug));
         return res.redirect(terug);

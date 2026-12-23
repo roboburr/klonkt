@@ -21,6 +21,7 @@ const dbMod = await import('../src/config/database.js');
 const db = dbMod.default;
 dbMod.initializeDatabase();
 const G = await import('../src/services/guardianship/index.js');
+const R = await import('../src/services/guardianship/relations.js');
 
 db.prepare('INSERT INTO users (id, username, email, password_hash, role) VALUES (?,?,?,?,?)')
   .run('u1', 'oma', 'o@test', 'x', 'god');
@@ -115,4 +116,71 @@ test('de drempel voor een POORT blijft strikter', () => {
   // voor een gate, 1 van 2 voor een volgverzoek.
   assert.equal(G.gated.thresholdFor(2), 2);
   assert.equal(G.follows.followThreshold(2), 1);
+});
+
+// ── Een ward op DEZELFDE server (shaer-rfp1) ────────────────────────────
+//
+// Op een Klonkt-PAP wonen kind en guardians naast elkaar. Die tak van de
+// wachtrij stuurde de stand niet mee, en de app las "0 of 0 guardians approved".
+
+const KIND = 'https://klonkt.test/ap/users/mila';
+const OPA = 'https://klonkt.test/ap/users/opa';
+const lokaal = () => G.followsCollection(`${ME}/q/f`, 'oma', ME).orderedItems.find((x) => x.id === 'f-lokaal');
+
+test('een lokale ward: het verzoek draagt de stand, en wie het kind is', () => {
+  // Pas hier, en niet bovenaan: de toetsen hierboven tellen de hele wachtrij.
+  db.prepare('INSERT INTO sites (id, slug, title, owner_id) VALUES (?,?,?,?)').run('s2', 'mila', 'Mila', 'u1');
+  R.commitWardForGuardian('oma', KIND, { handle: '@mila@klonkt.test' });
+  R.commitGuardianForWard('mila', ME);
+  R.commitGuardianForWard('mila', OPA);
+  G.follows.recordPending('mila', {
+    id: 'f-lokaal', follower: VREEMDE, inbox: `${VREEMDE}/inbox`, name: 'Vreemde', handle: '@vreemde@elders.test',
+  });
+  const it = lokaal();
+  assert.equal(it['shaer:approvals'], 0);
+  assert.equal(it['shaer:guardianCount'], 2, 'hier stond niets, en dat werd "0 of 0"');
+  assert.equal(it['shaer:threshold'], 1, 'dezelfde drempel als het besluit: 1 van 2');
+  assert.equal(it['shaer:myVote'], false);
+  assert.equal(it['shaer:ward'], KIND, 'het adres blijft een adres; andere lezers vergelijken erop');
+  assert.equal(it['shaer:wardHandle'], '@mila@klonkt.test');
+});
+
+test('een uitgebrachte stem telt, en alleen voor wie hem uitbracht', () => {
+  // Met drie guardians is een ja nog geen besluit, dus het verzoek blijft staan.
+  R.commitGuardianForWard('mila', 'https://klonkt.test/ap/users/tante');
+  const alle = G.listGuardians('mila').map((g) => g.other_uri);
+  assert.equal(G.follows.decide('f-lokaal', ME, 'approve', alle).outcome, 'waiting');
+  const it = lokaal();
+  assert.equal(it['shaer:approvals'], 1);
+  assert.equal(it['shaer:guardianCount'], 3);
+  assert.equal(it['shaer:threshold'], 2);
+  assert.equal(it['shaer:myVote'], true, 'anders krijgt wie al stemde de knoppen gewoon weer');
+  assert.equal(G.follows.tally('f-lokaal', OPA).myVote, false);
+});
+
+test('de kop boven het kind noemt dezelfde regel als het verzoek eronder', () => {
+  const w = G.wardsCollection(`${ME}/q/w`, 'oma', ME).orderedItems.find((x) => x.id === KIND);
+  const it = lokaal();
+  assert.equal(w['shaer:guardianCount'], it['shaer:guardianCount']);
+  assert.equal(w['shaer:threshold'], it['shaer:threshold']);
+  assert.equal(w['shaer:quorum'], it['shaer:quorum']);
+});
+
+test('een ward op een andere server krijgt geen verzonnen regel', () => {
+  R.commitWardForGuardian('oma', WARD, { handle: '@kind@kind.test' });
+  const w = G.wardsCollection(`${ME}/q/w`, 'oma', ME).orderedItems.find((x) => x.id === WARD);
+  for (const k of ['shaer:quorum', 'shaer:guardianCount', 'shaer:threshold']) assert.equal(w[k], undefined, k);
+});
+
+test('wie leest telt altijd mee, ook als hij als slapend te boek staat', () => {
+  // Zijn antwoord haalt hem terug in de set (3.6). Zonder hem stond er "0 of 0"
+  // op het moment dat juist zijn stem beslist.
+  R.commitGuardianForWard('solo', ME);
+  db.prepare('INSERT INTO sites (id, slug, title, owner_id) VALUES (?,?,?,?)').run('s3', 'solo', 'Solo', 'u1');
+  R.commitWardForGuardian('oma', 'https://klonkt.test/ap/users/solo');
+  G.availability.declareAway('solo', ME, Date.now() + 7 * 864e5);
+  assert.deepEqual(G.availability.availableSet('solo', [ME], Date.now()), [], 'hij staat echt buiten de set');
+  const w = G.wardsCollection(`${ME}/q/w`, 'oma', ME).orderedItems.find((x) => x.id.endsWith('/solo'));
+  assert.equal(w['shaer:guardianCount'], 1);
+  assert.equal(w['shaer:threshold'], 1);
 });

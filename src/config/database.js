@@ -71,6 +71,32 @@ export function initializeDatabase() {
   // echt weg gaat. Los van pap_suspended_at: dat is een besluit van een beheerder.
   ensureColumn('users', 'pap_closing_at', 'TEXT');
   ensureColumn('users', 'pap_delete_at', 'TEXT');
+  // Wanneer de app (OAuth, C2S) dit account voor het laatst gebruikte. Beheer
+  // toont het als laatste activiteit. Een eigen tabel en geen kolom in users:
+  // users heeft live-triggers, en dan zou elke app-aanroep het beheerscherm
+  // laten verversen. En niet alleen oauth_tokens.last_used_at: een token
+  // verdwijnt bij uitloggen, en dan sprong de laatste activiteit terug.
+  db.exec(`CREATE TABLE IF NOT EXISTS account_app_use (
+    user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    used_at TEXT NOT NULL
+  )`);
+  // Eigen video's in posts, en hoe ver ze zijn met omzetten (VideoConverter.js).
+  // status: uploading -> queued -> converting -> ready | failed.
+  db.exec(`CREATE TABLE IF NOT EXISTS videos (
+    id TEXT PRIMARY KEY,
+    site_id TEXT NOT NULL REFERENCES sites(id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL,
+    name TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL,
+    upload_size INTEGER NOT NULL,
+    size INTEGER,
+    duration REAL,
+    width INTEGER,
+    height INTEGER,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`);
   // Wie hier woonde. De naam blijft bezet, anders neemt een ander het
   // fediverse-adres over; `files` is wat er nog van schijf moet. `held`: een andere
   // server bewaart nog een privégesprek met hem (zie farewell in PapDeparture.js).

@@ -104,8 +104,8 @@ function tekenBand(tape) {
     nu.textContent = i >= 0 ? `${i + 1}. ${titel}` : '';
   }
 
-  // Live trackteller, per-track voortgangsbalk en fysieke bandpakket-spoelen
-  // (de spoelen volgen de positie over de hele mixtape).
+  // Live teller, voortgangsbalk en fysieke bandpakket-spoelen: alle drie over
+  // de hele mixtape, want het is een bandje (shaer-tmyn).
   const counterEl = tape.querySelector('[data-tape-counter]');
   const fillEl = tape.querySelector('[data-tape-fill]');
   const packL = tape.querySelector('.tape-pack--left');
@@ -117,10 +117,10 @@ function tekenBand(tape) {
     const st = p.getState();
     const cur = Number(st?.cur) || 0;
     const dur = Number(st?.dur) || 0;
-    barRatio = dur > 0 ? Math.max(0, Math.min(1, cur / dur)) : 0;
     reelRatio = typeof st?.tapeRatio === 'number'
       ? Math.max(0, Math.min(1, st.tapeRatio))
-      : barRatio;
+      : (dur > 0 ? Math.max(0, Math.min(1, cur / dur)) : 0);
+    barRatio = reelRatio;
     if (counterEl) counterEl.textContent = dur > 0 ? `${fmtTime(cur)} / ${fmtTime(dur)}` : fmtTime(cur);
   } else if (counterEl) {
     counterEl.textContent = totalAttr > 0 ? `0:00 / ${fmtTime(totalAttr)}` : '0:00';
@@ -238,19 +238,6 @@ function opKlik(e) {
       e.stopPropagation();
       p.seekToRatio((e.clientX - rect.left) / rect.width);
       tekenBand(tape);
-    }
-    return;
-  }
-
-  const trackBtn = e.target.closest('[data-tape-track]');
-  if (trackBtn && p) {
-    const idx = parseInt(trackBtn.dataset.tapeTrack, 10);
-    if (!isNaN(idx) && huidigeIndex(tape) >= 0 && p.jumpTo) {
-      e.preventDefault();
-      e.stopPropagation();
-      p.jumpTo(idx);
-      tekenBand(tape);
-      setTimeout(() => tekenBand(tape), 60);
     }
     return;
   }

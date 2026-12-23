@@ -1,0 +1,162 @@
+<%# De chat in Berichten: bubbels over de volle breedte, een rustige kop en
+    invoerbalk, de emoji-knop en de melding na zwaaien. Overgenomen uit de
+    Rust-branch (rust-chat-style.html); staat na de eigen stijl van
+    pages/messages, zodat deze regels winnen. %>
+<style data-chat-style>
+  /* Vaste rastergebieden houden de avatar in de berichtkop, ook als de tijd
+     ontbreekt. De inhoud gebruikt daaronder de volle breedte van de bubbel. */
+  .msg-thread-msgs { gap: .65rem; }
+  .msg-thread .msg-sub {
+    --msg-avatar-size: 1.9rem;
+    grid-template-columns: var(--msg-avatar-size) minmax(0, 1fr);
+    grid-template-areas: "avatar time" "avatar name";
+    gap: .18rem .6rem;
+    max-inline-size: min(92%, 38rem);
+    padding: .5rem .65rem .4rem;
+    border-radius: .95rem .95rem .95rem .35rem;
+    background: color-mix(in srgb, var(--paper-2) 96%, var(--ink));
+    border-color: color-mix(in srgb, var(--paper-2) 84%, var(--ink));
+  }
+  .msg-thread .msg-sub.msg-sent {
+    grid-template-columns: minmax(0, 1fr) var(--msg-avatar-size);
+    grid-template-areas: "time avatar" "name avatar";
+    border-radius: .95rem .95rem .35rem .95rem;
+    background: color-mix(in srgb, var(--accent) 10%, var(--paper-2));
+    border-color: color-mix(in srgb, var(--accent) 22%, var(--rule));
+  }
+  .msg-thread .msg-sub > .msg-av {
+    grid-area: avatar;
+    order: 0;
+    align-self: start;
+    justify-self: center;
+    inline-size: var(--msg-avatar-size);
+    block-size: var(--msg-avatar-size);
+    margin-block-start: .08rem;
+  }
+  .msg-thread .msg-sub > .msg-time {
+    grid-area: time;
+    justify-self: end;
+    margin: 0;
+    white-space: normal;
+    font: 500 .72rem/1.35 var(--font-ui, system-ui);
+    font-variant-numeric: tabular-nums;
+  }
+  .msg-thread .msg-sub > .msg-body { display: contents; }
+  .msg-thread .msg-sub > .msg-body > .msg-line { grid-area: name; min-inline-size: 0; }
+  .msg-thread .msg-sub > .msg-body > :not(.msg-line),
+  .msg-thread .msg-sub > .msg-actions { grid-column: 1 / -1; min-inline-size: 0; }
+  .msg-thread .msg-sub > .msg-actions { margin-block-start: .06rem; }
+  .msg-thread .msg-sub .msg-line { min-block-size: 0; gap: .25rem .4rem; }
+  .msg-thread .msg-sub .msg-who { font: 700 .88rem/1.35 var(--font-ui, system-ui); }
+  .msg-thread .msg-sub .msg-what {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: .25rem;
+    font: 500 .78rem/1.45 var(--font-ui, system-ui);
+  }
+  .msg-thread .msg-sub .msg-priv {
+    margin: 0;
+    padding: .1rem .42rem;
+    white-space: nowrap;
+    font-size: .68rem;
+  }
+  .msg-thread .msg-sub .msg-content { margin: .28rem 0 0; line-height: 1.5; }
+  .msg-thread .msg-sub .msg-quickreply .btn {
+    border-radius: .55rem;
+    font: 600 .82rem/1.35 var(--font-ui, system-ui);
+  }
+
+  /* Kop en invoerbalk gebruiken dezelfde zachte tint als het gesprek.
+     Ze blijven op hun eigen plaats tijdens het scrollen. */
+  .msg-thread.is-chat {
+    --msg-chat-surface: color-mix(in srgb, var(--paper-2) 94%, var(--accent));
+    --msg-chat-outline: color-mix(in srgb, var(--rule) 85%, var(--accent));
+    --msg-chat-control-size: 2.45rem;
+  }
+  .msg-thread.is-chat .msg-thread-head,
+  .msg-thread.is-chat .msg-chat-foot {
+    box-sizing: border-box;
+    margin-inline: .25rem;
+    padding: .45rem .5rem;
+    border: 1px solid var(--msg-chat-outline);
+    border-radius: .9rem;
+    background: var(--msg-chat-surface);
+    box-shadow: 0 2px 8px color-mix(in srgb, var(--ink) 5%, transparent);
+  }
+  .msg-thread.is-chat .msg-thread-head { gap: .4rem; margin-block-end: .65rem; }
+  .msg-thread.is-chat .msg-thread-who { min-block-size: 0; gap: .5rem; padding: 0; }
+  .msg-thread.is-chat .msg-thread-avatar { flex-basis: 2.15rem; width: 2.15rem; height: 2.15rem; }
+  .msg-thread.is-chat .msg-thread-name {
+    overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+    font: 700 .92rem/1.35 var(--font-ui, system-ui);
+  }
+  .msg-thread.is-chat .msg-thread-handle {
+    overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+    margin-block-start: .1rem; font-size: .73rem;
+  }
+  .msg-thread.is-chat .msg-chat-back {
+    inline-size: 2.1rem; block-size: 2.1rem; border: 1px solid var(--rule);
+    background: color-mix(in srgb, var(--paper-2) 88%, var(--ink));
+  }
+  .msg-thread.is-chat .msg-chat-back svg { inline-size: 1.15rem; block-size: 1.15rem; }
+  .msg-thread.is-chat .msg-chat-back:hover { background: var(--paper-2); }
+  .msg-thread.is-chat .msg-thread-msgs { padding-inline: .3rem; padding-block-end: .7rem; }
+  .msg-thread.is-chat .msg-chat-foot { gap: .35rem; margin-block-start: .15rem; }
+  .msg-thread.is-chat .msg-chat-compose { position: relative; gap: .35rem; }
+  .msg-thread.is-chat .msg-chat-compose textarea {
+    min-block-size: var(--msg-chat-control-size); padding: .55rem .65rem;
+    border-color: var(--rule); background: var(--paper-2);
+    font-family: var(--font-ui, system-ui);
+  }
+  .msg-thread.is-chat .msg-chat-foot .msg-wave > .btn,
+  .msg-thread.is-chat .msg-chat-emoji,
+  .msg-thread.is-chat .msg-chat-send {
+    box-sizing: border-box; flex: none;
+    inline-size: var(--msg-chat-control-size); block-size: var(--msg-chat-control-size);
+    min-inline-size: 0; min-block-size: 0; padding: 0; border-radius: 50%;
+  }
+  .msg-thread.is-chat .msg-chat-foot .msg-wave > .btn,
+  .msg-thread.is-chat .msg-chat-emoji {
+    border: 1px solid var(--rule); background: var(--paper-2); color: var(--ink);
+  }
+  .msg-thread.is-chat .msg-chat-emoji[aria-expanded="true"] { color: var(--accent); border-color: var(--accent); }
+  .msg-thread.is-chat .msg-chat-emoji svg,
+  .msg-thread.is-chat .msg-chat-send svg { inline-size: 1.25rem; block-size: 1.25rem; flex: none; }
+  .msg-thread.is-chat .msg-chat-send:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--accent) 88%, var(--ink));
+  }
+  /* De envelop in de Berichten-kop is een pictogramknop. De algemene
+     btn-padding mag de beschikbare breedte van het SVG niet verkleinen. */
+  #berichten .fd-message-head .btn.fd-compose {
+    box-sizing: border-box; flex: none; inline-size: 2.65rem; block-size: 2.65rem;
+    min-inline-size: 2.65rem; min-block-size: 2.65rem; padding: 0;
+    border-radius: .75rem; background: var(--paper-2); border-color: var(--rule);
+  }
+  #berichten .fd-message-head .btn.fd-compose:not([hidden]) { display: grid; place-items: center; }
+  #berichten .fd-message-head .fd-compose svg { inline-size: 1.4rem; block-size: 1.4rem; flex: none; }
+  @media (max-width: 560px) {
+    .msg-thread .msg-sub { --msg-avatar-size: 1.75rem; max-inline-size: 96%; padding: .4rem .5rem .3rem; column-gap: .4rem; }
+    .msg-thread.is-chat .msg-thread-head,
+    .msg-thread.is-chat .msg-chat-foot { margin-inline: .1rem; padding-inline: .35rem; }
+    .msg-thread.is-chat .msg-chat-compose { gap: .25rem; }
+  }
+  @media (pointer: coarse) {
+    .msg-thread.is-chat { --msg-chat-control-size: 2.75rem; }
+    .msg-thread.is-chat .msg-chat-back { inline-size: 2.75rem; block-size: 2.75rem; }
+  }
+  #rust-wave-feedback {
+    position: fixed; z-index: 9999; inset: auto auto calc(5rem + env(safe-area-inset-bottom)) 50%;
+    transform: translateX(-50%); max-inline-size: calc(100vw - 2rem); padding: .5rem .85rem;
+    border: 1px solid var(--rule); border-radius: .6rem; background: var(--paper); color: var(--ink);
+    box-shadow: 0 .2rem .75rem rgba(0,0,0,.2); font: .85rem var(--font-ui, system-ui);
+  }
+  #rust-wave-feedback[hidden] { display: none; }
+  #rust-wave-feedback.is-failed { color: var(--danger, #c0392b); }
+  /* "Meer laden" bovenaan een ingekort gesprek op het dashboard
+     (shortenThreads in routes/posts.js). Dezelfde knop als onder de Krant,
+     kleiner, en weg zolang het gesprek dichtgeklapt is. */
+  .msg-thread-older { list-style: none; display: flex; justify-content: center; padding-block: .1rem .3rem; }
+  .fd-load-more-btn.msg-thread-older-btn { min-height: 34px; padding: .38rem 1.05rem; font-size: .82rem; cursor: pointer; }
+  .msg-thread.is-collapsed:not(.is-search-open) .msg-thread-older { display: none; }
+</style>

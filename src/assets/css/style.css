@@ -806,6 +806,17 @@ a.pagination-item.is-pinned:hover {
     border-radius: 6px;
     margin: .85em auto;
 }
+/* Een eigen video die nog omgezet wordt (of waar dat niet lukte). */
+.video-wait {
+    display: grid;
+    place-items: center;
+    min-height: 9rem;
+    padding: 1rem;
+    border: 1px dashed var(--rule);
+    border-radius: 6px;
+    color: var(--ink-soft);
+    text-align: center;
+}
 .post-content audio, .tl-content audio { width: 100%; display: block; margin: .65em auto; }
 
 /* Mini-player + bottom-tab clearance: alleen volle ruimte reserveren wanneer een
@@ -5229,14 +5240,6 @@ body:not(.has-audio-player) #pcms-audio-player.is-hidden {
     min-width: 0;
     flex: 1 1 auto;
 }
-.tape-label-thumb {
-    width: 10cqi;
-    height: 10cqi;
-    border-radius: 1.4cqi;
-    object-fit: cover;
-    flex: none;
-    border: 1px solid color-mix(in srgb, var(--ink) 15%, transparent);
-}
 .tape-label-text {
     min-width: 0;
     flex: 1;
@@ -5400,7 +5403,7 @@ body:not(.has-audio-player) #pcms-audio-player.is-hidden {
     transition: width .2s linear;
 }
 
-/* J-card tracklist: strak, leesbaar en direct aanklikbaar. */
+/* J-card tracklist: strak, leesbaar, maar geen knoppenrij. */
 .tape-tracks {
     margin: 0;
     padding: .45rem .65rem .6rem;
@@ -5413,41 +5416,22 @@ body:not(.has-audio-player) #pcms-audio-player.is-hidden {
 }
 .tape-track {
     counter-increment: tape;
-    display: block;
+    display: flex;
+    gap: .55rem;
+    align-items: center;
     font-size: .85rem;
+    padding: .34rem .5rem;
     border-radius: 8px;
     color: color-mix(in srgb, var(--ink) 80%, transparent);
     transition: background .15s ease, color .15s ease;
 }
-.tape-track-btn {
-    display: flex;
-    width: 100%;
-    gap: .55rem;
-    align-items: center;
-    padding: .34rem .5rem;
-    border: 0;
-    border-radius: 8px;
-    background: transparent;
-    color: inherit;
-    font: inherit;
-    text-align: left;
-    cursor: pointer;
-}
-.tape-track-btn::before {
+.tape-track::before {
     content: counter(tape, decimal-leading-zero);
     font-size: .72rem;
     font-weight: 700;
     opacity: .5;
     min-width: 1.5em;
     font-variant-numeric: tabular-nums;
-}
-.tape-track:hover {
-    background: color-mix(in srgb, var(--accent) 8%, transparent);
-    color: var(--ink);
-}
-.tape-track-btn:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: -2px;
 }
 .tape-track-eq {
     display: none;
@@ -5485,10 +5469,23 @@ body:not(.has-audio-player) #pcms-audio-player.is-hidden {
     font-weight: 650;
     background: color-mix(in srgb, var(--accent) 13%, transparent);
 }
-.tape-track.is-current .tape-track-btn::before { color: var(--accent); opacity: 1; }
+.tape-track.is-current::before { color: var(--accent); opacity: 1; }
 
 
-/* ── De speler in bandmodus ──────────────────────────────────────────── */
+/* ── De speler in bandmodus ────────────────────────────────────────────
+   Zelfde speler, ander gedrag: op een cassette kies je geen nummer. De lijst
+   blijft staan zodat je ziet wat erop staat, maar zonder de opmaak die belooft
+   dat je erin kunt prikken. */
+.audio-sheet-queue-list.is-tape .audio-sheet-queue-item {
+    cursor: default;
+    pointer-events: none;
+}
+.audio-sheet-queue-list.is-tape .audio-sheet-queue-item:hover,
+.audio-sheet-queue-list.is-tape .audio-sheet-queue-btn:hover {
+    background: none;
+}
+/* Het lopende nummer blijft wel gemarkeerd -- dat is de enige plek waar je op
+   een bandje leest waar je bent. */
 .audio-sheet-queue-list.is-tape .audio-sheet-queue-item.is-current {
     opacity: 1;
 }

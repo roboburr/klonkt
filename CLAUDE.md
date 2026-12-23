@@ -99,14 +99,15 @@ _Add a brief overview of your project architecture_
 
 ## Conventions & Patterns
 
-- **Bump `MOD_V` whenever you change anything in `src/assets/js/mod/`.** It sits
-  at the top of the module loader in `src/views/shell.ejs` and is the
-  cache-buster for every page module. `/assets` is served `max-age=1y` outside
-  development, so without a bump a browser that visited before keeps running the
-  old module for a year — meaning a fix reaches everyone *except* the people who
-  already have the bug. Same discipline as `audio-player.js?v=N` a few hundred
-  lines up. One number for the whole directory: bumping too often costs one
-  download, bumping too rarely costs a bugfix that never arrives.
+- **Every `/assets` URL in a view comes from `asset('/assets/...')`.** It appends
+  the first ten characters of the file's sha256 (`src/services/AssetUrl.js`).
+  `/assets` is served `max-age=1y` outside development, so a file only reaches a
+  returning visitor under a new URL -- and with the content as version, only a
+  file that actually changed gets one. Nothing to bump. Page modules are
+  imported bare (`/assets/js/mod/post.js`, `./lib.js`) and the import map in
+  `shell.ejs`, built from `assetImports()`, maps each to its hashed URL. A test
+  fails on a hand-written `?v=` or a literal `src`/`href` to `/assets/js|css|img`.
+  Vendor files under `/assets/vendor` still use `VENDOR_V` in `mod/lib.js`.
 
 - **Comments and commit messages in Dutch, identifiers in English.** The modules
   in `assets/js/mod` read `setIcon`, `uploadOne`, `applyAccent`; the comments

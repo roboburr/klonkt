@@ -62,14 +62,23 @@ test('een lezer krijgt vastgelegde publieke wijzigingen, ook bij opnieuw verbind
   const cookie = (await fetch(origin + '/test-login')).headers.get('set-cookie').split(';')[0];
   const dashboard = new WebSocket(url + 'fediverse-dashboard&site=owner', { origin, headers: { Cookie: cookie } });
   connections.push(dashboard);
-  const panes = async (frame) => JSON.parse(String((await frame)[0]));
+  const frames = [];
+  const panes = async (frame) => {
+    const { contacts, feed, messages, ...rest } = JSON.parse(String((await frame)[0]));
+    frames.push(rest);
+    return { contacts, feed, messages };
+  };
   assert.deepEqual(await panes(once(dashboard, 'message')), { contacts: 0, feed: 0, messages: 0 });
+  assert.deepEqual(frames.at(-1).events, [], 'een nieuwe verbinding begint zonder achterstand');
   const newPost = once(dashboard, 'message');
   db.prepare("INSERT INTO ap_timeline (slug, id, author_uri) VALUES ('owner', 'https://remote.test/post', 'https://remote.test/actor')").run();
   assert.deepEqual(await panes(newPost), { contacts: 0, feed: 1, messages: 0 });
+  assert.deepEqual(frames.at(-1).events, [{ kind: 'post', id: 'https://remote.test/post', author: 'https://remote.test/actor', media: [] }]);
+  assert.ok(frames.at(-1).seq > frames.at(-2).seq);
   const follow = once(dashboard, 'message');
   db.prepare("INSERT INTO ap_following (slug, actor_uri) VALUES ('owner', 'https://remote.test/actor')").run();
   assert.deepEqual(await panes(follow), { contacts: 1, feed: 1, messages: 0 });
+  assert.deepEqual(frames.at(-1).events, [], 'een ander vak brengt geen Krant-gebeurtenissen mee');
   const dm = once(dashboard, 'message');
   db.prepare("INSERT INTO ap_mentions (slug, object_uri) VALUES ('owner', 'https://remote.test/message')").run();
   assert.deepEqual(await panes(dm), { contacts: 1, feed: 1, messages: 1 });

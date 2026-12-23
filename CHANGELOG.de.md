@@ -5,6 +5,209 @@ Versionen folgen [SemVer](https://semver.org/lang/de/) (`1.0.0-beta.N` während 
 
 ## [Unreleased]
 
+## [2.1.0] · 2026-12-23
+
+### Hinzugefügt
+- **Setze dein eigenes Video in einen Beitrag.** Wähle Video im Editor und ziehe
+  eine Datei vom Handy oder Computer hinein. Klonkt wandelt sie in etwas um, das
+  jeder Browser und jede App abspielt, auch HDR vom Handy, und entfernt den
+  Aufnahmeort. Speichern geht sofort: Der Beitrag geht von selbst online, sobald
+  das Video fertig ist. Bricht die Verbindung ab, geht das Hochladen dort weiter.
+- Ein Video in einem bezahlten Beitrag gibt es nur für alle, die den Beitrag
+  lesen dürfen. Der Link dorthin funktioniert höchstens einen Tag.
+- Verwaltung → Medien → Videos zeigt, wie viel Platz deine Videos belegen. Die
+  Grenzen sind `VIDEO_MAX_MB` (2 GB pro Video) und `VIDEO_SITE_MB` (5 GB pro
+  Site), und Klonkt lässt immer 1 GB auf der Festplatte frei. Videos liegen in
+  einem Ordner `video` neben deinen Medien: Nimm ihn in deine Backups auf.
+
+## [2.0.16] · 2026-12-23
+
+### Sicherheit
+- **Ein geplanter Beitrag folgt jetzt denselben Regeln wie einer, den du sofort
+  veröffentlichst.** Zum geplanten Zeitpunkt ging ein bezahlter Beitrag mit dem
+  vollen Text statt nur mit dem Teaser an die Follower, ein stiller Beitrag ging
+  laut hinaus, und Hashtags fehlten.
+- **Das Bearbeiten öffnet einen Beitrag nicht mehr, wenn die Patreon-Verbindung
+  abgelaufen ist.** Ohne gültige Verbindung blendet der Editor "bezahlt", "nur
+  für Fans" und "planen" aus, und beim Speichern galt das als abgeschaltet: Ein
+  korrigierter Tippfehler machte einen bezahlten Beitrag kostenlos und
+  öffentlich. Ein solcher Beitrag behält jetzt, was er hatte.
+
+## [2.0.15] · 2026-12-23
+
+### Sicherheit
+- **Ein Beitrag für bestimmte Personen bleibt aus dem öffentlichen Outbox, auch
+  nach dem Bearbeiten im Web.** Wer einen solchen Beitrag aus Shaer im
+  Web-Editor öffnete und "nur für Fans" abwählte, sah die Seite geschlossen
+  bleiben, aber der Text landete im öffentlichen ActivityPub-Outbox. Der folgt
+  jetzt derselben Regel wie jede andere öffentliche Liste, und der Editor kann
+  einen solchen Beitrag nicht mehr erweitern.
+
+## [2.0.14] · 2026-12-23
+
+### Sicherheit
+- **Ein neues Klonkt gehört dem, der den Server betreibt, nicht dem, der es
+  zuerst findet.** Wer als Erster `/auth/register` ausfüllte, wurde Eigentümer,
+  und Bots achten auf neue Sites: Mehrere waren so schon übernommen, bevor der
+  Eigentümer da war. Die Seite fragt jetzt nach einem Einrichtungscode. Klonkt
+  zeigt ihn im Serverlog als fertigen Link und bewahrt ihn in `.setup-code`
+  neben der Datenbank auf, bis das erste Konto existiert. Sites mit einem Konto
+  merken nichts davon. Für unbeaufsichtigte Installationen gibt es
+  `KLONKT_SETUP_CODE`. Das Installationsskript und `klonkt-add-instance.sh`
+  enden mit dem Link; `klonkt-setup-link.sh` zeigt ihn erneut.
+
+## [2.0.13] · 2026-12-22
+
+### Behoben
+- **Eine Site auf einer Emoji-Domain funktioniert auch mit Node 20.** Manche
+  Emojis enthalten ein unsichtbares Verbindungszeichen, und Node 20 lehnt eine
+  solche Domain als Adresse ab, die Node 24 annimmt. Auf dieser Site wurde
+  jedes Formular mit "Ongeldige origin" abgelehnt (Anmelden, Posten,
+  Antworten), die Live-Verbindung kam nie zustande und eine
+  OpenWebAuth-Anmeldung endete in einem 500. Klonkt liest seine eigene Adresse
+  jetzt selbst, wenn Node es nicht kann. Andere Server mit Node 20 erreichen
+  eine solche Site weiterhin nicht; dafür brauchen sie ein neueres Node.
+
+## [2.0.12] · 2026-12-22
+
+### Behoben
+- **Seiten fallen nicht mehr über seltsame Daten.** Ein `null` zwischen den
+  Profillinks führte zu einem 500 auf der Startseite, `/links` und
+  `/downloads`; ein `null` in den Medien eines fremden Beitrags tat das mit dem
+  ganzen Cirkel.
+- **Seltsame Formulareingaben lassen eine Anfrage nicht mehr hängen.** Eine
+  Anmeldung zum Newsletter oder zur Agenda mit doppeltem (oder numerischem)
+  E-Mail-Feld hing bis zum Timeout. Jede async-Route, die wirft, zeigt jetzt
+  die Fehlerseite.
+- **Keine Weiterleitungsschleife mehr bei `?owt[]=`.** Ein Anmeldetoken in
+  Listenform leitete die Seite endlos auf sich selbst weiter.
+- **Der Autorenlink im Outbox zeigt wieder auf die Site**, nicht auf eine
+  `/user/…`-Seite, die es nicht mehr gibt.
+- **Zeiten aus der Datenbank werden als UTC gelesen.** Auf einem Server
+  außerhalb von UTC lagen der RSS-Feed, das `published`-Datum des Actors und
+  der Tracks und was als ungelesen zählt ein bis zwei Stunden daneben.
+
+### Sicherheit
+- **Keine Skript-Injektion mehr über JSON in Seiten.** Ein Tracktitel,
+  Beitragstitel oder fremder Anzeigename mit `</script>` konnte aus den
+  Datenblöcken einer Seite ausbrechen (Embed-Player, strukturierte Daten,
+  Site-Tracks, Guardian-Status).
+- **Fans-only- und bezahlte Beiträge bleiben in öffentlichen Sammlungen hinter
+  der Mauer.** Eine Playlist- oder Track-Sammlung übernahm Titel, Text und
+  Cover eines Fans-only-Beitrags und den vollen Text eines bezahlten Beitrags
+  ohne Auszug. Jetzt gibt ein Fans-only-Beitrag nichts her, ein bezahlter nur
+  seinen Teaser.
+
+Diese stammen aus dem Vergleich des Rust-Ports mit Node, wo sie bewusst
+behoben waren.
+
+## [2.0.11] · 2026-12-22
+
+### Geändert
+- **Klonkt-PAP: Letzte Aktivität zählt die App-Nutzung mit.** In der
+  Instanzverwaltung zählt die letzte Aktivität eines Kontos jetzt auch, wann
+  die App (Shaer, über ActivityPub C2S) das Konto zuletzt benutzt hat, nicht
+  nur Moderation und Meldungen. Abmelden in der App setzt sie nicht zurück.
+
+## [2.0.10] · 2026-12-22
+
+### Geändert
+- **Die Zeitung entscheidet selbst, welche Updates zählen.** Die Prüfung, die
+  Updates überspringt, die die offene Ansicht nicht betreffen können (ein
+  anderes Konto in einer gefilterten Zeitung, Beiträge ohne Ton bei Audio,
+  Likes auf Beiträge außerhalb des Bildes), läuft jetzt in der Seite statt im
+  Service Worker. Es funktioniert gleich, mit weniger beweglichen Teilen; zwei
+  Tabs mit derselben Ansicht laden jeweils ihr eigenes Update.
+
+## [2.0.9] · 2026-12-22
+
+### Geändert
+- **Das Dashboard aktualisiert pro Beitrag, nicht pro Bereich.** Ein neuer
+  Beitrag erscheint oben in der Zeitung, ohne dass die Zeitung neu lädt. Bist
+  du nach unten gescrollt, tippst du oder läuft etwas, wartet eine kleine Pille
+  „N neu ↑" und fügt sie ein, wenn du darauf tippst oder zurückscrollst.
+  Bearbeitete, gelikte und gelöschte Beiträge ändern sich an Ort und Stelle;
+  ein Beitrag, mit dem du gerade beschäftigt bist, wartet, bis du fertig bist.
+  Der Service Worker entscheidet pro Änderung, ob sie die offene Ansicht
+  betreffen kann (eine auf ein Konto gefilterte Zeitung überspringt Beiträge
+  anderer, der Filter Audio Beiträge ohne Ton), und lädt die Zeitung nur
+  einmal für alle offenen Tabs. Nachrichten und Connect aktualisieren sich
+  wie bisher selbst in der Seite.
+
+## [2.0.8] · 2026-12-21
+
+### Hinzugefügt
+- **Bewusst mehr laden, ohne den Knopf zu suchen.** Am Ende eines Feeds laden drei
+  kurze Anschläge der Leertaste (innerhalb von 800 ms) nach einer kurzen Pause
+  die nächste Seite. Die Taste gedrückt zu halten oder darauf einzuhämmern
+  zählt nicht, auch nicht direkt nach einem Laden. Auf einem Touchscreen ziehst du über das Ende hinaus, bis der
+  Knopf aufleuchtet, und lässt los. Weiterhin kein endloses Scrollen: es lädt
+  nur, wenn du es willst.
+
+### Geändert
+- **Bezahlte Beiträge: deine Patreon-Kampagne verbindest du mit einem Knopf.**
+  Verwaltung → Bezahlte Beiträge fragt nur noch nach Client-ID und Secret deines
+  Patreon-Clients, dazu einem Standardbetrag. „Mit Patreon verbinden“ schickt
+  dich einmal zu Patreon; das Creator-Token, deine Kampagne und ihre öffentliche
+  Seite kommen von selbst zurück, die Kampagnen-ID und die zwei Tokens musst du
+  nicht mehr abtippen. Bestehende Verbindungen funktionieren weiter. Speicherst
+  du eine andere Client-ID, vergessen wir das alte Token: verbinde danach neu.
+
+## [2.0.7] · 2026-12-18
+
+### Behoben
+- **Annehmen und Ablehnen funktioniert in der App.** Eine Folgeanfrage aus Shaer zu
+  beantworten schlug immer fehl: der Server kannte dort nur Adoptionen, also
+  blieb die Anfrage offen. Nur die Webseite funktionierte. Die App, das Web und
+  die Antwort eines Guardians von einem anderen Server laufen jetzt durch
+  denselben Code, in beide Richtungen.
+- **Ein Guardian sieht, wem sein Kind folgen möchte.** Lebten beide auf demselben
+  Server, erreichte diese Anfrage die App des Guardians nie, und das Kind wartete
+  weiter. Ein Ja von einem Guardian auf einem anderen Server kam an, wurde aber
+  nicht gelesen.
+- **Ein Guardian sieht, wie es um eine Folgeanfrage steht.** Leben ein Kind und
+  seine Guardians auf demselben Server, zeigte die App "0 of 0 guardians
+  approved" und bot die Knöpfe auch dem an, der schon geantwortet hatte. Jetzt
+  bekommt sie die echte Zählung, wie viele nötig sind und ob du schon
+  abgestimmt hast.
+
+## [2.0.6] · 2026-12-18
+
+### Behoben
+- **Ein Update erreicht auch den Player.** Der Audioplayer und die Stylesheets
+  wurden unter einer handgepflegten Versionsnummer ein Jahr lang zwischengespeichert,
+  daher lief nach 2.0.5 bei wiederkehrenden Besuchern noch der alte Player: die
+  Kassette zeigte 41:01, der Zähler zählte pro Titel. Jede URL eines Skripts,
+  Stylesheets oder Moduls trägt jetzt einen Hash des Inhalts: nur eine Datei,
+  die sich wirklich geändert hat, bekommt eine neue URL, sodass ein Update
+  Besucher nicht mehr alles neu laden lässt.
+
+## [2.0.5] · 2026-12-18
+
+### Geändert
+- **Die Guardian-Seite ist für mehr als eine betreute Person gemacht.** Ein neues
+  Layout zeigt alle, für die du sorgst, nebeneinander, und das Rettungsring-Logo
+  steht für sich.
+
+### Behoben
+- **Ein Mixtape ist wieder eine Kassette.** Seit dem 9. Dezember behandelte der
+  Web-Player es als Playlist: Titel zum Auswählen und eine Leiste nur für den
+  laufenden Titel. Jetzt laufen Leiste und Zähler wieder über das ganze Band,
+  ein Klick auf die Leiste spult an diese Stelle, auch drei Titel weiter, und
+  die Liste auf der Kassette, im Player und im Hub ist zum Lesen da, nicht zum
+  Auswählen. Zurück- und Vorspulen bleiben der Weg, sich zu bewegen.
+
+### Sicherheit
+- **Ein Foto verrät nicht mehr, wo es aufgenommen wurde.** Ein Telefon
+  schreibt den Ort in ein Foto, oft auf wenige Meter genau, und alles unter
+  /media ist öffentlich. Jeder Upload verliert jetzt alles neben Bild und Ton,
+  bevor er gespeichert wird: Ort, Kamera, Kommentare. Nichts wird neu kodiert;
+  ein Foto behält seine Ausrichtung und seine Farben, ein Film oder eine
+  Aufnahme Titel, Interpret und Cover. Eine Datei, die sich nicht lesen lässt,
+  wird abgelehnt statt unverändert gespeichert. Für bereits Hochgeladenes findet
+  `scripts/strip-media-places.mjs` die Dateien mit einem Ort und bereinigt nur
+  diese.
+
 ## [2.0.4] · 2026-12-17
 
 ### Behoben

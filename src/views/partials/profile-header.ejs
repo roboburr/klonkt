@@ -30,7 +30,8 @@ const _showFollow = !!(site && site.slug && (typeof apEnabled === 'undefined' ||
 // Parse profile_links JSON column once.
 let _profileLinks = [];
 if (site && site.profile_links) {
-  try { _profileLinks = JSON.parse(site.profile_links) || []; } catch (e) { _profileLinks = []; }
+  // Alleen echte regels: een null in de lijst gaf een 500 op de hele pagina (shaer-oeru).
+  try { const _pl = JSON.parse(site.profile_links); _profileLinks = Array.isArray(_pl) ? _pl.filter(function (l) { return l && typeof l === 'object' && !Array.isArray(l); }) : []; } catch (e) { _profileLinks = []; }
 }
 
 // Profile-summary (lightbox) helpers — used by the avatar + the summary modal.
@@ -40,7 +41,7 @@ const _platforms = (typeof platforms_catalog !== 'undefined' && platforms_catalo
 const _linkHref = function (p, u) { u = String(u || '').trim(); if (p === 'email' && u && u.indexOf('mailto:') !== 0) return 'mailto:' + u; if (p === 'phone' && u && !/^tel:/i.test(u)) return 'tel:' + u.replace(/[^\d+]/g, ''); return u; };
 const _linkVal = function (u) { return String(u || '').replace(/^(mailto:|tel:|https?:\/\/)/i, '').replace(/\/$/, ''); };
 const _isPrem = (typeof isPremium !== 'undefined' && isPremium);
-let _sinceStr = ''; try { if (site && site.created_at) _sinceStr = new Date(site.created_at).toLocaleDateString('nl-NL', { day: '2-digit', month: 'short', year: 'numeric' }); } catch (e) {}
+let _sinceStr = ''; try { if (site && site.created_at) _sinceStr = (typeof dbDate === 'function' ? dbDate(site.created_at) : new Date(String(site.created_at).replace(/^(\d{4}-\d\d-\d\d) (\d\d:\d\d(?::\d\d)?)$/, '$1T$2Z'))).toLocaleDateString('nl-NL', { day: '2-digit', month: 'short', year: 'numeric' }); } catch (e) {}
 %>
 
 <% if (_showProfile) { %>

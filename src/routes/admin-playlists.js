@@ -23,6 +23,7 @@ import { renderPage } from '../middleware/render.js';
 import { requireGod } from '../middleware/auth.js';
 import PlaylistService from '../services/PlaylistService.js';
 import { mediaDir } from '../config/paths.js';
+import { stripUpload, STRIP_FAILED } from '../services/MediaPrivacy.js';
 
 // Cover storage — same convention as track covers so a single physical
 // directory holds all album/track artwork. Existing covers in the DB
@@ -166,10 +167,14 @@ router.post('/api/:id/cover', requireGod, (req, res) => {
   ).get(req.params.id, site.id);
   if (!existing) return res.status(404).json({ error: 'Playlist niet gevonden' });
 
-  coverUpload.single('cover')(req, res, (err) => {
+  coverUpload.single('cover')(req, res, async (err) => {
     if (err) return res.status(400).json({ error: err.message });
     const file = req.file;
     if (!file) return res.status(400).json({ error: 'Geen bestand' });
+    // Wat er naast het beeld of geluid in zit -- de plek waar het gemaakt is --
+    // gaat eruit voordat het onder /media komt (shaer-5la3). Lukt dat niet, dan
+    // bewaren we het niet.
+    if (!(await stripUpload(file))) return res.status(422).json({ error: STRIP_FAILED });
 
     const newUrl = `/media/audio-covers/${file.filename}`;
     try {

@@ -69,16 +69,39 @@ export function followsCollection(id, slug, me) {
   for (const w of relations.listWards(slug)) {
     const wardSlug = slugOf(w.other_uri);
     if (!wardSlug) continue;
+    const regel = followRule(wardSlug, me);
     for (const p of follows.listForWard(wardSlug)) {
+      const stand = follows.tally(p.id, me);
       items.push({
         id: p.id, type: 'Follow', actor: p.follower_uri, object: w.other_uri,
         'shaer:direction': 'incoming', 'shaer:ward': w.other_uri,
+        'shaer:wardHandle': w.other_handle || undefined,
         'shaer:follower': p.follower_uri, 'shaer:followerHandle': p.follower_handle || undefined,
-        'shaer:quorum': p.quorum || 'any', published: p.created_at,
+        // De stand hoorde er altijd bij en ontbrak alleen hier (shaer-rfp1):
+        // de app las "0 of 0 guardians approved", en wie al gestemd had kreeg
+        // de knoppen gewoon weer.
+        'shaer:quorum': p.quorum || 'any', 'shaer:approvals': stand.approvals,
+        'shaer:guardianCount': regel.guardianCount, 'shaer:threshold': regel.threshold,
+        'shaer:myVote': stand.myVote, published: p.created_at,
       });
     }
   }
   return collection(id, items);
+}
+
+/**
+ * Tegen hoeveel guardians een stem van `me` telt, en hoeveel ja's genoeg zijn:
+ * dezelfde rekening als het besluit zelf (beschikbare set, followThreshold).
+ *
+ * `me` telt altijd mee. Wie leest terwijl hij als slapend te boek staat, komt
+ * met zijn antwoord weer in de set (3.6); zonder hem zou er "0 of 0" staan op
+ * het moment dat juist zijn stem beslist.
+ */
+function followRule(wardSlug, me) {
+  const alle = relations.listGuardians(wardSlug).map((g) => g.other_uri);
+  const set = new Set(availability.availableSet(wardSlug, alle, Date.now()));
+  if (alle.includes(me)) set.add(me);
+  return { guardianCount: set.size, threshold: follows.followThreshold(set.size) };
 }
 
 /** De slug van een actor-uri op DEZE instance, of null als hij elders woont. */
@@ -101,6 +124,21 @@ function slugOf(uri) {
  */
 export function outgoingFollowsCollection(id, slug, me) {
   const items = outgoing.listForWard(slug).map((o) => outgoing.queueItem(o, me));
+  // Een ward op DEZE server (shaer-hyak). Ontbrak, terwijl de PWA hem wel toont:
+  // op een Klonkt-PAP wonen kind en guardian altijd naast elkaar, en daar wachtte
+  // een kind dus op iemand die het verzoek nooit te zien kreeg.
+  for (const w of relations.listWards(slug)) {
+    const wardSlug = slugOf(w.other_uri);
+    if (!wardSlug) continue;
+    const regel = followRule(wardSlug, me);
+    for (const o of outgoing.listForWard(wardSlug)) {
+      items.push({
+        ...outgoing.queueItem(o, me, w.other_uri),
+        'shaer:ward': w.other_uri, 'shaer:wardHandle': w.other_handle || undefined,
+        'shaer:guardianCount': regel.guardianCount, 'shaer:threshold': regel.threshold,
+      });
+    }
+  }
   for (const r of follows.listReviewsByDirection(slug, 'outgoing')) {
     items.push(follows.reviewQueueItem(r, me));
   }
@@ -108,12 +146,15 @@ export function outgoingFollowsCollection(id, slug, me) {
 }
 
 /** The guardian's committed wards, with cached handle for display. */
-export function wardsCollection(id, slug) {
+export function wardsCollection(id, slug, me) {
   const items = relations.listWards(slug)
     .map((r) => ({
       id: r.other_uri,
       'shaer:handle': r.other_handle || undefined,
       since: r.created_at,
+      // De volgregel van dit kind, als het hier woont. Zonder dit vulde de app
+      // zelf "all" in, en dat sprak het verzoek eronder tegen (shaer-rfp1).
+      ...wardFollowRule(r.other_uri, me),
       // Alles wat voor dit kind gated is, met soort, drempel en lopend voorstel
       // (shaer-ahy.1). Zonder dit kon een app wel een ward TONEN maar niets over
       // hem zeggen -- en dat is precies de helft van het antwoord op "wat mag
@@ -121,6 +162,16 @@ export function wardsCollection(id, slug) {
       'shaer:gates': wardGates(slug, r.other_uri),
     }));
   return collection(id, items);
+}
+
+/** De volgregel als velden op een ward; leeg voor een ward op een andere
+ *  server, want die houdt zijn guardian-set zelf bij. */
+function wardFollowRule(wardUri, me) {
+  const wardSlug = slugOf(wardUri);
+  if (!wardSlug) return {};
+  const regel = followRule(wardSlug, me);
+  if (!regel.guardianCount) return {};
+  return { 'shaer:quorum': 'any', 'shaer:guardianCount': regel.guardianCount, 'shaer:threshold': regel.threshold };
 }
 
 /** The ward's guardians with their availability (§3.6.1: never public,

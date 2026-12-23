@@ -75,6 +75,7 @@ test('PAP serves public Notes and media while the website is management-only', {
       HOST: '127.0.0.1',
       PORT: String(port),
       PUBLIC_BASE_URL: base,
+      KLONKT_SETUP_CODE: 'toets-instelcode',
       DOTENV_CONFIG_PATH: path.join(root, '.env.pap'),
       DATABASE_PATH: database,
       MEDIA_PATH: path.join(root, 'media'),
@@ -119,7 +120,7 @@ test('PAP serves public Notes and media while the website is management-only', {
 
   const password = 'example-password';
   const register = await form('/auth/register', {
-    username: 'admin', email: 'admin@example.test', password, siteName: 'Admin',
+    username: 'admin', email: 'admin@example.test', password, siteName: 'Admin', setupCode: 'toets-instelcode',
   });
   const adminCookie = register.headers.get('set-cookie').split(';')[0];
   assert.match(adminCookie, /^pap\.sid=/);
@@ -432,6 +433,19 @@ test('PAP serves public Notes and media while the website is management-only', {
   assert.equal(uploaded.status, 201);
   const attachment = await uploaded.json();
   assert.match(attachment.url, /[0-9a-f-]{36}\.png$/);
+
+  // Een foto met zijn plek erin komt zonder die plek onder /media (shaer-5la3).
+  const placed = Buffer.from('/9j/4QBkaHR0cDovL25zLmFkb2JlLmNvbS94YXAvMS4wLwA8eDp4bXBtZXRhPjxyZGY6RGVzY3JpcHRpb24gZXhpZjpHUFNMYXRpdHVkZT0iNTIuMzc4MU4iLz48L3g6eG1wbWV0YT7/4AAQSkZJRgABAgAAAQABAAD/2wBDAAgEBAQEBAUFBQUFBQYGBgYGBgYGBgYGBgYHBwcICAgHBwcGBgcHCAgICAkJCQgICAgJCQoKCgwMCwsODg4RERT/xABLAAEBAAAAAAAAAAAAAAAAAAAABwEBAAAAAAAAAAAAAAAAAAAAABABAAAAAAAAAAAAAAAAAAAAABEBAAAAAAAAAAAAAAAAAAAAAP/AABEIAAgACAMBIgACEQADEQD/2gAMAwEAAhEDEQA/AL+AD//Z', 'base64');
+  assert.ok(placed.includes('52.3781'));
+  const photoUpload = new FormData();
+  photoUpload.set('file', new Blob([placed], { type: 'image/jpeg' }), 'beach.jpg');
+  const photoUploaded = await request(actor.endpoints.uploadMedia, { method: 'POST', headers: auth, body: photoUpload });
+  assert.equal(photoUploaded.status, 201);
+  const stored = Buffer.from(await (await request((await photoUploaded.json()).url)).arrayBuffer());
+  assert.ok(stored.length > 100 && !stored.includes('52.3781') && !stored.includes('xap/1.0'), 'the place stays out of /media');
+  const unreadable = new FormData();
+  unreadable.set('file', new Blob([Buffer.from('not a photo')], { type: 'image/jpeg' }), 'broken.jpg');
+  assert.equal((await request(actor.endpoints.uploadMedia, { method: 'POST', headers: auth, body: unreadable })).status, 422);
 
   const published = await send(actor.outbox, {
     type: 'Create', object: {

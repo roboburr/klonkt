@@ -64,6 +64,7 @@ test('wachtwoord wijzigen en resetten loggen de rest uit (routes)', { timeout: 3
       HOST: '127.0.0.1',
       PORT: String(port),
       PUBLIC_BASE_URL: base,
+      KLONKT_SETUP_CODE: 'toets-instelcode',
       DOTENV_CONFIG_PATH: path.join(root, '.env.pap'),
       DATABASE_PATH: database,
       MEDIA_PATH: path.join(root, 'media'),
@@ -92,7 +93,7 @@ test('wachtwoord wijzigen en resetten loggen de rest uit (routes)', { timeout: 3
     await new Promise((r) => setTimeout(r, 50));
   }
   const password = 'example-password';
-  const telefoon = cookie(await form('/auth/register', { username: 'admin', email: 'admin@example.test', password, siteName: 'Admin' }));
+  const telefoon = cookie(await form('/auth/register', { username: 'admin', email: 'admin@example.test', password, siteName: 'Admin', setupCode: 'toets-instelcode' }));
   const indringer = cookie(await form('/auth/login', { username: 'admin', password }));
   assert.ok(await binnen(telefoon), log);
   assert.ok(await binnen(indringer), log);

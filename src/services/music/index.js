@@ -15,6 +15,7 @@
 import db, { isoSql } from '../../config/database.js';
 import { AP_CONTEXT, PUBLIC, actorId, noteId, safeUrl, guessMediaType, buildHashtagList, pagedCollection, isMbid } from '../ap-core.js';
 import { afleidenUitInsluitingen, ingeslotenPlaylists, SOORTEN } from '../../assets/js/shared/post-music-type.js';
+import { dbDate } from '../DbTime.js';
 // De luisteraars horen bij de muziekkant; hier doorgegeven zodat
 // ActivityPubService niet in een submap hoeft te grijpen.
 export * as luisteraars from './luisteraars.js';
@@ -193,7 +194,7 @@ function artistCredit(base, site, creditTekst, wanneer) {
     type: 'Artist',
     id: actorId(base, site.slug),
     name: site.title || site.slug,
-    published: site.created_at ? new Date(site.created_at).toISOString() : wanneer,
+    published: site.created_at ? dbDate(site.created_at).toISOString() : wanneer,
   };
   if (isMbid(site.mb_artist_id)) artiest.musicbrainzId = String(site.mb_artist_id).trim().toLowerCase();
   return [{
@@ -293,8 +294,8 @@ export function buildTrackAudio(base, site, r, opts = {}) {
   // niet erger -- maar het is wel de reden dat we hier geen id per artiestnaam
   // verzinnen. Identiteit uit een string is dezelfde fout als bij het album
   // (shaer-756s).
-  const wanneer = r.created_at ? new Date(r.created_at).toISOString()
-    : (site.created_at ? new Date(site.created_at).toISOString() : new Date(0).toISOString());
+  const wanneer = r.created_at ? dbDate(r.created_at).toISOString()
+    : (site.created_at ? dbDate(site.created_at).toISOString() : new Date(0).toISOString());
 
   a.track = {
     type: 'Track',
@@ -316,7 +317,7 @@ export function buildTrackAudio(base, site, r, opts = {}) {
     a.album = a.track.album.id;
   }
   if (r.duration) a.duration = `PT${Math.round(r.duration)}S`;
-  if (r.created_at) a.published = new Date(r.created_at).toISOString();
+  if (r.created_at) a.published = dbDate(r.created_at).toISOString();
   if (Number(r.position)) a.position = Number(r.position);
   const lic = licentieUri(r.license);
   if (lic) a.license = lic;
@@ -562,7 +563,7 @@ export function buildMixtapeObject(base, site, pl, rows) {
   const abs = (u) => !u ? null : (/^https?:/i.test(u) ? u : `${base}${u.startsWith('/') ? '' : '/'}${u}`);
   const postDatum = (pl._post && pl._post.uit_wanneer) ? new Date(pl._post.uit_wanneer) : null;
   const wanneer = postDatum ? postDatum.toISOString()
-    : (pl.created_at ? new Date(pl.created_at).toISOString() : null);
+    : (pl.created_at ? dbDate(pl.created_at).toISOString() : null);
   // Dezelfde lening als bij het album: de post die het bandje uitbrengt geeft
   // zijn titel, en de eigen titel blijft als alsoKnownAs staan.
   const titel = (pl._post && pl._post.title) || pl.title;
@@ -615,7 +616,7 @@ export function buildAlbumObject(base, site, pl) {
   // uitzondering: bij een heruitgave vul je hem in en die wint.
   const postDatum = (pl._post && pl._post.uit_wanneer) ? new Date(pl._post.uit_wanneer) : null;
   const wanneer = postDatum ? postDatum.toISOString()
-    : (pl.created_at ? new Date(pl.created_at).toISOString() : null);
+    : (pl.created_at ? dbDate(pl.created_at).toISOString() : null);
   // Dezelfde lening als in buildPlaylistCollection: de post die de plaat
   // uitbrengt geeft zijn titel, en de eigen titel blijft als alsoKnownAs staan.
   const titel = (pl._post && pl._post.title) || pl.title;
@@ -719,11 +720,16 @@ function postTracksId(base, site, postId) {
 export function uitgavePost(siteId, playlistId) {
   if (!siteId || !playlistId) return null;
   try {
+    // Alleen een post die publiek mag zijn leent zijn gegevens uit: deze
+    // collecties zijn onbetekend op te vragen. Een fans-only of besloten post
+    // gaf hier zijn titel, tekst en hoes weg (shaer-oeru, uit de Rust-port).
     const rijen = db.prepare(`
-      SELECT id, slug, title, excerpt, content, cover_image_url, tags,
+      SELECT id, slug, title, excerpt, content, cover_image_url, tags, paid,
              ${isoSql('COALESCE(published_at, created_at)')} AS uit_wanneer
       FROM posts
       WHERE site_id = ? AND status = 'published'
+        AND (fan_only IS NULL OR fan_only = 0)
+        AND IFNULL(ap_visibility, 'public') IN ('public', 'quiet')
         AND content LIKE '%[[playlist:' || ? || ']]%'
       ORDER BY ${isoSql('COALESCE(published_at, created_at)')} DESC
     `).all(siteId, playlistId);
@@ -759,10 +765,12 @@ function leenVanPost(base, site, obj, post) {
   // De tekst als `content`, niet als `summary`: in AS2 is summary de korte
   // samenvatting en content het lijf. Artiest en jaar blijven dus in summary
   // staan -- dat is een samenvatting, en de posttekst is dat niet.
-  const tekst = tekstVanPost(post);
+  // Van een betaalde post alleen de teaser, net als de Note (buildNote): de
+  // muur staat om de tekst, en de hoes blijft thuis.
+  const tekst = post.paid ? paidTeaser(post) : tekstVanPost(post);
   if (tekst) obj.content = tekst;
 
-  const cover = abs(post.cover_image_url || null);
+  const cover = post.paid ? null : abs(post.cover_image_url || null);
   if (cover) {
     obj.image = { type: 'Image', mediaType: guessMediaType(cover), url: cover };
     if (!obj.icon) obj.icon = obj.image;      // geen eigen hoes? dan die van de post
@@ -771,7 +779,7 @@ function leenVanPost(base, site, obj, post) {
   // Dezelfde lijst als de Note: het tagveld EN de hashtags uit het lijf, waarbij
   // de geschreven vorm voorgaat. Een eigen lijst hier zou de tags uit de tekst
   // missen en de rest anders spellen dan dezelfde post elders doet.
-  const tags = buildHashtagList(base, post.tags, post.content, { ruw: true });
+  const tags = buildHashtagList(base, post.tags, post.paid ? '' : post.content, { ruw: true });
   if (tags.length) obj.tag = tags;
 
   // Waar je hem kunt horen, en waar hij bij hoort. Zelfde paar als bij een
@@ -788,6 +796,17 @@ function leenVanPost(base, site, obj, post) {
  * shortcodes (die zijn de muziek, niet het verhaal erover) en zonder opmaak.
  * Levert null als er niets overblijft, want een leeg veld is slechter dan geen.
  */
+// Dezelfde teaser als buildNote voor een betaalde post: de excerpt, anders de
+// eerste alinea in hooguit 280 tekens.
+function paidTeaser(post) {
+  const excerpt = String(post.excerpt || '').trim();
+  if (excerpt) return excerpt;
+  const eerste = (String(post.content || '').match(/<p[^>]*>([\s\S]*?)<\/p>/i) || [null, ''])[1] || '';
+  const kaal = eerste.replace(/\[\[[a-z]+:[^\]]*\]\]/gi, ' ').replace(/<[^>]+>/g, ' ')
+    .replace(/&[a-z#0-9]+;/gi, ' ').replace(/\s+/g, ' ').trim().slice(0, 280);
+  return kaal || null;
+}
+
 function tekstVanPost(post) {
   const excerpt = String(post.excerpt || '').trim();
   if (excerpt) return excerpt;

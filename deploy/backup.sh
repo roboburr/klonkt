@@ -5,6 +5,7 @@
 # Snapshots:
 #   • SQLite database (uses .backup so it's safe while the app is running)
 #   • storage/audio/        (uploaded MP3s — files outside /media for security)
+#   • storage/video/        (videos in posts — outside /media, paid posts)
 #   • storage/media/        (avatars, audio covers — public files)
 #   • storage/.audio-secret (HMAC secret — needed to verify old signed URLs)
 #
@@ -40,6 +41,7 @@ tar -czf "$ARCHIVE" \
     -C "$APP_DIR/storage" \
         $( [ -d "$APP_DIR/storage/audio"        ] && echo audio        ) \
         $( [ -d "$APP_DIR/storage/media"        ] && echo media        ) \
+        $( [ -d "$APP_DIR/storage/video"        ] && echo video        ) \
         $( [ -f "$APP_DIR/storage/.audio-secret" ] && echo .audio-secret )
 
 # Remove the loose db-XXX.sqlite (it's inside the tarball now)

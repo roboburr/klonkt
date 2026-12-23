@@ -1,4 +1,14 @@
 <style>
   .live-refresh[hidden] { display: none !important; }
   .live-refresh:not([hidden]) { position: fixed; z-index: 45; inset: auto 1rem calc(5rem + env(safe-area-inset-bottom)) auto; }
+  /* De Krant per item (shaer-1lt4): wat binnenkomt terwijl je leest, wacht achter
+     deze pil. De balk zelf is nul hoog, zodat hij niets opschuift. */
+  .live-pill-bar { position: sticky; top: .75rem; z-index: 30; height: 0; display: flex; justify-content: center; align-items: flex-start; }
+  .live-pill { margin: 0; padding: .45rem 1rem; border: 0; border-radius: 999px; cursor: pointer;
+    background: var(--accent, #7c3aed); color: var(--paper, #fff); font: inherit; font-size: .88rem; font-weight: 600;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, .25); }
+  .live-pill:focus-visible { outline: 2px solid var(--ink, #000); outline-offset: 2px; }
+  .tl-item.is-live-new { animation: live-in .35s ease-out; }
+  @keyframes live-in { from { opacity: 0; transform: translateY(-6px); } }
+  @media (prefers-reduced-motion: reduce) { .tl-item.is-live-new { animation: none; } }
 </style>

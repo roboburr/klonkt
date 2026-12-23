@@ -1,11 +1,24 @@
 // Paid posts (klonkt-demo-aki) slice 1: the site owner's own Patreon campaign.
 // Stores client id/secret + the creator access/refresh token (encrypted) and a
-// default price. Separate from PatreonService, which is Klonkt Premium's
+// default price. The owner types only the client id + secret; the token, the
+// campaign and its public page come from one connect on Patreon (shaer-bfa8). Separate from PatreonService, which is Klonkt Premium's
 // instance-level license flow and stays untouched.
 import db from '../config/database.js';
 import { encrypt, decrypt, cryptoBoxReady } from './CryptoBox.js';
 
 const TOKEN_URL = 'https://www.patreon.com/api/oauth2/token';
+const AUTHORIZE_URL = 'https://www.patreon.com/oauth2/authorize';
+const CAMPAIGNS_URL = 'https://www.patreon.com/api/oauth2/v2/campaigns';
+
+// Where Patreon asks for permission. Patrons and the owner go through the same
+// door with the same redirect URI (/paid/callback), so the owner whitelists one
+// line; the signed state tells the two apart.
+export function authorizeUrl({ clientId, redirectUri, scope, state }) {
+  return `${AUTHORIZE_URL}?response_type=code&client_id=${encodeURIComponent(clientId)}`
+    + `&redirect_uri=${encodeURIComponent(redirectUri)}`
+    + `&scope=${encodeURIComponent(scope)}`
+    + `&state=${encodeURIComponent(state)}`;
+}
 
 // The owner's config, secrets decrypted. Returns null when unconfigured.
 export function getOwnerConfig(siteId) {
@@ -85,6 +98,14 @@ export function saveOwnerConfig(siteId, patch) {
 
 export function disconnect(siteId) {
   db.prepare('DELETE FROM paid_patreon WHERE site_id = ?').run(siteId);
+}
+
+// Forget the creator token and the campaign it pointed at, keep the rest. For a
+// different client id: a token belongs to the client that issued it and will
+// not refresh with another one, so it would only fail later and quietly.
+export function forgetCreatorToken(siteId) {
+  db.prepare(`UPDATE paid_patreon SET access_token_enc = NULL, refresh_token_enc = NULL,
+      token_exp = 0, campaign_id = NULL, updated_at = CURRENT_TIMESTAMP WHERE site_id = ?`).run(siteId);
 }
 
 export function defaultMinCents(siteId) {
@@ -177,19 +198,72 @@ export function requiredCents(siteId, post) {
   return Math.max(0, Number(c) || 0);
 }
 
+// The creator's own campaign: its id and its public page. Null when the token
+// has no campaign (an account that backs creators but is not one) or the call
+// fails.
+async function fetchCampaign(token, fetchImpl) {
+  const res = await fetchImpl(`${CAMPAIGNS_URL}?fields%5Bcampaign%5D=url`, {
+    headers: { Authorization: `Bearer ${token}` },
+  }).catch(() => null);
+  if (!res || !res.ok) return null;
+  const j = await res.json().catch(() => null);
+  const c = j && j.data && j.data[0];
+  if (!c || !c.id) return null;
+  const url = c.attributes && c.attributes.url;
+  return { id: String(c.id), url: typeof url === 'string' && /^https:\/\//.test(url) ? url : null };
+}
+
 // The campaign id owned by the creator token (i.e. the site owner's OWN
 // campaign). This is authoritative: it removes the "typed the wrong campaign_id"
 // failure mode. Null if there's no valid creator token or the call fails.
 export async function fetchOwnerCampaignId(siteId, fetchImpl = fetch) {
   const token = await creatorAccessToken(siteId, fetchImpl).catch(() => null);
   if (!token) return null;
-  const res = await fetchImpl('https://www.patreon.com/api/oauth2/v2/campaigns', {
-    headers: { Authorization: `Bearer ${token}` },
-  }).catch(() => null);
-  if (!res || !res.ok) return null;
-  const j = await res.json().catch(() => null);
-  const id = j && j.data && j.data[0] && j.data[0].id;
-  return id ? String(id) : null;
+  const campaign = await fetchCampaign(token, fetchImpl);
+  return campaign ? campaign.id : null;
+}
+
+// One-time creator OAuth (shaer-bfa8). The owner gives THEIR OWN client
+// permission on Patreon, and this exchange brings back everything they used to
+// copy over by hand: the creator access + refresh token, and from /campaigns
+// the campaign id and its public page. Returns { ok, campaignId } or { error }:
+//
+//   unconfigured  no client id + secret saved yet
+//   token         Patreon refused the code: wrong secret, a redirect URI that
+//                 is not whitelisted, or a code that was already used
+//   no_campaign   the account that gave permission has no campaign of its own
+//
+// Nothing is stored unless all of it worked, so a failed attempt leaves an
+// existing connection as it was. A public page the owner set keeps winning
+// over the campaign's own.
+export async function connectOwner(siteId, code, redirectUri, fetchImpl = fetch) {
+  const c = getOwnerConfig(siteId);
+  if (!c || !c.clientId || !c.clientSecret) return { error: 'unconfigured' };
+  let res;
+  try {
+    res = await fetchImpl(TOKEN_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        grant_type: 'authorization_code', code,
+        client_id: c.clientId, client_secret: c.clientSecret, redirect_uri: redirectUri,
+      }).toString(),
+    });
+  } catch { return { error: 'token' }; }
+  if (!res.ok) return { error: 'token' };
+  const tok = await res.json().catch(() => null);
+  if (!tok || !tok.access_token) return { error: 'token' };
+  const campaign = await fetchCampaign(tok.access_token, fetchImpl);
+  if (!campaign) return { error: 'no_campaign' };
+  forgetCreatorToken(siteId);   // no refresh token of an earlier connection may outlive this one
+  saveOwnerConfig(siteId, {
+    accessToken: tok.access_token,
+    refreshToken: tok.refresh_token || undefined,
+    tokenExp: Math.floor(Date.now() / 1000) + (parseInt(tok.expires_in, 10) || 0),
+    campaignId: campaign.id,
+    patreonUrl: c.patreonUrl || !campaign.url ? undefined : campaign.url,
+  });
+  return { ok: true, campaignId: campaign.id };
 }
 
 // Exchange a patron's auth code and read their membership of the owner's
@@ -257,7 +331,8 @@ function safeDecrypt(blob) {
 }
 
 export default {
-  getOwnerConfig, ownerStatus, saveOwnerConfig, disconnect,
+  getOwnerConfig, ownerStatus, saveOwnerConfig, disconnect, forgetCreatorToken,
   defaultMinCents, patreonUrl, needsRefresh, refreshCreatorToken, creatorAccessToken,
   pickCampaignMembership, requiredCents, fetchOwnerCampaignId, verifyPatron,
+  authorizeUrl, connectOwner,
 };

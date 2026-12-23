@@ -22,6 +22,9 @@
 // En: GEEN servergegevens in deze code. Interpolatie hoort niet in een statisch
 // bestand; wat de server wil meegeven komt via een data-attribuut op een element.
 
+// Meer laden met drie keer spatie of een trek onderaan: op elke pagina, dus hier.
+import './load-more-gesture.js';
+
 (function () {
   'use strict';
   if (window.__chromeMod) return;

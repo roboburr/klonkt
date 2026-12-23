@@ -1,5 +1,5 @@
 <% const inDashboard = !!locals.dashboard; %>
-<div class="tl-wrap"<% if(inDashboard) { %> id="reader-feed" data-fd-live="feed" data-revision="<%= revisions.feed %>" data-fd-selected-actor="<%= actor %>" data-live-url="<%= feedUrl({ offset }) %>"<% } %>>
+<div class="tl-wrap"<% if(inDashboard) { %> id="reader-feed" data-fd-live="feed" data-revision="<%= revisions.feed %>" data-fd-selected-actor="<%= actor %>" data-live-url="<%= feedUrl({ offset }) %>" data-live-new="<%= t('live.new_items') %>"<% } %>>
   <% if (!inDashboard) { %><%- include('../partials/fedi-tabs', { active: 'feed' }) %><% } %>
   <div class="tl-titlebar">
     <h1 class="tl-title"><%= t('tl.title') %></h1>
@@ -84,7 +84,7 @@
     <% if (offset) { const prev = feedUrl({offset: Math.max(0, offset - pageSize)}); %>
       <a class="btn fd-load-more-btn" href="<%= prev %>" hx-get="<%= prev %>">← Vorige</a><% } %>
     <% if (hasMore) { const next = feedUrl({offset: offset + pageSize}); %>
-      <a class="btn fd-load-more-btn" href="<%= next %>" hx-get="<%= next %>"><%= t('feed.load_more') %> ↓</a><% } %>
+      <a class="btn fd-load-more-btn" data-load-more href="<%= next %>" hx-get="<%= next %>"><%= t('feed.load_more') %> ↓</a><% } %>
   </nav><% } %>
 
 <%- include('../partials/tl-styles') %>

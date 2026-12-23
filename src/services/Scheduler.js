@@ -10,6 +10,7 @@
 import db, { NU_ISO } from '../config/database.js';
 import HtmlSanitizerService from './HtmlSanitizerService.js';
 import ActivityPubService from './ActivityPubService.js';
+import { waitsForVideo } from './VideoStore.js';
 
 export function flipScheduledPosts() {
   try {
@@ -27,6 +28,7 @@ export function flipScheduledPosts() {
     const fts = db.prepare('INSERT INTO posts_fts(content, title, author, post_id) VALUES (?, ?, ?, ?)');
     const siteStmt = db.prepare('SELECT * FROM sites WHERE id = ?');
     for (const p of due) {
+      if (waitsForVideo(p.content)) continue;   // VideoConverter roept ons aan zodra hij klaar is
       upd.run(p.id);
       // Delete-before-insert so a re-scheduled (previously published) post doesn't
       // get a duplicate FTS row → duplicate search hits.

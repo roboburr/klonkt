@@ -63,8 +63,9 @@ as root:
 curl -fsSL https://klonkt.com/install.sh | sudo bash -s -- --domain yourdomain.com
 ```
 
-Then open `https://yourdomain.com` and finish setup in the browser. Update anytime
-with `klonkt-update`.
+The installer ends with a link to create your admin account. It carries a
+[setup code](#the-setup-code), so nobody else can claim your site first. Update
+anytime with `klonkt-update`.
 
 Updates track the **`stable`** branch — it only advances to a version that's been verified,
 so `klonkt-update` never pulls work-in-progress. Want the bleeding edge instead? Install with
@@ -100,8 +101,9 @@ generates its own session secret on first boot.
 
 To put an instance into service, set `PUBLIC_BASE_URL` in its env file to its
 own HTTPS hostname. Point a [reverse proxy](#https-docker--bare-node) at the
-corresponding loopback port and create the first administrator at
-`/auth/register`. Browser sign-in in production uses secure cookies and needs
+corresponding loopback port and create the first administrator with the link in
+the log: `docker compose logs klonkt | grep auth/register` (see
+[the setup code](#the-setup-code)). Browser sign-in in production uses secure cookies and needs
 HTTPS. Use PAP's own hostname before creating accounts so its ActivityPub actor
 URLs stay stable.
 
@@ -109,6 +111,24 @@ To update, pull the new source and rerun the `up` command for each deployment
 you use. The named volume holds SQLite, media and generated secrets. Stop the
 deployment before taking a filesystem copy of the volume so SQLite and uploads
 stay consistent. Compose keeps the volume when recreating the container.
+
+### The setup code
+
+Until the first account exists, `/auth/register` asks for a setup code. A new
+site's certificate is public within seconds and bots watch for those, so
+without it a stranger could become the owner before you. At every start without
+an account, Klonkt writes the code to its log as a ready-made link:
+
+```
+🔐 No account yet. Create the administrator with this link:
+   https://yourdomain.com/auth/register?code=7K2M-9QXD-4TRW
+```
+
+It is also in `.setup-code` next to the database, readable only by the user
+Klonkt runs as. On a server set up with the installer,
+`sudo bash /opt/klonkt/scripts/klonkt-setup-link.sh <slug>` prints the link again. The code stops working once the account exists. For an
+unattended install, choose it yourself with `KLONKT_SETUP_CODE` (at least 8
+letters or digits).
 
 ### Option C — manual (Node 20+), step by step
 

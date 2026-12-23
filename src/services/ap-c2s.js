@@ -35,14 +35,14 @@ let proposeGate, deriveHandle, resolveRemoteNote, deliverReply, markRead,
   postIdFromNoteUrl, sendInteraction, setReaction, gateOutgoingFollow,
   followActor, unfollowActor, blockTarget, unblock, deliverDelete,
   deliverOutboxDelete, bakePostContent, bakePostContentWithMentions,
-  deliverCreate, decideOwnerFollowRequest, retractFollowRequest, reportPost,
+  deliverCreate, decideOwnerFollowRequest, answerFollowRequest, retractFollowRequest, reportPost,
   deliverUpdate, deliverOutboxUpdate, mentionedPeople;
 export function wireC2S(deps) {
   ({ proposeGate, deriveHandle, resolveRemoteNote, deliverReply, markRead,
     postIdFromNoteUrl, sendInteraction, setReaction, gateOutgoingFollow,
     followActor, unfollowActor, blockTarget, unblock, deliverDelete,
     deliverOutboxDelete, bakePostContent, bakePostContentWithMentions,
-    deliverCreate, decideOwnerFollowRequest, retractFollowRequest, reportPost,
+    deliverCreate, decideOwnerFollowRequest, answerFollowRequest, retractFollowRequest, reportPost,
     deliverUpdate, deliverOutboxUpdate, mentionedPeople } = deps);
 }
 
@@ -80,6 +80,19 @@ export async function ingestOutboxActivity(site, user, activity) {
       console.warn('[AP] Volgverzoek afhandelen:', error.message);
       return { status: 502, error: 'follow_decision_failed' };
     }
+  }
+
+  // §5.3: een guardian antwoordt op een volgverzoek, van of aan zijn ward. Voor
+  // de adoptie hieronder, want die antwoordt op ELK onbekend id met 404
+  // "no_such_offer" -- en dat was wat Approve in de app deed (shaer-hyak).
+  // Alleen claimen wat we herkennen: null valt gewoon door.
+  if (type === 'Accept' || type === 'Reject') {
+    const id = c2sIdOf(object);
+    const r = await answerFollowRequest(site, id, type === 'Reject' ? 'reject' : 'approve');
+    if (r && r.error) return { status: r.error === 'not_a_guardian' ? 403 : 502, error: r.error };
+    // Al besloten is geen succes: wie nu nee zegt moet niet denken dat het nee werd.
+    if (r && r.outcome === 'gone') return { status: 409, error: 'already_decided' };
+    if (r) return { status: 202, id, url: id, 'shaer:outcome': r.outcome };
   }
 
   // FEP-633c: the adoption handshake (Offer/Accept/Reject on a guardianship

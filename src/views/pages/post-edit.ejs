@@ -57,8 +57,15 @@ const _base = (typeof siteUrlBase !== 'undefined' && siteUrlBase) ? siteUrlBase 
         <ul class="pe-audio-list" id="pe-audio-list"></ul>
       </div>
 
-      <%# Video: paste a URL → embed chip %>
+      <%# Video: een eigen bestand (in stukken, server zet om), of een URL → embed chip %>
       <div class="pe-type-panel" data-panel="video" hidden>
+        <div class="pe-audio-up" id="pe-video-drop" tabindex="0" role="button" aria-label="<%= t('pedit.video_drop') %>">
+          <input type="file" id="pe-video-file" accept="video/*,.mp4,.mov,.m4v,.webm,.mkv" hidden>
+          <span class="pe-audio-up-ic" aria-hidden="true">🎬</span>
+          <strong><%= t('pedit.video_drop') %></strong>
+          <small><%= t('pedit.video_hint') %></small>
+        </div>
+        <ul class="pe-audio-list" id="pe-video-list" aria-live="polite"></ul>
         <label class="pe-field">
           <span><%= t('pedit.video_up_title') %></span>
           <div class="pe-video-row">
@@ -593,6 +600,11 @@ const _base = (typeof siteUrlBase !== 'undefined' && siteUrlBase) ? siteUrlBase 
 .pe-audio-item.is-done { border-color: color-mix(in srgb, var(--accent) 50%, var(--rule)); }
 .pe-audio-item.is-done .pe-audio-item-state { color: var(--accent); }
 .pe-audio-item.is-fail .pe-audio-item-state { color: #d9534f; }
+
+/* Eigen video: voortgang per bestand, en in de tekst een kader zolang hij nog omgezet wordt */
+.pe-audio-item .pe-video-stop { flex: none; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; padding: 0.2rem 0.4rem; }
+[data-panel="video"] .pe-field { margin-top: 0.9rem; }
+.pe-editor video { display: block; width: 100%; max-height: 24rem; min-height: 9rem; background: #000; border-radius: 6px; }
 
 /* Video URL row */
 .pe-video-row { display: flex; gap: 0.5rem; }
@@ -1224,4 +1236,4 @@ body:has(.post-edit-page) .audio-player { bottom: 0; }
 <% if (typeof user !== 'undefined' && user) { %>
   <%- include('../partials/playlist-editor', { csrfToken: (typeof csrfToken !== 'undefined' ? csrfToken : '') }) %>
 <% } %>
-<%- include('../partials/page-data', { pageData: { _timezone: (typeof timezone !== 'undefined' ? timezone : ''), apply: t('imed.apply'), audio_up_busy: t('pedit.audio_up_busy'), audio_up_done: t('pedit.audio_up_done'), audio_up_fail: t('pedit.audio_up_fail'), cancel: t('imed.cancel'), chip_album: t('pedit.chip_album'), chip_playlist: t('pedit.chip_playlist'), chip_track: t('pedit.chip_track'), flip_h: t('imed.flip_h'), flip_v: t('imed.flip_v'), js_embed_invalid: t('pedit.js_embed_invalid'), js_embed_prompt: t('pedit.js_embed_prompt'), js_failed: t('pedit.js_failed'), js_inserted: t('pedit.js_inserted'), js_link_prompt: t('pedit.js_link_prompt'), js_no_tracks_found: t('pedit.js_no_tracks_found'), js_no_tracks_yet: t('pedit.js_no_tracks_yet'), js_playlist_choose: t('pedit.js_playlist_choose'), js_playlist_editor_missing: t('pedit.js_playlist_editor_missing'), js_playlist_existing: t('pedit.js_playlist_existing'), js_tracks_load_fail: t('pedit.js_tracks_load_fail'), js_tracks_loading: t('pedit.js_tracks_loading'), js_uploaded: t('pedit.js_uploaded'), js_uploading: t('pedit.js_uploading'), pin_nth_suffix: t('pedit.pin_nth_suffix'), pin_top: t('pedit.pin_top'), reset: t('imed.reset'), rotate_left: t('imed.rotate_left'), rotate_right: t('imed.rotate_right'), tb_done: t('pedit.tb_done'), tb_fullscreen: t('pedit.tb_fullscreen'), title: t('imed.title'), zoom_in: t('imed.zoom_in'), zoom_out: t('imed.zoom_out') } }) %>
+<%- include('../partials/page-data', { pageData: { _timezone: (typeof timezone !== 'undefined' ? timezone : ''), apply: t('imed.apply'), audio_up_busy: t('pedit.audio_up_busy'), audio_up_done: t('pedit.audio_up_done'), audio_up_fail: t('pedit.audio_up_fail'), cancel: t('imed.cancel'), chip_album: t('pedit.chip_album'), chip_playlist: t('pedit.chip_playlist'), chip_track: t('pedit.chip_track'), flip_h: t('imed.flip_h'), flip_v: t('imed.flip_v'), js_embed_invalid: t('pedit.js_embed_invalid'), video_msgs: Object.fromEntries(['uploading', 'waiting', 'converting', 'queued', 'ready', 'failed', 'stop', 'busy_submit', 'too_large', 'site_full', 'disk_full', 'no_converter', 'interrupted'].map(function (k) { return [k, t('pedit.video_' + k)]; })), js_embed_prompt: t('pedit.js_embed_prompt'), js_failed: t('pedit.js_failed'), js_inserted: t('pedit.js_inserted'), js_link_prompt: t('pedit.js_link_prompt'), js_no_tracks_found: t('pedit.js_no_tracks_found'), js_no_tracks_yet: t('pedit.js_no_tracks_yet'), js_playlist_choose: t('pedit.js_playlist_choose'), js_playlist_editor_missing: t('pedit.js_playlist_editor_missing'), js_playlist_existing: t('pedit.js_playlist_existing'), js_tracks_load_fail: t('pedit.js_tracks_load_fail'), js_tracks_loading: t('pedit.js_tracks_loading'), js_uploaded: t('pedit.js_uploaded'), js_uploading: t('pedit.js_uploading'), pin_nth_suffix: t('pedit.pin_nth_suffix'), pin_top: t('pedit.pin_top'), reset: t('imed.reset'), rotate_left: t('imed.rotate_left'), rotate_right: t('imed.rotate_right'), tb_done: t('pedit.tb_done'), tb_fullscreen: t('pedit.tb_fullscreen'), title: t('imed.title'), zoom_in: t('imed.zoom_in'), zoom_out: t('imed.zoom_out') } }) %>

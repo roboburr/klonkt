@@ -19,7 +19,8 @@ const partial = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 's
 
 // De helpers die de pagina normaal meegeeft. Ze geven hun invoer terug, zodat
 // wat er in het antwoord staat uit de PARTIAL komt en niet uit een stub.
-const helpers = { t: (k) => k, avatar: (u) => u, emojiName: (n) => n, formatDateTime: (d) => String(d), canMutate: false, seen: 0 };
+const { assetUrl: asset } = await import('../src/services/AssetUrl.js');
+const helpers = { asset, t: (k) => k, avatar: (u) => u, emojiName: (n) => n, formatDateTime: (d) => String(d), canMutate: false, seen: 0 };
 
 // De naam is het herkenningspunt: de inhoud loopt via note-body, dat eigen
 // velden leest. De kop draagt alleen `people`, dus deze drie namen kunnen
@@ -156,6 +157,16 @@ test('het dashboard antwoordt onderaan, in een invoerveld onder de berichten', a
   assert.match(html, /data-msg-reply="mention" data-message-id="https:\/\/voorbeeld.nl\/notes\/12"/);
   // Een terugknop naar de lijst, in de kop.
   assert.match(html.slice(0, berichten), /class="msg-chat-back" data-msg-chat-back aria-label="msg.chat_back"/);
+});
+
+// Uit de Rust-branch naar Node (shaer-10uc): een emoji-knop naast het
+// invoerveld, en de zwaai meldt dat hij verstuurd is, of dat het misging.
+test('de chatvoet heeft een emoji-knop en de zwaai kent zijn meldingen', async () => {
+  const html = await dashboard(chatDraad());
+  const voet = html.slice(html.indexOf('class="msg-chat-foot"'));
+  const emoji = voet.indexOf('class="msg-chat-emoji" data-re-emoji');
+  assert.ok(emoji > -1 && emoji < voet.indexOf('class="msg-chat-send"'), 'de emoji-knop staat voor de verstuurknop');
+  assert.match(voet, /class="msg-wave" data-rust-wave-sent="guardian.waved" data-rust-wave-failed="msg.reply_failed"/);
 });
 
 test('geen invoerveld zonder recht om te antwoorden, of na een verhuizing', async () => {

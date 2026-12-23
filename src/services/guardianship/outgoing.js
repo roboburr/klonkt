@@ -98,7 +98,7 @@ export function remove(id) { stmts().del.run(id); }
 
 /** One request as the queue item the Shaer clients parse, mirroring the
  *  inbound gated-follow item so a dashboard can render both side by side. */
-export function queueItem(o, me) {
+export function queueItem(o, me, ward = me) {
   const rows = stmts().answers.all(o.id);
   return {
     id: o.id,
@@ -107,9 +107,9 @@ export function queueItem(o, me) {
     // zijn: hier stond de slug ('mee'), en elke lezer vergelijkt dit veld met
     // actor-URI's. Een ward zag zijn eigen verzoeken daardoor nooit als de
     // zijne -- ze vielen in de bak "hoort niet bij een ward die je hebt", met
-    // knoppen erbij die hij niet mag gebruiken. `listForWard(slug)` levert per
-    // definitie de verzoeken van de LEZER, dus dat is `me`.
-    actor: me,
+    // knoppen erbij die hij niet mag gebruiken. Leest het kind zelf, dan is dat
+    // `me`; leest zijn guardian, dan geeft de wachtrij de ward mee.
+    actor: ward,
     object: o.target_uri,
     'shaer:direction': 'outgoing',
     'shaer:target': o.target_uri,

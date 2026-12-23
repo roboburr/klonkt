@@ -486,17 +486,24 @@ test('revisies voor terugval via HTTP zijn privé en volgen de gewijzigde kolom'
   assert.equal((await get(path, 'peer')).status, 403);
   const response = await get(path);
   assert.match(response.headers.get('cache-control'), /private, no-store/);
+  const panes = ({ contacts, feed, messages }) => ({ contacts, feed, messages });
   const before = await response.json();
-  assert.deepEqual(Object.keys(before).sort(), ['contacts', 'feed', 'messages']);
-  assert.ok(Object.values(before).every(Number.isSafeInteger));
+  assert.deepEqual(Object.keys(before).sort(), ['contacts', 'events', 'feed', 'messages', 'seq']);
+  assert.deepEqual(before.events, [], 'zonder since alleen de cursor, geen achterstand');
+  assert.ok(Object.values(panes(before)).every(Number.isSafeInteger));
+  assert.ok(Number.isSafeInteger(before.seq));
   const bump = db.prepare('UPDATE ap_timeline SET content = content WHERE slug = ? AND id = ?');
   bump.run('peer', actor + '/other');
-  assert.deepEqual(await (await get(path)).json(), before);
+  assert.deepEqual(panes(await (await get(path)).json()), panes(before));
   bump.run('owner', actor + '/print');
   const current = await (await get(path)).json();
   assert.equal(current.contacts, before.contacts);
   assert.equal(current.messages, before.messages);
   assert.ok(current.feed > before.feed);
+  // Met since: wat er in de eigen Krant gebeurde, niet in die van een ander.
+  const since = await (await get(path + '?since=' + before.seq)).json();
+  assert.deepEqual(since.events, [{ kind: 'change', id: actor + '/print' }]);
+  assert.ok(since.seq > before.seq);
 });
 
 test('krantfilters werken op de eigen tijdlijn vóór paginering',()=>{
@@ -815,6 +822,49 @@ test('een geslaagde reply markeert alleen hetzelfde gesprek tot en met het gekoz
   assert.equal(states()[actor + '/dezelfde-ms'], false);
 });
 
+// Uit de Rust-branch naar Node (shaer-10uc, b23a3b4d): een lang gesprek toont op
+// het dashboard alleen zijn nieuwste berichten, met "Meer laden" bovenaan.
+test('een lang gesprek op het dashboard toont zijn nieuwste berichten, en laadt de rest bij', async (t) => {
+  const handle = '@lang@dashboard.example';
+  const lang = 'https://dashboard.example/users/lang';
+  const add = db.prepare("INSERT INTO ap_mentions (slug, object_uri, actor_uri, actor_handle, content, created_at) VALUES ('owner', ?, ?, ?, ?, ?)");
+  for (let i = 1; i <= 20; i++) {
+    add.run(`${lang}/n${i}`, lang, handle, `<p>bericht${String(i).padStart(2, '0')} zoekwoord${i}</p>`, new Date(Date.now() - 60000 * (30 - i)).toISOString());
+  }
+  // Gelezen (van voor het laatste bezoek), zodat alleen de staart van twaalf
+  // blijft. Na afloop terug: de toetsen hierna rekenen op hun eigen stand.
+  const seenKey = 'fedi_notif_seen:owner';
+  const wasSeen = db.prepare('SELECT value FROM app_settings WHERE key = ?').get(seenKey)?.value;
+  db.prepare('INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)').run(seenKey, new Date(Date.now() - 5 * 60000).toISOString());
+  t.after(() => {
+    if (wasSeen === undefined) db.prepare('DELETE FROM app_settings WHERE key = ?').run(seenKey);
+    else db.prepare('UPDATE app_settings SET value = ? WHERE key = ?').run(wasSeen, seenKey);
+  });
+  const key = 'actor:lang@dashboard.example';
+  const pane = await (await get('/news/preview', 'owner', { 'HX-Request': 'true', 'HX-Target': 'fd-message-pane' })).text();
+  const draad = pane.slice(pane.indexOf(`data-thread="${key}"`));
+  const lijst = draad.slice(0, draad.indexOf('</ul>'));
+  assert.doesNotMatch(lijst, /<p>bericht08 /, 'de oudste acht vallen weg');
+  assert.match(lijst, /<p>bericht09 /);
+  assert.match(lijst, /<p>bericht20 /);
+  assert.match(lijst, /class="fd-load-more-btn msg-thread-older-btn" hx-get="\/messages\?dashboard=1&amp;thread=actor%3Alang%40dashboard.example"/);
+  assert.match(lijst, /<span hidden>[^<]*zoekwoord3 /, 'de tekst van wat wegvalt blijft vindbaar');
+
+  const heel = await get('/messages?dashboard=1&thread=' + encodeURIComponent(key), 'owner', { 'HX-Request': 'true' });
+  assert.equal(heel.status, 200);
+  const heleLijst = await heel.text();
+  assert.match(heleLijst, /<p>bericht01 /);
+  assert.match(heleLijst, /<ul class="msg-thread-msgs" id="[^"]+" data-thread-full>/);
+  assert.doesNotMatch(heleLijst, /msg-thread-older-btn/);
+  assert.equal((await get('/messages?dashboard=1&thread=actor%3Aniemand%40nergens', 'owner', { 'HX-Request': 'true' })).status, 404);
+
+  // Een verversing van de kolom met ?full= houdt het geopende gesprek heel.
+  const ververst = await (await get('/news/preview?full=' + encodeURIComponent(key), 'owner', { 'HX-Request': 'true', 'HX-Target': 'fd-message-pane' })).text();
+  assert.match(ververst.slice(ververst.indexOf(`data-thread="${key}"`)), /<p>bericht01 /);
+  // De losse Berichten-pagina blijft alles tonen.
+  assert.match(await (await get('/messages', 'owner')).text(), /<p>bericht01 /);
+});
+
 test('antwoorden bij een lokale post volgen het gekozen bericht en houden privéberichten privé', async () => {
   db.prepare("INSERT INTO posts (id, site_id, slug, title, author_id) VALUES ('plaatselijk', 'owner', 'lokaal', 'Lokaal', 'owner')").run();
   const addReply = db.prepare("INSERT INTO ap_interactions (kind, post_id, object_uri, actor_uri, visibility) VALUES ('reply', 'plaatselijk', ?, ?, ?)");
@@ -872,8 +922,8 @@ test('Fediverse en Connect staan in de navigatie en alleen nieuwe privéberichte
   assert.ok(shellCss, 'de stylesheet is al aanwezig voordat de beheerder de krant opent');
   const nav = connect.match(/<nav class="top-nav top-nav-desktop"[\s\S]*?<\/nav>/)?.[0];
   assert.match(nav, /<details id="nav-bell" class="user-menu nav-bell-menu">[\s\S]*?id="nav-direct-messages"[\s\S]*?<div class="user-dropdown nav-bell-dropdown" role="menu">[\s\S]*?noemde je in een post[\s\S]*?<\/details>\s*<a class="nav-btn" href="\/news\/preview"/);
-  assert.match(nav, /<a class="nav-btn" href="\/news\/preview"\s+aria-label="Fediverse"[^>]*>\s*<img src="\/assets\/img\/fediverse\.svg"[^>]*>\s*<\/a>/);
-  assert.match(nav, /<a class="nav-btn" href="\/hub"\s+aria-label="Klonkt Hub"[^>]*>\s*<img src="\/assets\/img\/klonkt-hub\.svg(?:\?v=\d+)?"[^>]*>\s*<\/a>/);
+  assert.match(nav, /<a class="nav-btn" href="\/news\/preview"\s+aria-label="Fediverse"[^>]*>\s*<img src="\/assets\/img\/fediverse\.svg(?:\?v=[0-9a-f]{10})?"[^>]*>\s*<\/a>/);
+  assert.match(nav, /<a class="nav-btn" href="\/hub"\s+aria-label="Klonkt Hub"[^>]*>\s*<img src="\/assets\/img\/klonkt-hub\.svg(?:\?v=[0-9a-f]{10})?"[^>]*>\s*<\/a>/);
   // Connect hoort niet meer in het profielmenu op desktop: het dashboard zelf brengt je er al.
   assert.match(nav, /class="user-dropdown"/);
   assert.doesNotMatch(nav, /href="\/news\/preview\?panel=connect"/);
@@ -884,8 +934,8 @@ test('Fediverse en Connect staan in de navigatie en alleen nieuwe privéberichte
   assert.match(bottom, /<span class="bottom-tab-label">Connect<\/span>/);
   const connectSheet = connect.match(/id="connect-sheet"[\s\S]*?<\/ul>/)?.[0];
   assert.ok(connectSheet);
-  assert.match(connectSheet, /href="\/news\/preview#krant"[\s\S]*?src="\/assets\/img\/fediverse\.svg"/);
-  assert.match(connectSheet, /href="\/hub"[\s\S]*?src="\/assets\/img\/klonkt-hub\.svg(?:\?v=\d+)?"/);
+  assert.match(connectSheet, /href="\/news\/preview#krant"[\s\S]*?src="\/assets\/img\/fediverse\.svg(?:\?v=[0-9a-f]{10})?"/);
+  assert.match(connectSheet, /href="\/hub"[\s\S]*?src="\/assets\/img\/klonkt-hub\.svg(?:\?v=[0-9a-f]{10})?"/);
   const profile = connect.match(/id="profile-sheet"[\s\S]*?<\/ul>/)?.[0];
   assert.doesNotMatch(profile, /href="\/news\/preview\?panel=connect"/);
   assert.doesNotMatch(nav, /href="\/notifications"/);
