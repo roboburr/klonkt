@@ -969,6 +969,20 @@ voor de stappen 1 tot en met 4 zijn overgezet:
     `sites.gate_account_delete`, `pap_departed`, `ap_sent_reactions` en
     `ap_outbox.reached` (`schema.sql` zelf is al opnieuw gegenereerd).
 
+### Bijgehaald vanaf `main`: privacy, instelcode, koppelknop en video (port-a)
+
+- **Metadata uit uploads (shaer-5la3, `1a489d1d`).** `media/src/media_privacy.rs`
+  is `MediaPrivacy.js`: JPEG, PNG en WebP verliezen EXIF, XMP, tekst en tijd en
+  houden kleurprofiel en stand. GIF gaat ongewijzigd door. Audio en video gaan door
+  ffmpeg met dezelfde argumenten (`-map_metadata -1`, `+bitexact`, `+faststart`),
+  en alleen de titels uit het algemene deel blijven. Elke plek die een upload onder
+  `/media` zet, stript eerst: postafbeelding, antwoordmedia, C2S-upload, avatar,
+  profielfoto, gemeenschapsbeeld, audiohoes, playlisthoes, archief-import en
+  migratie. Wat niet te lezen is wordt niet bewaard; de route antwoordt met 422 en
+  de Engelse zin van Node. Voor zeven gemaakte beelden en twee ffmpeg-bestanden
+  zijn de bytes van Rust en Node gelijk. Het script `strip-media-places.mjs` voor
+  bestaande bestanden blijft Node.
+
 ### Volgorde van de volgende stappen
 
 Een voorstel, nog niet vastgesteld:

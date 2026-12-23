@@ -144,6 +144,12 @@ pub async fn read_image_multipart(
     }
 
     let uploaded = if let Some((ext, mime, bytes)) = picked {
+        // Wat er naast het beeld in zit -- de plek waar het gemaakt is -- gaat
+        // eruit voordat het onder /media komt (shaer-5la3). Lukt dat niet, dan
+        // bewaren we het niet; de aanroeper herkent `STRIP_FAILED`.
+        let Some(bytes) = crate::media_privacy::strip_image_upload(&ext, &bytes) else {
+            return Err(crate::media_privacy::STRIP_FAILED.to_owned());
+        };
         let len = bytes.len();
         let dir_c = dir.to_path_buf();
         let raw_name = format!("{prefix}{}{ext}", random::uuid_v4());

@@ -1267,6 +1267,7 @@ dependencies = [
  "klonkt-foundation",
  "klonkt-http",
  "klonkt-identity",
+ "klonkt-media",
  "klonkt-presentation",
  "klonkt-storage",
  "klonkt-text",

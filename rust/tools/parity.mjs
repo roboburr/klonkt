@@ -948,6 +948,14 @@ function wardCases() {
 const FORMULIER = { 'content-type': 'application/x-www-form-urlencoded' };
 const stuur = (p, body, extra = {}) => ({ method: 'POST', path: p, body, headers: { ...FORMULIER, ...extra } });
 
+// Een upload van één bestand, als multipart. Alleen tekst: wat niet te lezen is.
+const upload = (p, veld, naam, type, inhoud) => ({
+  method: 'POST',
+  path: p,
+  body: `--parity-grens\r\nContent-Disposition: form-data; name="${veld}"; filename="${naam}"\r\nContent-Type: ${type}\r\n\r\n${inhoud}\r\n--parity-grens--\r\n`,
+  headers: { 'content-type': 'multipart/form-data; boundary=parity-grens', origin: 'http://klonkt.test' },
+});
+
 function eersteCases() {
   const reg = (body, extra) => stuur('/auth/register', body, extra);
   return [
@@ -2401,6 +2409,12 @@ const profielen = [
       { path: '/posts/new', koek: 'god:eigen' },
       { path: '/posts/r4-post/edit', koek: 'god:eigen' },
       { ...stuur('/posts/r4-post/delete', '', { origin: 'http://klonkt.test' }), koek: 'lid:eigen' },
+      // Een foto die niet te lezen is wordt niet bewaard (shaer-5la3).
+      { ...upload('/posts/upload-image', 'image', 'kapot.jpg', 'image/jpeg', 'geen foto'), koek: 'god:eigen' },
+      { ...upload('/posts/upload-reply-media', 'media', 'film.mp4', 'video/mp4', 'geen film'), koek: 'god:eigen' },
+      { ...upload('/admin/sites/upload-photo', 'photo', 'ik.png', 'image/png', 'geen png'), koek: 'god:eigen' },
+      { ...upload('/admin/audio/api/tr-r4/cover', 'cover', 'hoes.webp', 'image/webp', 'RIFF'), koek: 'god:eigen' },
+      { ...upload('/account/avatar', 'avatar', 'ik.jpg', 'image/jpeg', 'geen jpeg'), koek: 'god:eigen' },
     ],
   },
   {

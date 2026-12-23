@@ -507,6 +507,12 @@ pub async fn avatar(State(state): State<AppState>, Extension(session): Extension
     if suspended {
         return Reply::new().status(StatusCode::FORBIDDEN).end().finish(&page.method, &page.headers);
     }
+    // Wat er naast het beeld in zit -- de plek waar het gemaakt is -- gaat
+    // eruit voordat het onder /media komt (shaer-5la3). Lukt dat niet, dan
+    // bewaren we het niet.
+    let Some(bytes) = crate::media_privacy::strip_image_upload(&ext, &bytes) else {
+        return acct_redirect(&page.headers, false, crate::media_privacy::STRIP_FAILED, "").finish(&page.method, &page.headers);
+    };
 
     let dir = state.cfg.avatar_path.clone();
     let raw_name = format!("{}{ext}", random::uuid_v4());

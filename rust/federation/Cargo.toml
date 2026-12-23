@@ -16,6 +16,7 @@ klonkt-config = { path = "../config" }
 klonkt-storage = { path = "../storage" }
 klonkt-http = { path = "../http" }
 klonkt-identity = { path = "../identity" }
+klonkt-media = { path = "../media" }
 klonkt-presentation = { path = "../presentation" }
 klonkt-text = { path = "../text" }
 axum = { version = "0.8.9", features = ["multipart", "ws"] }

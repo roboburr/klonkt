@@ -41,7 +41,7 @@ pub use klonkt_content::{cards, markdown, note_render, post_body, shell};
 
 pub use klonkt_federation::ap;
 
-pub use klonkt_media::{audio_transcode, music_meta, musicbrainz, playlists, thumbnails, video_transcode};
+pub use klonkt_media::{audio_transcode, media_privacy, music_meta, musicbrainz, playlists, thumbnails, video_transcode};
 
 pub use klonkt_social::{activity_log, interactions, inbox, messages, poll_view};
 

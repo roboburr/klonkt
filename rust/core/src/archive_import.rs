@@ -512,7 +512,11 @@ pub fn import_archive(
                     if let Some(par) = doel.parent() {
                         std::fs::create_dir_all(par).map_err(|e| e.to_string())?;
                     }
-                    std::fs::write(doel, bytes).map_err(|e| e.to_string())?;
+                    // Een archief van voor shaer-5la3 kan foto's met hun plek
+                    // dragen. Wat we niet kunnen lezen schrijven we zoals het
+                    // was: het is al van deze persoon.
+                    let schoon = crate::media_privacy::strip_image(bytes);
+                    std::fs::write(doel, schoon.as_deref().unwrap_or(bytes)).map_err(|e| e.to_string())?;
                 }
                 Werk::Reply { post_id, it } => {
                     let vis = match it.get("shaer:visibility").and_then(Value::as_str) {

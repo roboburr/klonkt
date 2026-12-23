@@ -791,7 +791,11 @@ pub async fn upload_image(
     let dir = state.cfg.post_images_path.clone();
     let (_, uploaded) = match read_image_multipart(&state, parts, raw_body, "image", "", &dir, "Only image files allowed").await {
         Ok(x) => x,
-        Err(e) => return json_reply(StatusCode::BAD_REQUEST, json!({ "error": e }), &method, &hdrs),
+        Err(e) => {
+            // Niet te lezen, dus niet bewaard (shaer-5la3): 422.
+            let status = if e == crate::media_privacy::STRIP_FAILED { StatusCode::UNPROCESSABLE_ENTITY } else { StatusCode::BAD_REQUEST };
+            return json_reply(status, json!({ "error": e }), &method, &hdrs);
+        }
     };
     let Some((name, size, mime)) = uploaded else {
         return json_reply(StatusCode::BAD_REQUEST, json!({ "error": "No file" }), &method, &hdrs);
@@ -870,6 +874,17 @@ pub async fn upload_reply_media(
     let dest = dir.join(&filename);
     if let Err(e) = std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(&dest, &bytes)) {
         return json_reply(StatusCode::INTERNAL_SERVER_ERROR, json!({ "error": e.to_string() }), &method, &hdrs);
+    }
+    // Wat er naast het beeld of geluid in zit -- de plek waar het gemaakt is --
+    // gaat eruit voordat het onder /media komt (shaer-5la3). Lukt dat niet, dan
+    // bewaren we het niet.
+    if !crate::media_privacy::strip_upload(&dest, &ext).await {
+        return json_reply(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({ "error": crate::media_privacy::STRIP_FAILED }),
+            &method,
+            &hdrs,
+        );
     }
     if mime.starts_with("video/") {
         crate::video_transcode::enqueue(&state.cfg, &dest).await;

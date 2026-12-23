@@ -209,6 +209,15 @@ pub async fn upload(State(state): State<AppState>, Extension(session): Extension
     let Some((orig_audio, audio_ext, audio_bytes)) = audio_file else {
         return fail(StatusCode::BAD_REQUEST, "missing audio file");
     };
+    // De hoes gaat ongewijzigd onder /media; het geluid zelf verliest zijn
+    // metadata al bij het omzetten naar mp3 (-map_metadata -1). Zie shaer-5la3.
+    let cover_file = match cover_file {
+        Some((orig, cext, cbytes)) => match crate::media_privacy::strip_image_upload(&cext, &cbytes) {
+            Some(clean) => Some((orig, cext, clean)),
+            None => return fail(StatusCode::UNPROCESSABLE_ENTITY, crate::media_privacy::STRIP_FAILED),
+        },
+        None => None,
+    };
 
     let audio_dir = state.cfg.audio_path.clone();
     let cover_dir = state.cfg.cover_path.clone();
@@ -964,6 +973,12 @@ pub async fn api_cover(
     }
     let Some((ext, bytes)) = picked else {
         return json_reply(StatusCode::BAD_REQUEST, json!({ "error": "Geen bestand" }), &method, &hdrs);
+    };
+    // Wat er naast het beeld in zit -- de plek waar het gemaakt is -- gaat
+    // eruit voordat het onder /media komt (shaer-5la3). Lukt dat niet, dan
+    // bewaren we het niet.
+    let Some(bytes) = crate::media_privacy::strip_image_upload(&ext, &bytes) else {
+        return json_reply(StatusCode::UNPROCESSABLE_ENTITY, json!({ "error": crate::media_privacy::STRIP_FAILED }), &method, &hdrs);
     };
 
     let cover_dir = state.cfg.cover_path.clone();
