@@ -223,7 +223,7 @@ const SITE_TABLES: [(&str, &str); 15] = [
     ("subscribers", "site_id"),
 ];
 
-const USER_TABLES: [(&str, &str); 11] = [
+const USER_TABLES: [(&str, &str); 12] = [
     ("comments", "author_id"),
     ("messages", "author_id"),
     ("conversations", "user_a_id"),
@@ -235,6 +235,7 @@ const USER_TABLES: [(&str, &str); 11] = [
     ("posts", "author_id"),
     ("push_subscriptions", "user_id"),
     ("site_members", "user_id"),
+    ("account_app_use", "user_id"),
 ];
 
 fn files_of(conn: &Connection, cfg: &Config, user_id: &str, sites: &[JsRow]) -> (Vec<String>, Vec<String>) {
@@ -623,6 +624,10 @@ fn erase(conn: &Connection, cfg: &Config, base: &str, user_id: &str, servers: &H
     for key in keys {
         tx.execute("DELETE FROM live_revisions WHERE substr(topic, -length(?) - 1) = ':' || ?", params![key, key])?;
     }
+    // De korte gebeurtenissenlog (shaer-1lt4) noemt auteurs en object-ids, ook
+    // in de Krant van anderen, en de DELETEs hierboven schreven er net nog bij.
+    // Het zijn alleen hints: wie ze mist haalt zijn vak gewoon op. Dus alles weg.
+    tx.execute("DELETE FROM live_events", [])?;
     tx.commit()?;
     Ok(true)
 }

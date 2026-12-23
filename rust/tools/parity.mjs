@@ -2187,6 +2187,122 @@ const profielen = [
     ],
   },
   {
+    // shaer-rfp1 en shaer-hyak: de stand van een volgverzoek in de wachtrij, en
+    // een antwoord langs elke weg (C2S, PWA, een guardian elders). kid is
+    // guardian van oma, net als hierboven; opa op de nep-server ook.
+    naam: 'Guardian: volgverzoeken beantwoorden',
+    apart: true,
+    tabellen: [],
+    env: { PUBLIC_BASE_URL: 'http://klonkt.test', AP_ALLOW_HOSTS: peer.host },
+    host: 'klonkt.test',
+    base: 'http://klonkt.test',
+    extra: (db) => {
+      const opa = `${peer.base}/users/opa`;
+      db.prepare('INSERT INTO ap_guardianships (slug, role, other_uri, other_handle, status, created_at) VALUES (?,?,?,?,?,?), (?,?,?,?,?,?), (?,?,?,?,?,?)').run(
+        'kid', 'guardian', 'http://klonkt.test/ap/users/oma', '@oma@klonkt.test', 'accepted', '2026-03-01 00:00:00',
+        'oma', 'ward', 'http://klonkt.test/ap/users/kid', '@kid@klonkt.test', 'accepted', '2026-03-01 00:00:00',
+        'oma', 'ward', opa, '@opa@peer', 'accepted', '2026-03-01 00:00:00',
+      );
+      const inkomend = db.prepare(`INSERT INTO ap_pending_follows (id, ward_slug, follower_uri, follower_inbox, follower_handle, activity_json, quorum, status, created_at)
+        VALUES (?, 'oma', ?, ?, ?, ?, 'any', 'pending', '2026-03-02 10:00:00')`);
+      for (const [id, wie] of [['f-in-1', 'anna'], ['f-in-2', 'boris'], ['f-in-3', 'carla']]) {
+        const uri = `${peer.base}/users/${wie}`;
+        inkomend.run(id, uri, `${uri}/inbox`, `@${wie}@peer`, JSON.stringify({ id, type: 'Follow', actor: uri, object: 'http://klonkt.test/ap/users/oma' }));
+      }
+      const uitgaand = db.prepare(`INSERT INTO ap_pending_outgoing_follows (id, ward_slug, target_uri, target_inbox, target_handle, quorum, status, created_at)
+        VALUES (?, 'oma', ?, ?, ?, 'any', 'pending', '2026-03-02 11:00:00')`);
+      for (const [id, wie] of [['f-uit-1', 'band'], ['f-uit-2', 'band2']]) {
+        const uri = `${peer.base}/users/${wie}`;
+        uitgaand.run(id, uri, `${uri}/inbox`, `@${wie}@peer`);
+      }
+      db.prepare("INSERT INTO ap_pending_follow_approvals (follow_id, guardian_uri, decision, created_at) VALUES ('f-in-3', ?, 'approve', '2026-03-02 12:00:00')").run(opa);
+    },
+    cases: (() => {
+      const c2s = (tok, type, object) => ({
+        method: 'POST',
+        path: `/ap/users/${TOKENS[tok].site}/outbox`,
+        headers: { ...bearer(tok), 'content-type': 'application/activity+json' },
+        body: JSON.stringify({ type, object }),
+      });
+      const pwa = (pad, decision) => ({
+        method: 'POST',
+        path: `/guardian/api/${pad}?site=kid`,
+        koek: 'eigenaar:eigen',
+        headers: { 'content-type': 'application/json', origin: 'http://klonkt.test' },
+        body: JSON.stringify({ decision }),
+      });
+      const wachtrijen = (tok) => ['follows', 'outgoing-follows', 'wards'].map((q) => ({ path: `/ap/users/${TOKENS[tok].site}/queues/${q}`, headers: bearer(tok) }));
+      return [
+        ...wachtrijen('eigenaar'),
+        ...wachtrijen('oma'),
+        c2s('eigenaar', 'Accept', 'f-in-1'),
+        c2s('eigenaar', 'Accept', 'f-in-1'),
+        c2s('oma', 'Accept', 'f-in-3'),
+        c2s('oma', 'Accept', 'f-uit-1'),
+        c2s('eigenaar', 'Reject', 'f-uit-1'),
+        c2s('eigenaar', 'Accept', 'f-uit-1'),
+        c2s('eigenaar', 'Accept', { id: 'https://elders.example/offer/1', type: 'Offer' }),
+        { ...stuur('/auth/login', 'username=u1&password=geheim'), bewaar: 'eigenaar' },
+        pwa('follow/f-in-2', 'reject'),
+        pwa('follow/f-in-2', 'approve'),
+        pwa('outgoing-follow/onbekend', 'approve'),
+        peer.signPost('opa', '/ap/users/oma/inbox', {
+          '@context': 'https://www.w3.org/ns/activitystreams',
+          id: `${peer.base}/users/opa#akkoord-1`,
+          type: 'Accept',
+          actor: `${peer.base}/users/opa`,
+          to: ['http://klonkt.test/ap/users/oma'],
+          object: { id: 'f-uit-2', type: 'Follow' },
+          'shaer:followApproval': true,
+        }),
+        ...wachtrijen('eigenaar'),
+        ...wachtrijen('oma'),
+      ];
+    })(),
+  },
+  {
+    // shaer-21r2: een emoji-domein met een ZWJ. Node 20 en de url-crate van
+    // Rust weigeren het in hun URL-parser; Node 24 (deze toets) neemt het aan.
+    // Formulieren, de volgpagina en ?owt= moeten er gewoon werken.
+    naam: 'Emoji-domein',
+    apart: true,
+    tabellen: [],
+    env: { PUBLIC_BASE_URL: 'https://xn--1ug26vqu9rgp9h.is.wildenvrij.nl' },
+    host: 'xn--1ug26vqu9rgp9h.is.wildenvrij.nl',
+    base: 'https://xn--1ug26vqu9rgp9h.is.wildenvrij.nl',
+    cases: [
+      '/ap/users/kid/follow',
+      '/?owt=onbekend-token',
+      { ...stuur('/auth/login', 'username=u1&password=geheim', { origin: 'https://kwaad.example' }) },
+      { ...stuur('/auth/login', 'username=u1&password=geheim', { origin: 'https://xn--1ug26vqu9rgp9h.is.wildenvrij.nl' }), bewaar: 'god' },
+      { ...stuur('/auth/login', 'username=u1&password=geheim', { origin: 'https://xn--1ug26vqu9rgp9h.is.wildenvrij.nl.kwaad.example' }) },
+      { path: '/guardian/api/follow-requests?site=kid', koek: 'god:eigen' },
+    ],
+  },
+  {
+    // shaer-5c9y: een direct bericht waarvan het vinkje 'alleen voor fans' al af
+    // is, staat niet in de outbox, niet bij de vastgezette posts en krijgt geen
+    // omleiding naar zijn noot.
+    naam: 'Direct bericht zonder fan_only',
+    apart: true,
+    tabellen: [],
+    env: { PUBLIC_BASE_URL: 'http://klonkt.test' },
+    host: 'klonkt.test',
+    base: 'http://klonkt.test',
+    extra: (db) => {
+      const post = db.prepare(`INSERT INTO posts (id, site_id, author_id, slug, title, content, status, fan_only, ap_visibility, pinned, published_at, created_at)
+        VALUES (?, 's1', 'u1', ?, '', ?, 'published', ?, ?, 1, '2026-12-20T10:00:00Z', '2026-12-20T10:00:00Z')`);
+      post.run('p-open', 'open-5c9y', '<p>voor iedereen</p>', 0, 'public');
+      post.run('p-direct', 'n-direct', '<p>alleen voor jou</p>', 1, 'direct');
+      post.run('p-oud', 'n-oud', '<p>alleen voor jou, ooit bewerkt</p>', 0, 'direct');
+    },
+    cases: [
+      ...['/outbox', '/outbox?page=1', '/featured', '/featured?page=1'].map((p) => ({ path: `/ap/users/kid${p}`, headers: { accept: 'application/activity+json' } })),
+      ...['p-open', 'p-direct', 'p-oud'].map((id) => ({ path: `/${id}`, headers: { accept: 'application/activity+json' } })),
+      { path: '/ap/notes/p-oud', headers: { accept: 'application/activity+json' } },
+    ],
+  },
+  {
     naam: 'Accountbeheer (niet-PAP)',
     apart: true,
     tabellen: ['users', 'sites', 'oauth_tokens', 'sessions'],
@@ -2492,6 +2608,8 @@ const profielen = [
       db.prepare("INSERT INTO ap_following (slug, actor_uri, inbox, handle, name, auto_boost, status) VALUES ('kid', 'https://other.example/users/alice', 'http://127.0.0.1:9/inbox', '@alice@other.example', 'Alice', 0, 'accepted')").run();
       db.prepare("INSERT INTO ap_followers (slug, actor_uri, inbox, handle, name, last_delivery_at) VALUES ('kid', 'https://other.example/users/alice', 'http://127.0.0.1:9/inbox', '@alice@other.example', 'Alice', '2026-12-18 10:00:00')").run();
       db.prepare("INSERT INTO ap_timeline (id, slug, author_uri, author_handle, author_name, content, url, media_json, visibility, published) VALUES ('https://other.example/notes/r5c-1', 'kid', 'https://other.example/users/alice', '@alice@other.example', 'Alice', '<p>Hallo dashboard</p>', 'https://other.example/notes/r5c-1', '[]', 'public', '2026-12-18T11:55:00Z')").run();
+      // Een item met een speler: de liveHash telt de hele vondst mee (shaer-1lt4).
+      db.prepare("INSERT INTO ap_timeline (id, slug, author_uri, author_handle, author_name, content, url, media_json, embed_json, visibility, published) VALUES ('https://other.example/notes/r5c-yt', 'kid', 'https://other.example/users/alice', '@alice@other.example', 'Alice', '<p>Kijk <a href=\"https://www.youtube.com/watch?v=dQw4w9WgXcQ\">video</a></p>', 'https://other.example/notes/r5c-yt', '[]', '{\"url\":\"https://www.youtube.com/watch?v=dQw4w9WgXcQ\",\"kind\":\"oembed\",\"provider\":\"YouTube\",\"title\":\"Demo video\",\"media\":[{\"url\":\"https://i.ytimg.com/vi/dQw4w9WgXcQ/hq.jpg\"}]}', 'public', '2026-12-18T11:50:00Z')").run();
       db.prepare("INSERT INTO ap_interactions (id, post_id, kind, actor_uri, actor_handle, actor_name, object_uri, content, created_at) VALUES (501, 'p-r5c', 'reply', 'https://other.example/users/alice', '@alice@other.example', 'Alice', 'https://other.example/notes/r5c-r1', '<p>Leuke post!</p>', '2026-12-18 12:00:00')").run();
       db.prepare("INSERT INTO ap_mentions (id, slug, actor_uri, actor_handle, actor_name, object_uri, note_url, content, visibility, wave, created_at) VALUES (501, 'kid', 'https://other.example/users/alice', '@alice@other.example', 'Alice', 'https://other.example/notes/r5c-m1', 'https://other.example/notes/r5c-m1', '<p>Hoi DM</p>', 'direct', 1, '2026-12-18 12:05:00')").run();
     },
@@ -2502,6 +2620,11 @@ const profielen = [
       { path: '/messages?append=1&offset=0', koek: 'god:eigen', headers: { 'hx-request': 'true' } },
       { path: '/messages', koek: 'god:eigen' },
       { path: '/news/preview/revisions', koek: 'god:eigen' },
+      { path: '/news/preview/revisions?since=0', koek: 'god:eigen' },
+      { path: '/news/preview/revisions?since=999999', koek: 'god:eigen' },
+      { path: '/news/preview/revisions?since=-1', koek: 'god:eigen' },
+      { path: '/news/preview/revisions?since=1.5', koek: 'god:eigen' },
+      { path: '/news/preview/revisions?since=abc', koek: 'god:eigen' },
       { path: '/news/preview?hub=1&hubBefore=42', koek: 'god:eigen' },
       { path: '/news/preview', koek: 'god:eigen' },
       { path: '/news/preview', koek: 'god:eigen', headers: { 'hx-request': 'true', 'hx-target': 'fd-contacts' } },

@@ -135,16 +135,26 @@ const ACTIVITY_LINKS: &str = "account_events(account, kind, id, stamp) AS (
 pub fn pap_directory(conn: &Connection) -> rusqlite::Result<Vec<Value>> {
     let u_cr = iso_sql("u.created_at");
     let st = iso_sql("stamp");
+    // Laatste activiteit: beheer rond het account, en wanneer de app het voor
+    // het laatst gebruikte (account_app_use, en de tokens van voor die tabel;
+    // shaer-yomp).
+    let used_at = iso_sql("used_at");
+    let last_used = iso_sql("last_used_at");
     let sql = format!(
         "WITH {ACTIVITY_LINKS}, recent AS (
            SELECT account, MAX({st}) AS latest FROM account_events GROUP BY account
+         ), used AS (
+           SELECT account, MAX(stamp) AS latest FROM (
+             SELECT user_id AS account, {used_at} AS stamp FROM account_app_use
+             UNION ALL SELECT user_id, {last_used} FROM oauth_tokens WHERE last_used_at IS NOT NULL
+           ) GROUP BY account
          )
          SELECT u.id, u.username, u.email, u.role, u.readonly, u.pap_moderator, u.pap_status,
                 u.pap_suspended_at, u.pap_closing_at, u.pap_delete_at,
                 {u_cr} AS created_at,
-                max(coalesce({u_cr}, ''), coalesce(recent.latest, '')) AS last_action,
+                max(coalesce({u_cr}, ''), coalesce(recent.latest, ''), coalesce(used.latest, '')) AS last_action,
                 (SELECT slug FROM sites WHERE owner_id = u.id ORDER BY is_primary DESC, created_at, id LIMIT 1) AS slug
-           FROM users u LEFT JOIN recent ON recent.account = u.id
+           FROM users u LEFT JOIN recent ON recent.account = u.id LEFT JOIN used ON used.account = u.id
           ORDER BY last_action DESC, u.username COLLATE NOCASE, u.id"
     );
     let mut stmt = conn.prepare(&sql)?;

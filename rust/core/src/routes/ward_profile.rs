@@ -64,14 +64,9 @@ pub fn ward_visitor(conn: &Connection, cfg: &crate::config::Config, user: Option
 /// De handle van de site op de fediverse: `@slug@host`, met de host uit
 /// PUBLIC_BASE_URL of anders uit het verzoek.
 fn handle_of(cfg: &crate::config::Config, req: &PageRequest, slug: &str) -> String {
-    let host = cfg
-        .public_base_url
-        .as_deref()
-        .and_then(|b| url::Url::parse(b).ok())
-        .map(|u| match u.port() {
-            Some(p) => format!("{}:{p}", crate::http::request::url_host(&u)),
-            None => crate::http::request::url_host(&u),
-        })
+    // `hostOf(PUBLIC_BASE_URL) || req.get('host')` (shaer-21r2). De poort
+    // stond hier eerst twee keer achter de host: url_host draagt hem al.
+    let host = Some(crate::http::request::host_of(cfg.public_base_url.as_deref().unwrap_or("")))
         .filter(|h| !h.is_empty())
         .unwrap_or_else(|| req.header("host").unwrap_or_default());
     if host.is_empty() { format!("@{slug}") } else { format!("@{slug}@{host}") }

@@ -696,6 +696,8 @@ pub(crate) fn page_timeline(
         let id = row.get("id").filter(|v| !v.is_null()).map(js::to_js_string).unwrap_or_default();
         let url_s = row.get("url").filter(|v| !v.is_null()).map(js::to_js_string).unwrap_or_default();
         let mut content = row.get("content").filter(|v| !v.is_null()).map(js::to_js_string).unwrap_or_default();
+        // `let content = p.content`: een lege post blijft null in het item (liveHash).
+        let content_null = row.get("content").is_none_or(Value::is_null);
         let media_json = row.get("media_json").filter(|v| !v.is_null()).map(js::to_js_string).unwrap_or_default();
         let author_name = row.get("author_name").filter(|v| !v.is_null()).map(js::to_js_string).unwrap_or_default();
         let embed_json = row.get("embed_json").filter(|v| !v.is_null()).map(js::to_js_string);
@@ -788,6 +790,8 @@ pub(crate) fn page_timeline(
                     extract_timeline_embed(&content, embed_json.as_deref(), &[url_s.as_str(), id.as_str()])
             {
                 has_fedi_embed = true;
+                // `embed: emb`: de hele vondst, met titel en plaatje (liveHash).
+                let (emb_title_raw, emb_cover_raw) = (emb_title.clone(), emb_cover.clone());
                 let badge = hub_media_badge(false, &[], Some(emb.provider), lang);
                 let title_src = if !emb_title.is_empty() {
                     emb_title
@@ -818,7 +822,7 @@ pub(crate) fn page_timeline(
                     "artist": media.artist,
                     "cover": cover,
                     "tracks": [],
-                    "embed": { "provider": emb.provider, "ref": emb.reference, "url": emb.url, "rawUrl": emb.raw_url },
+                    "embed": { "provider": emb.provider, "ref": emb.reference, "url": emb.url, "rawUrl": emb.raw_url, "title": emb_title_raw, "cover": emb_cover_raw },
                     "badge": badge,
                     "stripUrl": strip_url,
                 }));
@@ -854,12 +858,17 @@ pub(crate) fn page_timeline(
         let suppress_embed_card = has_q && has_fedi_embed;
         let _ = has_fedi_tracks;
 
-        row.insert("content".into(), Value::String(content));
+        row.insert("content".into(), if content_null && content.is_empty() { Value::Null } else { Value::String(content) });
         row.insert("embedHtml".into(), embed_html.map_or(Value::Null, Value::String));
         row.insert("embedUrl".into(), embed_url.map_or(Value::Null, Value::String));
         row.insert("fediMedia".into(), fedi_media.unwrap_or(Value::Null));
         row.insert("fediQueueJson".into(), Value::String(fedi_queue_json));
         row.insert("poll".into(), poll);
+        // Een live-update vervangt alleen een item waarvan dit verandert
+        // (shaer-1lt4). Over precies wat Node in het item heeft: de velden
+        // hieronder zijn van Rust zelf en tellen niet mee.
+        let hash = crate::live::live_hash(&Value::Object(row.clone()));
+        row.insert("liveHash".into(), Value::String(hash));
         row.insert("suppressAudio".into(), Value::Bool(suppress_audio));
         row.insert("suppressVideo".into(), Value::Bool(suppress_video));
         row.insert("suppressEmbedCard".into(), Value::Bool(suppress_embed_card));
@@ -883,13 +892,11 @@ fn timeline_rows_with_reactions(conn: &Connection, pap: bool, slug: &str, limit:
         .collect();
     let uris: Vec<String> = rows.iter().filter_map(|r| r.get("id").and_then(Value::as_str).map(str::to_owned)).collect();
     let mine = crate::ap::reactions::get_reactions_for(conn, slug, &uris);
+    // `withReactions`: op elke rij een boolean, ook zonder reactie (liveHash).
     for r in &mut rows {
-        if let Some(id) = r.get("id").and_then(Value::as_str)
-            && let Some(st) = mine.get(id)
-        {
-            r.insert("liked".into(), Value::Bool(st.liked));
-            r.insert("boosted".into(), Value::Bool(st.boosted));
-        }
+        let st = r.get("id").and_then(Value::as_str).and_then(|id| mine.get(id));
+        r.insert("liked".into(), Value::Bool(st.is_some_and(|s| s.liked)));
+        r.insert("boosted".into(), Value::Bool(st.is_some_and(|s| s.boosted)));
     }
     Ok(rows)
 }

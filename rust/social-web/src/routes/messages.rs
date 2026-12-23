@@ -30,7 +30,7 @@ use crate::http::reply::Reply;
 use crate::http::request::Origin;
 use crate::http::security::content_security_policy;
 use crate::i18n;
-use crate::live::{dashboard_revision, dashboard_revisions};
+use crate::live::{LiveEvents, dashboard_feed_topic, dashboard_revision, dashboard_revisions, live_event_seq, live_events};
 use crate::messages::{
     dashboard_timeline, get_interaction_by_id, get_messages, get_sent_row, mark_message_thread_read,
     mark_notifications_seen, normalize_account_handle, notifications_seen_at, thread_key_map,
@@ -1112,12 +1112,16 @@ pub async fn messages_reply(State(state): State<AppState>, Extension(session): E
 // ── GET /news/preview/revisions ──────────────────────────────────────────────
 
 pub async fn preview_revisions(State(state): State<AppState>, Extension(session): Extension<Session>, req: Request) -> Response {
-    let (page, site_ref, _parts, _body) = match access(&state, &session, req, Gate::SiteManager).await {
+    let (page, site_ref, parts, _body) = match access(&state, &session, req, Gate::SiteManager).await {
         Ok(x) => x,
         Err(r) => return r,
     };
     let method = page.method.clone();
     let hdrs = page.headers.clone();
+    // `Number(req.query.since)`: zonder since is er nog geen beginpunt, dus
+    // alleen de cursor en geen achterstand (shaer-1lt4).
+    let since = query_param(parts.uri.query(), "since").map_or(f64::NAN, |s| js::to_number(&s));
+    let since = (since.fract() == 0.0 && since.abs() <= 9_007_199_254_740_991.0 && since >= 0.0).then_some(since as i64);
     let res = state
         .db
         .run(move |conn| {
@@ -1125,7 +1129,20 @@ pub async fn preview_revisions(State(state): State<AppState>, Extension(session)
             let Some(slug) = site.as_ref().and_then(|s| s.get("slug")).and_then(Value::as_str) else {
                 return Ok(None);
             };
-            Ok(Some(dashboard_revisions(conn, slug)?))
+            let feed = match since {
+                Some(n) => live_events(conn, &dashboard_feed_topic(slug), n)?,
+                None => LiveEvents { seq: live_event_seq(conn)?, events: Vec::new(), overflow: false },
+            };
+            let mut out = match dashboard_revisions(conn, slug)? {
+                Value::Object(m) => m,
+                _ => Map::new(),
+            };
+            out.insert("seq".into(), Value::from(feed.seq));
+            out.insert("events".into(), Value::Array(feed.events));
+            if feed.overflow {
+                out.insert("overflow".into(), Value::Bool(true));
+            }
+            Ok(Some(Value::Object(out)))
         })
         .await;
     match res {

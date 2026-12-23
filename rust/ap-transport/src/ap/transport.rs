@@ -810,7 +810,7 @@ pub fn signature_matches(cfg: &Config, req: &SignedRequest, sig_b64: &str, hs: &
             hosts.push(h);
         }
     };
-    push_host(cfg.public_base_url.as_deref().and_then(|u| Url::parse(u).ok()).map(|u| url_host(&u)));
+    push_host(cfg.public_base_url.as_deref().map(crate::http::request::host_of));
     push_host(req.header("x-forwarded-host").map(str::to_owned));
     push_host(req.header("host").map(str::to_owned));
 

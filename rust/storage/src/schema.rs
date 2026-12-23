@@ -78,10 +78,65 @@ fn watch_table(
     Ok(())
 }
 
+/// `FEED_EVENT_MEDIA(r)` uit `LiveState.js`: de mediasoorten van een
+/// tijdlijnrij (`audio`, `image`, ...), zonder dubbelen.
+fn feed_event_media(r: &str) -> String {
+    format!(
+        "(SELECT group_concat(DISTINCT substr(m.value ->> '$.type', 1, instr(m.value ->> '$.type', '/') - 1))
+  FROM json_each(CASE WHEN json_valid({r}.media_json) THEN {r}.media_json ELSE '[]' END) m
+  WHERE m.type = 'object' AND instr(m.value ->> '$.type', '/') > 1)"
+    )
+}
+
+/// `installLiveEvents(db)` uit `LiveState.js` (shaer-1lt4): een teller zegt
+/// DAT de Krant veranderde, deze rijen zeggen WAT, per item. Ze leven kort
+/// (`prune_live_events`): wie ze mist, krijgt de teller nog.
+fn install_live_events(conn: &Connection) -> rusqlite::Result<()> {
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS live_events (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    topic TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    ref TEXT,
+    author TEXT,
+    media TEXT,
+    at INTEGER NOT NULL DEFAULT (unixepoch())
+  )",
+    )?;
+    conn.execute_batch("CREATE INDEX IF NOT EXISTS idx_live_events_topic ON live_events(topic, seq)")?;
+    let event = |name: &str, table: &str, op: &str, row: &str, topic: String, kind: &str, rf: &str, author: &str, media: &str| {
+        conn.execute_batch(&format!(
+            "CREATE TRIGGER IF NOT EXISTS live_event_{name}_{op} AFTER {op} ON {table} BEGIN
+      INSERT INTO live_events (topic, kind, ref, author, media)
+      VALUES ({topic}, '{kind}', {row}.{rf}, {author}, {media});
+    END"
+        ))
+    };
+    let feed = |r: &str| format!("'dashboard-feed:' || {r}");
+    event("timeline", "ap_timeline", "INSERT", "NEW", feed("NEW.slug"), "post", "id", "NEW.author_uri", &feed_event_media("NEW"))?;
+    event("timeline", "ap_timeline", "UPDATE", "NEW", feed("NEW.slug"), "change", "id", "NULL", "NULL")?;
+    event("timeline", "ap_timeline", "DELETE", "OLD", feed("OLD.slug"), "remove", "id", "NULL", "NULL")?;
+    for (op, row) in [("INSERT", "NEW"), ("UPDATE", "NEW"), ("DELETE", "OLD")] {
+        event("reaction", "ap_my_reactions", op, row, feed(&format!("{row}.site_slug")), "reaction", "target_uri", "NULL", "NULL")?;
+    }
+    prune_live_events(conn, LIVE_EVENT_TTL)?;
+    Ok(())
+}
+
+/// `LIVE_EVENT_TTL`: zo lang (seconden) blijft een gebeurtenis staan.
+pub const LIVE_EVENT_TTL: i64 = 600;
+
+/// `pruneLiveEvents(db, ttl)`.
+pub fn prune_live_events(conn: &Connection, ttl: i64) -> rusqlite::Result<()> {
+    conn.execute("DELETE FROM live_events WHERE at < unixepoch() - ?", [ttl])?;
+    Ok(())
+}
+
 fn install_live_state(conn: &Connection) -> rusqlite::Result<()> {
     const ALL: &[&str] = &["INSERT", "UPDATE", "DELETE"];
     const UPD: &[&str] = &["UPDATE"];
     conn.execute_batch("CREATE TABLE IF NOT EXISTS live_revisions (topic TEXT PRIMARY KEY, rev INTEGER NOT NULL)")?;
+    install_live_events(conn)?;
 
     let listed = |r: &str| format!("{r}.status = 'published' AND coalesce({r}.ap_visibility, '') <> 'direct'");
     watch_table(
@@ -412,6 +467,15 @@ pub fn initialize_database(conn: &Connection, pap: bool) -> rusqlite::Result<()>
     ensure_column(conn, "users", "pap_suspended_at", "TEXT");
     ensure_column(conn, "users", "pap_closing_at", "TEXT");
     ensure_column(conn, "users", "pap_delete_at", "TEXT");
+    // Wanneer de app (OAuth, C2S) dit account voor het laatst gebruikte
+    // (shaer-yomp). Een eigen tabel en geen kolom in users: users heeft
+    // live-triggers, en een token verdwijnt bij uitloggen.
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS account_app_use (
+    user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    used_at TEXT NOT NULL
+  )",
+    )?;
 
     conn.execute_batch(
         "CREATE TABLE IF NOT EXISTS pap_departed (

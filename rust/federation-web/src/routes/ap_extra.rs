@@ -15,7 +15,6 @@ use qrcode::{Color, QrCode};
 use resvg::{tiny_skia, usvg};
 use rusqlite::OptionalExtension;
 use serde_json::{Value, json};
-use url::Url;
 
 use super::actor::UserSlug;
 use super::respond;
@@ -26,7 +25,7 @@ use crate::ap::{self};
 use crate::app::AppState;
 use crate::html_sanitize::escape_html;
 use crate::http::reply::Reply;
-use crate::http::request::{Origin, url_host};
+use crate::http::request::Origin;
 use crate::{js, oauth, sites};
 
 /// `GET /ap/users/:slug/follow`: HTML-pagina met "Open in Shaer" + fediverse-handle.
@@ -52,7 +51,9 @@ pub async fn follow_page(
         .await;
     let res = match row {
         Ok(Some((s, title_opt))) => {
-            let host = Url::parse(&origin.base_url).ok().map(|u| url_host(&u)).unwrap_or_default();
+            // `hostOf(req)`: de host van de basis, ook voor een emoji-domein
+            // dat de URL-parser weigert (shaer-21r2).
+            let host = origin.host.clone();
             let handle = format!("@{s}@{host}");
             let name = escape_html(title_opt.as_deref().filter(|t| !t.is_empty()).unwrap_or(&s));
             let h_esc = escape_html(&handle);

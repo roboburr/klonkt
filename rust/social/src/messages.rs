@@ -728,13 +728,12 @@ fn dashboard_replies(conn: &Connection, pap: bool, slug: &str, actor: &str, q: &
 fn attach_reactions(conn: &Connection, slug: &str, rows: &mut [Map<String, Value>]) {
     let uris: Vec<String> = rows.iter().filter_map(|r| r.get("id").and_then(Value::as_str).map(str::to_owned)).collect();
     let mine = crate::ap::reactions::get_reactions_for(conn, slug, &uris);
+    // `r.liked = !!(x && x.liked)`: op elke rij een boolean, ook zonder
+    // reactie. Het item wordt gehasht (liveHash), dus een 0 uit SQL telt.
     for r in rows {
-        if let Some(id) = r.get("id").and_then(Value::as_str)
-            && let Some(st) = mine.get(id)
-        {
-            r.insert("liked".into(), Value::Bool(st.liked));
-            r.insert("boosted".into(), Value::Bool(st.boosted));
-        }
+        let st = r.get("id").and_then(Value::as_str).and_then(|id| mine.get(id));
+        r.insert("liked".into(), Value::Bool(st.is_some_and(|s| s.liked)));
+        r.insert("boosted".into(), Value::Bool(st.is_some_and(|s| s.boosted)));
     }
 }
 

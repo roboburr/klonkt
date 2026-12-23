@@ -1020,7 +1020,7 @@ pub fn build_personal_data(conn: &Connection, cfg: &Config, slug: &str, lazy: bo
         .map_err(|e| e.to_string())?;
 
     let me = format!("{origin}/ap/users/{}", js::encode_uri_component(slug));
-    let host = Url::parse(origin).ok().map(|u| crate::http::request::url_host(&u)).unwrap_or_default();
+    let host = crate::http::request::host_of(origin);
     let my_handle = format!("@{slug}@{host}");
 
     let mut files: BTreeMap<String, ExportEntry> = BTreeMap::new();

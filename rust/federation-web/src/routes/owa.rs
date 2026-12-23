@@ -574,8 +574,10 @@ pub async fn redeem_owt(state: &AppState, owt: Owt) -> Response {
     if let (Some(actor), Some(session)) = (actor.filter(is_truthy), session) {
         session.set("owa", json!({ "actor": actor, "at": now }));
     }
-    let base = state.cfg.public_base_url.as_deref().unwrap_or("https://localhost");
-    let target = Url::parse(base)
+    // Alleen pad en query tellen; de basis is er omdat de parser er een wil.
+    // Niet PUBLIC_BASE_URL: een emoji-domein dat hij niet leest gaf hier een
+    // 500 (shaer-21r2).
+    let target = Url::parse("https://localhost")
         .and_then(|b| b.join(&original.to_string()))
         .map(|u| without_token(&u))
         .map_err(|e| DbError::Js(format!("TypeError: Invalid URL: {e}")));
@@ -585,8 +587,7 @@ pub async fn redeem_owt(state: &AppState, owt: Owt) -> Response {
 
 pub async fn start_zid(state: &AppState, zid: Zid) -> Response {
     let Zid { handle, headers, original } = zid;
-    let parse_base = state.cfg.public_base_url.as_deref().unwrap_or("https://localhost");
-    let path_without_zid = Url::parse(parse_base)
+    let path_without_zid = Url::parse("https://localhost")
         .and_then(|b| b.join(&original.to_string()))
         .map(|u| without_token(&u))
         .unwrap_or_else(|_| "/".into());

@@ -1287,11 +1287,21 @@ pub async fn save(
             let raw_type = body.get("type").map(js::to_js_string).unwrap_or_default();
             let final_type = if POST_TYPES.contains(&raw_type.as_str()) { raw_type } else { old_type };
             let noindex = if body.get("noindex").is_some_and(crate::ap::is_truthy) { 1i64 } else { 0 };
-            let fan_only = if body.get("fan_only").is_some_and(crate::ap::is_truthy) { 1i64 } else { 0 };
+            // Een direct bericht blijft voor de mensen erin: het vinkje 'alleen
+            // voor fans' kan het niet breder maken (ap_visibility verandert hier
+            // niet mee, shaer-5c9y).
+            // Is de premium-laag dicht (de koppeling verviel), dan staan 'alleen
+            // voor fans', 'betaald' en 'plannen' niet in het formulier. Wat er
+            // niet staat is dan niet uitgezet: de post houdt wat hij had
+            // (shaer-1bdd).
             let premium = crate::render::premium_unlocked(conn, &st.cfg)?;
-            let paid = if premium && body.get("paid").is_some_and(crate::ap::is_truthy) { 1i64 } else { 0 };
+            let field_on = |k: &str| if premium { body.get(k).is_some_and(crate::ap::is_truthy) } else { post.get(k).is_some_and(crate::ap::is_truthy) };
+            let fan_only = if field_on("fan_only") || old_vis == "direct" { 1i64 } else { 0 };
+            let paid = if field_on("paid") { 1i64 } else { 0 };
             let paid_eur = body.get("paid_min_eur").map(js::to_js_string).unwrap_or_default().replace(',', ".");
-            let paid_min_cents = if paid != 0 && !paid_eur.trim().is_empty() {
+            let paid_min_cents: Option<i64> = if !premium {
+                post.get("paid_min_cents").and_then(|v| v.as_i64().or_else(|| v.as_f64().map(|f| f as i64)))
+            } else if paid != 0 && !paid_eur.trim().is_empty() {
                 paid_eur.trim().parse::<f64>().ok().map(|f| (f * 100.0).round() as i64)
             } else {
                 None
@@ -1318,9 +1328,12 @@ pub async fn save(
                 }
             }
             let mut publish_at: Option<String> = None;
-            if body.get("schedule_enabled").is_some_and(crate::ap::is_truthy)
+            // Zonder premium-laag houdt een geplande post zijn plan (shaer-1bdd).
+            let planned = if premium { body.get("schedule_enabled").is_some_and(crate::ap::is_truthy) } else { old_status == "scheduled" };
+            let pa_src = if premium { body.get("publish_at") } else { post.get("publish_at") };
+            if planned
                 && final_status == "published"
-                && let Some(pa_raw) = body.get("publish_at").map(js::to_js_string)
+                && let Some(pa_raw) = pa_src.filter(|v| crate::ap::is_truthy(v)).map(js::to_js_string)
                 && let Some(pa) = js::date_parse(&pa_raw)
                 && pa > now_ts
             {

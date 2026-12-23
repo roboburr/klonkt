@@ -42,13 +42,15 @@ pub fn outbox_slice_for(
     offset: f64,
 ) -> rusqlite::Result<Slice> {
     // Een vriend ziet de vriendenposts; een post voor alleen de mensen erin
-    // alleen wie de maker IS (metDirect).
+    // alleen wie de maker IS (metDirect). Voor een vreemde de gedeelde regel en
+    // niet alleen fan_only: haalt iemand dat vinkje op het web van een direct
+    // bericht af, dan stond de tekst hier openbaar (shaer-5c9y).
     let fan_clause = if !fan_only {
-        "AND (p.fan_only IS NULL OR p.fan_only = 0)"
+        format!("AND {}", klonkt_storage::access_sql::openbaar_sql("p."))
     } else if met_direct {
-        ""
+        String::new()
     } else {
-        "AND COALESCE(p.ap_visibility, '') <> 'direct'"
+        "AND COALESCE(p.ap_visibility, '') <> 'direct'".to_owned()
     };
     let dm_slug: Option<String> = match dm_voor.filter(|v| !v.is_empty()) {
         Some(_) => conn.query_row("SELECT slug FROM sites WHERE id = ?", [site_id], |r| r.get(0)).optional()?,

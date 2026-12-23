@@ -513,10 +513,13 @@ async fn do_resync_featured_pins(state: &FederationState, base: &str, slug: &str
                 .optional()?;
             let Some(site_id) = site_id else { return Ok(None) };
             let (_, pem) = get_or_create_keys(conn, &slug_s)?;
+            // De gedeelde regel, niet alleen fan_only: een direct bericht dat
+            // op het web zijn vinkje verloor, blijft hier weg (shaer-5c9y).
             let sql = format!(
-                "SELECT id FROM posts WHERE site_id = ? AND status = 'published' AND (fan_only IS NULL OR fan_only = 0)
+                "SELECT id FROM posts WHERE site_id = ? AND status = 'published' AND {}
                    AND pinned IS NOT NULL AND pinned > 0
                  ORDER BY pinned DESC, {} ASC LIMIT 20",
+                klonkt_storage::access_sql::openbaar_sql(""),
                 super::music::iso_sql("COALESCE(published_at, created_at)")
             );
             let mut stmt = conn.prepare(&sql)?;

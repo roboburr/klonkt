@@ -770,10 +770,6 @@ vergelijking in `parity.mjs`).
 
 ### Bewuste verschillen
 
-- **Cassettelabel.** Een mixtape in Rust toont op de cassette uitsluitend
-  de titel, artiest en tekstuele informatie. De hoes blijft beschikbaar in
-  de afspeelgegevens, maar verschijnt niet op het label. De parity-test
-  vergelijkt de rest van de HTML met die van Node.
 - **Hoofdletters in paden.** Express matcht zonder op hoofdletters te letten
   (`/.WELL-KNOWN/webfinger` werkt in Node); axum niet. Nog te beslissen of
   `normalize_path` de vaste segmenten in kleine letters zet.
@@ -968,6 +964,83 @@ voor de stappen 1 tot en met 4 zijn overgezet:
   - **Stap 8 (Schema):** migraties voor `users.pap_closing_at`, `users.pap_delete_at`,
     `sites.gate_account_delete`, `pap_departed`, `ap_sent_reactions` en
     `ap_outbox.reached` (`schema.sql` zelf is al opnieuw gegenereerd).
+
+### Bijgehaald vanaf `main` (Ronde B, 23-12-2026)
+
+Acht onderwerpen van `main` die na de vorige ronde kwamen. Per onderwerp een
+toets in `rust/tests/` naar die van Node, en waar het over HTTP zichtbaar is
+gevallen in `parity.mjs`.
+
+- **Volgverzoeken voor een guardian (shaer-rfp1, shaer-hyak).** De wachtrijen
+  `queues/follows`, `queues/outgoing-follows` en `queues/wards` dragen de
+  stand (`shaer:approvals`, `shaer:guardianCount`, `shaer:threshold`,
+  `shaer:myVote`) en wie het kind is (`shaer:wardHandle`); een guardian ziet
+  ook wat een lokaal kind wil volgen, met het kind als actor. Een antwoord loopt
+  langs elke weg door `inbox::answer_follow_request`: de app (C2S
+  `Accept`/`Reject` op een verzoek-id, 202, 409 `already_decided`, 403
+  `not_a_guardian`, en een onbekend id valt door naar de adoptie), de PWA (beide
+  paden, `api/follow` en `api/outgoing-follow`) en een guardian op een andere
+  server (`shaer:followApproval`, nu ook voor wat het kind wilde volgen). Twee
+  dingen die Node al deed en Rust niet: de outbox-POST antwoordt met
+  `ok: true`, en een niet-lege wachtrij krijgt een ETag en 304
+  (`sendMaybe304`). Toets: `tests/guardian_follow.rs`; parity: "Guardian:
+  volgverzoeken beantwoorden".
+- **Een direct bericht blijft uit de outbox (shaer-5c9y).** De outbox, het
+  herzenden van vastgezette posts en de omleiding van `/:id` naar de noot
+  toetsen `openbaar_sql` (nu in `klonkt_storage::access_sql`, zodat ook
+  `ap-model` en `federation` hem lezen) in plaats van alleen `fan_only`, en
+  opslaan in de editor laat een direct bericht `fan_only`. Toets:
+  `tests/direct_after_edit.rs`; parity: "Direct bericht zonder fan_only".
+- **Een geplande betaalde post federeert alleen de teaser (shaer-f6zy).** In
+  Rust lazen `deliver_create` en `deliver_update` de hele rij al zelf, dus de
+  planner kon niets vergeten; alleen de toets ging mee
+  (`tests/scheduled_delivery.rs`: teaser, stil blijft stil met zijn tags,
+  direct gaat niet naar volgers, en een bijwerking leest de nieuwe teaser).
+- **Een vervallen Patreon-koppeling maakt een post niet openbaar
+  (shaer-1bdd).** Is de premium-laag dicht, dan houdt opslaan `fan_only`,
+  `paid`, `paid_min_cents` en het plan (status en `publish_at`) van de post;
+  met een geldige koppeling beslist het formulier zoals altijd. Toets:
+  `tests/premium_lapsed.rs`.
+- **Een emoji-domein dat de URL-parser weigert (shaer-21r2).** Net als Node 20
+  weigert de `url`-crate een domein met een ZWJ in de punycode
+  (`xn--1ug26vqu9rgp9h.is.wildenvrij.nl`: `IdnaError`). `http::request::host_of`
+  en `origin_of` zijn `SiteHost.js`: eerst de parser, en alleen voor een
+  http(s)-adres met een `xn--`-label een strenge eigen lezing (geen
+  gebruikersnaam, geen spatie, poort tot 65535). Ze staan nu in de
+  CSRF-controle, `Origin::of`, de origincontrole van de live-verbinding, de
+  volgpagina, de handle van een ward en in de guardian-PWA, de
+  archiefexport, de passkey-rp en de hosts van de handtekening; `?owt=` en
+  `?zid=` lezen pad en query tegen `https://localhost`. Onderweg viel op dat
+  de wardhandle de poort twee keer kon dragen; dat is mee rechtgezet.
+  Toetsen in `http/src/request.rs`; parity: "Emoji-domein".
+- **PAP: laatste activiteit telt het app-gebruik (shaer-yomp).** Nieuwe tabel
+  `account_app_use` (in `schema.rs` en `schema.sql`), hoogstens eens per
+  minuut geschreven door `verify_bearer`, alleen voor een verzoek dat
+  doorgaat; `pap_directory` neemt hem en `oauth_tokens.last_used_at` mee, en
+  vertrek wist hem. Toets: `tests/pap_app_use.rs`.
+- **Het dashboard per item (shaer-1lt4, shaer-510y).** Tabel `live_events`
+  met de triggers op `ap_timeline` en `ap_my_reactions` (opgeruimd na tien
+  minuten), `live_events()` met cursor en overflow boven 200, de
+  `/news/preview/revisions?since=` met `seq`, `events` en `overflow`, en een
+  frame van de live-verbinding dat ze meestuurt. Een Krant-item draagt
+  `liveHash` over precies de velden van Node; daarvoor krijgt elke rij nu
+  `liked` en `boosted` als boolean, blijft een lege `content` null en draagt
+  `fediMedia.embed` ook titel en plaatje. Netto telt alleen het eindresultaat:
+  `sw-live.js` is in Node weer weg en heeft hier niets nodig. Toets:
+  `tests/live_events.rs`; parity: de revisions-gevallen en een speler-item in
+  "Berichten en desktopdashboard".
+- **Een mixtape is weer een cassette (shaer-ngix, 744a80ef).** De tracklijst
+  is tekst zonder knoppen en het label toont alleen tekst, zoals Rust al
+  deed; het bewuste verschil "Cassettelabel" vervalt dus. `embed-cases.json`
+  is opnieuw gegenereerd en `tests/embed.rs` vergelijkt weer zonder
+  uitzondering.
+- **Het chat-template van Berichten.** `pages/messages` sluit sinds de vorige
+  ronde `partials/chat-style` in, maar dat template bestond niet: `/messages`
+  en het dashboard gaven een 500. Het heeft nu een (lege) tabel en is
+  gegenereerd. Wat er in "Berichten en desktopdashboard" daarna nog verschilt
+  (`refreshStaleDisplays` die in Node de naam van een lokale acteur invult en
+  zo de revisietellers ophoogt, en opmaak in de chat) hoort niet bij deze
+  ronde.
 
 ### Volgorde van de volgende stappen
 
