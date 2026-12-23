@@ -989,6 +989,12 @@ gevallen in `parity.mjs`.
   `ok: true`, en een niet-lege wachtrij krijgt een ETag en 304
   (`sendMaybe304`). Toets: `tests/guardian_follow.rs`; parity: "Guardian:
   volgverzoeken beantwoorden".
+- **Een direct bericht blijft uit de outbox (shaer-5c9y).** De outbox, het
+  herzenden van vastgezette posts en de omleiding van `/:id` naar de noot
+  toetsen `openbaar_sql` (nu in `klonkt_storage::access_sql`, zodat ook
+  `ap-model` en `federation` hem lezen) in plaats van alleen `fan_only`, en
+  opslaan in de editor laat een direct bericht `fan_only`. Toets:
+  `tests/direct_after_edit.rs`; parity: "Direct bericht zonder fan_only".
 
 ### Volgorde van de volgende stappen
 

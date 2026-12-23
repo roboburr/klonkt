@@ -122,16 +122,9 @@ pub fn post_access(conn: &Connection, post: &Value, v: &Viewer) -> rusqlite::Res
     Ok(Access::Full)
 }
 
-/// `openbaarSql(a)`: alleen wat iedereen mag lezen. Voor de lijsten die uit
-/// de inhoud putten (zoeken, de tagpagina): daar is meedoen al prijsgeven.
-pub fn openbaar_sql(a: &str) -> String {
-    format!("({a}fan_only IS NULL OR {a}fan_only = 0) AND COALESCE({a}ap_visibility, '') NOT IN ('friends', 'direct')")
-}
-
-/// `nietDirectSql(a)`: geen post voor alleen de mensen erin.
-pub fn niet_direct_sql(a: &str) -> String {
-    format!("COALESCE({a}ap_visibility, '') <> 'direct'")
-}
+// `openbaarSql` en `nietDirectSql` wonen in de opslaglaag, zodat ook de
+// outbox en de federatie ze delen.
+pub use klonkt_storage::access_sql::{niet_direct_sql, openbaar_sql};
 
 /// `listingRow(post, viewer)`: een vriendenpost staat in de lijst, maar wie
 /// hem niet mag lezen krijgt hem zonder inhoud.

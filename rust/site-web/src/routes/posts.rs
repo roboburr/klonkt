@@ -1287,7 +1287,10 @@ pub async fn save(
             let raw_type = body.get("type").map(js::to_js_string).unwrap_or_default();
             let final_type = if POST_TYPES.contains(&raw_type.as_str()) { raw_type } else { old_type };
             let noindex = if body.get("noindex").is_some_and(crate::ap::is_truthy) { 1i64 } else { 0 };
-            let fan_only = if body.get("fan_only").is_some_and(crate::ap::is_truthy) { 1i64 } else { 0 };
+            // Een direct bericht blijft voor de mensen erin: het vinkje 'alleen
+            // voor fans' kan het niet breder maken (ap_visibility verandert hier
+            // niet mee, shaer-5c9y).
+            let fan_only = if body.get("fan_only").is_some_and(crate::ap::is_truthy) || old_vis == "direct" { 1i64 } else { 0 };
             let premium = crate::render::premium_unlocked(conn, &st.cfg)?;
             let paid = if premium && body.get("paid").is_some_and(crate::ap::is_truthy) { 1i64 } else { 0 };
             let paid_eur = body.get("paid_min_eur").map(js::to_js_string).unwrap_or_default().replace(',', ".");

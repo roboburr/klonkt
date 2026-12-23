@@ -228,9 +228,14 @@ fn negotiate(conn: &Connection, path: &str, headers: &HeaderMap) -> rusqlite::Re
         return Ok(Some(Reply::redirect(StatusCode::FOUND, &to, headers)));
     }
     if !seg.contains('/') {
+        // De gedeelde regel: een direct bericht zonder fan_only-vinkje leidt
+        // niet naar zijn note (shaer-5c9y).
         let post = conn
             .query_row(
-                "SELECT id FROM posts WHERE site_id = ? AND slug = ? AND status = 'published' AND (fan_only IS NULL OR fan_only = 0)",
+                &format!(
+                    "SELECT id FROM posts WHERE site_id = ? AND slug = ? AND status = 'published' AND {}",
+                    crate::access::openbaar_sql("")
+                ),
                 rusqlite::params![site.value("id"), seg],
                 JsRow::from_row,
             )

@@ -1,5 +1,6 @@
 //! SQLite-verbindingen, schema, gegevensconversies en gedeelde opslagqueries.
 
+pub mod access_sql;
 pub mod db;
 pub mod schema;
 pub mod row;

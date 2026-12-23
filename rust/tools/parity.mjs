@@ -2261,6 +2261,29 @@ const profielen = [
     })(),
   },
   {
+    // shaer-5c9y: een direct bericht waarvan het vinkje 'alleen voor fans' al af
+    // is, staat niet in de outbox, niet bij de vastgezette posts en krijgt geen
+    // omleiding naar zijn noot.
+    naam: 'Direct bericht zonder fan_only',
+    apart: true,
+    tabellen: [],
+    env: { PUBLIC_BASE_URL: 'http://klonkt.test' },
+    host: 'klonkt.test',
+    base: 'http://klonkt.test',
+    extra: (db) => {
+      const post = db.prepare(`INSERT INTO posts (id, site_id, author_id, slug, title, content, status, fan_only, ap_visibility, pinned, published_at, created_at)
+        VALUES (?, 's1', 'u1', ?, '', ?, 'published', ?, ?, 1, '2026-12-20T10:00:00Z', '2026-12-20T10:00:00Z')`);
+      post.run('p-open', 'open-5c9y', '<p>voor iedereen</p>', 0, 'public');
+      post.run('p-direct', 'n-direct', '<p>alleen voor jou</p>', 1, 'direct');
+      post.run('p-oud', 'n-oud', '<p>alleen voor jou, ooit bewerkt</p>', 0, 'direct');
+    },
+    cases: [
+      ...['/outbox', '/outbox?page=1', '/featured', '/featured?page=1'].map((p) => ({ path: `/ap/users/kid${p}`, headers: { accept: 'application/activity+json' } })),
+      ...['p-open', 'p-direct', 'p-oud'].map((id) => ({ path: `/${id}`, headers: { accept: 'application/activity+json' } })),
+      { path: '/ap/notes/p-oud', headers: { accept: 'application/activity+json' } },
+    ],
+  },
+  {
     naam: 'Accountbeheer (niet-PAP)',
     apart: true,
     tabellen: ['users', 'sites', 'oauth_tokens', 'sessions'],
