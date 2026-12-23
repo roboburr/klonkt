@@ -326,7 +326,11 @@ export async function renderPage(req, res, viewName, data = {}) {
     socialDescr: data.socialDescr || '',
     socialImage: data.socialImage || '',
     cspNonce: () => '',
-    currentPath: req.path,
+    // Het hele pad, ook onder een gemounte router (shaer-coq7). req.path is
+    // daar het pad zonder mountpunt: /auth/login werd /login (een 404 als
+    // canonical en og:url, en de taalwissel stuurde daarheen), /search werd /
+    // (geen noindex, en het tabje 'home' stond aan). Zoals de Rust-port.
+    currentPath: (req.originalUrl || req.url || '/').split('?')[0].replace(/^\/+/, '/'),
     // Absolute origin (for building absolute URLs like the generated og:image).
     ogOrigin: (process.env.PUBLIC_BASE_URL || `${req.protocol}://${req.get('host') || ''}`).replace(/\/+$/, ''),
     ...data,
