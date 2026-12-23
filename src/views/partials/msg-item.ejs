@@ -82,7 +82,12 @@
               In de MARKUP en niet met column-reverse: die draait alleen het
               beeld om, terwijl een schermlezer en het toetsenbord de oude
               volgorde houden. %>
-          <ul class="msg-thread-msgs" id="<%= _tid %>">
+          <%# Op het dashboard toont een lang gesprek alleen zijn nieuwste berichten
+              (shortenThreads in routes/posts.js). "Meer laden" bovenaan vervangt de
+              lijst door het hele gesprek; de tekst van de rest staat verborgen mee,
+              zodat zoeken het gesprek blijft vinden. data-thread-full laat
+              messages.js bij een verversing vragen om het gesprek heel te laten. %>
+          <ul class="msg-thread-msgs" id="<%= _tid %>"<% if (n.threadFull) { %> data-thread-full<% } %>><% if (n.olderCount) { %><li class="msg-thread-older"><button type="button" class="fd-load-more-btn msg-thread-older-btn" hx-get="<%= _base %>/messages?dashboard=1&amp;thread=<%= encodeURIComponent(n.key) %>" hx-target="closest .msg-thread-msgs" hx-select=".msg-thread-msgs" hx-swap="outerHTML" hx-indicator="this" hx-disabled-elt="this">↑ <%= t('feed.load_more') %></button><span hidden><%= n.olderText %></span></li><% } %>
             <% (n.messages || []).forEach(function (m) { %><%- include('msg-item', {
               n: m, seen: _tseen, inThread: true,
               peerIcon: _tpeople.length <= 1 ? _peer.icon : null,

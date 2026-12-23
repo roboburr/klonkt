@@ -44,7 +44,7 @@ import { cirkelKandidaten, eigenTags, eigenTitel, kiesVerwant } from '../service
 import { papActorSuspended } from '../services/PapAccounts.js';
 import { formText } from '../services/FormInput.js';
 import { renderVideos, waitsForVideo } from '../services/VideoStore.js';
-import { dbDate } from '../services/DbTime.js';
+import { dbDate, dbTime } from '../services/DbTime.js';
 
 const POST_IMAGES_DIR = mediaDir('POST_IMAGES_PATH', 'post-images');
 fs.mkdirSync(POST_IMAGES_DIR, { recursive: true });
@@ -1080,7 +1080,54 @@ router.post('/authorize_interaction', requireSiteManager, async (req, res) => {
 // Manage / delete your own outbound fediverse replies (site owner only).
 // Messages = Reacties + Meldingen in ONE inbox (your sent replies join the stream).
 // The old /fediverse (manage) and /notifications pages redirect here.
-function inboxPageData(site, offset, limit = FEED_PAGE) {
+// Hoeveel van de nieuwste berichten een gesprek op het dashboard laat zien
+// (uit de Rust-branch, b23a3b4d). Lange gesprekken waren het zwaarste deel van
+// /news/preview: op dev twee gesprekken van 75 en 40 berichten, samen 335 KB
+// HTML, ook dichtgeklapt. De oudere komen bovenaan het gesprek met "Meer
+// laden" (GET /messages?dashboard=1&thread=).
+const DASHBOARD_THREAD_TAIL = 12;
+
+// Alle waarden van een herhaalde queryparameter (?full=a&full=b). De sleutel
+// van een gesprek kan een komma bevatten; qs splitst daar niet op.
+function queryValues(value) {
+  return [].concat(value ?? []).filter(v => typeof v === 'string' && v);
+}
+
+// Platte tekst van een bericht, alleen voor het zoekveld van Berichten.
+function searchText(html) {
+  return String(html || '').replace(/<[^>]*>/g, ' ')
+    .replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&')
+    .split(/\s+/).filter(Boolean).join(' ');
+}
+
+// Laat van elk lang gesprek alleen de nieuwste berichten staan (dashboard).
+// Het nieuwste ontvangen bericht blijft altijd: daar richt het antwoordveld
+// zich op (messages.js, conversationTarget). Ongelezen berichten ook. De tekst
+// van wat wegvalt gaat mee als olderText, zodat zoeken het gesprek nog vindt.
+// Gesprekken in `full` zijn al helemaal geopend en blijven heel.
+function shortenThreads(items, full, seenAt) {
+  const sent = m => m.type === 'sent';
+  for (const thread of items) {
+    if (thread.type !== 'thread' || !Array.isArray(thread.messages)) continue;
+    if (full.has(thread.key)) { thread.threadFull = true; continue; }
+    const msgs = thread.messages;
+    if (msgs.length <= DASHBOARD_THREAD_TAIL) continue;
+    let start = msgs.length - DASHBOARD_THREAD_TAIL;
+    const lastReceived = msgs.findLastIndex(m => !sent(m));
+    if (lastReceived > -1) start = Math.min(start, lastReceived);
+    const firstUnread = msgs.findIndex(m => !sent(m) && !m.readInThread && (dbTime(m.created_at) || 0) > seenAt);
+    if (firstUnread > -1) start = Math.min(start, firstUnread);
+    if (start === 0) continue;
+    thread.olderText = msgs.splice(0, start)
+      .map(m => `${m.name || m.handle || ''} ${searchText(m.content)}`).join(' ');
+    thread.olderCount = start;
+  }
+}
+
+// `dashboardFull`: undefined op de gewone Berichten-pagina (alles), een Set op
+// het dashboard, met de gesprekken die daar al helemaal open staan.
+function inboxPageData(site, offset, limit = FEED_PAGE, dashboardFull) {
   const page = gateEmbeds(site, site ? ActivityPubService.getMessages(site.slug, limit + 1, offset) : []);
   const items = page.slice(0, limit);
   const profiles = new Map(site ? ActivityPubService.listConnections(site.slug).map(person => [person.actor_uri, person]) : []);
@@ -1096,10 +1143,9 @@ function inboxPageData(site, offset, limit = FEED_PAGE) {
       icon: person.icon || cached.icon,
     };
   }
-  return {
-    items, hasMore: page.length > limit, nextOffset: offset + limit,
-    seenAt: site ? ActivityPubService.notificationsSeenAt(site.slug) : 0,
-  };
+  const seenAt = site ? ActivityPubService.notificationsSeenAt(site.slug) : 0;
+  if (dashboardFull) shortenThreads(items, dashboardFull, seenAt);
+  return { items, hasMore: page.length > limit, nextOffset: offset + limit, seenAt };
 }
 
 function pendingGuardianOffers(site) {
@@ -1113,11 +1159,27 @@ function pendingGuardianOffers(site) {
 router.get('/messages', requireSiteManager, (req, res) => {
   const site = res.locals.site;
   const offset = Math.max(0, parseInt(req.query.offset, 10) || 0);
-  const inbox = inboxPageData(site, offset);
+  const dashboard = req.query.dashboard === '1';
   const moreBase = res.locals.siteUrlBase || '';
+  // "Meer laden" bovenaan een ingekort gesprek op het dashboard: dat ene
+  // gesprek helemaal. Hetzelfde venster als de kolom zelf (messageCount),
+  // zodat de volgende verversing hetzelfde gesprek laat zien.
+  const thread = dashboard ? queryValues(req.query.thread)[0] : null;
+  if (thread) {
+    const count = Number(req.query.messageCount);
+    const limit = Number.isSafeInteger(count) ? Math.min(1000, Math.max(FEED_PAGE, count)) : FEED_PAGE;
+    const whole = inboxPageData(site, 0, limit, new Set([thread]));
+    const items = whole.items.filter(n => n.key === thread);
+    if (!items.length) return res.status(404).type('text/plain').send('Not Found');
+    // fragmentOnly: geen live-markering, de shell zet de pagina niet opnieuw op.
+    return renderPage(req, res, 'partials/msg-thread-full', {
+      items, seen: whole.seenAt, dashboard: true, privatePage: true, fragmentOnly: true, mayReply: res.locals.mayReply,
+    });
+  }
+  const inbox = inboxPageData(site, offset, FEED_PAGE, dashboard ? new Set() : undefined);
   if (req.query.append === '1') {
     return renderPage(req, res, 'partials/messages-append', {
-      ...inbox, seen: inbox.seenAt, moreBase, dashboard: req.query.dashboard === '1',
+      ...inbox, seen: inbox.seenAt, moreBase, dashboard,
       privatePage: true, mayReply: res.locals.mayReply,
     });
   }
@@ -2277,7 +2339,8 @@ router.get('/news/preview', requireSiteManager, async (req, res) => {
     const count = pane && Number(req.query.messageCount);
     const limit = Number.isSafeInteger(count) ? Math.min(1000, Math.max(FEED_PAGE, count)) : FEED_PAGE;
     Object.assign(common, {
-      inbox: inboxPageData(site, 0, limit), guardianOffers: pendingGuardianOffers(site),
+      // Gesprekken die de lezer met "Meer laden" helemaal opende, blijven heel.
+      inbox: inboxPageData(site, 0, limit, new Set(queryValues(req.query.full))), guardianOffers: pendingGuardianOffers(site),
       openThread: req.query.openThread,
       messageSuccess: !pane && !connectPanel && req.query.success, messageError: !pane && !connectPanel && req.query.error,
     });

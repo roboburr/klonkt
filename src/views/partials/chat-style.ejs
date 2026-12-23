@@ -153,4 +153,10 @@
   }
   #rust-wave-feedback[hidden] { display: none; }
   #rust-wave-feedback.is-failed { color: var(--danger, #c0392b); }
+  /* "Meer laden" bovenaan een ingekort gesprek op het dashboard
+     (shortenThreads in routes/posts.js). Dezelfde knop als onder de Krant,
+     kleiner, en weg zolang het gesprek dichtgeklapt is. */
+  .msg-thread-older { list-style: none; display: flex; justify-content: center; padding-block: .1rem .3rem; }
+  .fd-load-more-btn.msg-thread-older-btn { min-height: 34px; padding: .38rem 1.05rem; font-size: .82rem; cursor: pointer; }
+  .msg-thread.is-collapsed:not(.is-search-open) .msg-thread-older { display: none; }
 </style>

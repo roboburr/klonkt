@@ -758,4 +758,104 @@ import { initForm as initReplyEditor, initEmojiPicker } from './reply-editor.js'
   start();
   // Kom je hier via een link binnen de site, dan is de lijst er pas na de swap.
   document.body.addEventListener('pcmsNav', start);
+
+  // ── Lange gesprekken op het dashboard ──────────────────────────────────
+  // Uit de Rust-branch (b23a3b4d, rust-navigation.js). De server laat van een
+  // lang gesprek alleen de nieuwste berichten zien, met bovenaan "Meer laden"
+  // (shortenThreads in routes/posts.js). Die knop vervangt de lijst door het
+  // hele gesprek. Hier: een verversing van de kolom vraagt zo'n geopend gesprek
+  // heel terug (?full=), het bijladen gebruikt hetzelfde venster als de kolom
+  // (messageCount), en daarna blijft staan wat je las en worden de antwoord-
+  // en bewerkknoppen zichtbaar, zoals bij het indexeren hierboven.
+  document.addEventListener('htmx:configRequest', function (evt) {
+    const info = evt.detail || {};
+    if (info.verb !== 'get' || !info.parameters) return;
+    const target = info.target;
+    if (target?.dataset?.fdLive === 'messages') {
+      const full = [];
+      target.querySelectorAll('.msg-thread[data-thread]').forEach(thread => {
+        if (thread.querySelector(':scope > .msg-thread-msgs[data-thread-full]')) full.push(thread.dataset.thread);
+      });
+      if (full.length) info.parameters.full = full;
+      return;
+    }
+    const button = evt.target;
+    if (!button?.classList?.contains('msg-thread-older-btn')) return;
+    const pane = button.closest('[data-fd-live="messages"]');
+    if (pane) info.parameters.messageCount = pane.querySelectorAll('#msg-list > .msg-item').length;
+  });
+  document.addEventListener('htmx:beforeSwap', function (evt) {
+    // htmx 1.9 vuurt dit op het doel af (de lijst), niet op de knop.
+    const info = evt.detail || {};
+    const target = info.target;
+    const path = info.requestConfig?.path || '';
+    if (!info.shouldSwap || !target?.matches?.('.msg-thread-msgs') || !/[?&]thread=/.test(path)) return;
+    const thread = target.closest('.msg-thread');
+    const box = scrollBox(target);
+    const fromBottom = box.scrollHeight - box.scrollTop;
+    // De wissel gebeurt direct na dit event, in dezelfde taak; dit loopt
+    // daarna, nog voor het tekenen.
+    queueMicrotask(function () {
+      if (!thread?.isConnected) return;
+      if (document.getElementById('fd-message-reply')?.showModal) {
+        thread.querySelectorAll(':is([data-msg-reply], [data-msg-edit])[hidden]').forEach(b => { b.hidden = false; });
+      }
+      box.scrollTop = box.scrollHeight - fromBottom;
+    });
+  });
+
+  // ── De chat blijft bij het nieuwste bericht ────────────────────────────
+  // Uit de Rust-branch (dc4def4f). Een geopende chat staat onderaan, maar
+  // afbeeldingen in berichten hebben geen vaste maat: als ze binnenkomen
+  // duwen ze het nieuwste bericht onder de invoerbalk (op dev tot 550 px).
+  // Zolang de lezer onderaan staat, zet dit de chat na elke groei terug, nog
+  // voor het tekenen; ook als het invoerveld meegroeit. Alleen omhoog scrollen
+  // maakt los, en weer onderaan komen hecht weer.
+  if (typeof ResizeObserver !== 'function') return;
+  let watched = null;
+  let stick = false;
+  let lastBox = null;
+  let lastTop = 0;
+  const observer = new ResizeObserver(function () {
+    if (!watched) return;
+    if (!watched.isConnected || !watched.classList.contains('is-chat')) stopWatching();
+    else if (stick) toBottom(watched);
+  });
+  function stopWatching() {
+    observer.disconnect();
+    watched = null;
+  }
+  function watchChat() {
+    const thread = document.querySelector('#fd-message-pane .msg-thread.is-chat');
+    if (thread === watched) return;
+    stopWatching();
+    if (!thread) return;
+    watched = thread;
+    lastBox = scrollBox(thread);
+    lastTop = lastBox.scrollTop;
+    stick = atBottom(thread, lastBox);
+    observer.observe(thread);
+  }
+  // Na de handlers hierboven, die in dezelfde gebeurtenis de chat openen of sluiten.
+  function watchLater() { setTimeout(watchChat, 0); }
+  // Ook groei geeft soms een scrollgebeurtenis, en die komt dan vóór de
+  // ResizeObserver: daarop afgaan liet de chat juist bij een afbeelding los.
+  document.addEventListener('scroll', function () {
+    if (!watched) return;
+    if (!watched.isConnected || !watched.classList.contains('is-chat')) { stopWatching(); return; }
+    const box = scrollBox(watched);
+    const top = box.scrollTop;
+    const near = atBottom(watched, box);
+    if (box === lastBox && top < lastTop - 1) stick = near;
+    else if (near) stick = true;
+    lastBox = box;
+    lastTop = top;
+  }, { capture: true, passive: true });
+  document.addEventListener('click', function (e) {
+    if (e.target.closest?.('#fd-message-pane')) watchLater();
+  });
+  document.addEventListener('htmx:afterSettle', function (e) {
+    if (e.target?.id === 'fd-message-pane') watchLater();
+  });
+  document.body.addEventListener('pcmsNav', watchLater);
 })();
