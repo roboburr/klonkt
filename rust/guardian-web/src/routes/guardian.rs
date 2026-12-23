@@ -15,18 +15,16 @@ use super::guard::require_auth_page;
 use super::static_files::send_single_file;
 use super::{bad_param, respond};
 use crate::ap::c2s::ingest_outbox_activity;
-use crate::ap::following::{perform_approved_follow, webfinger_resolve};
+use crate::ap::following::webfinger_resolve;
 use crate::ap::guardianship::{
-    available_set, deliver_to_actor, end_guardianship, feature_column, follows_decide, follows_get_pending, follows_remove,
-    get_follow_review, get_gated_review, help_items_for, help_record, lapse_queue_items,
-    list_follow_reviews, list_follows_for_ward, list_gated_reviews, list_gated_sent,
-    list_guardian_events, list_guardians, list_outgoing_for_ward, list_ward_rows, list_wards,
-    offers_collection, one_answer, outgoing_decide, outgoing_get_pending, remove_follow_review,
+    deliver_to_actor, end_guardianship, feature_column, get_gated_review, help_items_for, help_record,
+    lapse_queue_items, list_follow_reviews, list_follows_for_ward, list_gated_reviews, list_gated_sent,
+    list_guardian_events, list_guardians, list_outgoing_for_ward, list_ward_rows, list_wards, offers_collection,
     remove_gated_review, ward_gates, ward_guardian_statuses,
 };
-use crate::ap::inbox::{accept_gated_follow, reject_gated_follow};
+use crate::ap::inbox::{FollowAnswer, answer_follow_request};
 use crate::ap::music::sql_json;
-use crate::ap::publish::{deliver_direct_note, propose_gate, send_follow_decision};
+use crate::ap::publish::{deliver_direct_note, propose_gate};
 use crate::ap::timeline::get_timeline;
 use crate::ap::transport::fetch_actor;
 use crate::ap::{actor_id, etag_for, is_truthy, send_maybe_304};
@@ -423,7 +421,7 @@ pub async fn handle(state: &AppState, page: &PageRequest) -> Option<Response> {
         RouteKind::ApiFollowRequests if read => Some(api_follow_requests(state, page).await),
         RouteKind::ApiEvents if read => Some(api_events(state, page).await),
         RouteKind::ApiFollowPost if post => Some(api_follow_post(state, page, id).await),
-        RouteKind::ApiOutgoingFollowPost if post => Some(api_outgoing_follow_post(state, page, id).await),
+        RouteKind::ApiOutgoingFollowPost if post => Some(api_follow_post(state, page, id).await),
         RouteKind::ApiWave if post => Some(api_wave(state, page).await),
         RouteKind::ApiHelp if post => Some(api_help(state, page, id).await),
         RouteKind::Adopt if post => Some(adopt(state, page).await),
@@ -741,126 +739,30 @@ async fn api_events(state: &AppState, page: &PageRequest) -> Response {
     respond(state, res, &page.method, &page.headers)
 }
 
+// Beide richtingen lopen door hetzelfde antwoord (`answer_follow_request`),
+// dat ook de app gebruikt. Het waren twee routes met elk hun eigen telling, en
+// de uitgaande kende geen verzoeken van een kind op een ANDERE server: die
+// kaart gaf 404 op elke knop (shaer-hyak). De paden blijven, want de PWA kiest
+// ze.
 async fn api_follow_post(state: &AppState, page: &PageRequest, id: String) -> Response {
     let (slug, _) = match load_site(state, page).await {
         Ok(s) => s,
         Err(r) => return r.finish(&page.method, &page.headers),
     };
     let base = base_of(state);
-    let me = actor_id(&base, &slug);
     let decision = if body_str(page, "decision") == "reject" { "reject" } else { "approve" };
-
-    let sl = slug.clone();
-    let id_c = id.clone();
-    let review = state.db.run(move |conn| Ok(get_follow_review(conn, &sl, &id_c))).await.ok().flatten();
-    if let Some(rev) = review {
-        let ok = send_follow_decision(
-            state,
-            &base,
-            &slug,
-            &id,
-            &rev.str("ward_uri").unwrap_or_default(),
-            rev.str("ward_inbox").as_deref(),
-            &rev.str("follower_uri").unwrap_or_default(),
-            rev.str("follow_json").as_deref(),
-            decision,
-        )
-        .await;
-        if !ok {
-            return json_reply(StatusCode::BAD_GATEWAY, json!({ "error": "delivery" })).finish(&page.method, &page.headers);
-        }
-        let sl = slug.clone();
-        let id_c = id.clone();
-        let _ = state.db.run(move |conn| { remove_follow_review(conn, &sl, &id_c); Ok(()) }).await;
-        let out = if decision == "reject" { "rejected" } else { "sent" };
-        return json_reply(StatusCode::OK, json!({ "ok": true, "outcome": out })).finish(&page.method, &page.headers);
-    }
-
-    let now_ms = jiff::Timestamp::now().as_millisecond();
-    let id_c = id.clone();
-    let me_c = me.clone();
-    let step = state
-        .db
-        .run(move |conn| {
-            let Some(pending) = follows_get_pending(conn, &id_c) else {
-                return Ok(Err((StatusCode::NOT_FOUND, "gone")));
-            };
-            let ws = pending.str("ward_slug").unwrap_or_default();
-            let all_g: Vec<String> = list_guardians(conn, &ws).into_iter().map(|(u, _)| u).collect();
-            if !all_g.iter().any(|g| g == &me_c) {
-                return Ok(Err((StatusCode::FORBIDDEN, "not_a_guardian")));
+    let (st, body) = match answer_follow_request(state, &base, &slug, &id, decision).await {
+        None => (StatusCode::NOT_FOUND, json!({ "error": "gone" })),
+        Some(FollowAnswer::Error { error, outcome }) => {
+            let st = if error == "not_a_guardian" { StatusCode::FORBIDDEN } else { StatusCode::BAD_GATEWAY };
+            match outcome {
+                Some(o) => (st, json!({ "error": error, "outcome": o })),
+                None => (st, json!({ "error": error })),
             }
-            one_answer(conn, &me_c, now_ms);
-            let avail = available_set(conn, &ws, &all_g, now_ms);
-            let (outcome, row) = follows_decide(conn, &id_c, &me_c, decision, &avail);
-            Ok(Ok((outcome, row)))
-        })
-        .await;
-    match step {
-        Ok(Ok((outcome, row))) => {
-            if let Some(ref f) = row {
-                if outcome == "approved" {
-                    accept_gated_follow(state, &base, f).await;
-                    let fid = f.str("id").unwrap_or_default();
-                    let _ = state.db.run(move |conn| { follows_remove(conn, &fid); Ok(()) }).await;
-                } else if outcome == "rejected" {
-                    reject_gated_follow(state, &base, f).await;
-                    let fid = f.str("id").unwrap_or_default();
-                    let _ = state.db.run(move |conn| { follows_remove(conn, &fid); Ok(()) }).await;
-                }
-            }
-            json_reply(StatusCode::OK, json!({ "ok": true, "outcome": outcome })).finish(&page.method, &page.headers)
         }
-        Ok(Err((st, msg))) => json_reply(st, json!({ "error": msg })).finish(&page.method, &page.headers),
-        Err(_) => json_reply(StatusCode::INTERNAL_SERVER_ERROR, json!({ "error": "db" })).finish(&page.method, &page.headers),
-    }
-}
-
-async fn api_outgoing_follow_post(state: &AppState, page: &PageRequest, id: String) -> Response {
-    let (slug, _) = match load_site(state, page).await {
-        Ok(s) => s,
-        Err(r) => return r.finish(&page.method, &page.headers),
+        Some(FollowAnswer::Outcome(outcome)) => (StatusCode::OK, json!({ "ok": true, "outcome": outcome })),
     };
-    let base = base_of(state);
-    let me = actor_id(&base, &slug);
-    let decision = if body_str(page, "decision") == "reject" { "reject" } else { "approve" };
-    let now_ms = jiff::Timestamp::now().as_millisecond();
-    let id_c = id.clone();
-    let me_c = me.clone();
-    let step = state
-        .db
-        .run(move |conn| {
-            let Some(pending) = outgoing_get_pending(conn, &id_c) else {
-                return Ok(Err((StatusCode::NOT_FOUND, "gone")));
-            };
-            let ws = pending.str("ward_slug").unwrap_or_default();
-            let all_g: Vec<String> = list_guardians(conn, &ws).into_iter().map(|(u, _)| u).collect();
-            if !all_g.iter().any(|g| g == &me_c) {
-                return Ok(Err((StatusCode::FORBIDDEN, "not_a_guardian")));
-            }
-            one_answer(conn, &me_c, now_ms);
-            let avail = available_set(conn, &ws, &all_g, now_ms);
-            let (outcome, row) = outgoing_decide(conn, &id_c, &me_c, decision, &avail);
-            Ok(Ok((outcome, row)))
-        })
-        .await;
-    match step {
-        Ok(Ok((outcome, row))) => {
-            if outcome == "approved"
-                && let Some(f) = row
-            {
-                let ws = f.str("ward_slug").unwrap_or_default();
-                let tu = f.str("target_uri").unwrap_or_default();
-                if perform_approved_follow(state, &base, &ws, &tu).await.is_err() {
-                    return json_reply(StatusCode::BAD_GATEWAY, json!({ "error": "delivery", "outcome": outcome }))
-                        .finish(&page.method, &page.headers);
-                }
-            }
-            json_reply(StatusCode::OK, json!({ "ok": true, "outcome": outcome })).finish(&page.method, &page.headers)
-        }
-        Ok(Err((st, msg))) => json_reply(st, json!({ "error": msg })).finish(&page.method, &page.headers),
-        Err(_) => json_reply(StatusCode::INTERNAL_SERVER_ERROR, json!({ "error": "db" })).finish(&page.method, &page.headers),
-    }
+    json_reply(st, body).finish(&page.method, &page.headers)
 }
 
 async fn api_wave(state: &AppState, page: &PageRequest) -> Response {

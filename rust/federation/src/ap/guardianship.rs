@@ -2415,16 +2415,60 @@ pub fn list_follow_reviews_by_dir(conn: &Connection, slug: &str, dir: &str) -> V
         .unwrap_or_default()
 }
 
+/// `follows.tally(id, me)`: de stand van een lopend volgverzoek op een LOKALE
+/// ward, voor wie hem leest (shaer-rfp1).
+pub fn follows_tally(conn: &Connection, id: &str, me: &str) -> (usize, bool) {
+    let mut votes: Vec<(String, String)> = Vec::new();
+    if let Ok(mut st) = conn.prepare("SELECT guardian_uri, decision FROM ap_pending_follow_approvals WHERE follow_id = ?")
+        && let Ok(rows) = st.query_map([id], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))
+    {
+        votes = rows.flatten().collect();
+    }
+    (votes.iter().filter(|(_, d)| d == "approve").count(), votes.iter().any(|(g, _)| g == me))
+}
+
+/// `slugOf(uri)` uit `queues.js`: de slug van een actor-uri op DEZE instance,
+/// of None als hij elders woont. Anders dan `local_slug_of` vraagt Node niet of
+/// de site bestaat; een ward zonder site heeft dan ook geen guardians of
+/// verzoeken, maar de regel volgt Node letterlijk.
+fn queue_slug_of(base: &str, uri: &str) -> Option<String> {
+    let base = base.trim_end_matches('/');
+    if base.is_empty() {
+        return None;
+    }
+    let rest = uri.strip_prefix(&format!("{base}/ap/users/"))?;
+    let first = rest.split(['/', '?', '#']).next().unwrap_or("");
+    js::decode_uri_component(first).filter(|s| !s.is_empty())
+}
+
+/// `followRule(wardSlug, me)`: tegen hoeveel guardians een stem van `me` telt,
+/// en hoeveel ja's genoeg zijn. Dezelfde rekening als het besluit zelf
+/// (beschikbare set, `follow_threshold`). `me` telt altijd mee: wie leest
+/// terwijl hij als slapend te boek staat, komt met zijn antwoord weer in de set
+/// (3.6); zonder hem stond er "0 of 0" op het moment dat juist zijn stem beslist.
+fn follow_rule(conn: &Connection, ward_slug: &str, me: &str, now_ms: i64) -> (usize, usize) {
+    let alle = list_guardian_uris(conn, ward_slug).unwrap_or_default();
+    let mut set: Vec<String> = available_set(conn, ward_slug, &alle, now_ms);
+    if alle.iter().any(|g| g == me) && !set.iter().any(|g| g == me) {
+        set.push(me.to_owned());
+    }
+    let n = set.iter().collect::<HashSet<_>>().len();
+    (n, follow_threshold(n))
+}
+
 pub fn follows_collection(conn: &Connection, base: &str, id: &str, slug: &str, me: &str) -> Value {
+    let now_ms = jiff::Timestamp::now().as_millisecond();
     let mut items: Vec<Value> = list_follow_reviews_by_dir(conn, slug, "incoming")
         .iter()
         .map(|r| review_queue_item(conn, r, me))
         .collect();
-    for (ward_uri, _, _) in list_wards_with_handles(conn, slug) {
-        let Some(ward_slug) = local_slug_of(conn, base, &ward_uri) else {
+    for (ward_uri, ward_handle, _) in list_wards_with_handles(conn, slug) {
+        let Some(ward_slug) = queue_slug_of(base, &ward_uri) else {
             continue;
         };
+        let (guardian_count, threshold) = follow_rule(conn, &ward_slug, me, now_ms);
         for p in list_follows_for_ward(conn, &ward_slug) {
+            let (approvals, my_vote) = follows_tally(conn, &p.str("id").unwrap_or_default(), me);
             let mut m = Map::new();
             m.insert("id".into(), super::music::sql_json(p.value("id")));
             m.insert("type".into(), json!("Follow"));
@@ -2432,11 +2476,21 @@ pub fn follows_collection(conn: &Connection, base: &str, id: &str, slug: &str, m
             m.insert("object".into(), json!(ward_uri));
             m.insert("shaer:direction".into(), json!("incoming"));
             m.insert("shaer:ward".into(), json!(ward_uri));
+            if let Some(wh) = ward_handle.as_deref().filter(|s| !s.is_empty()) {
+                m.insert("shaer:wardHandle".into(), json!(wh));
+            }
             m.insert("shaer:follower".into(), super::music::sql_json(p.value("follower_uri")));
             if let Some(fh) = p.str("follower_handle").filter(|s| !s.is_empty()) {
                 m.insert("shaer:followerHandle".into(), json!(fh));
             }
-            m.insert("shaer:quorum".into(), json!(p.str("quorum").unwrap_or_else(|| "any".to_owned())));
+            // De stand hoorde er altijd bij en ontbrak alleen hier (shaer-rfp1):
+            // de app las "0 of 0 guardians approved", en wie al gestemd had
+            // kreeg de knoppen gewoon weer.
+            m.insert("shaer:quorum".into(), json!(p.str("quorum").filter(|q| !q.is_empty()).unwrap_or_else(|| "any".to_owned())));
+            m.insert("shaer:approvals".into(), json!(approvals));
+            m.insert("shaer:guardianCount".into(), json!(guardian_count));
+            m.insert("shaer:threshold".into(), json!(threshold));
+            m.insert("shaer:myVote".into(), json!(my_vote));
             m.insert("published".into(), super::music::sql_json(p.value("created_at")));
             items.push(Value::Object(m));
         }
@@ -2444,34 +2498,57 @@ pub fn follows_collection(conn: &Connection, base: &str, id: &str, slug: &str, m
     collection_no_context(id, items)
 }
 
-pub fn outgoing_follows_collection(conn: &Connection, id: &str, slug: &str, me: &str) -> Value {
-    let mut items = Vec::new();
-    if let Ok(mut st) = conn.prepare("SELECT * FROM ap_pending_outgoing_follows WHERE ward_slug = ? AND status = 'pending' ORDER BY created_at DESC")
-        && let Ok(rows) = st.query_map([slug], JsRow::from_row)
+/// `outgoing.queueItem(o, me, ward = me)`: een verzoek zoals de Shaer-apps het
+/// lezen. Leest het kind zelf, dan is de actor `me`; leest zijn guardian, dan
+/// geeft de wachtrij de ward mee.
+fn outgoing_queue_item(conn: &Connection, o: &JsRow, me: &str, ward: &str) -> Map<String, Value> {
+    let oid = o.str("id").unwrap_or_default();
+    let mut answers: Vec<(String, String)> = Vec::new();
+    if let Ok(mut ast) = conn.prepare("SELECT guardian_uri, decision FROM ap_outgoing_follow_approvals WHERE follow_id = ?")
+        && let Ok(arows) = ast.query_map([&oid], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
     {
-        for o in rows.flatten() {
-            let oid = o.str("id").unwrap_or_default();
-            let mut answers: Vec<(String, String)> = Vec::new();
-            if let Ok(mut ast) = conn.prepare("SELECT guardian_uri, decision FROM ap_outgoing_follow_approvals WHERE follow_id = ?")
-                && let Ok(arows) = ast.query_map([&oid], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
-            {
-                answers = arows.flatten().collect();
+        answers = arows.flatten().collect();
+    }
+    let target = o.str("target_uri").unwrap_or_default();
+    let mut m = Map::new();
+    m.insert("id".into(), json!(oid));
+    m.insert("type".into(), json!("Follow"));
+    m.insert("actor".into(), json!(ward));
+    m.insert("object".into(), json!(target));
+    m.insert("shaer:direction".into(), json!("outgoing"));
+    m.insert("shaer:target".into(), json!(target));
+    if let Some(th) = o.str("target_handle").filter(|s| !s.is_empty()) {
+        m.insert("shaer:targetHandle".into(), json!(th));
+    }
+    m.insert("shaer:quorum".into(), json!(o.str("quorum").filter(|q| !q.is_empty()).unwrap_or_else(|| "any".to_owned())));
+    m.insert("shaer:approvals".into(), json!(answers.iter().filter(|(_, d)| d == "approve").count()));
+    m.insert("shaer:myVote".into(), json!(answers.iter().any(|(g, _)| g == me)));
+    m.insert("published".into(), super::music::sql_json(o.value("created_at")));
+    m
+}
+
+pub fn outgoing_follows_collection(conn: &Connection, base: &str, id: &str, slug: &str, me: &str) -> Value {
+    let now_ms = jiff::Timestamp::now().as_millisecond();
+    let mut items: Vec<Value> = list_outgoing_for_ward(conn, slug)
+        .iter()
+        .map(|o| Value::Object(outgoing_queue_item(conn, o, me, me)))
+        .collect();
+    // Een ward op DEZE server (shaer-hyak). Ontbrak, terwijl de PWA hem wel
+    // toont: op een Klonkt-PAP wonen kind en guardian altijd naast elkaar, en
+    // daar wachtte een kind dus op iemand die het verzoek nooit te zien kreeg.
+    for (ward_uri, ward_handle, _) in list_wards_with_handles(conn, slug) {
+        let Some(ward_slug) = queue_slug_of(base, &ward_uri) else {
+            continue;
+        };
+        let (guardian_count, threshold) = follow_rule(conn, &ward_slug, me, now_ms);
+        for o in list_outgoing_for_ward(conn, &ward_slug) {
+            let mut m = outgoing_queue_item(conn, &o, me, &ward_uri);
+            m.insert("shaer:ward".into(), json!(ward_uri));
+            if let Some(wh) = ward_handle.as_deref().filter(|s| !s.is_empty()) {
+                m.insert("shaer:wardHandle".into(), json!(wh));
             }
-            let target = o.str("target_uri").unwrap_or_default();
-            let mut m = Map::new();
-            m.insert("id".into(), json!(oid));
-            m.insert("type".into(), json!("Follow"));
-            m.insert("actor".into(), json!(me));
-            m.insert("object".into(), json!(target));
-            m.insert("shaer:direction".into(), json!("outgoing"));
-            m.insert("shaer:target".into(), json!(target));
-            if let Some(th) = o.str("target_handle").filter(|s| !s.is_empty()) {
-                m.insert("shaer:targetHandle".into(), json!(th));
-            }
-            m.insert("shaer:quorum".into(), json!(o.str("quorum").unwrap_or_else(|| "any".to_owned())));
-            m.insert("shaer:approvals".into(), json!(answers.iter().filter(|(_, d)| d == "approve").count()));
-            m.insert("shaer:myVote".into(), json!(answers.iter().any(|(g, _)| g == me)));
-            m.insert("published".into(), super::music::sql_json(o.value("created_at")));
+            m.insert("shaer:guardianCount".into(), json!(guardian_count));
+            m.insert("shaer:threshold".into(), json!(threshold));
             items.push(Value::Object(m));
         }
     }
@@ -2634,7 +2711,8 @@ pub fn ward_gates(conn: &Connection, base: &str, my_slug: &str, ward_uri: &str) 
         .collect()
 }
 
-pub fn wards_collection(conn: &Connection, base: &str, id: &str, slug: &str) -> Value {
+pub fn wards_collection(conn: &Connection, base: &str, id: &str, slug: &str, me: &str) -> Value {
+    let now_ms = jiff::Timestamp::now().as_millisecond();
     let items: Vec<Value> = list_wards_with_handles(conn, slug)
         .into_iter()
         .map(|(uri, handle, since)| {
@@ -2645,6 +2723,18 @@ pub fn wards_collection(conn: &Connection, base: &str, id: &str, slug: &str) -> 
             }
             if let Some(s) = since {
                 m.insert("since".into(), json!(s));
+            }
+            // De volgregel van dit kind, als het hier woont. Zonder dit vulde de
+            // app zelf "all" in, en dat sprak het verzoek eronder tegen
+            // (shaer-rfp1). Een ward op een andere server houdt zijn
+            // guardian-set zelf bij: daarvoor verzinnen we niets.
+            if let Some(ward_slug) = queue_slug_of(base, &uri) {
+                let (guardian_count, threshold) = follow_rule(conn, &ward_slug, me, now_ms);
+                if guardian_count > 0 {
+                    m.insert("shaer:quorum".into(), json!("any"));
+                    m.insert("shaer:guardianCount".into(), json!(guardian_count));
+                    m.insert("shaer:threshold".into(), json!(threshold));
+                }
             }
             m.insert("shaer:gates".into(), Value::Array(ward_gates(conn, base, slug, &uri)));
             Value::Object(m)

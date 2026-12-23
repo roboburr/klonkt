@@ -20,10 +20,11 @@ use super::delivery::{deliver, deliver_now_or_queue};
 use super::forget::{drop_boosts, forget_actor};
 use super::guardianship::{
     available_set, declare_away, door_in_sky, door_subscribe, door_unsubscribe, follow_threshold, follows_decide,
-    follows_get_pending, follows_record_pending, follows_remove, gatereq_parse, gatereq_record,
+    follows_get_pending, follows_record_pending, follows_remove, gatereq_parse, gatereq_record, get_follow_review,
     handle_guardianship_inbox, help_parse_marker, help_record, is_away, is_decisive, is_guardian_of_ward,
-    is_help_request, is_wave, list_wards, object_has_guardians, one_answer, parse_end_time, parse_undo_relationship,
-    record_attention_request, record_follow_review, withdraw_pending_follow,
+    is_help_request, is_wave, list_wards, object_has_guardians, one_answer, outgoing_decide, outgoing_get_pending,
+    parse_end_time, parse_undo_relationship, record_attention_request, record_follow_review, remove_follow_review,
+    withdraw_pending_follow,
 };
 use super::polls::{parse_poll, record_poll_ballot};
 use super::signers::{MAX_SIGNERS, acting_as, is_blocked_any, note_owners, signer_in_audience};
@@ -533,6 +534,128 @@ pub async fn reject_gated_follow(state: &FederationState, base: &str, pending: &
     let _ = deliver_now_or_queue(state, &slug, &inbox, &reject, &format!("{me}#main-key"), &priv_pem).await;
 }
 
+/// Wat een antwoord van een guardian op een volgverzoek opleverde: de uitkomst
+/// (`approved`, `rejected`, `waiting`, `gone`, of `sent` als een andere server
+/// telt), of een fout met de uitkomst die al vaststond.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FollowAnswer {
+    Outcome(&'static str),
+    Error { error: &'static str, outcome: Option<&'static str> },
+}
+
+/// `tallyFollowAnswer(id, guardianUri, decision)`: het antwoord van een
+/// guardian tellen bij de ward die HIER woont, en doen wat eruit volgt (§5.3,
+/// beide richtingen). None: dit is geen verzoek van een ward.
+///
+/// EEN PLEK, want dit stond er vier keer en maar een was compleet
+/// (shaer-hyak): de web-PWA telde zelf, de app kreeg op Approve een 404
+/// "no_such_offer", en een ja van een guardian elders op wat een kind wilde
+/// volgen werd door niemand gelezen.
+pub async fn tally_follow_answer(state: &FederationState, base: &str, id: &str, guardian_uri: &str, decision: &str) -> Option<FollowAnswer> {
+    let dec = if decision == "reject" { "reject" } else { "approve" };
+    let id_s = id.to_owned();
+    let g_s = guardian_uri.to_owned();
+    let now_ms = jiff::Timestamp::now().as_millisecond();
+    // (inkomend, uitkomst, rij) of een fout.
+    let step: Option<Result<(bool, &'static str, Option<JsRow>), &'static str>> = state
+        .db
+        .run(move |conn| {
+            let inkomend = follows_get_pending(conn, &id_s);
+            let is_in = inkomend.is_some();
+            let Some(verzoek) = inkomend.or_else(|| outgoing_get_pending(conn, &id_s)) else {
+                return Ok(None);
+            };
+            let ward_slug = verzoek.str("ward_slug").unwrap_or_default();
+            let alle = list_guardian_uris(conn, &ward_slug).unwrap_or_default();
+            // Een gewone eigenaarspoort, geen ward.
+            if alle.is_empty() {
+                return Ok(None);
+            }
+            if !alle.iter().any(|g| g == &g_s) {
+                return Ok(Some(Err("not_a_guardian")));
+            }
+            // Antwoorden is wat een guardian terugtelt (3.6), en de meerderheid
+            // loopt over wie beschikbaar is (3.5). In die volgorde, anders telt
+            // hij zelf niet mee.
+            one_answer(conn, &g_s, now_ms);
+            let set = available_set(conn, &ward_slug, &alle, now_ms);
+            let (outcome, row) = if is_in {
+                follows_decide(conn, &id_s, &g_s, dec, &set)
+            } else {
+                outgoing_decide(conn, &id_s, &g_s, dec, &set)
+            };
+            Ok(Some(Ok((is_in, outcome, row))))
+        })
+        .await
+        .ok()
+        .flatten();
+    let (is_in, outcome, row) = match step? {
+        Ok(t) => t,
+        Err(e) => return Some(FollowAnswer::Error { error: e, outcome: None }),
+    };
+    if let Some(follow) = row {
+        if is_in {
+            if outcome == "approved" {
+                accept_gated_follow(state, base, &follow).await;
+            } else if outcome == "rejected" {
+                reject_gated_follow(state, base, &follow).await;
+            }
+            if outcome == "approved" || outcome == "rejected" {
+                let id_s = id.to_owned();
+                let _ = state.db.run(move |conn| { follows_remove(conn, &id_s); Ok(()) }).await;
+            }
+        } else if outcome == "approved" {
+            // Alleen een ja gaat de deur uit. Een nee blijft hier: de follow is
+            // nooit verstuurd, dus er valt niets terug te draaien en niemand te
+            // melden dat een kind naar hem vroeg. De rij blijft staan als het
+            // besluit zelf.
+            let ws = follow.str("ward_slug").unwrap_or_default();
+            let tu = follow.str("target_uri").unwrap_or_default();
+            if let Err(e) = super::following::perform_approved_follow(state, base, &ws, &tu).await {
+                tracing::warn!("[AP] volgbesluit uitvoeren: {id} {e}");
+                return Some(FollowAnswer::Error { error: "delivery", outcome: Some(outcome) });
+            }
+        }
+    }
+    Some(FollowAnswer::Outcome(outcome))
+}
+
+/// `answerFollowRequest(guardianSite, id, decision)`: een guardian HIER
+/// antwoordt op een volgverzoek, uit de app (C2S) of uit de web-PWA. Woont de
+/// ward elders, dan gaat het antwoord naar diens server en telt die; woont hij
+/// hier, dan tellen we zelf. None als we het verzoek niet kennen.
+pub async fn answer_follow_request(state: &FederationState, base: &str, guardian_slug: &str, id: &str, decision: &str) -> Option<FollowAnswer> {
+    if guardian_slug.is_empty() || id.is_empty() {
+        return None;
+    }
+    let sl = guardian_slug.to_owned();
+    let id_s = id.to_owned();
+    let review = state.db.run(move |conn| Ok(get_follow_review(conn, &sl, &id_s))).await.ok().flatten();
+    if let Some(rev) = review {
+        let ok = super::publish::send_follow_decision(
+            state,
+            base,
+            guardian_slug,
+            id,
+            &rev.str("ward_uri").unwrap_or_default(),
+            rev.str("ward_inbox").as_deref(),
+            &rev.str("follower_uri").unwrap_or_default(),
+            rev.str("follow_json").as_deref(),
+            decision,
+        )
+        .await;
+        if !ok {
+            tracing::warn!("[AP] volgbesluit versturen: {id}");
+            return Some(FollowAnswer::Error { error: "delivery", outcome: None });
+        }
+        let sl = guardian_slug.to_owned();
+        let id_s = id.to_owned();
+        let _ = state.db.run(move |conn| { remove_follow_review(conn, &sl, &id_s); Ok(()) }).await;
+        return Some(FollowAnswer::Outcome(if decision == "reject" { "rejected" } else { "sent" }));
+    }
+    tally_follow_answer(state, base, id, &actor_id(base, guardian_slug), decision).await
+}
+
 async fn handle_follow_approval_inbox(state: &FederationState, base: &str, act: &Value, slug_param: Option<&str>) -> bool {
     let Some(ty) = first_type(act) else { return false };
     let Some(actor_uri) = id_of(act.get("actor")).map(str::to_owned) else { return false };
@@ -617,40 +740,17 @@ async fn handle_follow_approval_inbox(state: &FederationState, base: &str, act: 
         return stored;
     }
 
-    // Leg 4: I am the ward; a guardian decided.
+    // Leg 4: I am the ward; a guardian decided. Dezelfde telling als de app en
+    // het web, in beide richtingen (shaer-hyak): een ja op wat een kind wilde
+    // volgen werd hier eerst door niemand gelezen.
     let Some(follow_id) = id_of(act.get("object")).map(str::to_owned) else { return false };
     let dec = if ty == "Reject" { "reject" } else { "approve" };
-    let fid_s = follow_id.clone();
-    let act_s = actor_uri.clone();
-    let now_ms = jiff::Timestamp::now().as_millisecond();
-    let outcome: Option<(&'static str, Option<JsRow>)> = state
-        .db
-        .run(move |conn| {
-            let Some(pending) = follows_get_pending(conn, &fid_s) else {
-                return Ok(None);
-            };
-            let ward_slug = pending.str("ward_slug").unwrap_or_default();
-            let all_guards = list_guardian_uris(conn, &ward_slug).unwrap_or_default();
-            if !all_guards.iter().any(|g| g == &act_s) {
-                return Ok(None);
-            }
-            let avail = available_set(conn, &ward_slug, &all_guards, now_ms);
-            Ok(Some(follows_decide(conn, &fid_s, &act_s, dec, &avail)))
-        })
-        .await
-        .ok()
-        .flatten();
-    let Some((out_s, follow_opt)) = outcome else { return false };
-    if let Some(follow_row) = follow_opt {
-        if out_s == "approved" {
-            accept_gated_follow(state, base, &follow_row).await;
-            let _ = state.db.run(move |conn| { follows_remove(conn, &follow_id); Ok(()) }).await;
-        } else if out_s == "rejected" {
-            reject_gated_follow(state, base, &follow_row).await;
-            let _ = state.db.run(move |conn| { follows_remove(conn, &follow_id); Ok(()) }).await;
-        }
+    // Alleen een echte guardian van deze ward beslist.
+    match tally_follow_answer(state, base, &follow_id, &actor_uri, dec).await {
+        None => false,
+        Some(FollowAnswer::Error { error: "not_a_guardian", .. }) => false,
+        Some(_) => true,
     }
-    true
 }
 
 /// `unfollowActor` + `followActor` voor `handle_move_inbox`.

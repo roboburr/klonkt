@@ -2187,6 +2187,80 @@ const profielen = [
     ],
   },
   {
+    // shaer-rfp1 en shaer-hyak: de stand van een volgverzoek in de wachtrij, en
+    // een antwoord langs elke weg (C2S, PWA, een guardian elders). kid is
+    // guardian van oma, net als hierboven; opa op de nep-server ook.
+    naam: 'Guardian: volgverzoeken beantwoorden',
+    apart: true,
+    tabellen: [],
+    env: { PUBLIC_BASE_URL: 'http://klonkt.test', AP_ALLOW_HOSTS: peer.host },
+    host: 'klonkt.test',
+    base: 'http://klonkt.test',
+    extra: (db) => {
+      const opa = `${peer.base}/users/opa`;
+      db.prepare('INSERT INTO ap_guardianships (slug, role, other_uri, other_handle, status, created_at) VALUES (?,?,?,?,?,?), (?,?,?,?,?,?), (?,?,?,?,?,?)').run(
+        'kid', 'guardian', 'http://klonkt.test/ap/users/oma', '@oma@klonkt.test', 'accepted', '2026-03-01 00:00:00',
+        'oma', 'ward', 'http://klonkt.test/ap/users/kid', '@kid@klonkt.test', 'accepted', '2026-03-01 00:00:00',
+        'oma', 'ward', opa, '@opa@peer', 'accepted', '2026-03-01 00:00:00',
+      );
+      const inkomend = db.prepare(`INSERT INTO ap_pending_follows (id, ward_slug, follower_uri, follower_inbox, follower_handle, activity_json, quorum, status, created_at)
+        VALUES (?, 'oma', ?, ?, ?, ?, 'any', 'pending', '2026-03-02 10:00:00')`);
+      for (const [id, wie] of [['f-in-1', 'anna'], ['f-in-2', 'boris'], ['f-in-3', 'carla']]) {
+        const uri = `${peer.base}/users/${wie}`;
+        inkomend.run(id, uri, `${uri}/inbox`, `@${wie}@peer`, JSON.stringify({ id, type: 'Follow', actor: uri, object: 'http://klonkt.test/ap/users/oma' }));
+      }
+      const uitgaand = db.prepare(`INSERT INTO ap_pending_outgoing_follows (id, ward_slug, target_uri, target_inbox, target_handle, quorum, status, created_at)
+        VALUES (?, 'oma', ?, ?, ?, 'any', 'pending', '2026-03-02 11:00:00')`);
+      for (const [id, wie] of [['f-uit-1', 'band'], ['f-uit-2', 'band2']]) {
+        const uri = `${peer.base}/users/${wie}`;
+        uitgaand.run(id, uri, `${uri}/inbox`, `@${wie}@peer`);
+      }
+      db.prepare("INSERT INTO ap_pending_follow_approvals (follow_id, guardian_uri, decision, created_at) VALUES ('f-in-3', ?, 'approve', '2026-03-02 12:00:00')").run(opa);
+    },
+    cases: (() => {
+      const c2s = (tok, type, object) => ({
+        method: 'POST',
+        path: `/ap/users/${TOKENS[tok].site}/outbox`,
+        headers: { ...bearer(tok), 'content-type': 'application/activity+json' },
+        body: JSON.stringify({ type, object }),
+      });
+      const pwa = (pad, decision) => ({
+        method: 'POST',
+        path: `/guardian/api/${pad}?site=kid`,
+        koek: 'eigenaar:eigen',
+        headers: { 'content-type': 'application/json', origin: 'http://klonkt.test' },
+        body: JSON.stringify({ decision }),
+      });
+      const wachtrijen = (tok) => ['follows', 'outgoing-follows', 'wards'].map((q) => ({ path: `/ap/users/${TOKENS[tok].site}/queues/${q}`, headers: bearer(tok) }));
+      return [
+        ...wachtrijen('eigenaar'),
+        ...wachtrijen('oma'),
+        c2s('eigenaar', 'Accept', 'f-in-1'),
+        c2s('eigenaar', 'Accept', 'f-in-1'),
+        c2s('oma', 'Accept', 'f-in-3'),
+        c2s('oma', 'Accept', 'f-uit-1'),
+        c2s('eigenaar', 'Reject', 'f-uit-1'),
+        c2s('eigenaar', 'Accept', 'f-uit-1'),
+        c2s('eigenaar', 'Accept', { id: 'https://elders.example/offer/1', type: 'Offer' }),
+        { ...stuur('/auth/login', 'username=u1&password=geheim'), bewaar: 'eigenaar' },
+        pwa('follow/f-in-2', 'reject'),
+        pwa('follow/f-in-2', 'approve'),
+        pwa('outgoing-follow/onbekend', 'approve'),
+        peer.signPost('opa', '/ap/users/oma/inbox', {
+          '@context': 'https://www.w3.org/ns/activitystreams',
+          id: `${peer.base}/users/opa#akkoord-1`,
+          type: 'Accept',
+          actor: `${peer.base}/users/opa`,
+          to: ['http://klonkt.test/ap/users/oma'],
+          object: { id: 'f-uit-2', type: 'Follow' },
+          'shaer:followApproval': true,
+        }),
+        ...wachtrijen('eigenaar'),
+        ...wachtrijen('oma'),
+      ];
+    })(),
+  },
+  {
     naam: 'Accountbeheer (niet-PAP)',
     apart: true,
     tabellen: ['users', 'sites', 'oauth_tokens', 'sessions'],

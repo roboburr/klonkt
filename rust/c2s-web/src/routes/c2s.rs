@@ -722,7 +722,9 @@ pub async fn outbox_post(
         {
             rep = rep.set(LOCATION, loc);
         }
+        // `{ ok: true, id, url, state? }`, zoals Node: `ok` ontbrak hier.
         let mut obj = Map::new();
+        obj.insert("ok".into(), json!(true));
         if let Some(id) = out.id {
             obj.insert("id".into(), json!(id));
         }
@@ -1556,6 +1558,7 @@ where
     }
     let sl = slug.to_owned();
     let t = tail.to_owned();
+    let hdrs = headers.clone();
     let res = state
         .db
         .run(move |conn| {
@@ -1577,8 +1580,13 @@ where
                 }
                 *m = ordered;
             }
-            let cc = if t == "/log" { "private, no-store" } else { "private, no-cache" };
-            Ok(ap::send_ap(&doc, Some(cc), pap, true))
+            if t == "/log" {
+                return Ok(ap::send_ap(&doc, Some("private, no-store"), pap, true));
+            }
+            // `sendMaybe304`: een ETag en 304 als er niets veranderde, zodat een
+            // app na elke actie niet de hele lijst terugkrijgt. Een lege lijst
+            // krijgt er geen.
+            Ok(ap::send_maybe_304(&hdrs, &doc, None, None))
         })
         .await;
     respond(state, res, method, headers)
@@ -1622,7 +1630,7 @@ pub async fn queue_outgoing_follows(
         &headers,
         "/queues/outgoing-follows",
         false,
-        |c, _b, id, sl, me| outgoing_follows_collection(c, id, sl, me),
+        |c, b, id, sl, me| outgoing_follows_collection(c, b, id, sl, me),
     )
     .await
 }
@@ -1633,8 +1641,8 @@ pub async fn queue_wards(
     method: Method,
     headers: HeaderMap,
 ) -> Response {
-    guardian_collection_route(&state, &slug, &method, &headers, "/queues/wards", false, |c, b, id, sl, _me| {
-        wards_collection(c, b, id, sl)
+    guardian_collection_route(&state, &slug, &method, &headers, "/queues/wards", false, |c, b, id, sl, me| {
+        wards_collection(c, b, id, sl, me)
     })
     .await
 }

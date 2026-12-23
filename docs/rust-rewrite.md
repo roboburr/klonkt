@@ -969,6 +969,27 @@ voor de stappen 1 tot en met 4 zijn overgezet:
     `sites.gate_account_delete`, `pap_departed`, `ap_sent_reactions` en
     `ap_outbox.reached` (`schema.sql` zelf is al opnieuw gegenereerd).
 
+### Bijgehaald vanaf `main` (Ronde B, 23-12-2026)
+
+Acht onderwerpen van `main` die na de vorige ronde kwamen. Per onderwerp een
+toets in `rust/tests/` naar die van Node, en waar het over HTTP zichtbaar is
+gevallen in `parity.mjs`.
+
+- **Volgverzoeken voor een guardian (shaer-rfp1, shaer-hyak).** De wachtrijen
+  `queues/follows`, `queues/outgoing-follows` en `queues/wards` dragen de
+  stand (`shaer:approvals`, `shaer:guardianCount`, `shaer:threshold`,
+  `shaer:myVote`) en wie het kind is (`shaer:wardHandle`); een guardian ziet
+  ook wat een lokaal kind wil volgen, met het kind als actor. Een antwoord loopt
+  langs elke weg door `inbox::answer_follow_request`: de app (C2S
+  `Accept`/`Reject` op een verzoek-id, 202, 409 `already_decided`, 403
+  `not_a_guardian`, en een onbekend id valt door naar de adoptie), de PWA (beide
+  paden, `api/follow` en `api/outgoing-follow`) en een guardian op een andere
+  server (`shaer:followApproval`, nu ook voor wat het kind wilde volgen). Twee
+  dingen die Node al deed en Rust niet: de outbox-POST antwoordt met
+  `ok: true`, en een niet-lege wachtrij krijgt een ETag en 304
+  (`sendMaybe304`). Toets: `tests/guardian_follow.rs`; parity: "Guardian:
+  volgverzoeken beantwoorden".
+
 ### Volgorde van de volgende stappen
 
 Een voorstel, nog niet vastgesteld:

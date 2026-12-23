@@ -44,6 +44,8 @@ pub struct C2sResult {
     pub delivered: Option<bool>,
     pub committed: Option<bool>,
     pub ready_to_commit: Option<bool>,
+    /// `shaer:outcome`: wat een antwoord op een volgverzoek opleverde.
+    pub outcome: Option<String>,
 }
 
 impl C2sResult {
@@ -562,6 +564,33 @@ pub async fn ingest_outbox_activity(
             Some(e) => C2sResult::err(st, e),
             None => C2sResult { status: st, ..Default::default() },
         };
+    }
+
+    // §5.3: een guardian antwoordt op een volgverzoek, van of aan zijn ward.
+    // Voor de adoptie hieronder, want die antwoordt op ELK onbekend id met 404
+    // "no_such_offer", en dat was wat Approve in de app deed (shaer-hyak).
+    // Alleen claimen wat we herkennen: None valt gewoon door.
+    if ty == "Accept" || ty == "Reject" {
+        let id = c2s_id_of(object).unwrap_or_default();
+        let dec = if ty == "Reject" { "reject" } else { "approve" };
+        match super::inbox::answer_follow_request(state, base, &slug, &id, dec).await {
+            Some(super::inbox::FollowAnswer::Error { error, .. }) => {
+                return C2sResult::err(if error == "not_a_guardian" { 403 } else { 502 }, error);
+            }
+            // Al besloten is geen succes: wie nu nee zegt moet niet denken dat
+            // het nee werd.
+            Some(super::inbox::FollowAnswer::Outcome("gone")) => return C2sResult::err(409, "already_decided"),
+            Some(super::inbox::FollowAnswer::Outcome(outcome)) => {
+                return C2sResult {
+                    status: 202,
+                    id: Some(id.clone()),
+                    url: Some(id),
+                    outcome: Some(outcome.to_owned()),
+                    ..Default::default()
+                };
+            }
+            None => {}
+        }
     }
 
     if matches!(ty, "Offer" | "Accept" | "Reject")
