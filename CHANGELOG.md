@@ -5,6 +5,8 @@ Versions follow [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.0.16] · 2026-12-23
+
 ### Security
 - **A scheduled post now follows the same rules as one you publish right away.**
   When its time came, a paid post was sent to followers with its full text

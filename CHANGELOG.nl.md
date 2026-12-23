@@ -5,6 +5,8 @@ Versies volgen [SemVer](https://semver.org/lang/nl/) (`1.0.0-beta.N` tijdens de 
 
 ## [Unreleased]
 
+## [2.0.16] · 2026-12-23
+
 ### Beveiliging
 - **Een gepland bericht volgt nu dezelfde regels als een bericht dat je meteen
   plaatst.** Op het geplande moment ging een betaald bericht met de volledige

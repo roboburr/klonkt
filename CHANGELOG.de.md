@@ -5,6 +5,8 @@ Versionen folgen [SemVer](https://semver.org/lang/de/) (`1.0.0-beta.N` während 
 
 ## [Unreleased]
 
+## [2.0.16] · 2026-12-23
+
 ### Sicherheit
 - **Ein geplanter Beitrag folgt jetzt denselben Regeln wie einer, den du sofort
   veröffentlichst.** Zum geplanten Zeitpunkt ging ein bezahlter Beitrag mit dem
