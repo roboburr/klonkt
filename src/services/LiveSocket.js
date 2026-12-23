@@ -4,7 +4,7 @@ import db from '../config/database.js';
 import { getPrimarySite } from '../middleware/site.js';
 import { isWardSite, seesWholeSite } from '../middleware/ward-profile.js';
 import { livePayload, liveKey, liveEvents, liveEventSeq, pruneLiveEvents, dashboardFeedTopic } from './LiveState.js';
-import { originOf } from './SiteHost.js';
+import { sameOrigin } from './SocketDoors.js';
 
 // De verbinding geeft uitsluitend revisies door. De gewone HTTP-route controleert
 // opnieuw de rechten en levert het zichtbare deel van de pagina. Het dashboard
@@ -20,7 +20,8 @@ function frame(ws, version) {
   return JSON.stringify({ ...JSON.parse(version), seq, events, ...(overflow ? { overflow } : {}) });
 }
 
-export function attachLiveSocket(server, sessionMiddleware, { pap, papTopic = () => null }) {
+/** De deur /ws/views; server.js hangt hem aan de portier (SocketDoors). */
+export function liveSocketDoor(server, sessionMiddleware, { pap, papTopic = () => null }) {
   const sockets = new WebSocketServer({ noServer: true, maxPayload: 128, perMessageDeflate: false });
   function allowed(topic, userId, slug) {
     if (pap) return papTopic(topic, userId);
@@ -36,19 +37,10 @@ export function attachLiveSocket(server, sessionMiddleware, { pap, papTopic = ()
     return null;
   }
 
-  server.on('upgrade', (req, socket, head) => {
-    let url, origin, expectedOrigin;
-    try {
-      url = new URL(req.url, 'http://localhost');
-      origin = originOf(req.headers.origin);
-      const protocol = req.socket.encrypted || (process.env.NODE_ENV === 'production' || process.env.TRUST_PROXY === '1') && req.headers['x-forwarded-proto'] === 'https' ? 'https:' : 'http:';
-      expectedOrigin = originOf(process.env.PUBLIC_BASE_URL || protocol + '//' + req.headers.host);
-    } catch { return socket.destroy(); }
+  function door(req, socket, head, url) {
     const topic = url.searchParams.get('view');
     const slug = url.searchParams.get('site');
-    if (url.pathname !== '/ws/views' || !['reader', 'fediverse', 'fediverse-dashboard', 'admin', 'admin-site', 'account', 'pap-admin', 'pap-mod'].includes(topic)
-        || !origin || origin !== expectedOrigin) return socket.destroy();
-    socket.on('error', () => socket.destroy());
+    if (!['reader', 'fediverse', 'fediverse-dashboard', 'admin', 'admin-site', 'account', 'pap-admin', 'pap-mod'].includes(topic) || !sameOrigin(req)) return socket.destroy();
     sessionMiddleware(req, new ServerResponse(req), err => {
       if (err || socket.destroyed) return socket.destroy();
       const userId = req.session?.user?.id;
@@ -74,7 +66,7 @@ export function attachLiveSocket(server, sessionMiddleware, { pap, papTopic = ()
         ws.send(frame(ws, ws.version));
       });
     });
-  });
+  }
   let ticks = 0;
   const timer = setInterval(() => {
     const heartbeat = ++ticks % 25 === 0;
@@ -99,4 +91,5 @@ export function attachLiveSocket(server, sessionMiddleware, { pap, papTopic = ()
   }, 1000);
   timer.unref();
   server.on('close', () => { clearInterval(timer); sockets.close(); });
+  return door;
 }

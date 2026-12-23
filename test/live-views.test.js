@@ -8,7 +8,8 @@ import WebSocket from 'ws';
 
 process.env.DATABASE_PATH = ':memory:';
 const { default: db, initializeDatabase } = await import('../src/config/database.js');
-const { attachLiveSocket } = await import('../src/services/LiveSocket.js');
+const { liveSocketDoor } = await import('../src/services/LiveSocket.js');
+const { socketDoors } = await import('../src/services/SocketDoors.js');
 const { liveVersion } = await import('../src/services/LiveState.js');
 
 test('een lezer krijgt vastgelegde publieke wijzigingen, ook bij opnieuw verbinden', {timeout: 10000}, async t => {
@@ -23,7 +24,7 @@ test('een lezer krijgt vastgelegde publieke wijzigingen, ook bij opnieuw verbind
     req.session.user = { id: 'owner' };
     res.end();
   });
-  attachLiveSocket(server, sessions, { pap: false });
+  socketDoors(server).open('/ws/views', liveSocketDoor(server, sessions, { pap: false }));
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   const origin = 'http://127.0.0.1:' + server.address().port;

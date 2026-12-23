@@ -26,7 +26,8 @@ import { startScheduler } from './services/Scheduler.js';
 import { startVideoQueue } from './services/VideoConverter.js';
 import { videoFile } from './services/VideoStore.js';
 import videoUploadRoutes from './routes/video-upload.js';
-import { attachLiveSocket } from './services/LiveSocket.js';
+import { liveSocketDoor } from './services/LiveSocket.js';
+import { socketDoors } from './services/SocketDoors.js';
 import { SqliteSessionStore } from './services/SqliteSessionStore.js';
 import { ensurePrimarySite } from './services/ensurePrimarySite.js';
 import { getThumbnail, getRemoteThumbnail, verifyImg, THUMB_SIZES } from './services/ThumbnailService.js';
@@ -274,7 +275,9 @@ const sessionMiddleware = session({
   },
 });
 app.use(sessionMiddleware);
-attachLiveSocket(server, sessionMiddleware, {
+// Elke WebSocket komt langs de portier; wat hier geen deur krijgt, blijft dicht.
+const doors = socketDoors(server);
+doors.open('/ws/views', liveSocketDoor(server, sessionMiddleware, {
   pap: isPap,
   papTopic(topic, userId) {
     if (!userId) return null;
@@ -282,7 +285,7 @@ attachLiveSocket(server, sessionMiddleware, {
     const role = papManagementRoleFor(userId);
     return (topic === 'pap-admin' && role === 'administrator') || (topic === 'pap-mod' && role === 'moderator') ? topic : null;
   },
-});
+}));
 
 if (isPap) app.use((req, res, next) => {
   if (!req.session.user || !papAccountSuspended(req.session.user.id)) return next();
