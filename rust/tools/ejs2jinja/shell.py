@@ -21,7 +21,8 @@ MAP = {
     "- _e(safeSite.profile_photo || '/favicon.ico') ": "{{ shell_site.profile_photo|js_or('/favicon.ico')|attr }}",
     "\n// Fediverse/social PLAYER card for posts with audio: instead of shipping the raw\n// mp3, point at our embeddable player (/embed?post=slug) so Mastodon shows an\n// inline player that streams via the gated /audio/stream (no downloadable file).\nconst _postAudio = !!(typeof post !== 'undefined' && post\n  && typeof postHasPlayableAudio !== 'undefined' && postHasPlayableAudio\n  && typeof premiumUnlocked !== 'undefined' && premiumUnlocked);\nconst _embedUrl = _postAudio\n  ? ((typeof ogOrigin !== 'undefined' && ogOrigin ? ogOrigin : '') + safeUrlBase + '/embed?post=' + encodeURIComponent(post.slug))\n  : '';\n": '',
     "= _postAudio ? 'player' : (_socialImage ? 'summary_large_image' : 'summary') ": "{{ 'player' if shell_postAudio else ('summary_large_image' if shell_socialImage else 'summary') }}",
-    "- JSON.stringify(_jsonLd) ": '{{ shell_jsonLd|raw }}',
+    # jsonScript in shell.rs: daar is _jsonLd al tekst.
+    "- jsonScript(_jsonLd) ": '{{ shell_jsonLd|raw }}',
     " if (typeof layoutSheets !== 'undefined' && layoutSheets) { layoutSheets.forEach(function (href) { ": '{% if layoutSheets is truthy %}{% for href in layoutSheets %}',
     ' }); } ': '{% endfor %}{% endif %}',
     '= safeSite.theme_override || "" ': "{{ shell_site.theme_override|js_or('') }}",

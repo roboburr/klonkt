@@ -219,7 +219,7 @@ pub fn values(locals: &Map<String, Value>) -> Map<String, Value> {
     put("socialImage", json!(social_image));
     put("ogGenerated", json!(og_generated));
     put("ogType", json!(if is_post_page { "article" } else { "website" }));
-    put("jsonLd", json_ld.map_or(Value::Null, |ld| json!(js::stringify(&ld))));
+    put("jsonLd", json_ld.map_or(Value::Null, |ld| json!(js::json_script(&ld))));
     put("postAudio", json!(post_audio));
     put("embedUrl", json!(embed_url));
     put("fediAssets", json!(!in_pap && (truthy("canManageFedi") || truthy("isViewer") || truthy("dashboard"))));

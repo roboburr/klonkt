@@ -151,6 +151,12 @@ fn array_index(k: &str) -> Option<u32> {
 /// `JSON.stringify(v)`. Sleutels in de volgorde van een JavaScript-object: de
 /// array-indexen oplopend vooraan, daarna de volgorde van aanmaken (serde_json
 /// met `preserve_order`).
+/// `jsonScript` (services/JsonScript.js): JSON dat binnen een `<script>`
+/// veilig is. `<` wordt `\u003c`, en U+2028 en U+2029 worden ontsnapt.
+pub fn json_script(v: &Value) -> String {
+    stringify(v).replace('<', "\\u003c").replace('\u{2028}', "\\u2028").replace('\u{2029}', "\\u2029")
+}
+
 pub fn stringify(v: &Value) -> String {
     let mut out = String::new();
     write_json(v, false, &mut out);

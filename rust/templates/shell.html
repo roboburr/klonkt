@@ -83,7 +83,7 @@
 {% if (shell_site.twitter is truthy) %}<meta name="twitter:creator" content="{{ shell_site.twitter|attr }}"><meta name="twitter:site" content="{{ shell_site.twitter|attr }}">{% endif %}
 
 {% if (shell_jsonLd is truthy) %}
-<script type="application/ld+json">{{ shell_jsonLd|json_script|raw }}</script>
+<script type="application/ld+json">{{ shell_jsonLd|raw }}</script>
 {% endif %}
 {% if musicLd is defined and (musicLd is truthy) %}
 {# Music posts also carry standard schema.org MusicRecording/MusicAlbum data (Phase 1 of
