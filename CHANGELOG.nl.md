@@ -5,6 +5,8 @@ Versies volgen [SemVer](https://semver.org/lang/nl/) (`1.0.0-beta.N` tijdens de 
 
 ## [Unreleased]
 
+## [2.1.0] · 2026-12-23
+
 ### Toegevoegd
 - **Zet je eigen video in een bericht.** Kies Video in de editor en sleep er een
   bestand van je telefoon of computer in. Klonkt zet hem om naar iets dat elke

@@ -5,6 +5,8 @@ Versions follow [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.1.0] · 2026-12-23
+
 ### Added
 - **Put your own video in a post.** Choose Video in the editor and drop a file
   from your phone or computer. Klonkt converts it to something every browser and

@@ -5,6 +5,8 @@ Versionen folgen [SemVer](https://semver.org/lang/de/) (`1.0.0-beta.N` während 
 
 ## [Unreleased]
 
+## [2.1.0] · 2026-12-23
+
 ### Hinzugefügt
 - **Setze dein eigenes Video in einen Beitrag.** Wähle Video im Editor und ziehe
   eine Datei vom Handy oder Computer hinein. Klonkt wandelt sie in etwas um, das
