@@ -86,6 +86,7 @@ import { startWakeWatch } from './services/wake.js';
 import { assetUrl, moduleImports } from './services/AssetUrl.js';
 import { jsonScript } from './services/JsonScript.js';
 import { hostOf } from './services/SiteHost.js';
+import { openbaarSql } from './services/PostAccessService.js';
 import { announceSetupCode } from './services/SetupCode.js';
 import { dbDate, dbTime } from './services/DbTime.js';
 
@@ -430,7 +431,7 @@ if (!isPap) {
     if (!seg.includes('/')) {
       try {
         const post = db.prepare(
-          "SELECT id FROM posts WHERE site_id = ? AND slug = ? AND status = 'published' AND (fan_only IS NULL OR fan_only = 0)"
+          `SELECT id FROM posts WHERE site_id = ? AND slug = ? AND status = 'published' AND ${openbaarSql()}`
         ).get(site.id, seg);
         if (post) return res.redirect(302, `/ap/notes/${post.id}`);
       } catch { /* fall through to normal HTML handling */ }

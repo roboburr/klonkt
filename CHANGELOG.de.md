@@ -5,6 +5,14 @@ Versionen folgen [SemVer](https://semver.org/lang/de/) (`1.0.0-beta.N` während 
 
 ## [Unreleased]
 
+### Sicherheit
+- **Ein Beitrag für bestimmte Personen bleibt aus dem öffentlichen Outbox, auch
+  nach dem Bearbeiten im Web.** Wer einen solchen Beitrag aus Shaer im
+  Web-Editor öffnete und "nur für Fans" abwählte, sah die Seite geschlossen
+  bleiben, aber der Text landete im öffentlichen ActivityPub-Outbox. Der folgt
+  jetzt derselben Regel wie jede andere öffentliche Liste, und der Editor kann
+  einen solchen Beitrag nicht mehr erweitern.
+
 ## [2.0.14] · 2026-12-23
 
 ### Sicherheit

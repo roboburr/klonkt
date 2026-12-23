@@ -539,7 +539,9 @@ router.post('/posts/:slug/save', requireAuth, (req, res) => {
   }
 
   const { title, content, excerpt, status, pinned, cover_image_url, tags, noindex, type } = req.body;
-  const fanOnly = req.body.fan_only ? 1 : 0;
+  // Een direct bericht blijft voor de mensen erin: het vinkje 'alleen voor fans'
+  // kan het niet breder maken (ap_visibility verandert hier niet mee).
+  const fanOnly = req.body.fan_only || post.ap_visibility === 'direct' ? 1 : 0;
   const paid = (premiumUnlocked() && req.body.paid) ? 1 : 0;   // paid posts (klonkt-demo-aki)
   const paidEur = String(req.body.paid_min_eur || '').replace(',', '.').trim();
   const paidMinCents = paid && paidEur ? Math.round(parseFloat(paidEur) * 100) : null;

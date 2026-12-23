@@ -5,6 +5,13 @@ Versies volgen [SemVer](https://semver.org/lang/nl/) (`1.0.0-beta.N` tijdens de 
 
 ## [Unreleased]
 
+### Beveiliging
+- **Een bericht voor bepaalde mensen blijft uit de openbare outbox, ook na
+  bewerken op het web.** Wie zo'n bericht uit Shaer in de webeditor opende en
+  "alleen voor fans" uitzette, zag de pagina dicht blijven, maar de tekst kwam
+  in de openbare ActivityPub-outbox. Die volgt nu dezelfde regel als elke
+  andere openbare lijst, en de editor kan zo'n bericht niet meer breder maken.
+
 ## [2.0.14] · 2026-12-23
 
 ### Beveiliging

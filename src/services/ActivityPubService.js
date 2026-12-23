@@ -154,6 +154,7 @@ import { TRACK_KOLOMMEN,
   licentieUri, channelCategory,
 } from './music/index.js';
 import { dbDate } from './DbTime.js';
+import { openbaarSql } from './PostAccessService.js';
 export {
   playlistOpenTracks, siteOpenTracks, openTrack, trackHostPosts,
   buildTrackAudio, buildTrackCollection, buildTrackCreate,
@@ -1381,7 +1382,9 @@ export function outboxSlice(siteId, { fanOnly = false, metDirect = false, dmVoor
   // post voor alleen de mensen erin alleen als hij de maker IS: de eigen app,
   // of de instantie waar het account naartoe verhuisde (metDirect). Zo'n post
   // heeft ook fan_only, dus zonder die tweede regel ging hij mee naar elke volger.
-  const fanClause = !fanOnly ? 'AND (p.fan_only IS NULL OR p.fan_only = 0)'
+  // Voor een vreemde de gedeelde regel en niet alleen fan_only: haalt iemand dat
+  // vinkje op het web van een direct bericht af, dan stond de tekst hier openbaar.
+  const fanClause = !fanOnly ? 'AND ' + openbaarSql('p.')
     : metDirect ? '' : "AND COALESCE(p.ap_visibility, '') <> 'direct'";
   // De directe berichten die aan DEZE lezer gericht waren (dmVoor = zijn
   // geverifieerde actor). Uit ap_outbox, waar ze sinds shaer-tqc wonen; de
@@ -2608,7 +2611,7 @@ async function doResyncFeaturedPins(site, alsoRemove = []) {
   const featured = `${me}/featured`;
   const note = (id) => noteId(base, id);
   const pinned = db.prepare(
-    `SELECT id FROM posts WHERE site_id = ? AND status = 'published' AND (fan_only IS NULL OR fan_only = 0)
+    `SELECT id FROM posts WHERE site_id = ? AND status = 'published' AND ${openbaarSql()}
        AND pinned IS NOT NULL AND pinned > 0
      ORDER BY pinned DESC, ${isoSql('COALESCE(published_at, created_at)')} ASC LIMIT 20`
   ).all(site.id);

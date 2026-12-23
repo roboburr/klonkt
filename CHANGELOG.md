@@ -5,6 +5,13 @@ Versions follow [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+### Security
+- **A post for specific people stays out of the public outbox, also after an
+  edit on the web.** Opening such a post from Shaer in the web editor and
+  unticking "fans only" closed nothing on the page, but did put its text in the
+  public ActivityPub outbox. The outbox now follows the same rule as every
+  other public list, and the editor can no longer widen such a post.
+
 ## [2.0.14] · 2026-12-23
 
 ### Security
