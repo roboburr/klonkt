@@ -2372,7 +2372,25 @@ function isDirectPost(post) {
   try { return ((db.prepare('SELECT ap_visibility FROM posts WHERE id = ?').get(post.id) || {}).ap_visibility) === 'direct'; } catch { return false; }
 }
 
+/**
+ * De hele post, ook als de aanroeper een paar velden vergat.
+ *
+ * buildNote beslist op paid, excerpt, ap_visibility, tags en meer, en een
+ * ontbrekend veld is daar `undefined`: het ruimste gedrag. De planner gaf paid
+ * niet mee, dus een geplande betaalde post ging met de volledige tekst naar elke
+ * volger. Wat de aanroeper wel meegeeft wint; de rij vult aan.
+ */
+function helePost(post) {
+  let rij = null;
+  try { rij = post && post.id ? db.prepare('SELECT * FROM posts WHERE id = ?').get(post.id) : null; } catch { /* dan wat we kregen */ }
+  if (!rij) return post;
+  const uit = { ...rij };
+  for (const [k, v] of Object.entries(post)) if (v !== undefined) uit[k] = v;
+  return uit;
+}
+
 export async function deliverCreate(site, post) {
+  post = helePost(post);
   if (movedLock(site).locked) { console.warn('[AP] Create niet bezorgd, account verhuisd:', site && site.slug); return; }
   if (isDirectPost(post)) return;
   const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
@@ -2514,6 +2532,7 @@ export async function deliverTrackDelete(site, trackId) {
 // Tell followers an already-published post changed (Update + edited Note) so
 // Mastodon refreshes the cached copy (e.g. after fixing content).
 export async function deliverUpdate(site, post) {
+  post = helePost(post);
   const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
   if (!base || !site || !site.slug || !post || !post.id) return;
   if (isDirectPost(post)) return;

@@ -5,6 +5,12 @@ Versionen folgen [SemVer](https://semver.org/lang/de/) (`1.0.0-beta.N` während 
 
 ## [Unreleased]
 
+### Sicherheit
+- **Ein geplanter Beitrag folgt jetzt denselben Regeln wie einer, den du sofort
+  veröffentlichst.** Zum geplanten Zeitpunkt ging ein bezahlter Beitrag mit dem
+  vollen Text statt nur mit dem Teaser an die Follower, ein stiller Beitrag ging
+  laut hinaus, und Hashtags fehlten.
+
 ## [2.0.15] · 2026-12-23
 
 ### Sicherheit

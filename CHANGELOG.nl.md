@@ -5,6 +5,12 @@ Versies volgen [SemVer](https://semver.org/lang/nl/) (`1.0.0-beta.N` tijdens de 
 
 ## [Unreleased]
 
+### Beveiliging
+- **Een gepland bericht volgt nu dezelfde regels als een bericht dat je meteen
+  plaatst.** Op het geplande moment ging een betaald bericht met de volledige
+  tekst naar je volgers in plaats van alleen de teaser, een stil bericht ging
+  luid de deur uit, en hashtags vielen weg.
+
 ## [2.0.15] · 2026-12-23
 
 ### Beveiliging
