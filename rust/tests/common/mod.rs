@@ -35,6 +35,10 @@ impl Drop for TempFile {
 
 static COUNTER: AtomicUsize = AtomicUsize::new(0);
 
+/// De instelcode van de toetsen (`KLONKT_SETUP_CODE`).
+#[allow(dead_code)]
+pub const SETUP_CODE: &str = "toets-instelcode";
+
 /// Een nieuwe database met het Node-schema erin.
 pub fn fresh_db() -> (Db, Arc<TempFile>) {
     let file = fresh_file();
@@ -62,6 +66,9 @@ pub fn config(env: &[(&str, &str)]) -> Config {
     map.entry("ASSETS_DIR".into()).or_insert_with(|| concat!(env!("CARGO_MANIFEST_DIR"), "/../src/assets").into());
     // Wat main bij het starten uit .session-secret zou lezen.
     map.entry("SESSION_SECRET".into()).or_insert_with(|| SECRET.into());
+    // Zoals de Node-toetsen: een vaste instelcode, dan schrijft geen toets een
+    // `.setup-code` (shaer-jrnb). Een lege waarde zet hem uit.
+    map.entry("KLONKT_SETUP_CODE".into()).or_insert_with(|| SETUP_CODE.into());
     Config::from_lookup(|k| map.get(k).cloned())
 }
 

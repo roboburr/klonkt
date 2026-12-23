@@ -68,6 +68,11 @@ async fn main() -> ExitCode {
     println!("   Database: {}", cfg.database_path.display());
     println!("   Mode: {}", if cfg.is_dev { "development" } else { "PRODUCTION" });
     println!();
+    // Zolang er geen account is: de link met de instelcode (shaer-jrnb).
+    if let Ok(conn) = db.conn() {
+        let shown = base.clone().unwrap_or_else(|| format!("http://localhost:{}", cfg.port));
+        klonkt::setup_code::announce(&conn, &cfg, &shown);
+    }
 
     let state = AppState::new(cfg, db);
     if std::env::var("KLONKT_NO_BG").as_deref() != Ok("1") {

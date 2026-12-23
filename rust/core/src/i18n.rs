@@ -42,6 +42,12 @@ pub fn t(lang: &str, key: &str, vars: &[(String, String)]) -> String {
     s
 }
 
+/// `t(lang, key)` zonder variabelen, als vaste tekst.
+pub fn t_static(lang: &str, key: &'static str) -> &'static str {
+    let l = if SUPPORTED.contains(&lang) { lang } else { "nl" };
+    lookup(l, key).or_else(|| lookup("nl", key)).unwrap_or(key)
+}
+
 fn pick(s: &str) -> Option<&'static str> {
     SUPPORTED.iter().copied().find(|l| *l == s)
 }

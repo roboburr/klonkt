@@ -20,6 +20,7 @@ pub mod patreon;
 pub mod push;
 pub mod render;
 pub mod session;
+pub mod setup_code;
 pub mod stats;
 pub mod view;
 

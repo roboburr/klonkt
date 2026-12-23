@@ -982,6 +982,15 @@ voor de stappen 1 tot en met 4 zijn overgezet:
   de Engelse zin van Node. Voor zeven gemaakte beelden en twee ffmpeg-bestanden
   zijn de bytes van Rust en Node gelijk. Het script `strip-media-places.mjs` voor
   bestaande bestanden blijft Node.
+- **Instelcode (shaer-jrnb, `265e37e8` en `756a048e`).** `core/src/setup_code.rs`
+  schrijft en leest `.setup-code` naast de database, zoals Node: dezelfde plek,
+  twaalf tekens uit Crockford-base32 met regelovergang, modus 0600. Daardoor
+  werken `scripts/klonkt-setup-link.sh` en `install.sh` voor beide servers.
+  `KLONKT_SETUP_CODE` van minstens acht tekens wint. Bij het opstarten zonder
+  account drukt de server de instellink af; met een account ruimt hij het bestand
+  op. Het eerste account vraagt de code (403 zonder of met een verkeerde), en het
+  bestand gaat weg zodra de gebruiker bestaat. De toetsen geven de code mee via
+  `common::config`.
 
 ### Volgorde van de volgende stappen
 

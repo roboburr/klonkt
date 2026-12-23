@@ -38,6 +38,9 @@ pub struct Config {
     /// `session::resolve_secret` hem bij het starten uit
     /// `.session-secret` naast de database, of maakt hem daar aan.
     pub session_secret: Option<String>,
+    /// `KLONKT_SETUP_CODE`: de instelcode die de beheerder zelf koos
+    /// (`setup_code.rs`), zoals hij in de omgeving staat.
+    pub setup_code: Option<String>,
     /// `KLONKT_DEFAULT_LANG`, in kleine letters: de taal van deze instantie
     /// als de bezoeker en de beheerder niets kozen.
     pub default_lang: String,
@@ -148,6 +151,7 @@ impl Config {
             version: package_version(),
             themes_dir: non_empty("THEMES_DIR").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("src/themes")),
             session_secret: non_empty("SESSION_SECRET"),
+            setup_code: non_empty("KLONKT_SETUP_CODE"),
             default_lang: get("KLONKT_DEFAULT_LANG").unwrap_or_default().to_lowercase(),
             templates_dir: non_empty("KLONKT_TEMPLATES")
                 .map(PathBuf::from)

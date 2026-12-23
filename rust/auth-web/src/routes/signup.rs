@@ -116,10 +116,15 @@ pub async fn register(State(state): State<AppState>, Extension(session): Extensi
             let pap = post.state.cfg.pap;
             let lang = i18n::resolve_lang(Some(&post.session), &post.state.cfg.default_lang, &post.page.headers);
             let body = post.body.clone();
-            let result = post.state.db.run(move |conn| first_account(conn, pap, &body, lang)).await;
+            let cfg = post.state.cfg.clone();
+            let result = post.state.db.run(move |conn| first_account(conn, &cfg, pap, &body, lang)).await;
+            let (result, code) = match result {
+                Ok((r, code)) => (Ok(r), code),
+                Err(e) => (Err(e), String::new()),
+            };
             finish(post, result, false, |post, error| {
                 let next = safe_next(post.body.get("next").and_then(Value::as_str), pap).unwrap_or_default();
-                ("pages/auth-register", register_data(lang, Value::from(error), Some(&post.body), &next))
+                ("pages/auth-register", register_data(lang, Value::from(error), Some(&post.body), &next, &code))
             })
             .await
         })
@@ -137,17 +142,41 @@ fn valid_setup_name(name: &str) -> bool {
     (3..=32).contains(&name.len()) && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
-/// De route zelf. Zoals in Node zonder transactie: gooit het aanmaken van de
+/// De route zelf, met de instelcode die de pagina bij een fout weer meegeeft.
+fn first_account(
+    conn: &Connection,
+    cfg: &crate::config::Config,
+    pap: bool,
+    body: &Map<String, Value>,
+    lang: &'static str,
+) -> rusqlite::Result<(Result<Signup, String>, String)> {
+    // Dicht zodra er een gebruiker is: geen tweede beheerder via deze route.
+    if !setup_mode(conn)? {
+        return Ok((Ok(Signup::Redirect(StatusCode::FOUND, "/auth/login".into())), String::new()));
+    }
+    // Voor al het andere: zonder de code van de server komt niemand verder
+    // (shaer-jrnb).
+    let code = body.get("setupCode");
+    if !crate::setup_code::check_setup_code(conn, cfg, code)? {
+        return Ok((Ok(Signup::Error(StatusCode::FORBIDDEN, i18n::t_static(lang, "setup.code_wrong"))), String::new()));
+    }
+    let code = code.and_then(Value::as_str).unwrap_or_default().to_owned();
+    let result = account_after_code(conn, cfg, pap, body, lang)?;
+    Ok((result, code))
+}
+
+/// Na de code. Zoals in Node zonder transactie: gooit het aanmaken van de
 /// site, dan staat de gebruiker er al.
-fn first_account(conn: &Connection, pap: bool, body: &Map<String, Value>, lang: &'static str) -> rusqlite::Result<Result<Signup, String>> {
+fn account_after_code(
+    conn: &Connection,
+    cfg: &crate::config::Config,
+    pap: bool,
+    body: &Map<String, Value>,
+    lang: &'static str,
+) -> rusqlite::Result<Result<Signup, String>> {
     let field = |k: &str| body.get(k).cloned().unwrap_or(Value::Null);
     let (username, email, password, site_name) = (field("username"), field("email"), field("password"), field("siteName"));
     let next = safe_next(body.get("next").and_then(Value::as_str), pap).unwrap_or_default();
-
-    // Dicht zodra er een gebruiker is: geen tweede beheerder via deze route.
-    if !setup_mode(conn)? {
-        return Ok(Ok(Signup::Redirect(StatusCode::FOUND, "/auth/login".into())));
-    }
     if !is_truthy(&username) || !is_truthy(&email) || !is_truthy(&password) {
         return Ok(Ok(Signup::Error(StatusCode::OK, "Alle velden zijn verplicht")));
     }
@@ -171,6 +200,7 @@ fn first_account(conn: &Connection, pap: bool, body: &Map<String, Value>, lang: 
          VALUES (?, ?, ?, ?, 'god', 'dark', 'sage')",
         rusqlite::params![user_id, who, mail, hash],
     )?;
+    crate::setup_code::clear_setup_code(cfg);
 
     // De eigen site, met de naam en de taal uit de wizard.
     let has_site = conn.query_row("SELECT 1 FROM sites LIMIT 1", [], |_| Ok(())).optional()?.is_some();

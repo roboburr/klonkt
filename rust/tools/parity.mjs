@@ -956,8 +956,11 @@ const upload = (p, veld, naam, type, inhoud) => ({
   headers: { 'content-type': 'multipart/form-data; boundary=parity-grens', origin: 'http://klonkt.test' },
 });
 
+// De instelcode van de profielen die een eerste account maken (shaer-jrnb).
+const INSTELCODE = 'parity-instelcode';
+
 function eersteCases() {
-  const reg = (body, extra) => stuur('/auth/register', body, extra);
+  const reg = (body, extra) => stuur('/auth/register', body ? `${body}&setupCode=${INSTELCODE}` : `setupCode=${INSTELCODE}`, extra);
   return [
     { path: '/auth/login' },
     { path: '/auth/admin?next=%2Fx' },
@@ -974,6 +977,25 @@ function eersteCases() {
     // De zesde poging dit uur; htmx krijgt het formulier met een 200.
     reg(''),
     reg('', { 'hx-request': 'true' }),
+  ];
+}
+
+/** Zonder de code van de server wordt niemand eigenaar (shaer-jrnb). */
+function instelcodeCases() {
+  const velden = 'username=eigenaar&email=e%40example.test&password=example-password&siteName=Echt';
+  const reg = (body) => stuur('/auth/register', body);
+  return [
+    { path: '/auth/register' },
+    { path: `/auth/register?code=${INSTELCODE}` },
+    { path: '/auth/register?code=%20PARITY%20instelcode%20&next=%2Fz' },
+    { path: '/auth/register?code=0000-0000-0000' },
+    { path: `/auth/register?code=${INSTELCODE}&code=${INSTELCODE}` },
+    { path: `/auth/register?code[]=${INSTELCODE}` },
+    reg(velden),
+    reg(`${velden}&setupCode=0000-0000-0000`),
+    reg(`${velden}&setupCode=${INSTELCODE}&setupCode=${INSTELCODE}`),
+    reg(`setupCode=${INSTELCODE}`),
+    { ...reg(`${velden}&setupCode=%20Parity-InstelCode%20`), bewaar: 'eigenaar' },
   ];
 }
 
@@ -1730,11 +1752,21 @@ const profielen = [
     naam: 'eerste installatie',
     apart: true,
     leeg: true,
-    env: {},
+    env: { KLONKT_SETUP_CODE: INSTELCODE },
     host: 'klonkt.test',
     base: 'http://klonkt.test',
     tabellen: ['users', 'sites', 'site_members', 'app_settings', 'sessions'],
     cases: eersteCases(),
+  },
+  {
+    naam: 'instelcode',
+    apart: true,
+    leeg: true,
+    env: { KLONKT_SETUP_CODE: INSTELCODE },
+    host: 'klonkt.test',
+    base: 'http://klonkt.test',
+    tabellen: ['users', 'sites'],
+    cases: instelcodeCases(),
   },
   {
     naam: 'wachtwoord herstellen',
