@@ -5,6 +5,8 @@ Versions follow [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.0.14] · 2026-12-23
+
 ### Security
 - **A new Klonkt belongs to whoever runs the server, not to whoever finds it
   first.** The first person to fill in `/auth/register` became the owner, and

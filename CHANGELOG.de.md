@@ -5,6 +5,8 @@ Versionen folgen [SemVer](https://semver.org/lang/de/) (`1.0.0-beta.N` während 
 
 ## [Unreleased]
 
+## [2.0.14] · 2026-12-23
+
 ### Sicherheit
 - **Ein neues Klonkt gehört dem, der den Server betreibt, nicht dem, der es
   zuerst findet.** Wer als Erster `/auth/register` ausfüllte, wurde Eigentümer,

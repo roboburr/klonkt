@@ -5,6 +5,8 @@ Versies volgen [SemVer](https://semver.org/lang/nl/) (`1.0.0-beta.N` tijdens de 
 
 ## [Unreleased]
 
+## [2.0.14] · 2026-12-23
+
 ### Beveiliging
 - **Een nieuwe Klonkt is van wie de server beheert, niet van wie hem het eerst
   vindt.** De eerste die `/auth/register` invulde werd eigenaar, en bots letten
