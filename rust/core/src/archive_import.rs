@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::Read;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use flate2::read::DeflateDecoder;
 use rusqlite::{Connection, OptionalExtension, params};
@@ -118,27 +118,10 @@ pub fn read_archive_zip(buf: &[u8]) -> Result<BTreeMap<String, Vec<u8>>, String>
     Ok(files)
 }
 
-fn veilig_media_pad(media_root: &Path, url_pad: &str) -> Option<PathBuf> {
-    if !url_pad.starts_with("/media/") {
-        return None;
-    }
-    let rel = js::decode_uri_component(&url_pad["/media/".len()..]).unwrap_or_else(|| url_pad["/media/".len()..].to_owned());
-    let mut parts = Vec::new();
-    for seg in rel.split(['/', '\\']) {
-        match seg {
-            "" | "." => {}
-            ".." => return None,
-            s => parts.push(s),
-        }
-    }
-    if parts.is_empty() {
-        return None;
-    }
-    let mut out = media_root.to_path_buf();
-    for p in parts {
-        out.push(p);
-    }
-    Some(out)
+/// Een pad onder MEDIA_ROOT (of de video-map) houden. Een archief van elders
+/// is invoer, geen vriend.
+fn veilig_media_pad(cfg: &Config, url_pad: &str) -> Option<PathBuf> {
+    crate::archive_export::media_file(cfg, url_pad)
 }
 
 fn pad_van_origineel(u: Option<&Value>) -> Option<String> {
@@ -189,7 +172,7 @@ enum Werk {
 
 fn hoes_terug(
     files: &BTreeMap<String, Vec<u8>>,
-    media_root: &Path,
+    cfg: &Config,
     bestand: Option<&str>,
     werk: &mut Vec<Werk>,
 ) -> Option<String> {
@@ -203,7 +186,7 @@ fn hoes_terug(
         return None;
     }
     let url_pad = format!("/media/archief/{naam}");
-    let doel = veilig_media_pad(media_root, &url_pad)?;
+    let doel = veilig_media_pad(cfg, &url_pad)?;
     werk.push(Werk::Media { doel, bytes: bytes.clone() });
     Some(url_pad)
 }
@@ -341,7 +324,7 @@ pub fn import_archive(
                     continue;
                 }
                 let dest_url = bestemming(a);
-                let Some(doel) = veilig_media_pad(&cfg.media_path, &dest_url) else {
+                let Some(doel) = veilig_media_pad(cfg, &dest_url) else {
                     warnings.push(format!("{aurl}: onbruikbaar doelpad, overgeslagen"));
                     continue;
                 };
@@ -402,7 +385,7 @@ pub fn import_archive(
                             continue;
                         }
                         if alleen_links {
-                            let hoes = hoes_terug(files, &cfg.media_path, t.get("shaer:coverFile").and_then(Value::as_str), &mut track_werk);
+                            let hoes = hoes_terug(files, cfg, t.get("shaer:coverFile").and_then(Value::as_str), &mut track_werk);
                             bekende_tracks.insert(id.clone());
                             track_werk.push(Werk::Track { id, t: t.clone(), naam: None, bytes: None, doel: None, hoes });
                             tracks_cnt += 1;
@@ -415,7 +398,7 @@ pub fn import_archive(
                             warnings.push(format!("{name}: onbruikbare bestandsnaam, overgeslagen"));
                             continue;
                         }
-                        let hoes = hoes_terug(files, &cfg.media_path, t.get("shaer:coverFile").and_then(Value::as_str), &mut track_werk);
+                        let hoes = hoes_terug(files, cfg, t.get("shaer:coverFile").and_then(Value::as_str), &mut track_werk);
                         let doel = cfg.audio_path.join(&naam);
                         bekende_tracks.insert(id.clone());
                         track_werk.push(Werk::Track {
@@ -459,7 +442,7 @@ pub fn import_archive(
                             let name = p.get("name").and_then(Value::as_str).unwrap_or(&id);
                             warnings.push(format!("playlist {name}: {kwijt} nummer(s) ontbreken en zijn eruit gelaten"));
                         }
-                        let hoes = hoes_terug(files, &cfg.media_path, p.get("shaer:coverFile").and_then(Value::as_str), &mut playlist_werk);
+                        let hoes = hoes_terug(files, cfg, p.get("shaer:coverFile").and_then(Value::as_str), &mut playlist_werk);
                         playlist_werk.push(Werk::Playlist { p: p.clone(), id, items: valid_items, hoes });
                         playlists_cnt += 1;
                     }

@@ -210,26 +210,34 @@ pub fn resolve_audio_path(audio_root: &Path, storage_path: &str) -> Option<PathB
     candidates.into_iter().find(|p| std::fs::metadata(p).is_ok_and(|m| m.is_file()))
 }
 
-fn safe_resolve_under(root: &Path, rel: &str) -> Option<PathBuf> {
-    let abs_root = std::path::absolute(root).ok()?;
-    let mut cur = abs_root.clone();
-    for comp in Path::new(rel).components() {
+/// `mediaFile(urlPath)` uit `config/paths.js`: het bestand achter een
+/// `/media`-pad, of `None` als het pad ergens anders uitkomt. `/media/video/`
+/// is de uitzondering: dat pad heeft zijn eigen map (shaer-3y5a.1).
+pub fn media_file(cfg: &Config, url_path: &str) -> Option<PathBuf> {
+    let rel = js::decode_uri_component(url_path)?;
+    let rest = rel.strip_prefix("/media/")?;
+    let (root, rest) = match rest.strip_prefix("video/") {
+        Some(r) => (&cfg.video_path, r),
+        None => (&cfg.media_path, rest),
+    };
+    // `path.resolve(root, rest)`: een absoluut deel begint opnieuw, `..` gaat omhoog.
+    let root = std::path::absolute(root).ok()?;
+    let mut abs = root.clone();
+    for comp in Path::new(rest).components() {
         match comp {
-            Component::Normal(s) => cur.push(s),
+            Component::Normal(s) => abs.push(s),
             Component::CurDir => {}
             Component::ParentDir => {
-                if !cur.pop() {
-                    return None;
-                }
+                abs.pop();
             }
-            Component::RootDir | Component::Prefix(_) => return None,
+            Component::RootDir | Component::Prefix(_) => abs = PathBuf::from("/"),
         }
     }
-    (cur == abs_root || cur.starts_with(&abs_root)).then_some(cur)
+    (abs != root && abs.starts_with(&root)).then_some(abs)
 }
 
 /// `localMediaPath(url, origin)` uit `services/ArchiveExportService.js`.
-pub fn local_media_path(media_root: &Path, url: &str, origin: &str) -> Option<PathBuf> {
+pub fn local_media_path(cfg: &Config, url: &str, origin: &str) -> Option<PathBuf> {
     if url.is_empty() {
         return None;
     }
@@ -246,9 +254,7 @@ pub fn local_media_path(media_root: &Path, url: &str, origin: &str) -> Option<Pa
     } else {
         url.to_owned()
     };
-    let rest = p.strip_prefix("/media/")?;
-    let decoded = js::decode_uri_component(rest)?;
-    safe_resolve_under(media_root, &decoded)
+    media_file(cfg, &p)
 }
 
 // ── Volglijst CSV (export en import) ───────────────────────────────────────────
@@ -389,7 +395,7 @@ fn add_cover(
     media_count: &mut u64,
     lazy: bool,
 ) -> Option<String> {
-    let disk = local_media_path(&cfg.media_path, url, origin)?;
+    let disk = local_media_path(cfg, url, origin)?;
     let (hash, entry) = read_disk_entry(&disk, lazy)?;
     let ext = ext_of(url);
     let name = if ext.is_empty() { format!("media/{hash}") } else { format!("media/{hash}.{ext}") };
@@ -584,7 +590,7 @@ struct MediaRef {
     poster_for: Option<String>,
 }
 
-fn media_refs_of(post: &JsRow) -> Vec<MediaRef> {
+fn media_refs_of(conn: &Connection, post: &JsRow) -> Vec<MediaRef> {
     static IMG_SRC: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?i)<img[^>]+src=["']([^"']+)["'][^>]*>"#).unwrap());
     let mut out = Vec::new();
     let mut seen = HashSet::new();
@@ -601,6 +607,10 @@ fn media_refs_of(post: &JsRow) -> Vec<MediaRef> {
     let content = post.str("content").unwrap_or_default();
     for cap in IMG_SRC.captures_iter(&content) {
         push(Some(cap[1].to_owned()), None, "inline", None);
+    }
+    for v in crate::video_store::video_attachments(conn, &content).unwrap_or_default() {
+        push(Some(v.url), None, "inline", None);
+        push(v.poster, None, "inline", None);
     }
     if let Some(raw) = post.str("c2s_attachments")
         && let Ok(Value::Array(list)) = serde_json::from_str::<Value>(&raw)
@@ -836,9 +846,9 @@ pub fn build_archive(conn: &Connection, cfg: &Config, slug: &str, lazy: bool) ->
 
     for post in &posts {
         let mut attachments = Vec::new();
-        for r in media_refs_of(post) {
+        for r in media_refs_of(conn, post) {
             let mime = mime_of(&r.url);
-            let disk = local_media_path(&cfg.media_path, &r.url, origin);
+            let disk = local_media_path(cfg, &r.url, origin);
             let read = disk.as_deref().and_then(|p| read_disk_entry(p, lazy));
             let orig = if r.url.get(..5).is_some_and(|s| s.eq_ignore_ascii_case("http:"))
                 || r.url.get(..6).is_some_and(|s| s.eq_ignore_ascii_case("https:"))

@@ -15,11 +15,12 @@ use crate::ap::delivery::process_delivery_queue;
 use crate::ap::guardianship::{door_watch_reconcile, door_watch_refresh};
 use crate::ap::publish::{deliver_actor_update, deliver_create, deliver_update};
 use crate::app::AppState;
-use crate::html_sanitize::to_plain_text;
 use crate::js;
 use crate::pap_departure::{delete_account, remove_files};
 use crate::settings;
 use crate::sites;
+
+pub use crate::scheduler::flip_scheduled_posts;
 
 pub const AWAY_MS: i64 = 30 * 60 * 1000;
 const TICK_SECS: u64 = 60;
@@ -49,54 +50,6 @@ fn configured_base(state: &AppState) -> String {
 pub fn absence(last_alive_ms: Option<i64>, now_ms: i64) -> Option<i64> {
     let last = last_alive_ms.filter(|&v| v > 0)?;
     (now_ms - last >= AWAY_MS).then_some(last)
-}
-
-/// `flipScheduledPosts()` uit `src/services/Scheduler.js`.
-/// Zet verstreken `scheduled` posts op `published`, werkt FTS5 bij en retourneert `(post_id, site_slug)` voor bezorging.
-pub fn flip_scheduled_posts(conn: &Connection) -> Vec<(String, String)> {
-    let Ok(mut st) = conn.prepare(
-        "SELECT p.id, p.site_id, p.content, p.title, u.username, s.slug
-           FROM posts p
-           JOIN users u ON u.id = p.author_id
-           LEFT JOIN sites s ON s.id = p.site_id
-          WHERE p.status = 'scheduled' AND p.publish_at IS NOT NULL
-            AND datetime(p.publish_at) <= datetime('now')",
-    ) else {
-        return Vec::new();
-    };
-    let due: Vec<(String, String, String, String, String, Option<String>)> = st
-        .query_map([], |r| {
-            Ok((
-                r.get::<_, String>(0)?,
-                r.get::<_, String>(1)?,
-                r.get::<_, Option<String>>(2)?.unwrap_or_default(),
-                r.get::<_, Option<String>>(3)?.unwrap_or_default(),
-                r.get::<_, Option<String>>(4)?.unwrap_or_default(),
-                r.get::<_, Option<String>>(5)?,
-            ))
-        })
-        .map(|it| it.filter_map(Result::ok).collect())
-        .unwrap_or_default();
-    let mut to_deliver = Vec::new();
-    for (id, _site_id, content, title, username, slug) in due {
-        let _ = conn.execute(
-            "UPDATE posts
-                SET status = 'published',
-                    published_at = COALESCE(published_at, publish_at, strftime('%Y-%m-%dT%H:%M:%SZ','now'))
-              WHERE id = ?",
-            [&id],
-        );
-        let _ = conn.execute("DELETE FROM posts_fts WHERE post_id = ?", [&id]);
-        let plain = to_plain_text(&content);
-        let _ = conn.execute(
-            "INSERT INTO posts_fts(content, title, author, post_id) VALUES (?, ?, ?, ?)",
-            params![plain, title, username, id],
-        );
-        if let Some(sl) = slug.filter(|s| !s.is_empty()) {
-            to_deliver.push((id, sl));
-        }
-    }
-    to_deliver
 }
 
 /// `closeExpiredPolls()` uit `src/services/Scheduler.js`.
@@ -300,6 +253,8 @@ pub fn start_all(state: AppState) {
             }
         });
     } else {
+        // Video's uit de webeditor omzetten, een tegelijk (VideoConverter.js).
+        crate::video_converter::start_video_queue(state.clone());
         // 2. Scheduler voor ingeplande posts en verlopen peilingen.
         let st = state.clone();
         tokio::spawn(async move {

@@ -35,6 +35,10 @@ pub async fn fallback(State(state): State<AppState>, req: axum::extract::Request
     let raw_path = original.path();
     let static_path =
         if raw_path.starts_with("//") { format!("/{}", raw_path.trim_start_matches('/')) } else { raw_path.to_owned() };
+    let user = parts.extensions.get::<crate::session::Session>().and_then(crate::session::Session::user);
+    if let Some(r) = super::static_files::video_file(&state, &parts.method, &parts.headers, &static_path, original.query(), user).await {
+        return r;
+    }
     if let Some(r) = super::static_files::handle(&state, &parts.method, &parts.headers, &static_path, original.query()).await {
         return r;
     }

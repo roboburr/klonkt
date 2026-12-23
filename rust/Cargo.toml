@@ -38,6 +38,7 @@ url = "2.5.9"
 
 [dev-dependencies]
 base64 = "0.23.1"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
 bcrypt = "0.19.3"
 bs58 = "0.5.1"
 ed25519-dalek = "3.0.0"

@@ -205,7 +205,7 @@ const POST_TABLES: [(&str, &str); 5] = [
     ("posts_fts", "post_id"),
 ];
 
-const SITE_TABLES: [(&str, &str); 15] = [
+const SITE_TABLES: [(&str, &str); 16] = [
     ("audio_tracks", "site_id"),
     ("conversations", "site_id"),
     ("link_clicks", "site_id"),
@@ -221,9 +221,11 @@ const SITE_TABLES: [(&str, &str); 15] = [
     ("stat_referrer", "site_id"),
     ("stat_visitor_day", "site_id"),
     ("subscribers", "site_id"),
+    // Alleen uit de webeditor, en die heeft een PAP niet: geen bestanden.
+    ("videos", "site_id"),
 ];
 
-const USER_TABLES: [(&str, &str); 11] = [
+const USER_TABLES: [(&str, &str); 13] = [
     ("comments", "author_id"),
     ("messages", "author_id"),
     ("conversations", "user_a_id"),
@@ -235,6 +237,8 @@ const USER_TABLES: [(&str, &str); 11] = [
     ("posts", "author_id"),
     ("push_subscriptions", "user_id"),
     ("site_members", "user_id"),
+    ("account_app_use", "user_id"),
+    ("videos", "user_id"),
 ];
 
 fn files_of(conn: &Connection, cfg: &Config, user_id: &str, sites: &[JsRow]) -> (Vec<String>, Vec<String>) {

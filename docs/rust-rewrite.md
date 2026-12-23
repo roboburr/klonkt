@@ -999,6 +999,34 @@ voor de stappen 1 tot en met 4 zijn overgezet:
   bewaard als alles lukte (`paid::exchange_owner_code` en
   `paid::store_owner_connect`). Een andere client id vergeet het token van de
   vorige.
+- **Eigen video in een post (shaer-3y5a.1, `91529ff0`).** De webeditor stuurt een
+  video in stukken van 8 MiB naar `/posts/video-upload` (`site-web/src/routes/video_upload.rs`):
+  POST vraagt ruimte, PATCH voegt toe vanaf `Upload-Offset` en gaat na een
+  afgebroken verbinding verder, GET geeft de stand, DELETE breekt af. De grenzen
+  zijn die van Node: `VIDEO_MAX_MB` (2048) per video, `VIDEO_SITE_MB` (5120) per
+  site, en 1 GiB plus twee keer wat nog binnenkomt vrij op de schijf.
+  `core/src/video_converter.rs` is `VideoConverter.js`: één ffmpeg tegelijk, met
+  lage prioriteit, met dezelfde argumenten (H.264 in 1080p, SDR, AAC, `+faststart`,
+  zonder metadata). Wat al goed is wordt alleen opnieuw verpakt. Een post met een
+  video die nog niet klaar is, staat ingepland tot de video klaar is
+  (`scheduler::flip_scheduled_posts`, uit daemon naar core verhuisd). Mislukt de
+  video, dan wordt de post een concept. Na een herstart gaat de wachtrij verder.
+  De bestanden staan in `VIDEO_PATH`, standaard `video/` naast de mediamap, en
+  `/media/video/<id>.mp4` serveert ze met de toegang van Node. Een open video
+  krijgt een jaar cache en CORP cross-origin. In een betaalde post heeft hij een
+  kaartje van 12 tot 24 uur nodig, en de rest krijgt 403. De note krijgt de video
+  als bijlage met poster, duur en maat. Ook het archief, `/admin/media/videos` en
+  het vertrek uit PAP nemen hem mee. `storage::videos` houdt per database bij waar
+  de video's staan, zodat `buildNote` met alleen een `Connection` ze vindt; de
+  aanroepen in federation hoefden niet te veranderen. Het Rust-eigen AV1-werk
+  (`06f04f59`) blijft zoals het was. Het geldt voor uploads onder `/media` en komt
+  `/media/video` niet tegen, want dat pad wordt eerder afgehandeld. Net als bij
+  MediaPrivacy valt Rust terug op `ffmpeg` uit `PATH` als `ffmpeg-static`
+  ontbreekt. Node geeft `renderVideos` `res.locals.lang` mee, maar zet die nergens.
+  Het wachtbericht is daardoor altijd Nederlands, en Rust volgt dat. Het schema
+  kreeg `videos` en ook `account_app_use`, de buurtabel uit `database.js`. Die
+  laatste staat nu ook in de gebruikerstabellen van het PAP-vertrek, zoals in Node.
+  `normalize_path` negeert hoofdletters in `/posts/video-upload`, zoals Express.
 
 ### Volgorde van de volgende stappen
 

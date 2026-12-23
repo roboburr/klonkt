@@ -19,9 +19,12 @@ pub mod pap_departure;
 pub mod patreon;
 pub mod push;
 pub mod render;
+pub mod scheduler;
 pub mod session;
 pub mod setup_code;
 pub mod stats;
+pub mod video_converter;
+pub mod video_store;
 pub mod view;
 
 pub use app::AppState;

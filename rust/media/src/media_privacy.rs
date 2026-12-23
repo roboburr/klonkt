@@ -388,6 +388,11 @@ static FFMPEG_BIN: LazyLock<Option<PathBuf>> = LazyLock::new(|| {
     std::env::split_paths(&paths).map(|dir| dir.join("ffmpeg")).find(|p| p.is_file())
 });
 
+/// De ffmpeg die Klonkt gebruikt, ook voor het omzetten van video's.
+pub fn ffmpeg_bin() -> Option<&'static Path> {
+    FFMPEG_BIN.as_deref()
+}
+
 /// Zoveel uitvoer laat Node's `execFile` toe (`maxBuffer`).
 const MAX_BUFFER: usize = 4 * 1024 * 1024;
 

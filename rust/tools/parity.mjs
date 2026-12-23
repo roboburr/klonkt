@@ -948,6 +948,10 @@ function wardCases() {
 const FORMULIER = { 'content-type': 'application/x-www-form-urlencoded' };
 const stuur = (p, body, extra = {}) => ({ method: 'POST', path: p, body, headers: { ...FORMULIER, ...extra } });
 
+// De aanvraag van een video-upload, als JSON; en een id dat er niet is.
+const videoBegin = (body) => ({ method: 'POST', path: '/posts/video-upload', body, headers: { 'content-type': 'application/json', origin: 'http://klonkt.test' } });
+const GEEN_VIDEO = '0f0e0d0c-0b0a-4908-8706-050403020100';
+
 // Een upload van één bestand, als multipart. Alleen tekst: wat niet te lezen is.
 const upload = (p, veld, naam, type, inhoud) => ({
   method: 'POST',
@@ -2470,6 +2474,25 @@ const profielen = [
       { ...upload('/admin/sites/upload-photo', 'photo', 'ik.png', 'image/png', 'geen png'), koek: 'god:eigen' },
       { ...upload('/admin/audio/api/tr-r4/cover', 'cover', 'hoes.webp', 'image/webp', 'RIFF'), koek: 'god:eigen' },
       { ...upload('/account/avatar', 'avatar', 'ik.jpg', 'image/jpeg', 'geen jpeg'), koek: 'god:eigen' },
+      // Een eigen video in een post (shaer-3y5a.1). Alleen wat niets aanmaakt:
+      // een nieuwe upload krijgt een willekeurig id.
+      videoBegin('{"size":5}'),
+      { ...videoBegin('{"size":0}'), koek: 'god:eigen' },
+      { ...videoBegin('{"name":"x.mov"}'), koek: 'god:eigen' },
+      { ...videoBegin('{"size":99999999999}'), koek: 'god:eigen' },
+      { ...videoBegin('{"size":5}'), koek: 'lid:eigen' },
+      { path: `/posts/video-upload/${GEEN_VIDEO}`, koek: 'god:eigen' },
+      { path: `/posts/Video-Upload/${GEEN_VIDEO}/`, koek: 'god:eigen' },
+      { method: 'PATCH', path: `/posts/video-upload/${GEEN_VIDEO}`, body: 'abc', headers: { 'content-type': 'application/offset+octet-stream', 'upload-offset': '0', origin: 'http://klonkt.test' }, koek: 'god:eigen' },
+      { method: 'DELETE', path: `/posts/video-upload/${GEEN_VIDEO}`, headers: { origin: 'http://klonkt.test' }, koek: 'god:eigen' },
+      { path: `/media/video/${GEEN_VIDEO}.mp4` },
+      { path: `/media/video/${GEEN_VIDEO}.mp4.poster.jpg?e=1&s=x` },
+      { path: `/media/VIDEO/${GEEN_VIDEO}.mp4/` },
+      // Node zet in ontwikkeling de stack in de 400; alleen de status telt.
+      { path: '/media/video/%zz.mp4', statusOnly: true },
+      { path: '/media/video/kat.txt' },
+      { method: 'POST', path: '/media/video/kat.mp4', headers: { origin: 'http://klonkt.test' } },
+      { ...stuur('/admin/media/videos/delete', `file=${GEEN_VIDEO}.mp4`, { origin: 'http://klonkt.test' }), koek: 'god:eigen' },
     ],
   },
   {

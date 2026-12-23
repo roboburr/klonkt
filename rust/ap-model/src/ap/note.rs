@@ -380,11 +380,16 @@ fn reply_attachments(base: &str, raw: &str) -> Option<Value> {
 }
 
 /// Een bijlage in wording: de URL, de beschrijving, en wat C2S erbij gaf.
+#[derive(Default)]
 struct Media {
     url: String,
     name: Value,
     media_type: Option<Value>,
     poster: Option<String>,
+    /// Van een eigen video (shaer-3y5a.1): wat een andere server er graag bij weet.
+    duration: Option<f64>,
+    width: Option<i64>,
+    height: Option<i64>,
 }
 
 /// `buildNote(base, site, post)` voor een post uit `posts`. Alleen de kolommen
@@ -421,11 +426,24 @@ pub fn build_note(conn: &Connection, env: &NoteEnv<'_>, site: &JsRow, post: &JsR
 
     let mut urls: Vec<Media> = Vec::new();
     c2s_attachments(base, post, &mut urls);
+    // Een video uit de webeditor staat als tag in de tekst. Voor de cover: is de
+    // eerste bijlage een video, dan toont Mastodon de speler.
+    for v in klonkt_storage::videos::video_attachments(conn, &content)? {
+        urls.push(Media {
+            url: absolute(base, &v.url),
+            name: Value::Null,
+            media_type: Some(json!("video/mp4")),
+            poster: v.poster.map(|p| absolute(base, &p)),
+            duration: v.duration,
+            width: v.width,
+            height: v.height,
+        });
+    }
     let cover_name = |p: &JsRow| if p.truthy("cover_alt") { sql_json(p.value("cover_alt")) } else { json!("") };
     if post.truthy("cover_video_url") && !no_images {
-        urls.push(Media { url: absolute(base, &post.str("cover_video_url").unwrap_or_default()), name: cover_name(post), media_type: None, poster: None });
+        urls.push(Media { url: absolute(base, &post.str("cover_video_url").unwrap_or_default()), name: cover_name(post), media_type: None, poster: None, ..Default::default() });
     } else if post.truthy("cover_image_url") && !no_images {
-        urls.push(Media { url: absolute(base, &post.str("cover_image_url").unwrap_or_default()), name: cover_name(post), media_type: None, poster: None });
+        urls.push(Media { url: absolute(base, &post.str("cover_image_url").unwrap_or_default()), name: cover_name(post), media_type: None, poster: None, ..Default::default() });
     }
     static IMG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)<img(?-u:\b)[^>]*>").unwrap());
     static SRC: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?i)(?-u:\b)src="([^"]+)""#).unwrap());
@@ -439,7 +457,7 @@ pub fn build_note(conn: &Connection, env: &NoteEnv<'_>, site: &JsRow, post: &JsR
                 continue;
             }
             let alt = ALT.captures(tag).map(|c| c[1].to_owned()).unwrap_or_default();
-            urls.push(Media { url: absolute(base, &src), name: json!(alt), media_type: None, poster: None });
+            urls.push(Media { url: absolute(base, &src), name: json!(alt), media_type: None, poster: None, ..Default::default() });
         }
     }
     body = IMG.replace_all(&body, "").into_owned();
@@ -537,6 +555,12 @@ pub fn build_note(conn: &Connection, env: &NoteEnv<'_>, site: &JsRow, post: &JsR
             }
             if let Some(p) = x.poster {
                 a.set("icon", json!({ "type": "Image", "url": p }));
+            }
+            if let Some(d) = x.duration {
+                a.set("duration", format!("PT{}S", js::math_round(d).max(1.0)));
+            }
+            if let (Some(w), Some(h)) = (x.width, x.height) {
+                a.set("width", w).set("height", h);
             }
             a.build()
         })
@@ -744,6 +768,7 @@ fn c2s_attachments(base: &str, post: &JsRow, urls: &mut Vec<Media>) {
             name: a.get("name").filter(|n| is_truthy(n)).cloned().unwrap_or(json!("")),
             media_type: a.get("mediaType").cloned(),
             poster,
+            ..Default::default()
         });
     }
 }

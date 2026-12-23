@@ -7,3 +7,4 @@ pub mod posts;
 pub mod premium;
 pub mod search;
 pub mod site_files;
+pub mod video_upload;
