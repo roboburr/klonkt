@@ -27,6 +27,40 @@
 .re-toolbar button.is-active svg { color: #fff; }
 .re-toolbar-sep { width: 1px; height: 18px; background: var(--rule, color-mix(in srgb, var(--ink, #000) 16%, transparent)); margin: 0 .3rem; flex-shrink: 0; }
 
+/* Unicode-emoji's in de antwoord-editor en in de gewone chatinvoer. */
+[data-re-emoji][hidden] { display: none; }
+[data-re-emoji][aria-expanded="true"] { color: var(--accent, #06c); background: var(--paper-2); }
+.re-emoji-picker {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(2rem, 1fr)); gap: .16rem;
+  box-sizing: border-box; max-inline-size: 19rem; max-block-size: min(12rem, 34vh);
+  overflow: auto; overscroll-behavior: contain; padding: .35rem; border-radius: .75rem;
+  border: 1px solid var(--rule, color-mix(in srgb, var(--ink, #000) 16%, transparent));
+  background: var(--paper, #fff); color: var(--ink, currentColor);
+  box-shadow: 0 5px 16px rgb(0 0 0 / 12%);
+}
+.re-emoji-picker button {
+  display: grid; place-items: center; min-inline-size: 0; aspect-ratio: 1;
+  padding: 0; border: 1px solid transparent; border-radius: .4rem;
+  background: transparent; color: inherit; font: 1.25rem/1.2 system-ui, sans-serif; cursor: pointer;
+}
+.re-emoji-picker button:hover, .re-emoji-picker button:focus-visible {
+  background: var(--paper-2, #eee); border-color: var(--accent, #06c); outline: none;
+}
+.msg-chat-emoji {
+  flex: none; display: grid; place-items: center; inline-size: 2.4rem; block-size: 2.4rem;
+  padding: 0; border: 1px solid var(--rule); border-radius: 50%;
+  background: transparent; color: var(--ink); cursor: pointer;
+}
+.msg-chat-emoji svg { width: 1.1rem; height: 1.1rem; }
+.msg-chat-emoji:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.msg-chat-compose .re-emoji-picker {
+  position: absolute; inset-inline: .5rem; inset-block-end: calc(100% + .35rem); z-index: 4;
+}
+@media (pointer: coarse) {
+  .msg-chat-emoji { inline-size: 2.75rem; block-size: 2.75rem; }
+  .re-emoji-picker { grid-template-columns: repeat(auto-fit, minmax(2.4rem, 1fr)); }
+}
+
 /* ── Editor box (matches .pe-editor) ───────────────────────────────────── */
 .re-editor {
   min-height: 4rem; padding: .6rem .75rem; border-radius: 10px;

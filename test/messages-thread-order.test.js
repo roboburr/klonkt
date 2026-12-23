@@ -159,6 +159,16 @@ test('het dashboard antwoordt onderaan, in een invoerveld onder de berichten', a
   assert.match(html.slice(0, berichten), /class="msg-chat-back" data-msg-chat-back aria-label="msg.chat_back"/);
 });
 
+// Uit de Rust-branch naar Node (shaer-10uc): een emoji-knop naast het
+// invoerveld, en de zwaai meldt dat hij verstuurd is, of dat het misging.
+test('de chatvoet heeft een emoji-knop en de zwaai kent zijn meldingen', async () => {
+  const html = await dashboard(chatDraad());
+  const voet = html.slice(html.indexOf('class="msg-chat-foot"'));
+  const emoji = voet.indexOf('class="msg-chat-emoji" data-re-emoji');
+  assert.ok(emoji > -1 && emoji < voet.indexOf('class="msg-chat-send"'), 'de emoji-knop staat voor de verstuurknop');
+  assert.match(voet, /class="msg-wave" data-rust-wave-sent="guardian.waved" data-rust-wave-failed="msg.reply_failed"/);
+});
+
 test('geen invoerveld zonder recht om te antwoorden, of na een verhuizing', async () => {
   assert.doesNotMatch(await dashboard(chatDraad(), { canMutate: false }), /data-msg-chat-compose/);
   assert.doesNotMatch(await dashboard(chatDraad(), { movedTo: 'https://elders.test/anna' }), /data-msg-chat-compose/);

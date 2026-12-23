@@ -1,4 +1,6 @@
 <div id="fd-message-pane" data-fd-live="messages" data-revision="<%= revisions.messages %>" data-live-url="<%= dashboardUrl %>">
+  <%# De emoji-kiezer van de chatinvoer leeft in reply-editor.css. %>
+  <% if (canMutate && !locals.movedTo) { %><link rel="stylesheet" href="<%= asset('/assets/css/reply-editor.css') %>"><% } %>
   <% if (notifUnread) { %><div class="fd-unread"><span><%= notifUnread %> ongelezen</span>
     <% if (canMutate) { %><form method="post" action="<%= moreBase %>/messages/read?dashboard=1"><button>Markeer als gelezen</button></form><% } %>
   </div><% } %>
