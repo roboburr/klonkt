@@ -240,14 +240,10 @@ fn fan_email(page: &PageRequest) -> String {
     }
 }
 
-/// `(req.body.email || '').trim()`. Een `email` die geen tekst is (een
-/// herhaald veld, JSON) liet Node gooien.
-fn body_email(body: &Map<String, Value>) -> Result<String, DbError> {
-    match body.get("email").filter(|v| crate::ap::is_truthy(v)) {
-        None => Ok(String::new()),
-        Some(Value::String(s)) => Ok(js::trim(s).to_owned()),
-        Some(_) => Err(DbError::Js("TypeError: (req.body.email || \"\").trim is not a function".into())),
-    }
+/// `formText(req.body.email).trim()`: een `email` die geen tekst is (een
+/// herhaald veld, JSON) is leeg.
+fn body_email(body: &Map<String, Value>) -> String {
+    js::trim(js::form_text(body.get("email"))).to_owned()
 }
 
 /// `fullUrl(req, p)` uit newsletter.js en shows.js: PUBLIC_BASE_URL, of
@@ -303,10 +299,10 @@ mod tests {
     #[test]
     fn het_adres_uit_een_body() {
         let body = |v: Value| serde_json::from_value::<Map<String, Value>>(serde_json::json!({ "email": v })).unwrap();
-        assert_eq!(body_email(&body(" a@b.nl \u{feff}".into())).unwrap(), "a@b.nl");
-        assert_eq!(body_email(&body(Value::Null)).unwrap(), "");
-        assert_eq!(body_email(&body(0.into())).unwrap(), "");
-        assert!(body_email(&body(serde_json::json!(["a", "b"]))).is_err());
-        assert_eq!(body_email(&Map::new()).unwrap(), "");
+        assert_eq!(body_email(&body(" a@b.nl \u{feff}".into())), "a@b.nl");
+        assert_eq!(body_email(&body(Value::Null)), "");
+        assert_eq!(body_email(&body(0.into())), "");
+        assert_eq!(body_email(&body(serde_json::json!(["a", "b"]))), "");
+        assert_eq!(body_email(&Map::new()), "");
     }
 }

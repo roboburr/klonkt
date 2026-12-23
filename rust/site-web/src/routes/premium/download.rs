@@ -160,7 +160,7 @@ pub async fn unlock(state: &AppState, page: &PageRequest, id: String) -> Option<
         let Some(site) = premium_site(conn, st)? else { return Ok(None) };
         let Some(track) = dl_track(conn, &site, &id)? else { return Ok(None) };
         // Een `email` die geen tekst is: de TypeError van Node, de foutpagina.
-        let email = body_email(&body)?;
+        let email = body_email(&body);
         let added = subscribers::add(conn, site.get("id").unwrap_or(&Value::Null), &email, "download", false)?;
         let mut data = download_data(&track);
         if let Added::Failed(error) = added {

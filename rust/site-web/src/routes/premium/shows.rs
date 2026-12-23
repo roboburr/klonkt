@@ -67,9 +67,8 @@ pub async fn page(state: &AppState, page: &PageRequest) -> Option<Response> {
 
 /// `POST /shows/notify`.
 ///
-/// BEWUST ANDERS DAN NODE: deze route was async, en een fout erin (een `email`
-/// die geen tekst is, de database) liet het verzoek in Express 4 hangen.
-/// Hier is het de foutpagina.
+/// Een fout in de database is de foutpagina (in Node het vangnet van
+/// `async-errors.js`).
 pub async fn notify(state: &AppState, page: &PageRequest) -> Option<Response> {
     let done = match add(state, page, "notify", agenda_site).await? {
         Ok(d) => d,

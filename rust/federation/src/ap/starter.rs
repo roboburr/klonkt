@@ -13,7 +13,7 @@ use sha2::{Digest, Sha256};
 
 use super::music::iso_sql;
 use super::note::NoteEnv;
-use super::outbox::{actor_object, build_create, self_author};
+use super::outbox::{actor_object, build_create, self_author, with_primary_slug};
 use super::timeline::gate_attachments;
 use crate::state::FederationState;
 use crate::http::reply::Reply;
@@ -118,7 +118,7 @@ fn snapshot(
         let Some(sid) = post.str("site_id") else { continue };
         let Some(site) = sites.get(&sid) else { continue };
         let mut item = build_create(conn, &env, site, post)?;
-        let author = self_author(base, pap, site);
+        let author = self_author(base, pap, &with_primary_slug(conn, site)?);
         let actor_v = item.get("actor").cloned();
         if let Some(obj) = item.get_mut("object").and_then(Value::as_object_mut) {
             if let Some(attr) = actor_object(actor_v, &author) {

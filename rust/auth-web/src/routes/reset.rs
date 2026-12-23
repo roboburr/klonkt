@@ -113,17 +113,11 @@ pub async fn request(State(state): State<AppState>, req: Request) -> Response {
     .await
 }
 
-/// De route zelf. BEWUST ANDERS DAN NODE: deze route was async, en een fout
-/// erin (een `email` die geen tekst is, de database) liet het verzoek in
-/// Express 4 hangen. Hier is het de foutpagina.
+/// De route zelf. Een `email` die geen tekst is, is leeg (`formText`).
 /// Geeft de link voor op de pagina (alleen in ontwikkeling zonder SMTP) en of
 /// er een mailer is.
 async fn send_link(state: &AppState, headers: &HeaderMap, body: &Map<String, Value>) -> Result<(Option<String>, bool), DbError> {
-    let email = match body.get("email").filter(|v| is_truthy(v)) {
-        None => String::new(),
-        Some(Value::String(s)) => js::trim(s).to_lowercase(),
-        Some(_) => return Err(DbError::Js("TypeError: (req.body.email || \"\").trim is not a function".into())),
-    };
+    let email = js::trim(js::form_text(body.get("email"))).to_lowercase();
     let smtp = state.cfg.smtp.clone();
     let requested = state.db.run(move |conn| issue(conn, &email, &smtp)).await?;
     let mut dev_url = None;

@@ -17,31 +17,21 @@ use crate::http::reply::Reply;
 use crate::render::{PageRequest, render_page};
 use crate::{js, page_data};
 
-/// `parseLinks(site)`: wat er in `profile_links` staat, of `[]` als het leeg
-/// of geen JSON is (`JSON.parse(...) || []`).
-fn parse_links(site: &Value) -> Value {
-    let Some(raw) = site.get("profile_links").filter(|v| crate::ap::is_truthy(v)) else { return Value::Array(Vec::new()) };
-    match serde_json::from_str::<Value>(&js::to_js_string(raw)) {
-        Ok(v) if crate::ap::is_truthy(&v) => v,
-        _ => Value::Array(Vec::new()),
-    }
+/// `parseLinks(site)`: `parseProfileLinks`, dus alleen de regels die een
+/// object zijn. `/links/go/:i` telt in die lijst (shaer-5jer; sinds 429c99ed
+/// ook zo in Node).
+fn parse_links(site: &Value) -> Vec<Value> {
+    crate::platforms::parse_profile_links(site.get("profile_links"))
 }
 
 /// De knoppen voor `pages/linkbio`.
 ///
-/// BEWUST ANDERS DAN NODE: daar was een lijst die geen array is (een object,
-/// een tekst) of een `null` erin een TypeError, en de pagina een 500. Hier is
-/// zo'n lijst leeg en wordt zo'n link overgeslagen; de andere links houden
-/// hun nummer, want `/links/go/:i` telt in de lijst zoals hij is.
-fn buttons(links: &Value) -> Vec<Value> {
-    let Value::Array(list) = links else { return Vec::new() };
+fn buttons(list: &[Value]) -> Vec<Value> {
     let catalog = crate::platforms::catalog();
     list.iter()
         .enumerate()
-        .filter(|(_, l)| !l.is_null())
         .map(|(i, l)| {
-            // Een link die geen object is (een tekst, een getal) heeft geen
-            // velden: `undefined`, en die laat de map weg.
+            // Een ontbrekend veld is `undefined`, en dat laat de map weg.
             let field = |k: &str| l.as_object().and_then(|o| o.get(k)).cloned();
             let platform = field("platform");
             let key = platform.as_ref().map_or_else(|| "undefined".to_owned(), js::to_js_string);
@@ -79,16 +69,6 @@ pub async fn page(state: &AppState, page: &PageRequest) -> Option<Response> {
     .await
 }
 
-/// `links[idx]` zoals JavaScript het las: een element van een array, een
-/// sleutel van een object. Van een tekst is het een teken, en dat heeft geen
-/// `url`; dat valt dus samen met niets.
-fn link_at(links: &Value, idx: f64) -> Option<&Value> {
-    match links {
-        Value::Array(list) => list.get(idx as usize).filter(|_| idx < list.len() as f64),
-        Value::Object(map) => map.get(&js::number_to_string(idx + 0.0)),
-        _ => None,
-    }
-}
 
 /// `/^https?:\/\//i` of `/^mailto:/i`.
 fn allowed(url: &str) -> bool {
@@ -103,7 +83,7 @@ pub async fn go(state: &AppState, page: &PageRequest, i: String) -> Option<Respo
         let links = parse_links(&site);
         let idx = js::parse_int(&i);
         let index = idx.is_finite() && idx.trunc() == idx && idx >= 0.0;
-        let link = if index { link_at(&links, idx) } else { None };
+        let link = if index { links.get(idx as usize) } else { None };
         let Some(url) = link.and_then(|l| l.as_object()).and_then(|l| l.get("url")).filter(|u| crate::ap::is_truthy(u)) else {
             return Ok(None);
         };
@@ -139,22 +119,15 @@ mod tests {
     }
 
     #[test]
-    fn een_link_zoals_javascript_hem_opzocht() {
-        let list = json!([{ "url": "a" }, null]);
-        assert_eq!(link_at(&list, 0.0), Some(&json!({ "url": "a" })));
-        assert_eq!(link_at(&list, 1.0), Some(&Value::Null));
-        assert_eq!(link_at(&list, 2.0), None);
-        let obj = json!({ "0": { "url": "b" } });
-        assert_eq!(link_at(&obj, -0.0), Some(&json!({ "url": "b" })));
-        assert_eq!(link_at(&json!("abc"), 0.0), None);
-    }
-
-    #[test]
-    fn knoppen_houden_hun_nummer() {
-        let b = buttons(&json!([null, "los", { "platform": 7, "url": ["x"] }]));
+    fn alleen_objecten_tellen() {
+        let site = |links: &str| json!({ "profile_links": links });
+        let links = parse_links(&site(r#"[null, "los", {}, [1], { "platform": 7, "url": ["x"] }]"#));
+        let b = buttons(&links);
         assert_eq!(b.len(), 2);
-        assert_eq!(b[0], json!({ "i": 1, "svg": "", "brand": "" }));
-        assert_eq!(b[1], json!({ "i": 2, "url": ["x"], "platform": 7, "label": 7, "svg": "", "brand": "" }));
-        assert!(buttons(&json!({ "0": {} })).is_empty());
+        assert_eq!(b[0], json!({ "i": 0, "svg": "", "brand": "" }));
+        assert_eq!(b[1], json!({ "i": 1, "url": ["x"], "platform": 7, "label": 7, "svg": "", "brand": "" }));
+        assert!(parse_links(&site(r#"{ "0": {} }"#)).is_empty());
+        assert!(parse_links(&site("kapot")).is_empty());
+        assert!(parse_links(&json!({ "profile_links": null })).is_empty());
     }
 }

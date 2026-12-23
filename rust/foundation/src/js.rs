@@ -72,6 +72,15 @@ pub fn is_js_whitespace(c: char) -> bool {
     )
 }
 
+/// `formText(value)` uit `FormInput.js`: een formulierveld dat geen tekst is
+/// (een herhaald veld, JSON, niets) is leeg.
+pub fn form_text(v: Option<&Value>) -> &str {
+    match v {
+        Some(Value::String(s)) => s,
+        _ => "",
+    }
+}
+
 /// `s.trim()`.
 pub fn trim(s: &str) -> &str {
     s.trim_matches(is_js_whitespace)
@@ -397,9 +406,8 @@ pub fn date_parse(s: &str) -> Option<jiff::Timestamp> {
 /// Een tijd uit de database. Zonder zone is hij UTC, want zo schrijft SQLite
 /// hem (`CURRENT_TIMESTAMP`) en zo leest `toISO` hem voor de antwoorden.
 ///
-/// BEWUST ANDERS DAN NODE: `new Date(v)` las die vorm als lokale tijd, zodat
-/// een post, een site of een track op een server in CET een uur naast zijn
-/// werkelijke moment stond, en naast een antwoord uit dezelfde seconde.
+/// Niet als lokale tijd, zoals `new Date(v)` dat deed: dan stond op een server
+/// in CET alles een uur naast zijn moment (shaer-r4ib, `dbDate` in Node).
 pub fn db_date_parse(s: &str) -> Option<jiff::Timestamp> {
     parse_date(s, jiff::tz::TimeZone::UTC)
 }

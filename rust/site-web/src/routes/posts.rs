@@ -1018,11 +1018,8 @@ pub async fn create(
             let excerpt = body.get("excerpt").map(js::to_js_string).unwrap_or_default();
             let cover_image_url = body.get("cover_image_url").map(js::to_js_string).filter(|s| !s.is_empty());
             let cover_video_url = body.get("cover_video_url").map(js::to_js_string).filter(|s| !s.is_empty());
-            let cover_alt: Option<String> = body
-                .get("cover_alt")
-                .map(js::to_js_string)
-                .map(|s| s.trim().chars().take(1500).collect::<String>())
-                .filter(|s| !s.is_empty());
+            let cover_alt: Option<String> =
+                Some(js::trim(js::form_text(body.get("cover_alt"))).chars().take(1500).collect::<String>()).filter(|s| !s.is_empty());
             let language = valid_bcp47(body.get("language"), lang_fallback);
             let pinned = parse_pinned_rank(body.get("pinned"));
             let tags = tags_json(body.get("tags"));
@@ -1037,7 +1034,7 @@ pub async fn create(
                 None
             };
             let nsfw = if body.get("nsfw").is_some_and(crate::ap::is_truthy) { 1i64 } else { 0 };
-            let cw: String = body.get("content_warning").map(js::to_js_string).unwrap_or_default().trim().chars().take(200).collect();
+            let cw: String = js::trim(js::form_text(body.get("content_warning"))).chars().take(200).collect();
             let poll_json = parse_poll_form(&body);
             let post_id = crate::random::uuid_v4();
             let now_ts = jiff::Timestamp::now();
@@ -1305,11 +1302,8 @@ pub async fn save(
             let excerpt = body.get("excerpt").map(js::to_js_string).unwrap_or_default();
             let cover_image_url = body.get("cover_image_url").map(js::to_js_string).filter(|s| !s.is_empty());
             let cover_video_url = body.get("cover_video_url").map(js::to_js_string).filter(|s| !s.is_empty());
-            let cover_alt: Option<String> = body
-                .get("cover_alt")
-                .map(js::to_js_string)
-                .map(|s| s.trim().chars().take(1500).collect::<String>())
-                .filter(|s| !s.is_empty());
+            let cover_alt: Option<String> =
+                Some(js::trim(js::form_text(body.get("cover_alt"))).chars().take(1500).collect::<String>()).filter(|s| !s.is_empty());
             let language = valid_bcp47(body.get("language"), lang_fallback);
             let new_pinned = parse_pinned_rank(body.get("pinned"));
             let tags = tags_json(body.get("tags"));
@@ -1336,7 +1330,7 @@ pub async fn save(
                 None
             };
             let nsfw = if body.get("nsfw").is_some_and(crate::ap::is_truthy) { 1i64 } else { 0 };
-            let cw: String = body.get("content_warning").map(js::to_js_string).unwrap_or_default().trim().chars().take(200).collect();
+            let cw: String = js::trim(js::form_text(body.get("content_warning"))).chars().take(200).collect();
 
             let mut final_slug = old_slug.clone();
             if let Some(ns) = body.get("slug").map(js::to_js_string).filter(|s| !s.is_empty() && *s != old_slug) {

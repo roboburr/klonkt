@@ -329,19 +329,11 @@ fn regex_test(pattern: String, s: Value) -> Result<bool, Error> {
 /// `JSON.parse(site.profile_links) || []` uit de profielkop: de lijst met
 /// links, of een lege.
 ///
-/// BEWUST ANDERS DAN NODE: een waarde die geen lijst is (een object, een getal,
-/// tekst) liet de kop daar gooien bij `forEach`, en dan de hele pagina. Hier is
-/// het een lege lijst; een regel in de lijst die geen object is, slaat de
-/// template over.
+/// Alleen de regels die een object zijn, zoals `parseProfileLinks`
+/// (shaer-5jer).
 fn profile_links(v: Value) -> Value {
-    let parsed = match v.as_str() {
-        Some(s) => serde_json::from_str::<serde_json::Value>(s).ok(),
-        None => None,
-    };
-    match parsed {
-        Some(list @ serde_json::Value::Array(_)) => value(list),
-        _ => Value::from(Vec::<Value>::new()),
-    }
+    let raw = v.as_str().map(|s| serde_json::Value::String(s.to_owned()));
+    value(serde_json::Value::Array(crate::platforms::parse_profile_links(raw.as_ref())))
 }
 
 /// `_linkHref(platform, url)` uit de profielkop (`linkHref` in

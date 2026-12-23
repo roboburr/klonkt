@@ -259,7 +259,7 @@ pub async fn upload(State(state): State<AppState>, Extension(session): Extension
         .map(|s| s.trim().to_owned())
         .filter(|s| !s.is_empty())
         .or_else(|| final_artist.clone());
-    let final_license = fields.get("license").map(js::to_js_string).map(|s| s.trim().to_owned()).filter(|s| !s.is_empty());
+    let final_license = Some(js::trim(js::form_text(fields.get("license"))).to_owned()).filter(|s| !s.is_empty());
     let link_spotify = platform_link(fields.get("link_spotify"), &["spotify.com"]);
     let link_youtube = platform_link(fields.get("link_youtube"), &["youtube.com", "youtu.be", "music.youtube.com"]);
     let link_soundcloud = platform_link(fields.get("link_soundcloud"), &["soundcloud.com"]);

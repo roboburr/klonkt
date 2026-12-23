@@ -66,10 +66,7 @@ pub(super) async fn add(
         .db
         .run(move |conn| {
             let Some(site) = gate(conn, &st)? else { return Ok(None) };
-            let email = match body_email(&body) {
-                Ok(e) => e,
-                Err(e) => return Ok(Some(Err(e))),
-            };
+            let email = body_email(&body);
             let mail = mail::config(conn, &st.cfg.smtp)?;
             let added = subscribers::add(conn, site.get("id").unwrap_or(&Value::Null), &email, source, mail.configured())?;
             Ok(Some(Ok(Subscribed { site, email, added, mail })))
@@ -83,9 +80,8 @@ pub(super) async fn add(
 
 /// `POST /nieuwsbrief`.
 ///
-/// BEWUST ANDERS DAN NODE: deze route was async, en een fout erin (een `email`
-/// die geen tekst is, de database) liet het verzoek in Express 4 hangen.
-/// Hier is het de foutpagina.
+/// Een fout in de database is de foutpagina (in Node het vangnet van
+/// `async-errors.js`).
 pub async fn subscribe(state: &AppState, page: &PageRequest) -> Option<Response> {
     let done = match add(state, page, "widget", premium_site).await? {
         Ok(d) => d,

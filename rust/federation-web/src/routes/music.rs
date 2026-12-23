@@ -14,7 +14,7 @@
 //! (`magAlles`): de eigen app van de eigenaar, met zijn bearertoken, krijgt in
 //! `/tracks` en `/playlists/:id` ook de gesloten nummers.
 //!
-//! BEWUST ANDERS DAN NODE: een collectie leent alleen van een post die
+//! Een collectie leent alleen van een post die
 //! iedereen mag lezen, en van een betaalde post alleen de teaser (zie
 //! `release_post` en `build_post_track_collection` in ap/music.rs).
 //!

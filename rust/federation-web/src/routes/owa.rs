@@ -627,10 +627,8 @@ pub async fn run_action(state: &AppState, act: MiddlewareAction) -> Response {
 }
 
 /// Pad en query zonder `owt` en `zid`, zoals `URLSearchParams` hem opnieuw
-/// schreef. BEWUST ANDERS DAN NODE: Node haalde alleen de sleutels `owt` en
-/// `zid` zelf weg, terwijl qs ook `owt[]=` als token las; zo'n URL stuurde
-/// naar zichzelf door, eindeloos. Hier gaat alles weg wat qs als `owt` of
-/// `zid` las.
+/// schreef. Alles gaat weg wat qs als `owt` of `zid` las, ook `owt[]=`;
+/// anders stuurt zo'n URL eindeloos naar zichzelf door.
 fn without_token(u: &Url) -> String {
     let pairs: Vec<(String, String)> = u
         .query_pairs()

@@ -97,9 +97,8 @@ fn tracks(conn: &Connection, site: &Value, post: &str) -> Vec<Value> {
 
 /// `GET /embed`.
 ///
-/// BEWUST ANDERS DAN NODE: de nummers gaan als `<%- JSON.stringify(...) %>`
-/// in een `<script>`, en een titel met `</script>` brak daar uit (XSS vanuit
-/// de titel van een nummer). Hier met `json_script`: `<` wordt `<`.
+/// De nummers gaan met `json_script` in een `<script>`, zoals `jsonScript` in
+/// Node: een titel met `</script>` breekt daar niet uit (shaer-ti9c).
 pub async fn player(state: &AppState, page: &PageRequest) -> Option<Response> {
     let (st, p) = (state.clone(), page.clone());
     let result = state

@@ -186,7 +186,21 @@ pub fn build_outbox(
     Ok(paged_collection(&id, items, Paging { total_items: Some(slice.total), page, already_sliced: true, ..Default::default() }))
 }
 
-/// `selfAuthor(base, site)`: de eigen naam, handle, pagina en avatar.
+/// De rij met `primary_slug`, zoals `channelUrls` hem leest: staat hij er niet
+/// op, dan de site met `is_primary = 1`. Zonder werd de byline van de
+/// hoofdsite `/user/<slug>`, een pagina die er niet meer is (shaer-o4xw).
+pub fn with_primary_slug(conn: &Connection, site: &JsRow) -> rusqlite::Result<JsRow> {
+    let mut row = site.clone();
+    if !row.has("primary_slug") {
+        let slug: Option<String> =
+            conn.query_row("SELECT slug FROM sites WHERE is_primary = 1", [], |r| r.get(0)).optional()?;
+        row.set("primary_slug", slug.map(rusqlite::types::Value::Text).unwrap_or(rusqlite::types::Value::Null));
+    }
+    Ok(row)
+}
+
+/// `selfAuthor(base, site)`: de eigen naam, handle, pagina en avatar. Geef
+/// de rij door [`with_primary_slug`].
 pub fn self_author(base: &str, pap: bool, site: &JsRow) -> Map<String, Value> {
     let slug = site.str("slug").unwrap_or_default();
     let mut out = Map::new();
@@ -417,13 +431,7 @@ pub fn decorate_for_owner(
     posts: &[JsRow],
     outbox: &mut Value,
 ) -> rusqlite::Result<()> {
-    // BEWUST ANDERS DAN NODE: de rij krijgt `primary_slug`, zoals de actor
-    // hem krijgt. Node gaf de kale rij uit `publicSite` mee, en dan wees de
-    // byline van de hoofdsite naar `/user/<slug>`, een pagina die er sinds
-    // één eigenaar per instance niet meer is; de actor zelf zegt `/`.
-    let mut site_row = site.clone();
-    site_row.set("primary_slug", crate::sites::primary_slug(conn)?.map(rusqlite::types::Value::Text).unwrap_or(rusqlite::types::Value::Null));
-    let me = self_author(env.base, env.pap, &site_row);
+    let me = self_author(env.base, env.pap, &with_primary_slug(conn, site)?);
     let own_id = actor_id(env.base, &site.str("slug").unwrap_or_default());
     let by_note: std::collections::HashMap<String, &JsRow> =
         posts.iter().map(|p| (note_id(env.base, &p.str("id").unwrap_or_else(|| "null".into())), p)).collect();

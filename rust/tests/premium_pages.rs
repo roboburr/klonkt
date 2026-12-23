@@ -156,16 +156,16 @@ async fn de_perskit_de_links_en_de_agenda() {
 
     let r = get(&t, "/links").await;
     assert_eq!(r.status, 200);
-    // De null wordt overgeslagen; de andere links houden hun nummer.
-    assert!(r.body.contains("/links/go/0\"") && r.body.contains("/links/go/3\"") && !r.body.contains("/links/go/1\""));
+    // De null valt weg en de nummers tellen in wat overblijft (parseProfileLinks).
+    assert!(r.body.contains("/links/go/0\"") && r.body.contains("/links/go/2\"") && !r.body.contains("/links/go/3\""));
 
     let r = get(&t, "/links/go/0").await;
     assert_eq!((r.status.as_u16(), r.header("location")), (302, Some("https://band.example/")));
     get(&t, "/links/go/0").await;
     assert_eq!(t.one::<i64>("SELECT clicks FROM link_clicks WHERE url = 'https://band.example/'", []), 2);
-    assert_eq!(get(&t, "/links/go/3").await.header("location"), Some("mailto:a@b.nl"));
-    assert_eq!(get(&t, "/links/go/2").await.status, 400, "geen javascript:");
-    assert_eq!(get(&t, "/links/go/1").await.status, 404, "een null is geen link");
+    assert_eq!(get(&t, "/links/go/2").await.header("location"), Some("mailto:a@b.nl"));
+    assert_eq!(get(&t, "/links/go/1").await.status, 400, "geen javascript:");
+    assert_eq!(get(&t, "/links/go/3").await.status, 404, "voorbij het eind");
     assert_eq!(get(&t, "/links/go/9").await.status, 404);
     assert_eq!(get(&t, "/links/go/%E0").await.status, 400, "een parameter die niet te decoderen is");
 
@@ -189,8 +189,10 @@ async fn inschrijven_zonder_smtp_is_meteen_bevestigd() {
     assert_eq!(r.status, 200);
     assert!(r.body.contains("nl-btn-ghost\" href=\"/nieuwsbrief\""), "terug naar het formulier");
     assert_eq!(t.one::<i64>("SELECT COUNT(*) FROM subscribers WHERE email = 'geen-adres'", []), 0);
-    // Een `email` die geen tekst is: de foutpagina (in Node bleef het hangen).
-    assert_eq!(post(&t, "/nieuwsbrief", "email=a&email=b", &[]).await.status, 500);
+    // Een `email` die geen tekst is, is leeg (formText): het gewone foutbericht.
+    let r = post(&t, "/nieuwsbrief", "email=a&email=b", &[]).await;
+    assert_eq!(r.status, 200);
+    assert!(r.body.contains("nl-btn-ghost\" href=\"/nieuwsbrief\""), "terug naar het formulier");
 
     // De agenda: zonder SMTP meteen bevestigd en terug naar de agenda.
     setting(&t, "agenda_enabled", "1");

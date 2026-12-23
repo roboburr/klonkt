@@ -47,12 +47,17 @@ pub fn list_platforms() -> Vec<Value> {
         .collect()
 }
 
-/// `parseProfileLinks(json)` uit `PlatformIcons.js`.
+/// `parseProfileLinks(json)` uit `PlatformIcons.js`: de lijst met alleen de
+/// regels die een object zijn. Geen lijst, kapotte JSON of niets is een lege
+/// lijst (shaer-5jer; sinds 429c99ed ook zo in Node).
 pub fn parse_profile_links(v: Option<&Value>) -> Vec<Value> {
     let Some(raw) = v.and_then(Value::as_str).filter(|s| !s.is_empty()) else {
         return Vec::new();
     };
-    serde_json::from_str::<Vec<Value>>(raw).unwrap_or_default()
+    match serde_json::from_str::<Value>(raw) {
+        Ok(Value::Array(list)) => list.into_iter().filter(Value::is_object).collect(),
+        _ => Vec::new(),
+    }
 }
 
 /// `buildProfileLinks(body)` uit `PlatformIcons.js`.

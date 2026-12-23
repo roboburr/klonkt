@@ -51,8 +51,7 @@ async fn de_rss_feed() {
     // Een post voor fans staat erin (zoals in Node); direct en concept niet.
     assert!(r.body.contains("http://klonkt.test/fans"));
     assert!(!r.body.contains("/direct<") && !r.body.contains("/concept<"));
-    // BEWUST ANDERS DAN NODE: een tijd zonder zone is UTC, niet de lokale tijd
-    // van de server.
+    // Een tijd zonder zone is UTC, niet de lokale tijd van de server (dbDate).
     assert!(r.body.contains("<pubDate>Wed, 01 Apr 2026 09:30:00 GMT</pubDate>"), "{}", r.body);
     // Het open nummer met zijn enclosure; het gesloten niet.
     assert!(r.body.contains("<enclosure url=\"http://klonkt.test/audio/stream/a%20b.mp3\" length=\"1234\" type=\"audio/mpeg\" />"));

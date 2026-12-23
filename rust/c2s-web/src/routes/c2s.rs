@@ -37,7 +37,7 @@ use crate::ap::guardianship::{
 };
 use crate::ap::music::sql_json;
 use crate::ap::note::{NoteEnv, build_reply_note};
-use crate::ap::outbox::{QuoteEnv, actor_object, preview_object, quote_object, self_author};
+use crate::ap::outbox::{QuoteEnv, actor_object, preview_object, quote_object, self_author, with_primary_slug};
 use crate::ap::publish::{
     filter_thread_to_circle, get_chain_filtered, get_object, get_thread, list_owner_follow_requests,
     wait_for_feed_change,
@@ -604,7 +604,7 @@ fn hydrate_inbox_refs(
     let reactions = get_reactions_for(conn, slug, &react_uris);
 
     let me_uri = actor_id(base, slug);
-    let me_info = self_author(base, pap, site);
+    let me_info = self_author(base, pap, &with_primary_slug(conn, site).unwrap_or_else(|_| site.clone()));
     let me_handle = me_info.get("handle").and_then(Value::as_str).unwrap_or("").to_owned();
     let nenv = NoteEnv::new(base, pap);
     let public_base = base;
@@ -884,7 +884,7 @@ pub async fn inbox_get(
                 let rep_map: HashMap<String, JsRow> = rep_rows.into_iter().filter_map(|r| r.str("object_uri").map(|k| (k, r))).collect();
                 let reactions = get_reactions_for(conn, &sl, &refs);
                 let me_uri = actor_id(&base_c, &sl);
-                let me_info = self_author(&base_c, pap, &site_c);
+                let me_info = self_author(&base_c, pap, &with_primary_slug(conn, &site_c)?);
                 let me_handle = me_info.get("handle").and_then(Value::as_str).unwrap_or("").to_owned();
                 let nenv = NoteEnv::new(&base_c, pap);
                 let qenv = QuoteEnv { pap, public_base: &pub_c };
@@ -951,7 +951,7 @@ pub async fn inbox_get(
             let cursor = feed_cursor(conn, &sl);
             let inbox_url = format!("{base_c}/ap/users/{}/inbox", js::encode_uri_component(&sl));
             let me_uri = actor_id(&base_c, &sl);
-            let me_info = self_author(&base_c, pap, &site_c);
+            let me_info = self_author(&base_c, pap, &with_primary_slug(conn, &site_c)?);
             let me_handle = me_info.get("handle").and_then(Value::as_str).unwrap_or("").to_owned();
             let qenv = QuoteEnv { pap, public_base: &pub_c };
 
@@ -1317,7 +1317,7 @@ pub async fn liked(
                 .collect();
             let reactions = get_reactions_for(conn, &sl, &page.rows);
             let me_uri = actor_id(&base, &sl);
-            let me_info = self_author(&base, pap, &site_c);
+            let me_info = self_author(&base, pap, &with_primary_slug(conn, &site_c)?);
             let me_handle = me_info.get("handle").and_then(Value::as_str).unwrap_or("").to_owned();
             let pub_c = if public_base.is_empty() { base.as_str() } else { public_base.as_str() };
             let qenv = QuoteEnv { pap, public_base: pub_c };

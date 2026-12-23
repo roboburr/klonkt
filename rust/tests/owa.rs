@@ -93,7 +93,7 @@ async fn wat_geen_token_is_gaat_gewoon_door() {
     // De URL zoals URLSearchParams hem opnieuw schreef, met de slash aan het eind.
     let r = t.get("/nergens/?owt=x&y=%20+%7e").await;
     assert_eq!(r.header("location"), Some("/nergens/?y=++%7E"));
-    // BEWUST ANDERS DAN NODE: daar bleef `owt[]` staan, en stuurde de URL naar zichzelf.
+    // Ook `owt[]` gaat weg; anders stuurt de URL naar zichzelf (shaer-r4ib).
     let r = t.get("/a?owt[]=x&b=1").await;
     assert_eq!(r.header("location"), Some("/a?b=1"));
 }

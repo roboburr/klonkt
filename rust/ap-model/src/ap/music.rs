@@ -329,9 +329,9 @@ fn public_post_sql(p: &str) -> String {
 /// `uitgavePost(siteId, playlistId)`: de nieuwste post die deze playlist als
 /// zijn ene muzikale eenheid uitbrengt, of `None`.
 ///
-/// BEWUST ANDERS DAN NODE: alleen een post die iedereen mag lezen. Node nam
-/// ook een fans-only, friends-only of direct bericht, en dan stonden zijn
-/// titel en tekst in de openbare collectie. `paid` gaat mee, zodat een
+/// Alleen een post die iedereen mag lezen; anders stonden de titel en tekst
+/// van een fans-only, friends-only of direct bericht in de openbare collectie
+/// (shaer-gbyz). `paid` gaat mee, zodat een
 /// betaalde post alleen zijn teaser uitleent.
 pub fn release_post(conn: &Connection, site_id: &rusqlite::types::Value, playlist_id: &str) -> Option<JsRow> {
     if !sql_truthy(site_id) || playlist_id.is_empty() {
@@ -369,10 +369,9 @@ fn site_str(v: &rusqlite::types::Value) -> Option<String> {
 /// gaat voor een album-playlist, die voor een gewone playlist en een
 /// albumnaam, en een mixtape is de laatste terugval.
 ///
-/// BEWUST ANDERS DAN NODE: alleen posts die iedereen mag lezen. Een open track
-/// wees in Node ook naar een fans-only post (`url` met zijn slug, `context`
-/// met zijn id), terwijl `/ap/notes/:id` het bestaan van zo'n post juist voor
-/// een vreemde verborgen houdt.
+/// Alleen posts die iedereen mag lezen. Een open track mag niet naar een
+/// fans-only post wijzen (`url` met zijn slug, `context` met zijn id), want
+/// `/ap/notes/:id` houdt het bestaan van zo'n post voor een vreemde verborgen.
 /// Per track-id: het id en de slug van die post.
 pub type HostPosts = HashMap<String, (Value, String)>;
 
@@ -950,9 +949,7 @@ pub fn build_playlist_collection(conn: &Connection, base: &str, site: &JsRow, pl
 /// als één uitgave, of `None` als de post geen muzikale eenheid van losse
 /// tracks is, of als er geen open track in staat.
 ///
-/// BEWUST ANDERS DAN NODE: ook `None` voor een post die niet iedereen mag
-/// lezen. Node gaf de collectie van een fans-only post gewoon, met zijn titel
-/// en tekst erin.
+/// Ook `None` voor een post die niet iedereen mag lezen (shaer-gbyz).
 pub fn build_post_track_collection(conn: &Connection, base: &str, site: &JsRow, post: &JsRow) -> rusqlite::Result<Option<Value>> {
     if !post.truthy("id") || note_audience(post) != "public" {
         return Ok(None);
@@ -1018,8 +1015,8 @@ fn lend_from_post(base: &str, obj: &mut Map<String, Value>, post: Option<&JsRow>
 /// zijn de muziek, niet het verhaal erover), opmaak en hashtags. `None` als er
 /// niets overblijft.
 ///
-/// BEWUST ANDERS DAN NODE: van een betaalde post alleen de teaser die zijn
-/// Note ook toont. Node leende het hele lijf, betaalmuur en al.
+/// Van een betaalde post alleen de teaser die zijn Note ook toont, niet het
+/// hele lijf met de betaalmuur.
 fn post_text(post: &JsRow) -> Option<String> {
     if post.truthy("paid") {
         let content = post.or("content").unwrap_or_default();

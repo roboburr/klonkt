@@ -121,12 +121,9 @@ fn render_ward_profile(conn: &Connection, state: &AppState, req: &PageRequest, s
     render_page(conn, state, req, StatusCode::OK, "pages/ward-profile", data)
 }
 
-/// `parseProfileLinks(json)` uit PlatformIcons.js: de lijst, of een lege.
+/// `parseProfileLinks(json)` uit PlatformIcons.js.
 fn parse_profile_links(v: Option<&Value>) -> Value {
-    match v.filter(|v| is_truthy(v)).and_then(Value::as_str).and_then(|s| serde_json::from_str::<Value>(s).ok()) {
-        Some(list @ Value::Array(_)) => list,
-        _ => Value::Array(Vec::new()),
-    }
+    Value::Array(crate::platforms::parse_profile_links(v))
 }
 
 #[cfg(test)]

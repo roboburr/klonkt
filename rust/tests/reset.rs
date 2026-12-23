@@ -102,9 +102,9 @@ async fn een_verlopen_link_geldt_niet_en_wat_node_liet_gooien_gooit() {
     assert!(r.body.contains("Illegal arguments: number, string"), "{}", r.body);
     assert_eq!(t.one::<String>("SELECT password_hash FROM users", []), HASH);
 
-    // BEWUST ANDERS DAN NODE: daar bleef dit verzoek hangen (een async route).
+    // Een `email` die geen tekst is, is leeg (`formText`): het gewone antwoord.
     let r = t.send("POST", "/auth/reset-request", &[("content-type", "application/json")], r#"{"email":5}"#).await;
-    assert_eq!(r.status, 500);
+    assert_eq!(r.status, 200);
 }
 
 #[tokio::test]

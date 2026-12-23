@@ -239,8 +239,8 @@ pub async fn newsletter_send(State(state): State<AppState>, Extension(session): 
         Send { sid: String, title: String, subs: Vec<(String, String)>, mc: mail::MailConfig },
     }
 
-    let subject = js::trim(&body.get("subject").map(js::to_js_string).unwrap_or_default()).to_owned();
-    let msg_body = js::trim(&body.get("body").map(js::to_js_string).unwrap_or_default()).to_owned();
+    let subject = js::trim(js::form_text(body.get("subject"))).to_owned();
+    let msg_body = js::trim(js::form_text(body.get("body"))).to_owned();
     let sub_c = subject.clone();
     let body_c = msg_body.clone();
 

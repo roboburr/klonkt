@@ -62,6 +62,11 @@ impl JsRow {
         if self.truthy(col) { self.str(col) } else { None }
     }
 
+    /// Of de rij het veld heeft (`row[col] !== undefined`).
+    pub fn has(&self, col: &str) -> bool {
+        self.0.contains_key(col)
+    }
+
     /// Een veld zetten, zoals de route `site.primary_slug = ...` deed.
     pub fn set(&mut self, col: &str, value: Value) {
         self.0.insert(col.to_owned(), value);
