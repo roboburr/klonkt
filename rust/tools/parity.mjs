@@ -1427,6 +1427,10 @@ function feedSeed(db, { kapot = false } = {}) {
   post.run('f4', 's1', 'u1', 'feed-concept', 'Concept', null, 'draft', '2026-06-02T00:00:00Z', null, 0, null);
   post.run('f5', 's1', 'u1', 'feed vrienden', 'Vrienden', 'x', 'published', '2026-03-01T00:00:00+02:00', null, 0, 'friends');
   if (kapot) post.run('f6', 's1', 'u1', 'feed-kapot', 'Kapot', null, 'published', 'geen datum', null, 0, null);
+  // Sinds 429c99ed leest Atom de publicatietijd met dbDate: een post zonder
+  // gooit dan (de 500). Buiten 'kapot' krijgt elke post er een, zodat de
+  // inhoud van de Atom-feed vergeleken blijft.
+  else db.prepare("UPDATE posts SET published_at = '2026-01-15 08:00:00' WHERE published_at IS NULL").run();
   db.prepare("INSERT INTO media (id, site_id, filename, storage_path, mime_type, size) VALUES ('fm1', 's1', '', 'audio/sub/met spatie.mp3', '', '2048')").run();
   db.prepare(`INSERT INTO audio_tracks (id, site_id, title, artist, duration, media_id, position, created_at, cover_url, fedi_open)
     VALUES ('ft1', 's1', '', 'A & B', '61.5', 'fm1', 3, '2026-05-01T12:00:00Z', 'https://cdn.example/c.jpg', 1)`).run();
@@ -2612,6 +2616,11 @@ const profielen = [
       db.prepare("INSERT INTO ap_timeline (id, slug, author_uri, author_handle, author_name, content, url, media_json, embed_json, visibility, published) VALUES ('https://other.example/notes/r5c-yt', 'kid', 'https://other.example/users/alice', '@alice@other.example', 'Alice', '<p>Kijk <a href=\"https://www.youtube.com/watch?v=dQw4w9WgXcQ\">video</a></p>', 'https://other.example/notes/r5c-yt', '[]', '{\"url\":\"https://www.youtube.com/watch?v=dQw4w9WgXcQ\",\"kind\":\"oembed\",\"provider\":\"YouTube\",\"title\":\"Demo video\",\"media\":[{\"url\":\"https://i.ytimg.com/vi/dQw4w9WgXcQ/hq.jpg\"}]}', 'public', '2026-12-18T11:50:00Z')").run();
       db.prepare("INSERT INTO ap_interactions (id, post_id, kind, actor_uri, actor_handle, actor_name, object_uri, content, created_at) VALUES (501, 'p-r5c', 'reply', 'https://other.example/users/alice', '@alice@other.example', 'Alice', 'https://other.example/notes/r5c-r1', '<p>Leuke post!</p>', '2026-12-18 12:00:00')").run();
       db.prepare("INSERT INTO ap_mentions (id, slug, actor_uri, actor_handle, actor_name, object_uri, note_url, content, visibility, wave, created_at) VALUES (501, 'kid', 'https://other.example/users/alice', '@alice@other.example', 'Alice', 'https://other.example/notes/r5c-m1', 'https://other.example/notes/r5c-m1', '<p>Hoi DM</p>', 'direct', 1, '2026-12-18 12:05:00')").run();
+      // Node ververst bij het laden de namen van volgers zonder display_at;
+      // Rust doet dat in parity niet (KLONKT_NO_BG). Vers, dan hoeft geen van
+      // beide iets en tellen de revisies van de panelen hetzelfde.
+      db.prepare("UPDATE ap_followers SET display_at = CURRENT_TIMESTAMP").run();
+      db.prepare("UPDATE ap_following SET display_at = CURRENT_TIMESTAMP").run();
     },
     cases: [
       { ...stuur('/auth/login', 'username=u1&password=geheim'), bewaar: 'god' },
@@ -2710,29 +2719,21 @@ function lijstBerichten(html, vanaf) {
   throw new Error('lijst zonder einde');
 }
 
-function inkortingGelijk(node, rust) {
-  const kop = /<ul class="msg-thread-msgs" id="([^"]+)">(<li class="msg-thread-older">[\s\S]*?<\/li>)/g;
-  const lijsten = [...rust.matchAll(kop)];
-  for (const m of lijsten.reverse()) {
-    rust = rust.slice(0, m.index + m[0].length - m[2].length) + rust.slice(m.index + m[0].length);
-    const open = `<ul class="msg-thread-msgs" id="${m[1]}">`;
-    const r = lijstBerichten(rust, m.index + open.length);
-    const plek = node.indexOf(open);
-    if (plek < 0) throw new Error(`gesprek ${m[1]} ontbreekt bij Node`);
-    const n = lijstBerichten(node, plek + open.length);
-    if (r.begin.length === 0) {
-      // Een ingeklapt gesprek zonder ongelezen berichten: Rust laat de lijst
-      // leeg. Dan bij allebei alleen wat tussen de tags staat weg.
-      if (rust.slice(m.index + open.length, r.einde).trim()) throw new Error(`gesprek ${m[1]}: lege lijst met inhoud`);
-      rust = rust.slice(0, m.index + open.length) + rust.slice(r.einde);
-      node = node.slice(0, plek + open.length) + node.slice(n.einde);
-      continue;
+/** Laat in beide bodies de inhoud weg van de berichtenlijsten die Rust als
+ * ingeklapt stuurt (data-thread-folded, 45a479ea: zonder de gelezen
+ * berichten). De lijst zelf en de rest van de pagina tellen gewoon mee. */
+function zonderIngeklapt(node, rust) {
+  const ids = [...rust.matchAll(/<ul class="msg-thread-msgs" id="([^"]+)"[^>]* data-thread-folded="[^"]*"[^>]*>/g)].map((m) => m[1]);
+  const leeg = (html) => {
+    for (const id of ids) {
+      const open = new RegExp(`<ul class="msg-thread-msgs" id="${id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"[^>]*>`).exec(html);
+      if (!open) continue;
+      const van = open.index + open[0].length;
+      html = html.slice(0, open.index) + `<ul class="msg-thread-msgs" id="${id}">` + html.slice(lijstBerichten(html, van).einde);
     }
-    const weg = n.begin.length - r.begin.length;
-    if (weg <= 0) throw new Error(`gesprek ${m[1]}: Node heeft er niet meer (${n.begin.length} tegen ${r.begin.length})`);
-    node = node.slice(0, n.begin[0]) + node.slice(n.begin[weg]);
-  }
-  return { node, rust };
+    return html;
+  };
+  return { node: leeg(node), rust: leeg(rust) };
 }
 
 async function start(naam, cmd, args, env) {
@@ -3096,9 +3097,6 @@ try {
           if (/^\/(?:news\/preview|hub)(?:\?|$)/.test(verzoek.rust.path)) {
             const voor = b.body;
             const na = voor
-              .replace('data-msg-compose="Message"', 'data-msg-compose="Write a private message…"')
-              .replace('data-msg-compose="Bericht"', 'data-msg-compose="Schrijf een privébericht…"')
-              .replace('data-msg-compose="Nachricht"', 'data-msg-compose="Schreibe eine Privatnachricht…"')
               .replace(/(<li class="tl-item") data-fd-note="[^"]*"/g, '$1')
               .replace('<ol id="fd-hub-feed-list" class="tl-feed">', '<ol class="tl-feed">')
               .replace(/(<nav class="fd-filters"[^>]* hx-swap="outerHTML") hx-sync="#reader-feed:replace"/g, '$1')
@@ -3109,38 +3107,15 @@ try {
               for (const r of [a, b]) for (const k of ['content-length', 'etag']) delete r.headers[k];
             }
           }
-          // Rust toont van een lang gesprek op het dashboard alleen de nieuwste
-          // berichten, met "Meer laden" bovenaan, en van een ingeklapt gesprek
-          // alleen de ongelezen (shorten_threads in messages.rs; de lijst
-          // draagt dan data-thread-folded). Haal die regel uit Rust en
-          // evenveel oudste berichten uit dezelfde lijst bij Node; de rest
-          // moet gelijk zijn.
-          if (b.body.includes('<li class="msg-thread-older">')) {
-            const ingekort = inkortingGelijk(a.body, b.body.replace(/ data-thread-folded="[^"]*"/g, ''));
-            a = { ...a, body: ingekort.node };
-            b = { ...b, body: ingekort.rust };
-            label += ' (≈ Rust-gesprekinkorting)';
-            for (const r of [a, b]) for (const k of ['content-length', 'etag']) delete r.headers[k];
-          }
-          const vast = b.body;
-          b = { ...b, body: b.body.replace(/<style data-rust-chat-style>[\s\S]*?<\/style>\n/g, '') };
-          if (b.body !== vast) {
-            label += ' (≈ Rust-chatopmaak)';
-            for (const r of [a, b]) for (const k of ['content-length', 'etag']) delete r.headers[k];
-          }
-          const zonderWaveFeedback = b.body.replace(/ data-rust-wave-sent="[^"]*" data-rust-wave-failed="[^"]*"/g, '');
-          if (zonderWaveFeedback !== b.body) {
-            b = { ...b, body: zonderWaveFeedback };
-            label += ' (≈ Rust-zwaaibevestiging)';
-            for (const r of [a, b]) for (const k of ['content-length', 'etag']) delete r.headers[k];
-          }
-          // De Unicode-emojikiezer heeft alleen in Rust een knop in de antwoorden en chat.
-          const zonderEmojiKnop = b.body
-            .replace(/^[ \t]*<button type="button"(?: class="msg-chat-emoji")? data-re-emoji title="Emoji" aria-label="Emoji" aria-expanded="false" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"\/><path d="M8 14a4 4 0 0 0 8 0M9 10h\.01M15 10h\.01"\/><\/svg><\/button>\n/gm, '')
-            .replace(/^[ \t]*<link data-rust-emoji-chat rel="stylesheet" href="\/assets\/css\/reply-editor\.css\?v=[^\"]*">\n/gm, '');
-          if (zonderEmojiKnop !== b.body) {
-            b = { ...b, body: zonderEmojiKnop };
-            label += ' (≈ Rust-emoji)';
+          // Alleen Rust stuurt een ingeklapt gesprek zonder zijn gelezen
+          // berichten (data-thread-folded). De chatopmaak, de emoji-knop, de
+          // zwaaimelding en de ingekorte gesprekken heeft Node sinds 3e9f9093
+          // en ddb7ae90 zelf.
+          if (b.body.includes(' data-thread-folded="')) {
+            const gelijk = zonderIngeklapt(a.body, b.body);
+            a = { ...a, body: gelijk.node };
+            b = { ...b, body: gelijk.rust };
+            label += ' (≈ Rust-inklappen)';
             for (const r of [a, b]) for (const k of ['content-length', 'etag']) delete r.headers[k];
           }
         }
