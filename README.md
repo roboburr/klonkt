@@ -63,8 +63,8 @@ as root:
 curl -fsSL https://klonkt.com/install.sh | sudo bash -s -- --domain yourdomain.com
 ```
 
-Then open `https://yourdomain.com` and finish setup in the browser. It asks for a
-[setup code](#the-setup-code) that only the server's administrator can see. Update
+The installer ends with a link to create your admin account. It carries a
+[setup code](#the-setup-code), so nobody else can claim your site first. Update
 anytime with `klonkt-update`.
 
 Updates track the **`stable`** branch — it only advances to a version that's been verified,
@@ -125,7 +125,8 @@ an account, Klonkt writes the code to its log as a ready-made link:
 ```
 
 It is also in `.setup-code` next to the database, readable only by the user
-Klonkt runs as. The code stops working once the account exists. For an
+Klonkt runs as. On a server set up with the installer,
+`sudo bash /opt/klonkt/scripts/klonkt-setup-link.sh <slug>` prints the link again. The code stops working once the account exists. For an
 unattended install, choose it yourself with `KLONKT_SETUP_CODE` (at least 8
 letters or digits).
 

@@ -143,11 +143,12 @@ sudo chmod 750 /var/lib/klonkt/blog && sudo chmod 600 /var/lib/klonkt/blog/.env
 sudo systemctl enable --now klonkt@blog
 ```
 
-A new instance has no owner yet. Its first account needs the setup code, which
-only you can see:
+A new instance has no owner yet, and only you can create its first account: the
+page asks for a setup code. `klonkt-add-instance.sh` ends with the link; when
+adding one by hand, or to see it again:
 
 ```bash
-sudo journalctl -u klonkt@blog | grep auth/register   # or: sudo cat /var/lib/klonkt/blog/.setup-code
+sudo bash /opt/klonkt/scripts/klonkt-setup-link.sh blog
 ```
 
 Every instance needs its own `PORT` and its own `PUBLIC_BASE_URL`. Give each one

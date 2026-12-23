@@ -14,7 +14,9 @@ Versies volgen [SemVer](https://semver.org/lang/nl/) (`1.0.0-beta.N` tijdens de 
   pagina vraagt nu om een instelcode. Klonkt toont die in het serverlog als
   kant-en-klare link en bewaart hem in `.setup-code` naast de database, tot het
   eerste account er is. Sites die al een account hebben merken er niets van.
-  Voor een onbemande installatie is er `KLONKT_SETUP_CODE`.
+  Voor een onbemande installatie is er `KLONKT_SETUP_CODE`. De installer en
+  `klonkt-add-instance.sh` eindigen met de link; `klonkt-setup-link.sh` toont
+  hem opnieuw.
 
 ## [2.0.13] · 2026-12-22
 

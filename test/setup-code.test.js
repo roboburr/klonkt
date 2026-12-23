@@ -6,7 +6,8 @@ import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync, execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { once } from 'node:events';
 import Database from 'better-sqlite3';
 
@@ -23,7 +24,7 @@ async function start(t, dir, extra = {}) {
     KLONKT_PREMIUM_ENABLED: '0', KLONKT_SETUP_CODE: '', DOTENV_CONFIG_PATH: path.join(dir, '.env'),
     DATABASE_PATH: path.join(dir, 'db.sqlite'), MEDIA_PATH: path.join(dir, 'media'), AUDIO_PATH: path.join(dir, 'audio'), ...extra,
   } });
-  const srv = { base, log: '', stop: async () => { if (child.exitCode === null && child.signalCode === null) { child.kill(); await once(child, 'exit'); } } };
+  const srv = { base, port, log: '', stop: async () => { if (child.exitCode === null && child.signalCode === null) { child.kill(); await once(child, 'exit'); } } };
   for (const s of [child.stdout, child.stderr]) s.on('data', (d) => { srv.log += d; });
   t.after(srv.stop);
   srv.vraag = (pad, opts) => fetch(base + pad, { redirect: 'manual', signal: AbortSignal.timeout(8000), ...opts });
@@ -93,4 +94,38 @@ test('KLONKT_SETUP_CODE kies je zelf, maar niet te kort', { timeout: 60000 }, as
   await kort.stop();
   const eigen = await start(t, dir, { KLONKT_SETUP_CODE: 'mijn-eigen-code' });
   assert.equal((await eigen.stuur({ setupCode: 'Mijn Eigen Code' })).status, 302);
+});
+
+// Wat install.sh en klonkt-add-instance.sh aan het eind tonen.
+const linkScript = (envFile, extra = {}) => promisify(execFile)('bash', [path.join(root, 'scripts/klonkt-setup-link.sh'), envFile], { env: { ...process.env, KLONKT_SETUP_WAIT: '2', ...extra } })
+  .then((r) => ({ code: 0, uit: r.stdout.trim() }), (e) => ({ code: e.code, uit: e.stdout.trim(), fout: e.stderr }));
+
+test('de installer eindigt met de link, en zwijgt als er al een account is', { timeout: 60000 }, async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'klonkt code-'));   // met een spatie
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const s = await start(t, dir);
+  const envFile = path.join(dir, 'site.env');
+  const schrijf = (meer = '') => fs.writeFileSync(envFile, `NODE_ENV=production\nPORT=${s.port}\nPUBLIC_BASE_URL="https://blog.example.com/"\nDATABASE_PATH=${dir}/db.sqlite\n${meer}`);
+  schrijf();
+  const code = fs.readFileSync(path.join(dir, '.setup-code'), 'utf8').trim();
+  assert.deepEqual(await linkScript(envFile), { code: 0, uit: `https://blog.example.com/auth/register?code=${code}` });
+  schrijf('KLONKT_SETUP_CODE=mijn-eigen-code\n');
+  const eigen = await linkScript(envFile);
+  assert.match(eigen.uit, /own KLONKT_SETUP_CODE/);
+  assert.doesNotMatch(eigen.uit, /mijn-eigen-code/, 'een zelfgekozen code komt niet op het scherm');
+  // Geen opdracht uit een .env: hij wordt gelezen, niet uitgevoerd.
+  schrijf(`X=$(touch ${dir}/uitgevoerd)\nPUBLIC_BASE_URL_OUD=x\n`);
+  assert.equal((await linkScript(envFile)).code, 0);
+  assert.equal(fs.existsSync(path.join(dir, 'uitgevoerd')), false);
+
+  assert.equal((await s.stuur({ setupCode: code })).status, 302);
+  assert.deepEqual([(await linkScript(envFile)).code, (await linkScript(envFile)).uit], [3, '']);
+  await s.stop();
+  assert.equal((await linkScript(envFile)).code, 1, 'geen server, geen link');
+
+  for (const f of ['install.sh', 'klonkt-add-instance.sh', 'klonkt-setup-link.sh']) {
+    const pad = path.join(root, 'scripts', f);
+    assert.equal(spawnSync('bash', ['-n', pad]).status, 0, f);
+    if (f !== 'klonkt-setup-link.sh') assert.match(fs.readFileSync(pad, 'utf8'), /bash "\$KLONKT_DIR\/scripts\/klonkt-setup-link\.sh"/);
+  }
 });

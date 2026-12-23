@@ -186,6 +186,21 @@ if [ -z "$NO_CADDY" ] && command -v caddy >/dev/null 2>&1; then
   fi
 fi
 
+# Only whoever runs this can create the first account: the page asks for a code
+# (klonkt-setup-link.sh). An older checkout has neither.
+NEXT="Next: open https://${DOMAIN}/auth/register and create the admin account."
+if [ -f "$KLONKT_DIR/scripts/klonkt-setup-link.sh" ]; then
+  if LINK="$(KLONKT_DIR="$KLONKT_DIR" bash "$KLONKT_DIR/scripts/klonkt-setup-link.sh" "$ENV_FILE")"; then
+    NEXT="Next: create the admin account with this link. Only you have it:
+
+      ${LINK}"
+  else
+    NEXT="Next: get the link for the admin account with
+
+      sudo bash $KLONKT_DIR/scripts/klonkt-setup-link.sh $SLUG"
+  fi
+fi
+
 cat <<EOF
 
 Instance ready.
@@ -195,7 +210,7 @@ Instance ready.
   port   127.0.0.1:$PORT
   code   $KLONKT_DIR  (shared with every other instance)
 
-Next: open https://${DOMAIN}/auth/register and create the admin account.
+${NEXT}
 
   status   systemctl status klonkt@$SLUG
   logs     journalctl -u klonkt@$SLUG -f

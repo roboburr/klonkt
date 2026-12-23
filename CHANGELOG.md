@@ -14,7 +14,9 @@ Versions follow [SemVer](https://semver.org/).
   got there. The page now asks for a setup code. Klonkt shows it in the server
   log as a ready-made link and keeps it in `.setup-code` next to the database,
   until the first account exists. Sites that already have an account notice
-  nothing. For unattended installs, set `KLONKT_SETUP_CODE`.
+  nothing. For unattended installs, set `KLONKT_SETUP_CODE`. The installer and
+  `klonkt-add-instance.sh` end with the link; `klonkt-setup-link.sh` shows it
+  again.
 
 ## [2.0.13] · 2026-12-22
 

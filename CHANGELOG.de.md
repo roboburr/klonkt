@@ -15,7 +15,8 @@ Versionen folgen [SemVer](https://semver.org/lang/de/) (`1.0.0-beta.N` während 
   zeigt ihn im Serverlog als fertigen Link und bewahrt ihn in `.setup-code`
   neben der Datenbank auf, bis das erste Konto existiert. Sites mit einem Konto
   merken nichts davon. Für unbeaufsichtigte Installationen gibt es
-  `KLONKT_SETUP_CODE`.
+  `KLONKT_SETUP_CODE`. Das Installationsskript und `klonkt-add-instance.sh`
+  enden mit dem Link; `klonkt-setup-link.sh` zeigt ihn erneut.
 
 ## [2.0.13] · 2026-12-22
 
