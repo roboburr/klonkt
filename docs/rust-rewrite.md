@@ -995,6 +995,11 @@ gevallen in `parity.mjs`.
   `ap-model` en `federation` hem lezen) in plaats van alleen `fan_only`, en
   opslaan in de editor laat een direct bericht `fan_only`. Toets:
   `tests/direct_after_edit.rs`; parity: "Direct bericht zonder fan_only".
+- **Een geplande betaalde post federeert alleen de teaser (shaer-f6zy).** In
+  Rust lazen `deliver_create` en `deliver_update` de hele rij al zelf, dus de
+  planner kon niets vergeten; alleen de toets ging mee
+  (`tests/scheduled_delivery.rs`: teaser, stil blijft stil met zijn tags,
+  direct gaat niet naar volgers, en een bijwerking leest de nieuwe teaser).
 
 ### Volgorde van de volgende stappen
 
