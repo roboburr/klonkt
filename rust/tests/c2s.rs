@@ -334,15 +334,28 @@ async fn identity_proofs_door_open_doors_en_upload_media() {
     assert_eq!(od1.status, 200, "{}", od1.body);
     assert_eq!(od1.json()["shaer:followDoors"], true);
 
-    // uploadMedia multipart upload.
+    // uploadMedia multipart upload. Een echte PNG: wat niet te lezen is wordt
+    // niet bewaard (shaer-5la3).
     let boundary = "----KlonktTestBoundary7MA4YWxkTrZu0gW";
-    let body = format!(
-        "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"foto.png\"\r\nContent-Type: image/png\r\n\r\nPNGDATA\r\n--{boundary}--\r\n"
-    );
+    let png = base64::engine::general_purpose::STANDARD
+        .decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==")
+        .unwrap();
+    let mut body = format!(
+        "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"foto.png\"\r\nContent-Type: image/png\r\n\r\n"
+    )
+    .into_bytes();
+    body.extend_from_slice(&png);
+    body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
     let ct = format!("multipart/form-data; boundary={boundary}");
-    let up = t
-        .send("POST", "/ap/users/kind/uploadMedia", &[("authorization", &c2s), ("content-type", &ct)], &body)
-        .await;
+    let mut req = axum::http::Request::builder()
+        .method("POST")
+        .uri("/ap/users/kind/uploadMedia")
+        .header("authorization", &c2s)
+        .header("content-type", &ct)
+        .body(axum::body::Body::from(body))
+        .unwrap();
+    req.extensions_mut().insert(axum::extract::ConnectInfo("203.0.113.9:40000".parse::<std::net::SocketAddr>().unwrap()));
+    let up = t.request(req).await;
     assert_eq!(up.status, 201, "{}", up.body);
     let uj = up.json();
     assert_eq!(uj["mediaType"], "image/png");
