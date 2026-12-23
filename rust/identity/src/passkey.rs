@@ -14,10 +14,13 @@ const DEFAULT_TTL_DAYS: i64 = 32;
 /// `(rpID, origin)` afgeleid uit `base`.
 pub fn rp_for(base: &str) -> (String, String) {
     let origin = base.trim_end_matches('/').to_owned();
-    let host = url::Url::parse(&origin)
-        .ok()
-        .and_then(|u| u.host_str().map(|h| h.trim_matches(['[', ']']).to_owned()))
-        .unwrap_or_default();
+    // `hostOf(base).split(':')[0]` (shaer-21r2), met een IPv6-adres zonder
+    // haken zoals hier al gebeurde.
+    let full = klonkt_http::request::host_of(&origin);
+    let host = match full.strip_prefix('[') {
+        Some(rest) => rest.split(']').next().unwrap_or("").to_owned(),
+        None => full.split(':').next().unwrap_or("").to_owned(),
+    };
     (host, origin)
 }
 

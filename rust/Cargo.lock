@@ -1364,6 +1364,7 @@ dependencies = [
  "getrandom 0.4.4",
  "jiff",
  "klonkt-foundation",
+ "klonkt-http",
  "regex",
  "ring",
  "rsa",

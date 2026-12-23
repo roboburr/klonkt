@@ -52,10 +52,8 @@ impl Origin {
             None => format!("{}://{}", protocol(cfg, headers), host_header(headers)),
         };
         let base_url = raw.trim_end_matches('/').to_owned();
-        let host = match Url::parse(&base_url) {
-            Ok(u) => url_host(&u),
-            Err(_) => host_header(headers).to_owned(),
-        };
+        // `siteHost(baseUrl(req)) || req.get('host')` (shaer-21r2).
+        let host = Some(host_of(&base_url)).filter(|h| !h.is_empty()).unwrap_or_else(|| host_header(headers).to_owned());
         Origin { base_url, host }
     }
 }
@@ -67,6 +65,63 @@ pub fn url_host(u: &Url) -> String {
         (Some(h), None) => h.to_owned(),
         (None, _) => String::new(),
     }
+}
+
+/// `lees(adres)` uit `services/SiteHost.js` (shaer-21r2): host en origin van
+/// een adres, ook als de URL-parser het adres zelf niet leest.
+///
+/// Een emoji-domein staat als punycode in PUBLIC_BASE_URL. Zit er een ZWJ in
+/// (U+200D, zoals in de staande vrouw van lia), dan weigerde Node 20 het in
+/// new URL(); een parser die dat ook doet, gaf op zo'n site "Ongeldige origin"
+/// op elk formulier, een dichte live-verbinding en een 500 op `?owt=`.
+///
+/// De parser blijft de baas. Alleen voor een http(s)-adres met een
+/// xn--label lezen we host en poort zelf, en streng: letters, cijfers, punt en
+/// streepje. Geen gebruikersnaam, geen spatie, geen los teken. Al het andere
+/// dat de parser weigert, blijft geweigerd: hier hangt de CSRF-controle aan.
+fn site_host_read(adres: &str) -> (String, String) {
+    let s = js::trim(adres);
+    if let Ok(u) = Url::parse(s) {
+        let origin = u.origin().ascii_serialization();
+        return (url_host(&u), if origin == "null" { String::new() } else { origin });
+    }
+    punycode_fallback(s)
+}
+
+/// De terugval van [`site_host_read`] voor wat de parser weigert: alleen een
+/// http(s)-adres met een xn--label, en verder niets.
+fn punycode_fallback(s: &str) -> (String, String) {
+    static PUNYCODE_ADRES: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"(?i)^(https?)://((?:[a-z0-9-]+\.)*[a-z0-9-]+)(?::(\d{1,5}))?(?:[/?#]|$)").unwrap()
+    });
+    let Some(m) = PUNYCODE_ADRES.captures(s) else { return (String::new(), String::new()) };
+    let schema = m[1].to_ascii_lowercase();
+    let naam = m[2].to_ascii_lowercase();
+    // `String(Number(m[3]))`: voorloopnullen vallen weg.
+    let poort = m.get(3).map(|p| p.as_str().trim_start_matches('0')).map(|p| if p.is_empty() { "0".to_owned() } else { p.to_owned() });
+    let te_groot = poort.as_deref().is_some_and(|p| p.parse::<u32>().unwrap_or(u32::MAX) > 65535);
+    if !naam.split('.').any(|label| label.starts_with("xn--")) || te_groot {
+        return (String::new(), String::new());
+    }
+    let standaard = if schema == "https" { "443" } else { "80" };
+    let host = match poort {
+        Some(p) if p != standaard => format!("{naam}:{p}"),
+        _ => naam,
+    };
+    let origin = format!("{schema}://{host}");
+    (host, origin)
+}
+
+/// `hostOf(adres)` uit `services/SiteHost.js`: `example.org:3000`, of leeg als
+/// het geen adres is.
+pub fn host_of(adres: &str) -> String {
+    site_host_read(adres).0
+}
+
+/// `originOf(adres)` uit `services/SiteHost.js`: `https://example.org:3000`,
+/// of leeg als het geen webadres is.
+pub fn origin_of(adres: &str) -> String {
+    site_host_read(adres).1
 }
 
 /// `asciiHost(h)`: een hostnaam zoals DNS hem opslaat. `🩵.is.wildenvrij.nl` en
@@ -167,6 +222,52 @@ mod tests {
         assert_eq!(o.host, "xn--zz9h.is.wildenvrij.nl");
         let o = Origin::of(&cfg(false, Some("https://x.example:443")), &h);
         assert_eq!(o.host, "x.example", "de standaardpoort valt weg");
+    }
+
+    const HOST: &str = "xn--1ug26vqu9rgp9h.is.wildenvrij.nl";
+
+    #[test]
+    fn host_en_origin_van_een_emoji_domein() {
+        let lia = format!("https://{HOST}");
+        assert_eq!(host_of(&format!("{lia}/pad?x=1")), HOST);
+        assert_eq!(origin_of(&lia.to_uppercase()), lia);
+        assert_eq!(origin_of(&format!("{lia}:443")), lia);
+        assert_eq!(origin_of(&format!("{lia}:8443")), format!("{lia}:8443"));
+        assert_eq!(host_of("http://localhost:3000/"), "localhost:3000");
+        assert_eq!(origin_of("https://liz.is.wildenvrij.nl/a"), "https://liz.is.wildenvrij.nl");
+        assert_eq!(origin_of("javascript:alert(1)"), "");
+        assert_ne!(origin_of(&format!("{lia}.evil.test")), lia);
+    }
+
+    #[test]
+    fn de_terugval_maakt_niets_toegankelijk_dat_geweigerd_hoort_te_zijn() {
+        let lia = format!("https://{HOST}");
+        for adres in [
+            format!("https://evil.test@{HOST}"),
+            format!("{lia}:99999"),
+            format!("{lia}\\@evil.test"),
+            format!("{lia} .evil.test"),
+            format!("{lia}%2eevil.test"),
+            "https://a b.test".to_owned(),
+            format!("ftp://{HOST}"),
+            "null".to_owned(),
+            String::new(),
+        ] {
+            // Wat de parser zelf aanneemt mag een host hebben; wat hij weigert,
+            // krijgt er via de terugval geen.
+            if Url::parse(&adres).is_err() {
+                assert_eq!(host_of(&adres), "", "{adres}");
+                assert_eq!(origin_of(&adres), "", "{adres}");
+            }
+        }
+        // De terugval zelf, los van wat de parser van dit domein vindt.
+        assert_eq!(punycode_fallback(&format!("{lia}/x")), (HOST.to_owned(), lia.clone()));
+        assert_eq!(punycode_fallback(&lia.to_uppercase()), (HOST.to_owned(), lia.clone()));
+        assert_eq!(punycode_fallback(&format!("{lia}:8443")), (format!("{HOST}:8443"), format!("{lia}:8443")));
+        assert_eq!(punycode_fallback(&format!("https://evil.test@{HOST}")), (String::new(), String::new()));
+        assert_eq!(punycode_fallback(&format!("{lia}:99999")), (String::new(), String::new()));
+        assert_eq!(punycode_fallback("https://geen-punycode.test"), (String::new(), String::new()));
+        assert_eq!(punycode_fallback(&format!("http://{HOST}:0080/")), (HOST.to_owned(), format!("http://{HOST}")));
     }
 
     #[test]

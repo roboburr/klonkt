@@ -9,6 +9,7 @@ publish = false
 
 [dependencies]
 klonkt-foundation = { path = "../foundation" }
+klonkt-http = { path = "../http" }
 base64 = "0.23.1"
 bcrypt = "0.19.3"
 bs58 = "0.5.1"

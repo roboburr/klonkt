@@ -643,7 +643,7 @@ async fn api_follow_requests(state: &AppState, page: &PageRequest) -> Response {
         Err(r) => return r.finish(&page.method, &page.headers),
     };
     let base = base_of(state);
-    let host = url::Url::parse(&base).ok().map(|u| crate::http::request::url_host(&u)).unwrap_or_default();
+    let host = crate::http::request::host_of(&base);
     let res = state
         .db
         .run(move |conn| {

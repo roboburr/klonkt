@@ -1005,6 +1005,18 @@ gevallen in `parity.mjs`.
   `paid`, `paid_min_cents` en het plan (status en `publish_at`) van de post;
   met een geldige koppeling beslist het formulier zoals altijd. Toets:
   `tests/premium_lapsed.rs`.
+- **Een emoji-domein dat de URL-parser weigert (shaer-21r2).** Net als Node 20
+  weigert de `url`-crate een domein met een ZWJ in de punycode
+  (`xn--1ug26vqu9rgp9h.is.wildenvrij.nl`: `IdnaError`). `http::request::host_of`
+  en `origin_of` zijn `SiteHost.js`: eerst de parser, en alleen voor een
+  http(s)-adres met een `xn--`-label een strenge eigen lezing (geen
+  gebruikersnaam, geen spatie, poort tot 65535). Ze staan nu in de
+  CSRF-controle, `Origin::of`, de origincontrole van de live-verbinding, de
+  volgpagina, de handle van een ward en in de guardian-PWA, de
+  archiefexport, de passkey-rp en de hosts van de handtekening; `?owt=` en
+  `?zid=` lezen pad en query tegen `https://localhost`. Onderweg viel op dat
+  de wardhandle de poort twee keer kon dragen; dat is mee rechtgezet.
+  Toetsen in `http/src/request.rs`; parity: "Emoji-domein".
 
 ### Volgorde van de volgende stappen
 

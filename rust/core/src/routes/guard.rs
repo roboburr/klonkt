@@ -27,13 +27,12 @@ use axum::http::{HeaderMap, HeaderName, Method, StatusCode, Uri};
 use axum::middleware::Next;
 use axum::response::Response;
 use serde_json::Value;
-use url::Url;
 
 use crate::ap::is_truthy;
 use crate::app::AppState;
 use crate::config::Config;
 use crate::http::reply::Reply;
-use crate::http::request::url_host;
+use crate::http::request::host_of;
 use crate::js;
 use crate::page_data;
 use crate::render::{PageRequest, render_page};
@@ -55,16 +54,18 @@ pub fn check_origin(cfg: &Config, method: &Method, headers: &HeaderMap) -> Optio
         return None;
     }
     let origin = raw_header(headers, "origin").filter(|o| !o.is_empty())?;
-    let Ok(parsed) = Url::parse(&origin) else {
+    // `hostOf(origin)` (shaer-21r2): ook een emoji-domein dat de URL-parser
+    // weigert, en verder niets.
+    let origin_host = host_of(&origin);
+    if origin_host.is_empty() {
         return Some(Reply::new().status(StatusCode::FORBIDDEN).send("Ongeldige origin"));
-    };
-    let origin_host = url_host(&parsed);
+    }
     // Achter een proxy is Host soms het adres van de backend; de host uit
     // PUBLIC_BASE_URL en X-Forwarded-Host stelt de beheerder of de proxy in,
     // en die kan een browser van een slachtoffer niet vervalsen.
     let mut allowed = vec![raw_header(headers, "host"), raw_header(headers, "x-forwarded-host")];
-    if let Some(public) = cfg.public_base_url.as_deref().and_then(|b| Url::parse(b).ok()) {
-        allowed.push(Some(url_host(&public)));
+    if let Some(public) = cfg.public_base_url.as_deref().filter(|b| !b.is_empty()) {
+        allowed.push(Some(host_of(public)));
     }
     if allowed.iter().flatten().any(|h| *h == origin_host) {
         return None;

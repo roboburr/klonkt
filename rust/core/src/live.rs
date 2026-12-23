@@ -14,11 +14,10 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::{Map, Value};
-use url::Url;
 
 use crate::ap::is_truthy;
 use crate::app::AppState;
-use crate::http::request::{host_header, protocol, url_host};
+use crate::http::request::{host_header, origin_of, protocol};
 use crate::render::{live_key, live_version, pap_management_role, primary_site, row_object};
 use crate::routes::ward_profile::{is_ward_site, sees_whole_site};
 use crate::session::{self, Session};
@@ -125,22 +124,17 @@ pub fn allowed(
     Ok(None)
 }
 
+/// `originOf(req.headers.origin) === originOf(PUBLIC_BASE_URL || protocol +
+/// '//' + host)`, met `originOf` uit `SiteHost.js` (shaer-21r2): een
+/// emoji-domein dat de URL-parser weigert, krijgt toch zijn live-verbinding.
 fn check_ws_origin(cfg: &crate::config::Config, headers: &HeaderMap) -> bool {
     let Some(origin_raw) = headers.get("origin").and_then(|v| v.to_str().ok()) else { return false };
-    let Ok(origin) = Url::parse(origin_raw) else { return false };
-    let expected_url = match cfg.public_base_url.as_deref() {
-        Some(b) if !b.is_empty() => Url::parse(b).ok(),
-        _ => {
-            let proto = protocol(cfg, headers);
-            let host = host_header(headers);
-            if host.is_empty() { None } else { Url::parse(&format!("{proto}://{host}")).ok() }
-        }
+    let origin = origin_of(origin_raw);
+    let expected = match cfg.public_base_url.as_deref() {
+        Some(b) if !b.is_empty() => origin_of(b),
+        _ => origin_of(&format!("{}://{}", protocol(cfg, headers), host_header(headers))),
     };
-    let Some(expected) = expected_url else { return false };
-    // `origin.origin() == expected.origin()` (host, schema en poort).
-    origin.scheme() == expected.scheme()
-        && url_host(&origin).eq_ignore_ascii_case(&url_host(&expected))
-        && origin.port_or_known_default() == expected.port_or_known_default()
+    !origin.is_empty() && origin == expected
 }
 
 fn query_val(raw: Option<&str>, key: &str) -> Option<String> {

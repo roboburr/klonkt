@@ -2261,6 +2261,25 @@ const profielen = [
     })(),
   },
   {
+    // shaer-21r2: een emoji-domein met een ZWJ. Node 20 en de url-crate van
+    // Rust weigeren het in hun URL-parser; Node 24 (deze toets) neemt het aan.
+    // Formulieren, de volgpagina en ?owt= moeten er gewoon werken.
+    naam: 'Emoji-domein',
+    apart: true,
+    tabellen: [],
+    env: { PUBLIC_BASE_URL: 'https://xn--1ug26vqu9rgp9h.is.wildenvrij.nl' },
+    host: 'xn--1ug26vqu9rgp9h.is.wildenvrij.nl',
+    base: 'https://xn--1ug26vqu9rgp9h.is.wildenvrij.nl',
+    cases: [
+      '/ap/users/kid/follow',
+      '/?owt=onbekend-token',
+      { ...stuur('/auth/login', 'username=u1&password=geheim', { origin: 'https://kwaad.example' }) },
+      { ...stuur('/auth/login', 'username=u1&password=geheim', { origin: 'https://xn--1ug26vqu9rgp9h.is.wildenvrij.nl' }), bewaar: 'god' },
+      { ...stuur('/auth/login', 'username=u1&password=geheim', { origin: 'https://xn--1ug26vqu9rgp9h.is.wildenvrij.nl.kwaad.example' }) },
+      { path: '/guardian/api/follow-requests?site=kid', koek: 'god:eigen' },
+    ],
+  },
+  {
     // shaer-5c9y: een direct bericht waarvan het vinkje 'alleen voor fans' al af
     // is, staat niet in de outbox, niet bij de vastgezette posts en krijgt geen
     // omleiding naar zijn noot.
