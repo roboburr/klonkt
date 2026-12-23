@@ -67,7 +67,7 @@ export function roomFor(siteId, bytes) {
 /** De rij en alles wat er van op schijf staat. */
 export function removeVideo(id) {
   if (!FILE.test(`${id}.mp4`)) return;
-  for (const file of [videoPath(id), posterPath(id), uploadPath(id)]) fs.rmSync(file, { force: true });
+  for (const file of [videoPath(id), posterPath(id), uploadPath(id), `${videoPath(id)}.info`]) fs.rmSync(file, { force: true });
   db.prepare('DELETE FROM videos WHERE id = ?').run(id);
 }
 
@@ -113,7 +113,8 @@ export function videoFile(req, res) {
   const file = path.join(VIDEO_ROOT, m[0]);
   if (!fs.existsSync(file)) return res.sendStatus(404);
   res.set('Cache-Control', open ? 'public, max-age=31536000, immutable' : 'private, max-age=3600');
-  if (open) res.set('Cross-Origin-Resource-Policy', 'cross-origin');
+  // Wat iedereen mag zien, mag ook een speler op een andere site in stukken ophalen.
+  if (open) res.set({ 'Cross-Origin-Resource-Policy': 'cross-origin', 'Access-Control-Allow-Origin': '*' });
   res.sendFile(file, { cacheControl: false, dotfiles: 'allow' }, (err) => { if (err && !res.headersSent) res.sendStatus(404); });
 }
 

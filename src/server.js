@@ -26,6 +26,8 @@ import { startScheduler } from './services/Scheduler.js';
 import { startVideoQueue } from './services/VideoConverter.js';
 import { videoFile } from './services/VideoStore.js';
 import videoUploadRoutes from './routes/video-upload.js';
+import { startSharing, videoTorrent, videoViewers } from './services/VideoSwarm.js';
+import { videoTrackerDoor } from './services/VideoTracker.js';
 import { liveSocketDoor } from './services/LiveSocket.js';
 import { socketDoors } from './services/SocketDoors.js';
 import { SqliteSessionStore } from './services/SqliteSessionStore.js';
@@ -241,6 +243,7 @@ initializeDatabase();
 startDepartures(); // PAP: opgeheven accounts wissen als hun termijn om is
 if (!isPap) startScheduler(); // release planning: publish scheduled posts when publish_at is reached
 if (!isPap) startVideoQueue(); // video's uit de webeditor omzetten, een tegelijk
+if (!isPap) startSharing(); // STUN voor kijkers die openbare video's aan elkaar doorgeven, als dat aanstaat
 startDeliveryWorker(); // retry failed fediverse deliveries with backoff
 startDoorWorker(); // shaer-3dwr: de deuren in de lucht volgen, en na een herstart navragen
 // Wakker worden na echte afwezigheid (shaer-xzab.4/.5): aankondigen en inhalen.
@@ -286,6 +289,7 @@ doors.open('/ws/views', liveSocketDoor(server, sessionMiddleware, {
     return (topic === 'pap-admin' && role === 'administrator') || (topic === 'pap-mod' && role === 'moderator') ? topic : null;
   },
 }));
+if (!isPap) doors.open('/tracker', videoTrackerDoor(server));
 
 if (isPap) app.use((req, res, next) => {
   if (!req.session.user || !papAccountSuspended(req.session.user.id)) return next();
@@ -364,7 +368,11 @@ app.get('/img/a/:w', async (req, res) => {
 });
 
 // Eigen video's staan buiten de openbare mediamap en vragen eerst of het mag.
-if (!isPap) app.get('/media/video/:file', videoFile);
+if (!isPap) {
+  app.get('/media/video/:id.mp4.torrent', videoTorrent);
+  app.get('/media/video/:id.mp4.viewers', videoViewers);
+  app.get('/media/video/:file', videoFile);
+}
 
 app.use('/media', express.static(process.env.MEDIA_PATH || './storage/media', {
   // Public media (post covers, avatars) must be cross-origin embeddable by other
@@ -673,6 +681,59 @@ self.addEventListener('fetch', e => {
     }).catch(() => caches.match('/').then(r => r || Response.error()))
   );
 });
+// Video in stukken (shaer-3y5a.3): <video> vraagt /webtorrent/..., en de pagina die
+// hem afspeelt levert de bytes. Dit is alleen de loopjongen; alles wat hij weet
+// staat in die pagina. Het gesprek is dat van WebTorrents eigen sw.min.js.
+self.addEventListener('fetch', e => {
+  const base = self.registration.scope + 'webtorrent/';
+  if (!e.request.url.startsWith(base)) return;
+  if (e.request.url.startsWith(base + 'keepalive/')) return e.respondWith(new Response());
+  if (e.request.url.startsWith(base + 'cancel/')) return e.respondWith(new Response(new ReadableStream({ cancel() { streamsEnd = true; } })));
+  e.respondWith(fromPage(e.request, e.clientId));
+});
+let streamsEnd = false;   // zegt deze browser het als een stroom niet meer gelezen wordt?
+async function fromPage({ url, method, headers, destination }, asker) {
+  // De pagina die het vraagt heeft hem ook. Zegt de browser niet welke dat is, dan
+  // vragen we het rond; een ander tabblad met een andere video antwoordt dan 404.
+  const own = asker && await clients.get(asker);
+  const pages = own ? [own] : await clients.matchAll({ type: 'window', includeUncontrolled: true });
+  let left = pages.length;
+  const [answer, port] = await new Promise((resolve, reject) => {
+    setTimeout(() => reject(new Error('geen pagina')), 10000);
+    for (const page of pages) {
+      const { port1, port2 } = new MessageChannel();
+      port1.onmessage = ({ data }) => { if (--left && data.status === 404) return; resolve([data, port1]); };
+      page.postMessage({ url, method, headers: Object.fromEntries(headers.entries()), scope: self.registration.scope, destination, type: 'webtorrent' }, [port2]);
+    }
+  });
+  let timer = null;
+  const end = () => { port.postMessage(false); clearTimeout(timer); port.onmessage = null; };
+  if (answer.body !== 'STREAM') { end(); return new Response(answer.body, answer); }
+  return new Response(new ReadableStream({
+    pull: controller => new Promise(done => {
+      port.onmessage = ({ data }) => { if (data) controller.enqueue(data); else { end(); controller.close(); } done(); };
+      if (!streamsEnd) { clearTimeout(timer); timer = setTimeout(() => { end(); done(); }, 5000); }
+      port.postMessage(true);
+    }),
+    cancel: end,
+  }), answer);
+}
+// Wat een bezoeker van een video bewaarde gaat na een dag weg, tenzij een pagina
+// hem nu afspeelt (die houdt het slot vast). Eens per keer dat deze worker wakker wordt.
+let swept = false;
+async function sweep() {
+  if (swept || !self.navigator.storage || !self.navigator.storage.getDirectory || !self.navigator.locks) return;
+  swept = true;
+  const root = await navigator.storage.getDirectory();
+  const busy = new Set((await navigator.locks.query()).held.map(l => l.name));
+  for await (const [name, dir] of root.entries()) {
+    if (busy.has('klonkt-video:' + name) || dir.kind !== 'directory') continue;
+    let last = 0;
+    for await (const f of dir.values()) { if (f.kind === 'file') last = Math.max(last, (await f.getFile()).lastModified); }
+    if (last < Date.now() - 86400000) await root.removeEntry(name, { recursive: true });
+  }
+}
+self.addEventListener('fetch', e => { if (e.request.mode === 'navigate') e.waitUntil(sweep().catch(() => {})); });
 // Web push (docs/webpush-design.md): payload is JSON {type,title,body,url},
 // encrypted end-to-end to this browser (RFC 8291). Show it; click opens url.
 self.addEventListener('push', e => {

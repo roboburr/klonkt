@@ -44,6 +44,7 @@ import { cirkelKandidaten, eigenTags, eigenTitel, kiesVerwant } from '../service
 import { papActorSuspended } from '../services/PapAccounts.js';
 import { formText } from '../services/FormInput.js';
 import { renderVideos, waitsForVideo } from '../services/VideoStore.js';
+import { offerSharing, sharingOn } from '../services/VideoSwarm.js';
 import { dbDate, dbTime } from '../services/DbTime.js';
 
 const POST_IMAGES_DIR = mediaDir('POST_IMAGES_PATH', 'post-images');
@@ -287,7 +288,7 @@ router.get('/', (req, res) => {
     socialDescr: site.description || site.tagline || '',
     bodyClass: 'on-home',
     // mod/read.js: alleen nog de tik-op-een-bericht in de leesweergave.
-    pageJs: 'read tape',
+    pageJs: 'read tape' + (sharingOn() ? ' video-share' : ''),
   });
 });
 
@@ -857,7 +858,8 @@ export function renderPostBodyHtml(site, post, req) {
     html = AudioEmbedService.embedExternalLinkShortcodes(html);
     html = html.replace(/\[\[(track|album|playlist):[^\]]+\]\]/gi, '');
   }
-  return renderVideos(html, req?.res?.locals?.lang, post.status === 'scheduled');
+  const lang = req?.res?.locals?.lang;
+  return offerSharing(renderVideos(html, lang, post.status === 'scheduled'), lang);
 }
 
 // A short public teaser for a paid post: its excerpt, else the first ~280 chars
@@ -3086,7 +3088,7 @@ router.get('/:slug', (req, res, next) => {
   const siteAvatar = (site && site.profile_photo) ? site.profile_photo : null;
 
   renderPage(req, res, 'pages/post', {
-    pageJs: 'post reply-editor tape',
+    pageJs: 'post reply-editor tape' + (sharingOn() ? ' video-share' : ''),
     post,
     poll: ActivityPubService.ownPollView(post),
     newerPost,

@@ -18,6 +18,7 @@ import db from '../config/database.js';
 import { VIDEO_ROOT } from '../config/paths.js';
 import { getVideo, posterPath, postsWith, removeVideo, uploadPath, videoPath } from './VideoStore.js';
 import { flipScheduledPosts } from './Scheduler.js';
+import { isShareable, makeInfo } from './VideoSwarm.js';
 import ActivityPubService from './ActivityPubService.js';
 
 const BOX = 1920;                      // langste kant
@@ -168,6 +169,8 @@ export async function workQueue() {
           .run({ ...out, id, now: new Date().toISOString() });
         fs.rmSync(uploadPath(id), { force: true });
         try { release(id); } catch (e) { console.error('[video] klaar, maar de post ging niet live:', e.message); }
+        // Gaat hij straks van kijker naar kijker, dan liggen de stukken vast klaar.
+        if (isShareable(id)) await makeInfo(id).catch((e) => console.warn('[video] geen torrent voor', `${id}:`, e.message));
       } catch (e) {
         if (getVideo(id)) fail(id, e);
       }

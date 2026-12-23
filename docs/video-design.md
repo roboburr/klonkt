@@ -23,13 +23,15 @@ and found each other again after the phone switched networks mid-video.
 - The media URL is the web seed. Pieces of 256 kB, larger for long videos.
 - The server only offers what is needed within seconds, or what nobody has yet
   (the window). Without it one minute of watching costs the whole file.
-- Tracker: `bittorrent-tracker/server`, in process, allow-list of info hashes. A
-  swarm per item; delete the video and the swarm is gone.
+- Tracker: in process, allow-list of info hashes. A swarm per item; delete the
+  video and the swarm is gone. Our own (`VideoTracker.js`), speaking WebTorrent's
+  protocol: `bittorrent-tracker` brings 79 packages and a compiled WebRTC module.
 - A new viewer id per tracker connection, a label per peer. Without both, a
   viewer who changes networks never finds the others again.
 - Own STUN on UDP. WebTorrent's defaults (Google, Twilio) are always overridden.
 - `webtorrent` pinned to an exact version: the window uses its internals. A test
-  must fail when an update changes them.
+  must fail when an update changes them. Only its browser build is shipped
+  (`assets/vendor`); `tools/video-meet.mjs` lets real browsers meet.
 
 ## Slices
 
@@ -41,7 +43,8 @@ and found each other again after the phone switched networks mid-video.
    closed. The Origin check stays per door.
 3. **Sharing.** Torrent per public video, tracker, STUN, the player, WebTorrent's
    part merged into `/sw.js`, CORS on public media, a notice and an off switch, a
-   limit on what a visitor's browser keeps, and cleaning that up.
+   limit on what a visitor's browser keeps, and cleaning that up. Off until the
+   owner turns it on (Admin, Media, Videos).
 4. **Speaking PeerTube.** A `Video` object with MP4, torrent, magnet and tracker
    links. PeerTube 9 accepts one without HLS. To test: does it accept a Person as
    the maker, or does it want a channel (Group)? And play theirs natively.

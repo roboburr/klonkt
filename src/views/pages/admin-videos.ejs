@@ -20,6 +20,14 @@
 
   <% if (success) { %><div class="ax-flash ax-flash-ok"><%= success %></div><% } %>
 
+  <% if (sharing !== null) { %>
+  <form method="post" action="/admin/media/videos/sharing" class="ax-card">
+    <h2><%= t('admin.share_title') %></h2>
+    <p class="ax-tagline"><%= t('admin.share_text') %></p>
+    <button type="submit" name="on" value="<%= sharing ? '0' : '1' %>" class="ax-btn ax-btn-sm"><%= t(sharing ? 'admin.share_turn_off' : 'admin.share_turn_on') %></button>
+  </form>
+  <% } %>
+
   <% if (!items.length) { %>
     <div class="ax-empty">
       <div class="ax-empty-icon">&#127916;</div>

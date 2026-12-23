@@ -6,6 +6,13 @@ Versionen folgen [SemVer](https://semver.org/lang/de/) (`1.0.0-beta.N` während 
 ## [Unreleased]
 
 ### Hinzugefügt
+- **Zuschauer können öffentliche Videos aneinander weitergeben.** Schauen mehrere
+  Leute dasselbe Video, teilen ihre Browser Stücke davon und dein Server muss
+  weniger senden. Standardmäßig aus: einschalten unter Verwaltung, Medien, Videos.
+  Die Seite sagt den Zuschauern, dass andere ihre IP-Adresse sehen können, mit
+  einem Knopf, um nicht mitzumachen. Bezahlte Beiträge, Beiträge für Fans oder
+  Freunde und die Seite eines Wards machen nie mit. Für Zuschauer in verschiedenen
+  Netzwerken den UDP-Port 3478 öffnen (siehe `.env.example`).
 - **Deine App kann zeigen, was andere getan haben.** Likes und Boosts deiner
   Beiträge, Antworten, neue Follower und Ergebnisse von Umfragen (deinen und
   denen, bei denen du abgestimmt hast) sind jetzt eine private Liste für Apps

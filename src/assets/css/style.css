@@ -817,6 +817,10 @@ a.pagination-item.is-pinned:hover {
     color: var(--ink-soft);
     text-align: center;
 }
+/* Kijkers geven deze video aan elkaar door (mod/video-share.js). */
+.video-share { display: block; margin: -.35em 0 .85em; color: var(--ink-soft); font-size: .85rem; line-height: 1.45; }
+.video-share[hidden], .video-share [hidden] { display: none; }
+.video-share-btn { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; text-decoration: underline; cursor: pointer; }
 .post-content audio, .tl-content audio { width: 100%; display: block; margin: .65em auto; }
 
 /* Mini-player + bottom-tab clearance: alleen volle ruimte reserveren wanneer een
