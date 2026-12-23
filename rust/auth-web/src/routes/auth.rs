@@ -203,8 +203,10 @@ pub async fn admin_page(State(state): State<AppState>, page: PageRequest, RawQue
     .await
 }
 
-/// De gegevens van het formulier voor het eerste account.
-pub(crate) fn register_data(lang: &str, error: Value, body: Option<&Map<String, Value>>, next: &str) -> Map<String, Value> {
+/// De gegevens van het formulier voor het eerste account. `setup_code` is de
+/// instelcode als hij klopte (`setup_code::form_code`): dan gaat hij als
+/// verborgen veld mee, anders vraagt de pagina erom.
+pub(crate) fn register_data(lang: &str, error: Value, body: Option<&Map<String, Value>>, next: &str, setup_code: &str) -> Map<String, Value> {
     let field = |k: &str| body.and_then(|b| b.get(k)).filter(|v| is_truthy(v)).cloned().unwrap_or_else(|| Value::from(""));
     page_data! {
         "pageJs": "auth-register",
@@ -215,6 +217,7 @@ pub(crate) fn register_data(lang: &str, error: Value, body: Option<&Map<String, 
         "email": field("email"),
         "siteName": field("siteName"),
         "next": next,
+        "setupCode": setup_code,
     }
 }
 
@@ -226,8 +229,10 @@ pub async fn register_page(
     RawQuery(query): RawQuery,
 ) -> Response {
     let next = safe_next(query_string(query.as_deref(), "next").as_deref(), state.cfg.pap).unwrap_or_default();
+    let code = query_string(query.as_deref(), "code").map(Value::String);
     let user = page.user.is_some();
     let lang = crate::i18n::resolve_lang(Some(&session), &state.cfg.default_lang, &page.headers);
+    let cfg = state.cfg.clone();
     page_or_redirect(state, page, move |conn| {
         if user {
             return Ok(Then::Redirect(or_root(&next).to_owned()));
@@ -235,7 +240,8 @@ pub async fn register_page(
         if !setup_mode(conn)? {
             return Ok(Then::Redirect(with_next("/auth/login", &next)));
         }
-        Ok(Then::Page("pages/auth-register", register_data(lang, Value::Null, None, &next)))
+        let code = crate::setup_code::form_code(conn, &cfg, code.as_ref())?;
+        Ok(Then::Page("pages/auth-register", register_data(lang, Value::Null, None, &next, &code)))
     })
     .await
 }

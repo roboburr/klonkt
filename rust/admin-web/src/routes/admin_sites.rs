@@ -111,7 +111,8 @@ pub async fn upload_photo(State(state): State<AppState>, Extension(session): Ext
             &page.headers,
         ),
         Err(e) => json_reply(
-            StatusCode::BAD_REQUEST,
+            // Niet te lezen, dus niet bewaard (shaer-5la3): 422.
+            if e == crate::media_privacy::STRIP_FAILED { StatusCode::UNPROCESSABLE_ENTITY } else { StatusCode::BAD_REQUEST },
             json!({ "ok": false, "error": e }),
             &page.method,
             &page.headers,

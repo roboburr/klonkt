@@ -469,11 +469,15 @@ async fn haal_bijlage(
             }
         }
     };
+    // Een foto van voor shaer-5la3 kan zijn plek nog dragen. Wat we niet
+    // kunnen lezen blijft zoals het op de bron stond: het is al van deze persoon.
+    let schoon = klonkt_media::media_privacy::strip_image(&res.body);
+    let schoon = schoon.as_deref().unwrap_or(&res.body);
     if let Some(par) = abs.parent() {
         tokio::fs::create_dir_all(par).await.ok()?;
     }
-    tokio::fs::write(&abs, &res.body).await.ok()?;
-    Some((rel_url, mtype, res.body.len(), naam, abs.to_string_lossy().into_owned()))
+    tokio::fs::write(&abs, schoon).await.ok()?;
+    Some((rel_url, mtype, schoon.len(), naam, abs.to_string_lossy().into_owned()))
 }
 
 async fn inhoud_media_binnen(

@@ -4,14 +4,15 @@
 
 mod common;
 
-use common::{FORM, HASH, TestApp, cookie, sid};
+use common::{FORM, HASH, SETUP_CODE, TestApp, cookie, sid};
 use rusqlite::params;
 use serde_json::json;
 
 async fn register(t: &TestApp, body: &str, extra: &[(&str, &str)]) -> common::TestResponse {
     let mut h = vec![FORM, ("host", "klonkt.test")];
     h.extend_from_slice(extra);
-    t.send("POST", "/auth/register", &h, body).await
+    let body = if body.is_empty() { format!("setupCode={SETUP_CODE}") } else { format!("{body}&setupCode={SETUP_CODE}") };
+    t.send("POST", "/auth/register", &h, &body).await
 }
 
 #[tokio::test]
@@ -98,7 +99,7 @@ async fn wat_node_liet_gooien_gooit_hier_ook_en_laat_hetzelfde_achter() {
     // Een sitenaam die geen tekst is: de gebruiker staat er al, de site niet.
     let t = TestApp::new(&[]);
     let r = t
-        .send("POST", "/auth/register", &[json], r#"{"username":"kid","email":"k@t","password":"geheim123","siteName":5}"#)
+        .send("POST", "/auth/register", &[json], r#"{"username":"kid","email":"k@t","password":"geheim123","siteName":5,"setupCode":"toets-instelcode"}"#)
         .await;
     assert_eq!(r.status, 500);
     assert!(r.body.contains("(siteName || \"\").trim is not a function"), "{}", r.body);
@@ -108,7 +109,7 @@ async fn wat_node_liet_gooien_gooit_hier_ook_en_laat_hetzelfde_achter() {
     // Een getal als naam: better-sqlite3 bond hem als REAL, dus de tekst 12345.0.
     let t = TestApp::new(&[]);
     let r = t
-        .send("POST", "/auth/register", &[json], r#"{"username":12345,"email":"k@t","password":"geheim123"}"#)
+        .send("POST", "/auth/register", &[json], r#"{"username":12345,"email":"k@t","password":"geheim123","setupCode":"toets-instelcode"}"#)
         .await;
     assert_eq!(r.status, 500);
     assert!(r.body.contains("username.toLowerCase is not a function"), "{}", r.body);
@@ -117,7 +118,7 @@ async fn wat_node_liet_gooien_gooit_hier_ook_en_laat_hetzelfde_achter() {
     // Een wachtwoord dat geen tekst is, haalt bcrypt niet.
     let t = TestApp::new(&[]);
     let r = t
-        .send("POST", "/auth/register", &[json], r#"{"username":"kid","email":"k@t","password":["a","b","c","d","e","f","g","h"]}"#)
+        .send("POST", "/auth/register", &[json], r#"{"username":"kid","email":"k@t","password":["a","b","c","d","e","f","g","h"],"setupCode":"toets-instelcode"}"#)
         .await;
     assert_eq!(r.status, 500);
     assert!(r.body.contains("Illegal arguments: object, string"), "{}", r.body);

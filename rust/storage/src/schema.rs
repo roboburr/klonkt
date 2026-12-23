@@ -1141,7 +1141,24 @@ pub fn initialize_database(conn: &Connection, pap: bool) -> rusqlite::Result<()>
           handled_at TEXT,
           UNIQUE (slug, ward_uri, feature, handled_at)
         );
-        CREATE INDEX IF NOT EXISTS idx_ap_gate_requests_slug ON ap_gate_requests(slug, handled_at);",
+        CREATE INDEX IF NOT EXISTS idx_ap_gate_requests_slug ON ap_gate_requests(slug, handled_at);
+        -- Eigen video's in posts, en hoe ver ze zijn met omzetten (video_converter.rs).
+        -- status: uploading -> queued -> converting -> ready | failed.
+        CREATE TABLE IF NOT EXISTS videos (
+          id TEXT PRIMARY KEY,
+          site_id TEXT NOT NULL REFERENCES sites(id) ON DELETE CASCADE,
+          user_id TEXT NOT NULL,
+          name TEXT NOT NULL DEFAULT '',
+          status TEXT NOT NULL,
+          upload_size INTEGER NOT NULL,
+          size INTEGER,
+          duration REAL,
+          width INTEGER,
+          height INTEGER,
+          attempts INTEGER NOT NULL DEFAULT 0,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );",
     )?;
 
     ensure_column(conn, "ap_interactions", "parent_uri", "TEXT");

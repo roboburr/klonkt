@@ -129,7 +129,18 @@ pub use klonkt_storage::access_sql::{niet_direct_sql, openbaar_sql};
 /// `listingRow(post, viewer)`: een vriendenpost staat in de lijst, maar wie
 /// hem niet mag lezen krijgt hem zonder inhoud.
 pub fn listing_row(conn: &Connection, post: Value, v: &Viewer) -> rusqlite::Result<Value> {
-    if !is_truthy(&post) || post_access(conn, &post, v)? != Access::Fan {
+    let access = if is_truthy(&post) { Some(post_access(conn, &post, v)?) } else { None };
+    // De eigen video van een betaalde post staat achter de muur, dus een tegel
+    // kan hem niet laten zien: dan liever de titel dan een leeg kader.
+    if access == Some(Access::Paid) {
+        let mut post = post;
+        if let Value::Object(m) = &mut post {
+            let content = m.get("content").filter(|c| is_truthy(c)).map(crate::js::to_js_string).unwrap_or_default();
+            m.insert("content".into(), json!(crate::video_store::strip_video_tags(&content)));
+        }
+        return Ok(post);
+    }
+    if access != Some(Access::Fan) {
         return Ok(post);
     }
     let mut post = post;

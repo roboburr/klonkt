@@ -14,4 +14,5 @@ futures-util = { version = "0.3", default-features = false, features = ["std"] }
 jiff = "0.2"
 regex = "1.13.2"
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "fs", "net", "process", "signal", "sync", "time", "io-util"] }
+serde_json = { version = "1.0.157", features = ["preserve_order"] }
 url = "2.5.9"

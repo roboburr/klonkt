@@ -31,6 +31,17 @@ pub fn normalize_path(mut req: Request) -> Request {
     if new_path.len() > 1 && new_path.ends_with('/') {
         new_path.pop();
     }
+    // Express kijkt niet naar hoofdletters, axum wel. Voor de upload van een
+    // video uit de webeditor (shaer-3y5a.1) het vaste deel zoals de route het
+    // schrijft; het id blijft zoals het kwam.
+    const VIDEO_UPLOAD: &str = "/posts/video-upload";
+    if new_path.len() >= VIDEO_UPLOAD.len()
+        && new_path.is_char_boundary(VIDEO_UPLOAD.len())
+        && new_path[..VIDEO_UPLOAD.len()].eq_ignore_ascii_case(VIDEO_UPLOAD)
+        && matches!(new_path.as_bytes().get(VIDEO_UPLOAD.len()), None | Some(b'/'))
+    {
+        new_path.replace_range(..VIDEO_UPLOAD.len(), VIDEO_UPLOAD);
+    }
     if new_path != path {
         let pq = match req.uri().query() {
             Some(q) => format!("{new_path}?{q}"),
@@ -64,6 +75,9 @@ mod tests {
         assert_eq!(path_of("/nodeinfo/2.1/"), "/nodeinfo/2.1");
         assert_eq!(path_of("/"), "/");
         assert_eq!(path_of("/a?b=/"), "/a?b=/");
+        assert_eq!(path_of("/Posts/Video-Upload/AbC/?x=1"), "/posts/video-upload/AbC?x=1");
+        assert_eq!(path_of("/POSTS/VIDEO-UPLOAD"), "/posts/video-upload");
+        assert_eq!(path_of("/posts/video-uploads"), "/posts/video-uploads");
     }
 }
 

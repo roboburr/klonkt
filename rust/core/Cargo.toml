@@ -20,6 +20,7 @@ klonkt-media = { path = "../media" }
 klonkt-social = { path = "../social" }
 axum = { version = "0.8.9", features = ["multipart", "ws"] }
 base64 = "0.23.1"
+libc = "0.2"
 ed25519-dalek = "3.0.0"
 flate2 = "1.1"
 getrandom = "0.4.4"

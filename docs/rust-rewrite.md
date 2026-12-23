@@ -1042,6 +1042,65 @@ gevallen in `parity.mjs`.
   zo de revisietellers ophoogt, en opmaak in de chat) hoort niet bij deze
   ronde.
 
+### Bijgehaald vanaf `main`: privacy, instelcode, koppelknop en video (port-a)
+
+- **Metadata uit uploads (shaer-5la3, `1a489d1d`).** `media/src/media_privacy.rs`
+  is `MediaPrivacy.js`: JPEG, PNG en WebP verliezen EXIF, XMP, tekst en tijd en
+  houden kleurprofiel en stand. GIF gaat ongewijzigd door. Audio en video gaan door
+  ffmpeg met dezelfde argumenten (`-map_metadata -1`, `+bitexact`, `+faststart`),
+  en alleen de titels uit het algemene deel blijven. Elke plek die een upload onder
+  `/media` zet, stript eerst: postafbeelding, antwoordmedia, C2S-upload, avatar,
+  profielfoto, gemeenschapsbeeld, audiohoes, playlisthoes, archief-import en
+  migratie. Wat niet te lezen is wordt niet bewaard; de route antwoordt met 422 en
+  de Engelse zin van Node. Voor zeven gemaakte beelden en twee ffmpeg-bestanden
+  zijn de bytes van Rust en Node gelijk. Het script `strip-media-places.mjs` voor
+  bestaande bestanden blijft Node.
+- **Instelcode (shaer-jrnb, `265e37e8` en `756a048e`).** `core/src/setup_code.rs`
+  schrijft en leest `.setup-code` naast de database, zoals Node: dezelfde plek,
+  twaalf tekens uit Crockford-base32 met regelovergang, modus 0600. Daardoor
+  werken `scripts/klonkt-setup-link.sh` en `install.sh` voor beide servers.
+  `KLONKT_SETUP_CODE` van minstens acht tekens wint. Bij het opstarten zonder
+  account drukt de server de instellink af; met een account ruimt hij het bestand
+  op. Het eerste account vraagt de code (403 zonder of met een verkeerde), en het
+  bestand gaat weg zodra de gebruiker bestaat. De toetsen geven de code mee via
+  `common::config`.
+- **Campagne koppelen met een knop (shaer-bfa8, `10909375`).** `/admin/paid`
+  vraagt alleen nog client id en secret. `/admin/paid/connect` stuurt een god naar
+  Patreon met een getekende state (`purpose: owner`, een uur geldig). De terugweg
+  is dezelfde `/paid/callback` als voor patrons. Alleen de god die begon komt
+  verder; de rest krijgt 403. Token, campagne en eventueel de pagina worden pas
+  bewaard als alles lukte (`paid::exchange_owner_code` en
+  `paid::store_owner_connect`). Een andere client id vergeet het token van de
+  vorige.
+- **Eigen video in een post (shaer-3y5a.1, `91529ff0`).** De webeditor stuurt een
+  video in stukken van 8 MiB naar `/posts/video-upload` (`site-web/src/routes/video_upload.rs`):
+  POST vraagt ruimte, PATCH voegt toe vanaf `Upload-Offset` en gaat na een
+  afgebroken verbinding verder, GET geeft de stand, DELETE breekt af. De grenzen
+  zijn die van Node: `VIDEO_MAX_MB` (2048) per video, `VIDEO_SITE_MB` (5120) per
+  site, en 1 GiB plus twee keer wat nog binnenkomt vrij op de schijf.
+  `core/src/video_converter.rs` is `VideoConverter.js`: één ffmpeg tegelijk, met
+  lage prioriteit, met dezelfde argumenten (H.264 in 1080p, SDR, AAC, `+faststart`,
+  zonder metadata). Wat al goed is wordt alleen opnieuw verpakt. Een post met een
+  video die nog niet klaar is, staat ingepland tot de video klaar is
+  (`scheduler::flip_scheduled_posts`, uit daemon naar core verhuisd). Mislukt de
+  video, dan wordt de post een concept. Na een herstart gaat de wachtrij verder.
+  De bestanden staan in `VIDEO_PATH`, standaard `video/` naast de mediamap, en
+  `/media/video/<id>.mp4` serveert ze met de toegang van Node. Een open video
+  krijgt een jaar cache en CORP cross-origin. In een betaalde post heeft hij een
+  kaartje van 12 tot 24 uur nodig, en de rest krijgt 403. De note krijgt de video
+  als bijlage met poster, duur en maat. Ook het archief, `/admin/media/videos` en
+  het vertrek uit PAP nemen hem mee. `storage::videos` houdt per database bij waar
+  de video's staan, zodat `buildNote` met alleen een `Connection` ze vindt; de
+  aanroepen in federation hoefden niet te veranderen. Het Rust-eigen AV1-werk
+  (`06f04f59`) blijft zoals het was. Het geldt voor uploads onder `/media` en komt
+  `/media/video` niet tegen, want dat pad wordt eerder afgehandeld. Net als bij
+  MediaPrivacy valt Rust terug op `ffmpeg` uit `PATH` als `ffmpeg-static`
+  ontbreekt. Node geeft `renderVideos` `res.locals.lang` mee, maar zet die nergens.
+  Het wachtbericht is daardoor altijd Nederlands, en Rust volgt dat. Het schema
+  kreeg `videos` en ook `account_app_use`, de buurtabel uit `database.js`. Die
+  laatste staat nu ook in de gebruikerstabellen van het PAP-vertrek, zoals in Node.
+  `normalize_path` negeert hoofdletters in `/posts/video-upload`, zoals Express.
+
 ### Volgorde van de volgende stappen
 
 Een voorstel, nog niet vastgesteld:

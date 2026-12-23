@@ -226,6 +226,32 @@ pub async fn images(State(state): State<AppState>, Extension(session): Extension
     respond(&state, res, &method, &hdrs)
 }
 
+/// `editorVideos(siteId)`: uit de webeditor (shaer-3y5a.1). Die hebben een
+/// rij, met hoe ver ze zijn.
+fn editor_videos(conn: &Connection, site_id: &str) -> rusqlite::Result<Vec<Value>> {
+    use crate::video_store::{poster_url, posts_with, video_url};
+    let rows: Vec<serde_json::Map<String, Value>> = conn
+        .prepare("SELECT * FROM videos WHERE site_id = ? AND status <> 'uploading' ORDER BY created_at DESC, rowid DESC")?
+        .query_map([site_id], crate::row::row_object)?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut out = Vec::with_capacity(rows.len());
+    for v in rows {
+        let id = v.get("id").map(js::to_js_string).unwrap_or_default();
+        // `Math.round((v.size || v.upload_size) / 1024)`
+        let size = v.get("size").and_then(Value::as_f64).filter(|n| *n != 0.0).or_else(|| v.get("upload_size").and_then(Value::as_f64)).unwrap_or(f64::NAN);
+        out.push(json!({
+            "file": format!("{id}.mp4"),
+            "name": v.get("name").cloned().unwrap_or(Value::Null),
+            "url": video_url(&id),
+            "poster": poster_url(&id),
+            "status": v.get("status").cloned().unwrap_or(Value::Null),
+            "kb": js::json_number(js::math_round(size / 1024.0)),
+            "usedCount": posts_with(conn, &id)?.len(),
+        }));
+    }
+    Ok(out)
+}
+
 /// `GET /admin/media/videos`.
 pub async fn videos(State(state): State<AppState>, Extension(session): Extension<Session>, req: Request) -> Response {
     let (page, site, parts, _body) = match access(&state, &session, req, Gate::God).await {
@@ -244,12 +270,15 @@ pub async fn videos(State(state): State<AppState>, Extension(session): Extension
             let Some(site_id) = site.as_ref().and_then(|s| s.get("id")).map(js::to_js_string) else {
                 return Ok(Reply::new().status(StatusCode::NOT_FOUND).send("Site required"));
             };
-            let items = video_entries(conn, &st.cfg.reply_media_path, &site_id)?;
+            let mut items = editor_videos(conn, &site_id)?;
+            items.extend(video_entries(conn, &st.cfg.reply_media_path, &site_id)?);
             let data = page_data! {
                 "pageJs": "admin-videos",
                 "pageTitleKey": "admin.t_media",
                 "bodyClass": "on-admin",
                 "items": items,
+                "usedBytes": js::json_number(crate::video_store::used_video_bytes(conn, &site_id)?),
+                "maxBytes": js::json_number(st.cfg.video_site_bytes),
                 "audioOn": st.cfg.audio,
                 "success": success,
             };
@@ -274,6 +303,7 @@ pub async fn delete_video(State(state): State<AppState>, Extension(session): Ext
     let method = page.method.clone();
     let hdrs = page.headers.clone();
     let dir = state.cfg.reply_media_path.clone();
+    let cfg = state.cfg.clone();
 
     let res = state
         .db
@@ -283,6 +313,17 @@ pub async fn delete_video(State(state): State<AppState>, Extension(session): Ext
             };
             if file.is_empty() || !VIDEO_EXT.is_match(&file) {
                 return Ok((StatusCode::BAD_REQUEST, json!({ "error": "bad_file" })));
+            }
+            let own_id = file.strip_suffix(".mp4").unwrap_or(&file);
+            if let Some(own) = crate::video_store::get_video(conn, own_id)?
+                && own.get("site_id").and_then(Value::as_str) == Some(site_id.as_str())
+            {
+                if !crate::video_store::posts_with(conn, own_id)?.is_empty() {
+                    return Ok((StatusCode::CONFLICT, json!({ "error": "in_use" })));
+                }
+                // Wordt hij net omgezet, dan ruimt de wachtrij het resultaat op.
+                crate::video_store::remove_video(conn, &cfg, own_id)?;
+                return Ok((StatusCode::OK, json!({ "ok": true })));
             }
             let entries = video_entries(conn, &dir, &site_id)?;
             let Some(entry) = entries.iter().find(|e| e.get("file").and_then(Value::as_str) == Some(file.as_str())) else {

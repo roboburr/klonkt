@@ -69,6 +69,11 @@ pub fn environment(dir: &Path, reload: bool) -> Environment<'static> {
     env.add_filter("since_date", since_date);
     env.add_filter("ddmmyyyy", |v: Value| crate::cards::ddmmyyyy(&to_json(&v)));
     env.add_filter("toFixed", to_fixed);
+    // `Math.ceil(n)`, als getal zoals JS het schrijft.
+    env.add_filter("ceil", |v: f64| {
+        let c = v.ceil();
+        if c.fract() == 0.0 && c.abs() < 9.007_199_254_740_992e15 { Value::from(c as i64) } else { Value::from(c) }
+    });
     env.add_filter("toLocaleString", |v: Value| to_locale_string(&to_json(&v)));
     env.add_filter("urlHost", |v: Value| {
         url::Url::parse(&js_string(&v)).ok().map(|u| crate::http::request::url_host(&u)).unwrap_or_default()

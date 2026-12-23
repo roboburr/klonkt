@@ -19,8 +19,12 @@ pub mod pap_departure;
 pub mod patreon;
 pub mod push;
 pub mod render;
+pub mod scheduler;
 pub mod session;
+pub mod setup_code;
 pub mod stats;
+pub mod video_converter;
+pub mod video_store;
 pub mod view;
 
 pub use app::AppState;
@@ -41,7 +45,7 @@ pub use klonkt_content::{cards, markdown, note_render, post_body, shell};
 
 pub use klonkt_federation::ap;
 
-pub use klonkt_media::{audio_transcode, music_meta, musicbrainz, playlists, thumbnails, video_transcode};
+pub use klonkt_media::{audio_transcode, media_privacy, music_meta, musicbrainz, playlists, thumbnails, video_transcode};
 
 pub use klonkt_social::{activity_log, interactions, inbox, messages, poll_view};
 

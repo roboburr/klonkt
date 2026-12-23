@@ -10,6 +10,7 @@ publish = false
 [dependencies]
 klonkt-core = { path = "../core" }
 klonkt-storage = { path = "../storage" }
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
 axum = { version = "0.8.9", features = ["multipart", "ws"] }
 jiff = "0.2"
 minijinja = { version = "3.1.0", features = ["preserve_order", "serde", "loop_controls"] }

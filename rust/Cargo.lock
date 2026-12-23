@@ -989,6 +989,7 @@ dependencies = [
  "dotenvy",
  "ed25519-dalek",
  "flate2",
+ "futures-util",
  "getrandom 0.4.4",
  "http-body-util",
  "hyper",
@@ -1227,6 +1228,7 @@ dependencies = [
  "klonkt-social",
  "klonkt-storage",
  "lettre",
+ "libc",
  "minijinja",
  "regex",
  "resvg",
@@ -1267,6 +1269,7 @@ dependencies = [
  "klonkt-foundation",
  "klonkt-http",
  "klonkt-identity",
+ "klonkt-media",
  "klonkt-presentation",
  "klonkt-storage",
  "klonkt-text",
@@ -1430,6 +1433,7 @@ name = "klonkt-site-web"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "futures-util",
  "jiff",
  "klonkt-core",
  "klonkt-storage",
@@ -1484,6 +1488,7 @@ dependencies = [
  "jiff",
  "klonkt-core",
  "regex",
+ "serde_json",
  "tokio",
  "url",
 ]
@@ -1497,6 +1502,7 @@ dependencies = [
  "klonkt-text",
  "r2d2",
  "r2d2_sqlite",
+ "regex",
  "rusqlite",
  "serde_json",
  "tokio",

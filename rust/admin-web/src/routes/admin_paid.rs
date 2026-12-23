@@ -13,6 +13,7 @@ use crate::paid::{self, OwnerConfigPatch};
 use crate::render::{premium_unlocked, render_page};
 use crate::session::Session;
 use crate::{js, page_data};
+use serde_json::{Map, Value, json};
 
 fn redirect_uri(state: &AppState, headers: &axum::http::HeaderMap) -> String {
     let base = state
@@ -33,6 +34,9 @@ pub async fn page(State(state): State<AppState>, Extension(session): Extension<S
     };
     let q = parts.uri.query();
     let saved = query_param(q, "saved").as_deref() == Some("1");
+    let connected = query_param(q, "connected").as_deref() == Some("1");
+    // Alleen codes die we kennen worden een zin; de rest in de URL telt niet.
+    let fail = query_param(q, "fail").filter(|f| CONNECT_FAILS.contains(&f.as_str()));
     let error = query_param(q, "error").filter(|s| !s.is_empty());
     let st = state.clone();
     let p = page.clone();
@@ -65,6 +69,8 @@ pub async fn page(State(state): State<AppState>, Extension(session): Extension<S
                 "secretReady": ready,
                 "redirectUri": ruri,
                 "saved": saved,
+                "connected": connected,
+                "fail": fail,
                 "error": error,
             };
             Ok(GateOut::Ok(render_page(conn, &st, &p, StatusCode::OK, "pages/admin-paid", data)?))
@@ -75,6 +81,66 @@ pub async fn page(State(state): State<AppState>, Extension(session): Extension<S
         Ok(GateOut::Ok(reply)) => reply.finish(&method, &hdrs),
         Ok(GateOut::Denied) => forbidden_html("Betaalde posts is een premium-functie: koppel Patreon in Beheer, Instellingen.", &method, &hdrs),
         Ok(GateOut::NoSite) => Reply::new().status(StatusCode::BAD_REQUEST).send("Geen site.").finish(&method, &hdrs),
+        Err(e) => respond(&state, Err(e), &method, &hdrs),
+    }
+}
+
+const CONNECT_FAILS: [&str; 4] = ["declined", "token", "no_campaign", "unconfigured"];
+
+/// `GET /admin/paid/connect`: een knop in plaats van drie geplakte waarden
+/// (shaer-bfa8). Alleen een god: een kijker mag de pagina zien, maar dit
+/// verandert de koppeling, en de alleen-lezenpoort houdt een GET niet tegen.
+pub async fn connect(State(state): State<AppState>, Extension(session): Extension<Session>, req: Request) -> Response {
+    let (page, site, _parts, _body) = match access(&state, &session, req, Gate::God).await {
+        Ok(x) => x,
+        Err(r) => return r,
+    };
+    let method = page.method.clone();
+    let hdrs = page.headers.clone();
+    let ruri = redirect_uri(&state, &page.headers);
+    let user = page.user.clone().unwrap_or(Value::Null);
+    let st = state.clone();
+
+    enum ConnectOut {
+        Denied,
+        NoSite,
+        NotGod,
+        To(String),
+    }
+
+    let res = state
+        .db
+        .run(move |conn| {
+            if !premium_unlocked(conn, &st.cfg)? {
+                return Ok(ConnectOut::Denied);
+            }
+            let Some(sid) = site.as_ref().and_then(|s| s.get("id")).map(js::to_js_string) else {
+                return Ok(ConnectOut::NoSite);
+            };
+            if user.get("role").and_then(Value::as_str) != Some("god") {
+                return Ok(ConnectOut::NotGod);
+            }
+            let c = paid::get_owner_config(conn, &st.cfg, &sid)?;
+            let Some(client_id) = c.filter(|c| c.client_secret.is_some()).and_then(|c| c.client_id) else {
+                return Ok(ConnectOut::To("/admin/paid?fail=unconfigured".into()));
+            };
+            // Een uur: de eigenaar moet bij Patreon misschien eerst inloggen als de maker.
+            let mut payload = Map::new();
+            payload.insert("purpose".into(), json!("owner"));
+            payload.insert("siteId".into(), json!(sid));
+            payload.insert("user".into(), json!(js::to_js_string(user.get("id").unwrap_or(&Value::Null))));
+            let Ok(state_blob) = paid::sign_blob_cfg(&st.cfg, &payload, 3600.0) else {
+                return Ok(ConnectOut::To("/admin/paid?fail=unconfigured".into()));
+            };
+            Ok(ConnectOut::To(paid::authorize_url(&client_id, &ruri, "identity campaigns", &state_blob)))
+        })
+        .await;
+
+    match res {
+        Ok(ConnectOut::To(to)) => Reply::redirect(StatusCode::FOUND, &to, &hdrs).finish(&method, &hdrs),
+        Ok(ConnectOut::NotGod) => forbidden_html("God role required", &method, &hdrs),
+        Ok(ConnectOut::Denied) => forbidden_html("Betaalde posts is een premium-functie: koppel Patreon in Beheer, Instellingen.", &method, &hdrs),
+        Ok(ConnectOut::NoSite) => Reply::new().status(StatusCode::BAD_REQUEST).send("Geen site.").finish(&method, &hdrs),
         Err(e) => respond(&state, Err(e), &method, &hdrs),
     }
 }
@@ -125,18 +191,30 @@ pub async fn save(State(state): State<AppState>, Extension(session): Extension<S
             };
             let eur = js::trim(&body.get("default_min_eur").map(js::to_js_string).unwrap_or_default()).replace(',', ".");
             let cents = (!eur.is_empty()).then(|| eur.parse::<f64>().ok().filter(|n| n.is_finite()).map(|n| (n * 100.0).round() as i64)).flatten();
+            let before = paid::get_owner_config(conn, &st.cfg, &sid)?.and_then(|c| c.client_id);
+            let client_id = opt_trim("client_id");
+            // Token en campagne komen van "Koppel met Patreon" (shaer-bfa8), niet
+            // uit getypte velden.
             let patch = OwnerConfigPatch {
-                client_id: opt_trim("client_id"),
+                client_id: client_id.clone(),
                 client_secret: opt_trim("client_secret"),
-                campaign_id: opt_trim("campaign_id"),
-                access_token: opt_trim("access_token"),
-                refresh_token: opt_trim("refresh_token"),
+                campaign_id: None,
+                access_token: None,
+                refresh_token: None,
                 token_exp: None,
                 default_min_cents: cents,
                 patreon_url: Some(opt_trim("patreon_url")),
             };
             match paid::save_owner_config(conn, &st.cfg, &sid, patch) {
-                Ok(()) => Ok(SaveOut::Ok(Reply::redirect(StatusCode::FOUND, "/admin/paid?saved=1", &h_c))),
+                Ok(()) => {
+                    // Een andere client: zijn token is niet van ons om te verversen.
+                    if let (Some(before), Some(now)) = (before, client_id)
+                        && before != now
+                    {
+                        paid::forget_creator_token(conn, &sid)?;
+                    }
+                    Ok(SaveOut::Ok(Reply::redirect(StatusCode::FOUND, "/admin/paid?saved=1", &h_c)))
+                }
                 Err(e) => Ok(SaveOut::Ok(Reply::redirect(
                     StatusCode::FOUND,
                     &format!("/admin/paid?error={}", js::encode_uri_component(&e)),

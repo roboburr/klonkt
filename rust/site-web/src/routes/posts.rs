@@ -55,7 +55,7 @@ fn reader_items(conn: &Connection, state: &AppState, req: &PageRequest, site: &V
     let is_admin = req.user.as_ref().and_then(|u| u.get("role")).and_then(Value::as_str) == Some("god");
     let mut out = Vec::with_capacity(rows.len());
     for post in rows {
-        let entry = post_entry(conn, post, v, |p| crate::post_body::render_post_body_html(conn, state.cfg.audio, site, p, is_admin))?;
+        let entry = post_entry(conn, post, v, |p| body_html(conn, state, site, p, is_admin))?;
         out.push(json!({ "post": post, "entry": entry }));
     }
     Ok(Value::Array(out))
@@ -562,7 +562,7 @@ pub fn post_page(conn: &Connection, state: &AppState, req: &PageRequest, slug: &
     }
 
     let is_admin = req.user.as_ref().and_then(|u| u.get("role")).and_then(Value::as_str) == Some("god");
-    let body = crate::post_body::render_post_body_html(conn, state.cfg.audio, &site, &post_value, is_admin)?;
+    let body = body_html(conn, state, &site, &post_value, is_admin)?;
     post.insert("content_html".into(), body.into());
     let tags = match post.get("tags").filter(|t| is_truthy(t)) {
         Some(raw) => serde_json::from_str::<Value>(&js::to_js_string(raw)).unwrap_or(json!([])),
@@ -633,7 +633,15 @@ fn paid_open_audio_html(conn: &Connection, state: &AppState, req: &PageRequest, 
         m.insert("content_rendered".into(), only_music.into());
     }
     let is_admin = req.user.as_ref().and_then(|u| u.get("role")).and_then(Value::as_str) == Some("god");
-    crate::post_body::render_post_body_html(conn, state.cfg.audio, site, &p, is_admin).unwrap_or_default()
+    body_html(conn, state, site, &p, is_admin).unwrap_or_default()
+}
+
+/// `renderPostBodyHtml(site, post, req)`: het lijf, en de eigen video's erin
+/// met hun maat en zo nodig een kaartje (`renderVideos`, shaer-3y5a.1).
+fn body_html(conn: &Connection, state: &AppState, site: &Value, post: &Value, is_admin: bool) -> rusqlite::Result<String> {
+    let html = crate::post_body::render_post_body_html(conn, state.cfg.audio, site, post, is_admin)?;
+    let planned = post.get("status").and_then(Value::as_str) == Some("scheduled");
+    crate::video_store::render_videos(conn, &state.cfg, &html, None, planned, jiff::Timestamp::now().as_millisecond())
 }
 
 // ── Post-CRUD (src/routes/posts.js) ─────────────────────────────────────────
@@ -791,7 +799,11 @@ pub async fn upload_image(
     let dir = state.cfg.post_images_path.clone();
     let (_, uploaded) = match read_image_multipart(&state, parts, raw_body, "image", "", &dir, "Only image files allowed").await {
         Ok(x) => x,
-        Err(e) => return json_reply(StatusCode::BAD_REQUEST, json!({ "error": e }), &method, &hdrs),
+        Err(e) => {
+            // Niet te lezen, dus niet bewaard (shaer-5la3): 422.
+            let status = if e == crate::media_privacy::STRIP_FAILED { StatusCode::UNPROCESSABLE_ENTITY } else { StatusCode::BAD_REQUEST };
+            return json_reply(status, json!({ "error": e }), &method, &hdrs);
+        }
     };
     let Some((name, size, mime)) = uploaded else {
         return json_reply(StatusCode::BAD_REQUEST, json!({ "error": "No file" }), &method, &hdrs);
@@ -870,6 +882,17 @@ pub async fn upload_reply_media(
     let dest = dir.join(&filename);
     if let Err(e) = std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(&dest, &bytes)) {
         return json_reply(StatusCode::INTERNAL_SERVER_ERROR, json!({ "error": e.to_string() }), &method, &hdrs);
+    }
+    // Wat er naast het beeld of geluid in zit -- de plek waar het gemaakt is --
+    // gaat eruit voordat het onder /media komt (shaer-5la3). Lukt dat niet, dan
+    // bewaren we het niet.
+    if !crate::media_privacy::strip_upload(&dest, &ext).await {
+        return json_reply(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({ "error": crate::media_privacy::STRIP_FAILED }),
+            &method,
+            &hdrs,
+        );
     }
     if mime.starts_with("video/") {
         crate::video_transcode::enqueue(&state.cfg, &dest).await;
@@ -1031,6 +1054,12 @@ pub async fn create(
             {
                 final_status = "scheduled".into();
                 publish_at = js::iso(pa);
+                published_at = None;
+            }
+            // Een video die nog omgezet wordt: de post gaat vanzelf live als hij klaar is.
+            if final_status == "published" && crate::video_store::waits_for_video(conn, &clean_content)? {
+                final_status = "scheduled".into();
+                publish_at = Some(now.clone());
                 published_at = None;
             }
             let author_id = user.as_ref().and_then(|u| u.get("id")).map(js::to_js_string).unwrap_or_default();
@@ -1340,6 +1369,13 @@ pub async fn save(
                 final_status = "scheduled".into();
                 publish_at = js::iso(pa);
                 published_at = None;
+            }
+            // Een nieuwe video in een post die al live is haalt hem niet offline:
+            // die krijgt een Update als hij klaar is. Een andere post wacht erop.
+            if final_status == "published" && old_status != "published" && crate::video_store::waits_for_video(conn, &clean_content)? {
+                final_status = "scheduled".into();
+                publish_at = Some(now.clone());
+                published_at = post.get("published_at").and_then(Value::as_str).map(str::to_owned);
             }
             let baked = crate::ap::publish::bake_post_content(&clean_content);
 

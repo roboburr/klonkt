@@ -29,6 +29,8 @@ pub struct AppState {
     /// De templates (view.rs); in ontwikkeling ziet een render een gewijzigd
     /// bestand meteen.
     pub views: Arc<minijinja::Environment<'static>>,
+    /// Het omzetten van eigen video's (`VideoConverter.js`): een tegelijk.
+    pub video_queue: Arc<crate::video_converter::VideoQueue>,
 }
 
 impl AppState {
@@ -36,6 +38,12 @@ impl AppState {
         let og_fonts = Arc::new(routes::og::FontCache::new(cfg.assets_dir.clone()));
         crate::assets::init(&cfg.assets_dir);
         let views = Arc::new(crate::view::environment(&cfg.templates_dir, cfg.is_dev));
+        // Zodat ook wie alleen een Connection heeft (buildNote) de video's vindt.
+        if let Ok(conn) = db.conn()
+            && let Some(path) = conn.path().filter(|p| !p.is_empty())
+        {
+            klonkt_storage::videos::register_root(std::path::Path::new(path), &cfg.video_path);
+        }
         AppState {
             federation: FederationState::new(cfg, db),
             ap_read_limiter: Arc::new(RateLimiter::ap_read()),
@@ -49,6 +57,7 @@ impl AppState {
             departure_busy: Arc::new(tokio::sync::Mutex::new(std::collections::HashSet::new())),
             og_fonts,
             views,
+            video_queue: Arc::default(),
         }
     }
 }

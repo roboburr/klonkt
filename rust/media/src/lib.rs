@@ -1,6 +1,7 @@
 //! Audio, media, thumbnails, playlists en muziekinformatie.
 
 pub mod audio_transcode;
+pub mod media_privacy;
 pub mod music_meta;
 pub mod musicbrainz;
 pub mod playlists;

@@ -341,6 +341,12 @@ pub async fn api_cover(
     let Some((ext, bytes)) = picked else {
         return json_reply(StatusCode::BAD_REQUEST, json!({ "error": "Geen bestand" }), &method, &hdrs);
     };
+    // Wat er naast het beeld in zit -- de plek waar het gemaakt is -- gaat
+    // eruit voordat het onder /media komt (shaer-5la3). Lukt dat niet, dan
+    // bewaren we het niet.
+    let Some(bytes) = crate::media_privacy::strip_image_upload(&ext, &bytes) else {
+        return json_reply(StatusCode::UNPROCESSABLE_ENTITY, json!({ "error": crate::media_privacy::STRIP_FAILED }), &method, &hdrs);
+    };
 
     let cover_dir = state.cfg.cover_path.clone();
     let filename = format!("{}{ext}", random::uuid_v4());

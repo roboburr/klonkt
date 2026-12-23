@@ -946,8 +946,32 @@ function wardCases() {
 const FORMULIER = { 'content-type': 'application/x-www-form-urlencoded' };
 const stuur = (p, body, extra = {}) => ({ method: 'POST', path: p, body, headers: { ...FORMULIER, ...extra } });
 
+// De aanvraag van een video-upload, als JSON; en een id dat er niet is.
+const videoBegin = (body) => ({ method: 'POST', path: '/posts/video-upload', body, headers: { 'content-type': 'application/json', origin: 'http://klonkt.test' } });
+const GEEN_VIDEO = '0f0e0d0c-0b0a-4908-8706-050403020100';
+
+// Een upload van één bestand, als multipart. Alleen tekst: wat niet te lezen is.
+const upload = (p, veld, naam, type, inhoud) => ({
+  method: 'POST',
+  path: p,
+  body: `--parity-grens\r\nContent-Disposition: form-data; name="${veld}"; filename="${naam}"\r\nContent-Type: ${type}\r\n\r\n${inhoud}\r\n--parity-grens--\r\n`,
+  headers: { 'content-type': 'multipart/form-data; boundary=parity-grens', origin: 'http://klonkt.test' },
+});
+
+// De instelcode van de profielen die een eerste account maken (shaer-jrnb).
+const INSTELCODE = 'parity-instelcode';
+
+// Een OAuth-state zoals /admin/paid/connect hem tekent (CryptoBox.signBlob),
+// met het PAID_SECRET van de profielen: beide servers aanvaarden hem.
+function betaaldState(payload, geheim = 'een-heel-lang-geheim-voor-cryptobox') {
+  const key = crypto.scryptSync(geheim, 'klonkt-paid', 32);
+  const body = { ...payload, exp: Math.floor(Date.now() / 1000) + 3600, nonce: 'parity00parity00' };
+  const b = Buffer.from(JSON.stringify(body)).toString('base64url');
+  return encodeURIComponent(`${b}.${crypto.createHmac('sha256', key).update(b).digest('base64url')}`);
+}
+
 function eersteCases() {
-  const reg = (body, extra) => stuur('/auth/register', body, extra);
+  const reg = (body, extra) => stuur('/auth/register', body ? `${body}&setupCode=${INSTELCODE}` : `setupCode=${INSTELCODE}`, extra);
   return [
     { path: '/auth/login' },
     { path: '/auth/admin?next=%2Fx' },
@@ -964,6 +988,25 @@ function eersteCases() {
     // De zesde poging dit uur; htmx krijgt het formulier met een 200.
     reg(''),
     reg('', { 'hx-request': 'true' }),
+  ];
+}
+
+/** Zonder de code van de server wordt niemand eigenaar (shaer-jrnb). */
+function instelcodeCases() {
+  const velden = 'username=eigenaar&email=e%40example.test&password=example-password&siteName=Echt';
+  const reg = (body) => stuur('/auth/register', body);
+  return [
+    { path: '/auth/register' },
+    { path: `/auth/register?code=${INSTELCODE}` },
+    { path: '/auth/register?code=%20PARITY%20instelcode%20&next=%2Fz' },
+    { path: '/auth/register?code=0000-0000-0000' },
+    { path: `/auth/register?code=${INSTELCODE}&code=${INSTELCODE}` },
+    { path: `/auth/register?code[]=${INSTELCODE}` },
+    reg(velden),
+    reg(`${velden}&setupCode=0000-0000-0000`),
+    reg(`${velden}&setupCode=${INSTELCODE}&setupCode=${INSTELCODE}`),
+    reg(`setupCode=${INSTELCODE}`),
+    { ...reg(`${velden}&setupCode=%20Parity-InstelCode%20`), bewaar: 'eigenaar' },
   ];
 }
 
@@ -1722,11 +1765,21 @@ const profielen = [
     naam: 'eerste installatie',
     apart: true,
     leeg: true,
-    env: {},
+    env: { KLONKT_SETUP_CODE: INSTELCODE },
     host: 'klonkt.test',
     base: 'http://klonkt.test',
     tabellen: ['users', 'sites', 'site_members', 'app_settings', 'sessions'],
     cases: eersteCases(),
+  },
+  {
+    naam: 'instelcode',
+    apart: true,
+    leeg: true,
+    env: { KLONKT_SETUP_CODE: INSTELCODE },
+    host: 'klonkt.test',
+    base: 'http://klonkt.test',
+    tabellen: ['users', 'sites'],
+    cases: instelcodeCases(),
   },
   {
     naam: 'wachtwoord herstellen',
@@ -2441,7 +2494,21 @@ const profielen = [
       { path: '/admin/updates', koek: 'god:eigen' },
       { path: '/admin/patreon/disconnect', koek: 'god:eigen' },
       { path: '/admin/paid', koek: 'god:eigen' },
+      // Koppelen met een knop (shaer-bfa8): eerst client id en secret.
+      { path: '/admin/paid/connect', koek: 'lid:eigen' },
+      { path: '/admin/paid/connect', koek: 'god:eigen' },
+      { path: '/admin/paid?fail=unconfigured', koek: 'god:eigen' },
       { ...stuur('/admin/paid', 'client_id=cid1&client_secret=supersecret&campaign_id=camp1&default_min_eur=4.50&patreon_url=https%3A%2F%2Fpatreon.com%2Fx', { origin: 'http://klonkt.test' }), koek: 'god:eigen' },
+      // De state is elke keer anders: alleen dat het naar Patreon gaat.
+      { path: '/admin/paid/connect', koek: 'god:eigen', statusOnly: true },
+      { path: '/admin/paid?connected=1&fail=no_campaign', koek: 'god:eigen' },
+      { path: '/admin/paid?fail=onzin&fail=token', koek: 'god:eigen' },
+      // Terug van Patreon: alleen de god die begon, en weigeren komt terug.
+      { path: `/paid/callback?error=access_denied&state=${betaaldState({ purpose: 'owner', siteId: 's1', user: 'u1' })}`, koek: 'god:eigen' },
+      { path: `/paid/callback?state=${betaaldState({ purpose: 'owner', siteId: 's1', user: 'u1' })}`, koek: 'god:eigen' },
+      { path: `/paid/callback?code=x&state=${betaaldState({ purpose: 'owner', siteId: 's1', user: 'u1' })}`, koek: 'lid:eigen' },
+      { path: `/paid/callback?code=x&state=${betaaldState({ purpose: 'owner', siteId: 's1', user: 'u1' })}` },
+      { path: `/paid/callback?code=x&state=${betaaldState({ purpose: 'owner', siteId: 's-weg', user: 'u1' })}`, koek: 'god:eigen' },
       { path: '/admin/paid?saved=1', koek: 'god:eigen' },
       { ...stuur('/admin/paid/disconnect', '', { origin: 'http://klonkt.test' }), koek: 'god:eigen' },
       { path: '/admin/epk', koek: 'god:eigen' },
@@ -2517,6 +2584,31 @@ const profielen = [
       { path: '/posts/new', koek: 'god:eigen' },
       { path: '/posts/r4-post/edit', koek: 'god:eigen' },
       { ...stuur('/posts/r4-post/delete', '', { origin: 'http://klonkt.test' }), koek: 'lid:eigen' },
+      // Een foto die niet te lezen is wordt niet bewaard (shaer-5la3).
+      { ...upload('/posts/upload-image', 'image', 'kapot.jpg', 'image/jpeg', 'geen foto'), koek: 'god:eigen' },
+      { ...upload('/posts/upload-reply-media', 'media', 'film.mp4', 'video/mp4', 'geen film'), koek: 'god:eigen' },
+      { ...upload('/admin/sites/upload-photo', 'photo', 'ik.png', 'image/png', 'geen png'), koek: 'god:eigen' },
+      { ...upload('/admin/audio/api/tr-r4/cover', 'cover', 'hoes.webp', 'image/webp', 'RIFF'), koek: 'god:eigen' },
+      { ...upload('/account/avatar', 'avatar', 'ik.jpg', 'image/jpeg', 'geen jpeg'), koek: 'god:eigen' },
+      // Een eigen video in een post (shaer-3y5a.1). Alleen wat niets aanmaakt:
+      // een nieuwe upload krijgt een willekeurig id.
+      videoBegin('{"size":5}'),
+      { ...videoBegin('{"size":0}'), koek: 'god:eigen' },
+      { ...videoBegin('{"name":"x.mov"}'), koek: 'god:eigen' },
+      { ...videoBegin('{"size":99999999999}'), koek: 'god:eigen' },
+      { ...videoBegin('{"size":5}'), koek: 'lid:eigen' },
+      { path: `/posts/video-upload/${GEEN_VIDEO}`, koek: 'god:eigen' },
+      { path: `/posts/Video-Upload/${GEEN_VIDEO}/`, koek: 'god:eigen' },
+      { method: 'PATCH', path: `/posts/video-upload/${GEEN_VIDEO}`, body: 'abc', headers: { 'content-type': 'application/offset+octet-stream', 'upload-offset': '0', origin: 'http://klonkt.test' }, koek: 'god:eigen' },
+      { method: 'DELETE', path: `/posts/video-upload/${GEEN_VIDEO}`, headers: { origin: 'http://klonkt.test' }, koek: 'god:eigen' },
+      { path: `/media/video/${GEEN_VIDEO}.mp4` },
+      { path: `/media/video/${GEEN_VIDEO}.mp4.poster.jpg?e=1&s=x` },
+      { path: `/media/VIDEO/${GEEN_VIDEO}.mp4/` },
+      // Node zet in ontwikkeling de stack in de 400; alleen de status telt.
+      { path: '/media/video/%zz.mp4', statusOnly: true },
+      { path: '/media/video/kat.txt' },
+      { method: 'POST', path: '/media/video/kat.mp4', headers: { origin: 'http://klonkt.test' } },
+      { ...stuur('/admin/media/videos/delete', `file=${GEEN_VIDEO}.mp4`, { origin: 'http://klonkt.test' }), koek: 'god:eigen' },
     ],
   },
   {

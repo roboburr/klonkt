@@ -38,6 +38,9 @@ pub struct Config {
     /// `session::resolve_secret` hem bij het starten uit
     /// `.session-secret` naast de database, of maakt hem daar aan.
     pub session_secret: Option<String>,
+    /// `KLONKT_SETUP_CODE`: de instelcode die de beheerder zelf koos
+    /// (`setup_code.rs`), zoals hij in de omgeving staat.
+    pub setup_code: Option<String>,
     /// `KLONKT_DEFAULT_LANG`, in kleine letters: de taal van deze instantie
     /// als de bezoeker en de beheerder niets kozen.
     pub default_lang: String,
@@ -59,6 +62,14 @@ pub struct Config {
     pub avatar_path: PathBuf,
     /// `MEDIA_PATH`: de uploads achter `/media` (standaard `storage/media`).
     pub media_path: PathBuf,
+    /// `VIDEO_PATH` (`VIDEO_ROOT` in paths.js): de eigen video's uit de
+    /// webeditor (shaer-3y5a.1). Buiten de openbare mediamap, standaard `video`
+    /// ernaast, zodat hij met `MEDIA_PATH` meeverhuist.
+    pub video_path: PathBuf,
+    /// `VIDEO_MAX_MB` en `VIDEO_SITE_MB` in bytes: een video, en alles van een
+    /// site samen (standaard 2048 en 5120 MB).
+    pub video_max_bytes: f64,
+    pub video_site_bytes: f64,
     /// `REPLY_MEDIA_PATH`: uploads via `/ap/users/:slug/uploadMedia` (standaard `<media_path>/reply-media`).
     pub reply_media_path: PathBuf,
     /// De eigen css, js en fonts achter `/assets`. Node vond ze naast zijn
@@ -120,6 +131,12 @@ pub struct SmtpEnv {
     pub from: String,
 }
 
+/// `mb(name, fallback)` uit VideoStore.js: een positief getal megabytes, in bytes.
+fn megabytes(v: Option<String>, fallback: f64) -> f64 {
+    let n = v.and_then(|v| v.trim().parse::<f64>().ok()).filter(|n| n.is_finite() && *n > 0.0).unwrap_or(fallback);
+    n * 1024.0 * 1024.0
+}
+
 impl Config {
     pub fn from_env() -> Self {
         let mut cfg = Self::from_lookup(|k| std::env::var(k).ok());
@@ -148,6 +165,7 @@ impl Config {
             version: package_version(),
             themes_dir: non_empty("THEMES_DIR").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("src/themes")),
             session_secret: non_empty("SESSION_SECRET"),
+            setup_code: non_empty("KLONKT_SETUP_CODE"),
             default_lang: get("KLONKT_DEFAULT_LANG").unwrap_or_default().to_lowercase(),
             templates_dir: non_empty("KLONKT_TEMPLATES")
                 .map(PathBuf::from)
@@ -162,6 +180,13 @@ impl Config {
                     .join("avatars")
             }),
             media_path: non_empty("MEDIA_PATH").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("./storage/media")),
+            video_path: non_empty("VIDEO_PATH").map(PathBuf::from).unwrap_or_else(|| {
+                let media = non_empty("MEDIA_PATH").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("./storage/media"));
+                let media = std::path::absolute(&media).unwrap_or(media);
+                media.parent().map_or_else(|| PathBuf::from("video"), |p| p.join("video"))
+            }),
+            video_max_bytes: megabytes(get("VIDEO_MAX_MB"), 2048.0),
+            video_site_bytes: megabytes(get("VIDEO_SITE_MB"), 5120.0),
             reply_media_path: non_empty("REPLY_MEDIA_PATH")
                 .map(PathBuf::from)
                 .unwrap_or_else(|| {

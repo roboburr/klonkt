@@ -1,3 +1,4 @@
+{% set register_code = setupCode if setupCode is string else '' %}
 <div class="container auth-page">
   <h1>{{ t('setup.title') }}</h1>
   <p class="auth-intro">{{ t('setup.intro') }}</p>
@@ -5,7 +6,7 @@
   <div class="setup-lang" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 20px">
     <span style="opacity:.7;font-size:.9rem">{{ t('setup.lang_label') }}:</span>
     {% for L in (langs if langs is defined else []) %}
-      <a href="/lang/{{ L.code }}?r=/auth/register"
+      <a href="/lang/{{ L.code }}?r={{ ('/auth/register' ~ (('?code=' ~ (register_code|encodeURIComponent)) if register_code else ''))|encodeURIComponent }}"
          style="padding:5px 13px;border-radius:8px;text-decoration:none;font-weight:600;font-size:.9rem;border:1px solid {{ ('var(--accent)' if (L.active is truthy) else 'var(--rule, #2b3140)') }};color:{{ ('var(--accent)' if (L.active is truthy) else 'inherit') }}">{{ L.name }}</a>
     {% endfor %}
   </div>
@@ -15,9 +16,18 @@
     {% if next is defined and (next is truthy) %}
       <input type="hidden" name="next" value="{{ next }}">
     {% endif %}
+    {% if (register_code is truthy) %}
+      <input type="hidden" name="setupCode" value="{{ register_code }}">
+    {% else %}
+      <label>
+        <span>{{ t('setup.f_code') }}</span>
+        <input type="text" name="setupCode" required autofocus maxlength="200" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX" aria-describedby="setup-code-help">
+        <small class="setup-handle-hint" id="setup-code-help">{{ t('setup.code_help') }} <code>.setup-code</code></small>
+      </label>
+    {% endif %}
     <label>
       <span>{{ t('setup.f_sitename') }}</span>
-      <input type="text" name="siteName" value="{{ (siteName if siteName is defined else '') }}" required autofocus maxlength="80" placeholder="{{ t('setup.sitename_ph') }}">
+      <input type="text" name="siteName" value="{{ (siteName if siteName is defined else '') }}" required{% if (register_code is truthy) %} autofocus{% endif %} maxlength="80" placeholder="{{ t('setup.sitename_ph') }}">
     </label>
     <label>
       <span>{{ t('auth.f_username') }}</span>

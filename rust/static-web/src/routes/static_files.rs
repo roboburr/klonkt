@@ -27,6 +27,7 @@ use tokio::io::{AsyncReadExt, AsyncSeekExt, SeekFrom};
 
 use crate::app::AppState;
 use crate::http::mime_types::TYPES;
+use crate::http::reply::Reply;
 use crate::js;
 
 /// Hoe één map geserveerd wordt.
@@ -202,6 +203,73 @@ pub async fn send_single_file(
     let root = path.parent().map(Path::to_path_buf).unwrap_or_default();
     let mount = Mount { root: &root, max_age: 0, immutable: false, preset };
     send_file(&mount, method, headers, path, &meta).await
+}
+
+/// `app.get('/media/video/:file', videoFile)` (shaer-3y5a.1), niet in PAP:
+/// de eigen video's staan buiten de openbare mediamap en vragen eerst of het
+/// mag. Hangt voor `/media`, net als in server.js; `None` als het pad er niet
+/// onder valt. Express kijkt niet naar hoofdletters, en een slash erachter
+/// telt niet.
+pub async fn video_file(
+    state: &AppState,
+    method: &Method,
+    headers: &HeaderMap,
+    path: &str,
+    query: Option<&str>,
+    user: Option<serde_json::Value>,
+) -> Option<Response> {
+    use crate::video_store::{VideoAccess, video_access};
+    if state.cfg.pap || !(*method == Method::GET || *method == Method::HEAD) {
+        return None;
+    }
+    let rest = mounted(path, "/media/video")?.strip_prefix('/')?;
+    let raw = rest.strip_suffix('/').unwrap_or(rest);
+    if raw.is_empty() || raw.contains('/') {
+        return None;
+    }
+    let Some(file) = js::decode_uri_component(raw) else {
+        return Some(super::bad_param(&state.cfg, raw).finish(method, headers));
+    };
+    // `req.query.e` en `.s`: alleen als ze één keer gegeven zijn.
+    let one = |key: &str| {
+        let mut all = query.into_iter().flat_map(|q| url::form_urlencoded::parse(q.as_bytes())).filter(|(k, _)| k == key);
+        match (all.next(), all.next()) {
+            (Some((_, v)), None) => Some(v.into_owned()),
+            _ => None,
+        }
+    };
+    let (e, s) = (one("e"), one("s"));
+    let cfg = state.cfg.clone();
+    let now = jiff::Timestamp::now().as_millisecond();
+    let access = state
+        .db
+        .run(move |conn| video_access(conn, &cfg, &file, e.as_deref(), s.as_deref(), user.as_ref(), now))
+        .await;
+    let status = |code: StatusCode, preset: &[(HeaderName, &str)]| {
+        let mut r = Reply::new();
+        for (k, v) in preset {
+            r = r.set(k.clone(), v);
+        }
+        Some(r.send_status(code).finish(method, headers))
+    };
+    let no_store = [(CACHE_CONTROL, "no-store")];
+    match access {
+        Ok(VideoAccess::NotFound) => status(StatusCode::NOT_FOUND, &no_store),
+        Ok(VideoAccess::Forbidden) => status(StatusCode::FORBIDDEN, &no_store),
+        Ok(VideoAccess::File(file, open)) => {
+            let mut preset = vec![(CACHE_CONTROL, if open { "public, max-age=31536000, immutable" } else { "private, max-age=3600" }.to_owned())];
+            if open {
+                preset.push((HeaderName::from_static("cross-origin-resource-policy"), "cross-origin".to_owned()));
+            }
+            let kept: Vec<(HeaderName, &str)> = preset.iter().map(|(k, v)| (k.clone(), v.as_str())).collect();
+            match send_single_file(method, headers, &file, preset.clone()).await {
+                Some(r) => Some(r),
+                // De fout van sendFile: de callback stuurt een 404.
+                None => status(StatusCode::NOT_FOUND, &kept),
+            }
+        }
+        Err(e) => Some(super::respond(state, Err(e), method, headers)),
+    }
 }
 
 /// `/themes/:id/:version/:file`: alleen wat het pakket zelf noemt.

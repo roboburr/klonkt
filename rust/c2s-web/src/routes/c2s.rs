@@ -2566,6 +2566,12 @@ pub async fn upload_media(
             }
             file.flush().await.map_err(io_error)?;
             drop(file);
+            // Wat er naast het beeld of geluid in zit -- de plek waar het
+            // gemaakt is -- gaat eruit voordat het onder /media komt
+            // (shaer-5la3). Lukt dat niet, dan bewaren we het niet.
+            if !crate::media_privacy::strip_upload(&tmp, ext).await {
+                return Err((StatusCode::UNPROCESSABLE_ENTITY, crate::media_privacy::STRIP_FAILED));
+            }
             tokio::fs::rename(&tmp, &dest).await.map_err(io_error)
         }.await;
         if let Err((status, error)) = write_res {

@@ -818,6 +818,10 @@ pub async fn save_pap_community(
         let Some(ext) = image_ext(&bytes) else {
             return Ok(Some("Choose a JPEG, PNG, or WebP image."));
         };
+        // Zonder de plek waar de foto gemaakt is (shaer-5la3); onleesbaar = niet bewaren.
+        let Some(bytes) = crate::media_privacy::strip_image(&bytes) else {
+            return Ok(Some("Choose a JPEG, PNG, or WebP image."));
+        };
         uploaded = format!("{}.{ext}", random::uuid_v4());
         let dest = dir.join(&uploaded);
         let d_c = dir.clone();
