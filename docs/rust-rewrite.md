@@ -340,7 +340,7 @@ post, `HEAD`, een pad met een `/` erin) krijgt in Node de pagina; Rust geeft
 daar tot stap 4 de 404.
 
 `parity.mjs` na ronde 3: 756 van de 756 verzoeken gelijk, en 24 bewust anders
-(zie "In Rust gerepareerd, in Node nog niet"). De seed heeft er een gesloten
+(zie "In Rust gerepareerd, sinds 23-12-2026 ook in Node"). De seed heeft er een gesloten
 track met bestand, een gewone playlist, een onbekende soort, een id met een
 spatie, een post met losse tracks en twee fans-only uitgaven bij gekregen. De
 servers draaien nu met `TZ=UTC`.
@@ -798,10 +798,6 @@ vergelijking in `parity.mjs`).
 - **`POST /owa/login` zonder `PUBLIC_BASE_URL`:** bij een onbekende handle gooit
   Node `new URL(terug)` in een async handler zonder vangnet, waardoor het
   verzoek in Express 4 blijft hangen; Rust valt netjes terug met `?owa_error=1`.
-- **Een fout in `POST /auth/reset-request`** (een `email` die geen tekst is,
-  de database) liet het verzoek in Node hangen: de route was async, en
-  Express 4 vangt daar niets. Rust geeft de foutpagina. Node-kant:
-  shaer-r4ib.
 - **Een optie in een peiling die `__proto__` of `toString` heet** las in Node
   een veld van Object.prototype als stand. Rust telt gewoon.
 - **Een JSON-body die niet te lezen is** gaf in Node op elk pad een 400:
@@ -826,84 +822,41 @@ vergelijking in `parity.mjs`).
   staan (ISO 8601 en `2026-03-01 12:00:00`). Wat V8's oude parser verder nog
   slikt ("March 1, 2026") geeft in Rust geen datum.
 
-### In Rust gerepareerd, in Node nog niet
+### In Rust gerepareerd, sinds 23-12-2026 ook in Node
 
-Fouten in Node die Rust niet overneemt (Robin, 10-12-2026: "fix only in rust
-for now"). `parity.mjs` markeert deze gevallen met `bewust` en toont welke
-velden verschillen, zonder ze als fout te tellen. De Node-kant staat als
-issue in shaer-frontend: het lek als `shaer-gbyz` (P1), de tijd en de byline
-als `shaer-o4xw`. Is Node gerepareerd, dan gaat de markering weg.
+Fouten in Node die de Rust-port repareerde (Robin, 10-12-2026: "fix only in
+rust for now"). Node nam ze over in `429c99ed` (shaer-oeru) en het pad onder
+een router in `cbfd0d39` (shaer-coq7). De `bewust`-markeringen in
+`parity.mjs` zijn weg en deze gevallen worden weer gewoon vergeleken (alle
+gelijk op 23-12-2026). Voor wie de oorzaken zoekt, kort:
 
-- **Een openbare collectie leende van een post die niet openbaar is.**
-  `uitgavePost` nam de nieuwste gepubliceerde post die de playlist als zijn
-  ene muzikale eenheid insluit, zonder te kijken naar `fan_only`,
-  `ap_visibility` of `paid`. Een fans-only of direct bericht gaf dan zijn
-  titel en tekst aan `/playlists/:id`, aan de stub in een verrijkte
-  `/playlists` en (als album) aan elke track erop; een betaalde post zonder
-  excerpt zijn hele lijf, ook wat achter de betaalmuur staat.
-  `/posts/:id/tracks` gaf de collectie van een fans-only post gewoon, en
-  `trackHostPosts` liet een open track naar een fans-only post wijzen (zijn
-  slug in `url`, zijn id in `context`), terwijl `/ap/notes/:id` het bestaan
-  van zo'n post voor een vreemde juist verbergt. Rust leent alleen van een
-  post die iedereen mag lezen, en van een betaalde post alleen de teaser die
-  zijn Note ook toont (en de hashtags daaruit).
-- **Een tijd uit de database zonder zone is UTC.** SQLite schrijft
-  `CURRENT_TIMESTAMP` in UTC (`2026-03-01 10:00:00`), en `toISO` leest hem
-  zo voor de antwoorden. Maar `new Date()` las die vorm als lokale tijd, voor
-  posts, tracks, albums en de aanmaakdatum van een site op de actor. Op een
-  server in CET stond zo alles een uur naast zijn moment, en een post naast
-  een antwoord uit dezelfde seconde. Rust leest elke databasetijd als UTC
-  (`js::db_date_parse`); tijden van buiten (een poll-`endTime`, een citaat)
-  houden de regel van V8. `parity.mjs` draait daarom met `TZ=UTC`, waar beide
-  hetzelfde lezen.
-- **De byline in de outbox van de hoofdsite wees naar `/user/<slug>`.**
-  `selfAuthor` herkent de hoofdsite aan `primary_slug` op de rij, en de
-  outbox gaf de kale rij uit `publicSite` mee. De pagina `/user/<slug>`
-  bestaat sinds één eigenaar per instance niet meer; de actor zei al `/`.
-  Rust zet `primary_slug` erop, zoals de actor-route.
-- **Het pad van een pagina onder een router.** `renderPage` gaf `req.path`
-  als `currentPath` door, en in een gemounte router (`/auth`, `/admin`,
-  `/search`, `/account` ...) is dat het pad zonder het mountpunt. Zo wees de
-  canonical en `og:url` van `/auth/login` naar `/login` (een 404), stuurde de
-  taalwissel daarheen terug, en kregen `/search`, `/account` en het beheer
-  geen `noindex`, terwijl shell.ejs die juist uitsluit. Rust geeft het hele
-  pad. `/auth/admin` kreeg in Node toevallig wel `noindex` (want `/admin`);
-  dat houdt Rust, de inlog van de beheerder hoort niet in een zoekmachine.
-  Sinds ronde 3 geldt hetzelfde voor `/search`, `/tag`, `/type` en `/users`:
-  in Node kregen de tag-, soort- en auteurpagina's zo `index,follow`, en het
-  tabje onderaan stond verkeerd (bottom-tab.ejs zet "zoeken" aan op `/search`,
-  `/tag/` en `/type/`, maar zag `/` of `/livemusic`; op `/search` stond "home"
-  aan, met `aria-current`). `parity.mjs` zet de uitvoer van Node op die
-  plekken gelijk, ook de robots-regel en het actieve tabje, en toont het
-  geval met `≈ req.path`. Node-kant: shaer-coq7.
-- **`?owt[]=` stuurde naar zichzelf door, eindeloos.** qs las `owt[]=x` als
-  token (een array is waar), en de middleware haalde daarna alleen de sleutel
-  `owt` zelf uit de URL. Rust haalt alles weg wat qs als `owt` of `zid` las.
-  Node-kant: shaer-r4ib.
-- **Een kapotte `profile_links` gaf een 500 op elke pagina met de
-  profielkop** (de voorpagina, het archief, een post, het wardprofiel).
-  `profile-header.ejs` las een element dat `null` is als `null.platform`, en
-  geldige JSON die geen lijst is liet `forEach` vallen. De beheerroute schrijft
-  zulke rijen niet, een import of handwerk wel. Rust neemt alleen een lijst en
-  slaat een element zonder platform over. Node-kant: shaer-5jer.
-- **Een null in `media_json` van een remote post gaf een 500 op de hele
-  Cirkel.** `coverMedia` in circle.js dwong af dat de media een lijst zijn,
-  niet wat erin staat, en las dan `m.url` van elk element. Eén post van een
-  andere server met `[null]` legde `/cirkel` en "meer laden" plat, net als
-  het `"[]"`-geval dat de comment daar beschrijft. Rust slaat een element
-  zonder url over. Node-kant: shaer-bxby.
-- **`/embed` liet een tracktitel met `</script>` uit het script breken.** De
-  view zette de tracks met `JSON.stringify` in een `<script>`, en dat
-  ontsnapt geen `<`: een XSS op de speler die juist in andermans iframe
-  staat. Rust schrijft `<` als `\u003c`. Node-kant: shaer-ti9c.
-- **Een e-mailveld dat geen tekst is liet `POST /nieuwsbrief` en
-  `/shows/notify` hangen.** Een herhaald veld of JSON met een getal liet de
-  controle gooien in een async route, en Express 4 antwoordt dan nooit. Rust
-  geeft de foutpagina. Node-kant: shaer-hu66.
-- **`/links` viel om op een kapotte `profile_links`** (geen lijst, of een
-  null erin), net als de profielkop. Rust toont dan geen links of slaat het
-  element over; de nummers van `/links/go/:i` blijven gelijk. Node-kant:
-  shaer-5jer.
+- **Een openbare collectie leende van een post die niet openbaar is**
+  (shaer-gbyz). Alleen een post die iedereen mag lezen, en van een betaalde
+  post alleen de teaser.
+- **Een tijd uit de database zonder zone is UTC** (shaer-r4ib): `dbDate` in
+  Node, `js::db_date_parse` in Rust. Een post zonder `published_at` geeft in
+  `/feed.xml` nu `Invalid Date` en in `/atom.xml` een 500, in beide.
+- **De byline van de hoofdsite wees naar `/user/<slug>`** (shaer-o4xw).
+  `channelUrls` zoekt de hoofdsite op als de rij geen `primary_slug` draagt;
+  in Rust doet `outbox::with_primary_slug` dat voor elke `self_author`, ook in
+  de C2S-inbox en de starter.
+- **Het pad van een pagina onder een router** (shaer-coq7): canonical,
+  `og:url`, `noindex` en het actieve tabje volgen het hele pad.
+- **`?owt[]=` stuurde naar zichzelf door** (shaer-r4ib).
+- **Een kapotte `profile_links`** (shaer-5jer): `parseProfileLinks` houdt
+  alleen de regels die een object zijn. `/links/go/:i` telt in die gefilterde
+  lijst, en `platforms::parse_profile_links` is in Rust de enige lezing (de
+  profielkop, `/links`, `/account`, het wardprofiel).
+- **Een null in `media_json` legde de Cirkel plat** (shaer-bxby).
+- **JSON in een `<script>`** (shaer-ti9c): `jsonScript` in Node,
+  `js::json_script` en het filter `json_script` in Rust; ook de JSON-LD.
+- **Een formulierveld dat geen tekst is** (shaer-hu66). Node leest elf velden
+  met `formText` (geen tekst is leeg) en heeft een vangnet voor elke async
+  route (`async-errors.js`). Rust volgt met `js::form_text`: een herhaald
+  `email` op `/nieuwsbrief`, `/shows/notify`, `/download/:id` en
+  `/auth/reset-request` is nu een leeg adres en het gewone antwoord, geen
+  foutpagina meer; zo ook het onderwerp en de tekst van de nieuwsbrief, de
+  licentie van een track, en de inhoudswaarschuwing en alt-tekst van een post.
 
 ### Gevonden in Node, overgenomen en nog te beslissen
 
@@ -964,6 +917,33 @@ voor de stappen 1 tot en met 4 zijn overgezet:
   - **Stap 8 (Schema):** migraties voor `users.pap_closing_at`, `users.pap_delete_at`,
     `sites.gate_account_delete`, `pap_departed`, `ap_sent_reactions` en
     `ap_outbox.reached` (`schema.sql` zelf is al opnieuw gegenereerd).
+
+### Bijgehaald vanaf `main` tot `98f95586` (23-12-2026)
+
+`main` is twee keer in deze branch gemerged (`8c91c70b` tot `744a80ef`,
+`22c7a1ad` tot `98f95586`, release 2.1.1). Wat Node erbij kreeg, staat per
+onderwerp in de twee secties hieronder (Ronde B en port-a). Daarnaast:
+
+- **Asset-URL's met de hash van de inhoud** (`25aae576`, `059e8374`).
+  `core/src/assets.rs` is `AssetUrl.js`: `asset('/assets/...')` en
+  `assetImports()` in de templates, de importmap in de shell. `MOD_V` en het
+  `?v=`-strippen in `parity.mjs` zijn weg.
+- **Meer laden is een bewuste handeling** (`94f3b1a0`, shaer-1log; Robin,
+  23-12-2026). Het laden bij scrollen (`dfb659fc`) en zodra de knop in beeld
+  komt (`e0d884f4`) is uit Rust: alleen de knop, drie keer spatie of
+  doortrekken (`data-load-more`), 24 per keer.
+- **Het mixtapelabel toont alleen tekst** (Robin, 23-12-2026; Node volgt in
+  `744a80ef`). Het bewuste verschil "Cassettelabel" is uit `parity.mjs`.
+- **Wat Node uit de Rust-branch overnam** (`3e9f9093`, `ddb7ae90`, `347857d3`):
+  de chatopmaak (`partials/chat-style`; de Rust-kopie `rust-chat-style.html`
+  is weg), de emoji-knop, de zwaaimelding, het korte opstellabel en de
+  ingekorte lange gesprekken (het blok in `rust-navigation.js` is weg). Alleen
+  het ingeklapte gesprek zonder zijn gelezen berichten (`45a479ea`) is nog
+  Rust-eigen; `parity.mjs` laat van zo'n lijst de inhoud buiten de
+  vergelijking.
+- **Parity** op 23-12-2026: 2001/2001 gelijk, geen enkel geval meer
+  `bewust`. Eén geval kan flakkeren: `created` in "Guardian en Live" scheelt
+  een seconde als de klok tussen Node en Rust doortikt.
 
 ### Bijgehaald vanaf `main` (Ronde B, 23-12-2026)
 

@@ -1,7 +1,7 @@
 # Overdracht: de Rust-herschrijving van Klonkt
 
-Voor de AI of de mens die het werk overneemt. Bijgewerkt op 10-12-2026, bij
-commit f48b794 op `wip/rust-rewrite`. Het hoofddocument is
+Voor de AI of de mens die het werk overneemt. Bijgewerkt op 23-12-2026, na
+de merge van `main` tot `98f95586` (release 2.1.1) in `wip/rust-rewrite`. Het hoofddocument is
 [rust-rewrite.md](rust-rewrite.md): het besluit, de spelregels, de indeling
 van `rust/` en de stand per stap. Dit stuk zegt waar je begint, aan welke
 regels je je houdt, en wat er nu ligt.
@@ -72,9 +72,12 @@ Voor eigen AV1-video-uploads is een vergelijkbare hostlock beschikbaar via
   ook bij een antwoord zonder Content-Length.
 - **Een bug in Node repareer je alleen in Rust.** Node-code blijft
   onveranderd. Zo'n verschil krijgt in `rust/tools/parity.mjs` een
-  `bewust: '... (shaer-xxxx)'`, een alinea onder "In Rust gerepareerd, in
-  Node nog niet" in rust-rewrite.md, en een issue voor de Node-kant in
-  shaer-frontend (`bd create ... --type=bug`).
+  `bewust: '... (shaer-xxxx)'`, een alinea onder de bewuste verschillen in
+  rust-rewrite.md, en een issue voor de Node-kant in shaer-frontend
+  (`bd create ... --type=bug`). Neemt Node de reparatie over, dan gaat de
+  markering weg (zo gebeurde in `429c99ed` met alle zeven van toen).
+- **Wat Node erbij krijgt, haal je bij.** Merge `main` in deze branch en zet
+  over wat Node nieuw doet; zie "Bijgehaald vanaf `main`" in rust-rewrite.md.
 - **Repareren mag direct**, zonder eerst te vragen ("je mag meteen fixes
   doorvoeren").
 - **Commentaar en commitberichten in het Nederlands**; identifiers,
@@ -149,13 +152,15 @@ node rust/tools/dump-mime-types.mjs --check
 ```
 
 `npm test` hoeft alleen als er iets aan de Node-kant of de seeds verandert;
-de Node-code zelf verander je niet. De stand bij f48b794:
+de Node-code zelf verander je niet. `npm test` heeft een eigen `npm ci` in de
+worktree nodig: de `node_modules` van de gedeelde checkout is voor een oudere
+Node gebouwd (better-sqlite3 laadt niet onder v24). De stand op 23-12-2026:
 
 | Controle | Uitkomst |
 |---|---|
-| parity (UTC) | 1542/1542 gelijk, 35 bewust anders |
-| Rust-tests | 293 geslaagd |
-| npm test | 1673/1673 |
+| parity (UTC) | 2001/2001 gelijk, 0 bewust anders |
+| Rust-tests (`--workspace`) | 431 geslaagd |
+| npm test | 1906/1906 |
 
 ## Valkuilen die al een keer bijten
 
@@ -163,13 +168,15 @@ de Node-code zelf verander je niet. De stand bij f48b794:
   route het pad ziet; het oorspronkelijke pad staat in de extensie
   `OriginalUri`. De statische bestanden hebben dat nodig (`/assets/` is niet
   `/assets`).
-- **Een router die in Express onder een pad hing** (`/search`, `/tag`,
-  `/type`, `/users`, `/auth`) gaf `req.path` relatief. Rust geeft het hele
-  pad. Parity trekt dat gelijk (canonical, `?r=`, robots, het tabje onderaan);
-  zie shaer-coq7.
-- **Een tijd uit de database zonder zone leest Rust als UTC**, Node als
-  lokale tijd. Parity draait beide servers daarom in UTC; het verschil leggen
-  de Rust-toetsen vast.
+- **Een tijd uit de database zonder zone is UTC**, in beide sinds
+  `429c99ed` (`dbDate`). Parity draait toch met `TZ=UTC`: tijden van buiten
+  volgen de regel van V8.
+- **Een nieuwe Node-view krijgt pas een template als hij een tabel heeft** in
+  `rust/tools/ejs2jinja/`. Zonder tabel slaat `ejs2jinja.py` hem over en
+  geeft de pagina een 500 (zo ging het met `partials/chat-style`).
+- **De schijf loopt vol.** Een target-map van een subagent wordt al snel
+  40 GB. Gooi hem weg zodra zijn branch gemerged is, en ruim
+  `rust/target/debug/incremental` op als het krap wordt.
 - **Een 500 in ontwikkelmodus** heeft in Node de stack in de body. Vergelijk
   dan met `statusOnly`.
 - **`updated_at` en `created_at` krijgen bij invoegen de tijd van nu.** Zet
@@ -181,78 +188,23 @@ de Node-code zelf verander je niet. De stand bij f48b794:
 
 ## Wat er nu ligt
 
-Klaar: stap 1 (fundament), 2 (ActivityPub lezen), 3 (sessies en login) en
-stap 4 (de shell en alle openbare pagina's, feeds, het manifest, de favicon,
-`sw.js`, `/assets`, `/media` en `/themes`), op één ding na.
+Stap 1 tot en met 6 zijn overgezet (zie "Stand" en "Volgorde van de volgende
+stappen" in rust-rewrite.md), en `main` is bijgehaald tot `98f95586`. Wat Node
+daarin erbij kreeg, is overgezet; zie de drie secties "Bijgehaald vanaf
+`main`" daar.
 
-### De volgende taak: de og-kaart (stap 4, ronde 4, het laatste stuk)
-
-Robin besloot dit op te pakken **na de reset van het weekverbruik op
-14-12-2026, 03:00 UTC**.
-
-`GET /og/:slug.png` (`src/routes/og.js`, `src/services/OgImageService.js`)
-is een PNG van 1200×630 met de kleuren van de site. Node rendert hem met
-`@resvg/resvg-js` 2.6.2 en het font `src/assets/fonts/fraunces-og.ttf`.
-
-- **Plaats:** in Node hangt de route voor `resolveSite` en voor de poorten.
-  In Rust dus bovenaan `page_reply` (of in `fallback`), alleen buiten PAP.
-  Het pad matcht zonder op hoofdletters te letten: `/:slug.png`.
-- **Eerst de cache van Node lezen.** Node bewaart elke kaart in
-  `<map van DATABASE_PATH>/og/<sleutel>.png`. De sleutel is de eerste 16
-  hextekens van de sha1 over
-  `[TEMPLATE_VERSION=1, slug, palette, accent, theme, title || '', tagline || description || ''].join('\x1f')`.
-  Staat de kaart er, stuur dan die bytes: dan is het antwoord gelijk aan
-  dat van Node.
-- **Alleen tekenen wat ontbreekt**, met de crate `resvg` (met `usvg` en
-  `fontdb`), en hetzelfde font zonder systeemfonts. Bouw de SVG letterlijk
-  na uit `buildSvg`. De kleuren (`paper`, `ink`, `accent` per palet en
-  thema) staan in `ThemeService.PALETTES`; Rust kent de paletnamen wel, maar
-  die kleuren nog niet, dus neem ze over. Schrijf het resultaat in dezelfde
-  cache.
-  Byte-voor-byte gelijk met resvg-js is niet waarschijnlijk. Vergelijk in
-  parity een vers getekende kaart daarom op status en headers
-  (`statusOnly`), en een kaart uit de cache byte voor byte.
-- **Headers:** `Content-Type: image/png` en
-  `Cache-Control: public, max-age=86400`. Een onbekende site of een mislukte
-  render geeft `res.status(404).end()`.
-- **Geheugen:** resvg is een flinke afhankelijkheid. Bouw met
-  `CARGO_BUILD_JOBS=2`.
-
-### Daarna: stap 5, federatie schrijven
-
-HTTP-signatures, de inbox, bezorging met backoff en de tijdlijn
-(`ap-inbox.js`, `ap-timeline.js`, `ActivityPubService.js`). Knip het in
-rondes zoals stap 2 tot en met 4, en vraag Robin per ronde om akkoord.
-Toets tegen een nep-server in parity; stuur **nooit** iets naar een echte
-server. Ook in stap 5: in de zoekbalk een geplakt adres of
-`@naam@server` ophalen, de herkeuring van oude Cirkel-rijen (shaer-7jkp),
-en `maybeCrawlThread`.
+Nog Rust-eigen, met akkoord van Robin: het ingeklapte gesprek zonder zijn
+gelezen berichten (`45a479ea`). De Node-issues die op deze branch ontstonden
+(shaer-coq7, shaer-bxby, shaer-ti9c, shaer-hu66, shaer-5jer, shaer-gbyz,
+shaer-o4xw, shaer-r4ib) zijn in Node gerepareerd (`429c99ed` en `cbfd0d39`).
 
 ### Losse eindjes (staan ook in rust-rewrite.md)
 
-- **Downloads en statische bestanden:** Rust streamt lokale media en de
-  externe audio-/videoproxy met backpressure en ondersteunt bytebereiken.
-- **Verkleinen** (`/media/thumb`, `/img/a`): Rust stuurt altijd naar het
-  origineel. Dat hoort bij stap 6, media.
 - **`OPTIONS` op een pad van één segment zonder route:** Node geeft 200,
   Rust 404.
 - **Een afzender zonder `@`** (`smtp_from` leeg) laat lettre weigeren, waar
   nodemailer de mail stuurde.
 - **Bij een 412 of 416 op een statisch bestand** hingen in Node de headers
   van send nog aan de 404 erna; in Rust niet.
-
-### Node-issues die op deze branch zijn ontstaan
-
-In shaer-frontend:
-
-| Issue | Wat |
-|---|---|
-| shaer-coq7 | `req.path` onder een router |
-| shaer-bxby | een null in `media_json` legt de Cirkel plat |
-| shaer-ti9c | XSS op `/embed` |
-| shaer-hu66 | een verzoek blijft hangen bij een e-mailveld dat geen tekst is |
-| shaer-5jer | een kapotte `profile_links`, ook op `/links` |
-| shaer-gbyz, shaer-o4xw, shaer-r4ib | eerdere stappen; zie rust-rewrite.md |
-
-Ze blijven open tot iemand Node repareert. Daarna haal je het
-`bewust`-geval in parity weg.
+- **`renderVideos` krijgt in Node `res.locals.lang` mee, die niemand zet**: het
+  wachtbericht is altijd Nederlands, in Rust ook. Een Node-fout voor Robin.
