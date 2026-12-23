@@ -5,6 +5,27 @@ Versies volgen [SemVer](https://semver.org/lang/nl/) (`1.0.0-beta.N` tijdens de 
 
 ## [Unreleased]
 
+## [2.1.1] · 2026-12-23
+
+### Toegevoegd
+- **Berichten: een emoji-kiezer**, in de antwoord-editor en naast het chatveld.
+  Na zwaaien of snel antwoorden zegt een melding onderaan of het verstuurd is.
+
+### Gewijzigd
+- **Lange gesprekken op het dashboard tonen hun nieuwste berichten.** "Meer
+  laden" bovenaan haalt de rest terug; ongelezen berichten staan er altijd, en
+  zoeken vindt nog steeds het hele gesprek. De Berichten-pagina toont alles,
+  zoals altijd.
+- Een open chat blijft bij het nieuwste bericht terwijl hij groeit, tot je
+  omhoog scrolt. De chat zelf oogt rustiger.
+- Op het label van een mixtape staat alleen tekst, geen hoes.
+
+### Opgelost
+- Pagina's als `/auth/login`, `/search` en het beheer kennen hun hele adres. De
+  inlogpagina vertelde zoekmachines dat hij op `/login` stond, dat niet bestaat,
+  en van taal wisselen liep daar op dezelfde plek dood.
+- De tweede laadspinner is weg, en van pagina wisselen kost minder werk.
+
 ## [2.1.0] · 2026-12-23
 
 ### Toegevoegd

@@ -5,6 +5,27 @@ Versions follow [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.1.1] · 2026-12-23
+
+### Added
+- **Messages: an emoji picker**, in the reply editor and next to the chat field.
+  After waving or a quick reply, a notice at the bottom says whether it was sent.
+
+### Changed
+- **Long conversations on the dashboard show their newest messages.** "Load
+  more" at the top brings back the rest; unread messages always show, and search
+  still finds the whole conversation. The Messages page shows everything, as
+  before.
+- An open chat stays at the newest message while it grows, until you scroll up.
+  The chat itself looks calmer.
+- The label of a mixtape shows only text, no cover.
+
+### Fixed
+- Pages such as `/auth/login`, `/search` and the admin know their full address.
+  The login page told search engines it lived at `/login`, which does not exist,
+  and switching language there led to that same dead end.
+- The second loading spinner is gone, and switching pages takes less work.
+
 ## [2.1.0] · 2026-12-23
 
 ### Added

@@ -5,6 +5,28 @@ Versionen folgen [SemVer](https://semver.org/lang/de/) (`1.0.0-beta.N` während 
 
 ## [Unreleased]
 
+## [2.1.1] · 2026-12-23
+
+### Hinzugefügt
+- **Nachrichten: eine Emoji-Auswahl**, im Antwort-Editor und neben dem Chatfeld.
+  Nach dem Winken oder einer schnellen Antwort sagt ein Hinweis unten, ob es
+  gesendet wurde.
+
+### Geändert
+- **Lange Unterhaltungen im Dashboard zeigen ihre neuesten Nachrichten.** "Mehr
+  laden" oben holt den Rest zurück; Ungelesenes ist immer zu sehen, und die
+  Suche findet weiterhin die ganze Unterhaltung. Die Nachrichten-Seite zeigt
+  alles, wie bisher.
+- Ein offener Chat bleibt bei der neuesten Nachricht, während er wächst, bis du
+  nach oben scrollst. Der Chat selbst wirkt ruhiger.
+- Auf dem Etikett eines Mixtapes steht nur Text, kein Cover.
+
+### Behoben
+- Seiten wie `/auth/login`, `/search` und die Verwaltung kennen ihre volle
+  Adresse. Die Anmeldeseite nannte Suchmaschinen `/login`, das es nicht gibt, und
+  der Sprachwechsel endete dort in derselben Sackgasse.
+- Der zweite Ladekreis ist weg, und der Seitenwechsel braucht weniger Arbeit.
+
 ## [2.1.0] · 2026-12-23
 
 ### Hinzugefügt
