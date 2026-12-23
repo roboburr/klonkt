@@ -5,6 +5,13 @@ Versionen folgen [SemVer](https://semver.org/lang/de/) (`1.0.0-beta.N` während 
 
 ## [Unreleased]
 
+### Hinzugefügt
+- **Deine App kann zeigen, was andere getan haben.** Likes und Boosts deiner
+  Beiträge, Antworten, neue Follower und Ergebnisse von Umfragen (deinen und
+  denen, bei denen du abgestimmt hast) sind jetzt eine private Liste für Apps
+  wie Shaer, mit dem Beitrag dabei, damit die App dorthin springen kann. Nur du
+  kannst sie lesen.
+
 ## [2.1.1] · 2026-12-23
 
 ### Hinzugefügt

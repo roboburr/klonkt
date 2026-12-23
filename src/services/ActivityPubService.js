@@ -64,6 +64,7 @@ import {
   getTimeline, replyRowsByUri, timelineRowsByIds, getReplyMessages,
   feedCursor, feedChangesSince, waitForFeedChange,
   conversationHeads, conversationHistory, inboxPage, inboxRandomPage, messageRowsByUri,
+  notificationsPage, interactionRowsByIds, followerUrisByIds,
   readMarkers, markRead, unreadPerConversation, getDirectMessages,
   isoStamp, timelineAttachments, extractEmojiTags, gateAttachments,
   stripEmojiTags, timelineEmojis, extractObjectLinkTags, timelineObjectLinks,
@@ -73,6 +74,7 @@ export {
   getTimeline, replyRowsByUri, timelineRowsByIds, getReplyMessages,
   feedCursor, feedChangesSince, waitForFeedChange,
   conversationHeads, conversationHistory, inboxPage, inboxRandomPage, messageRowsByUri,
+  notificationsPage, interactionRowsByIds, followerUrisByIds,
   readMarkers, markRead, unreadPerConversation, getDirectMessages,
   isoStamp, timelineAttachments, extractEmojiTags, gateAttachments,
   stripEmojiTags, timelineEmojis, extractObjectLinkTags, timelineObjectLinks,
@@ -113,11 +115,11 @@ export {
 import {
   wirePolls,
   parsePoll, applyPollToNote, recordPollBallot,
-  parseOwnPoll, pollTally, ownPollView, deliverPollUpdate,
+  parseOwnPoll, pollTally, ownPollView, pollQuestion, deliverPollUpdate,
   voteOnPoll, voteOnRemotePoll,
 } from './ap-polls.js';
 export {
-  parseOwnPoll, pollTally, ownPollView, deliverPollUpdate,
+  parseOwnPoll, pollTally, ownPollView, pollQuestion, deliverPollUpdate,
   voteOnPoll, voteOnRemotePoll,
 };
 // Stap 9 (shaer-drc): de inbox woont in ap-inbox.js. De schakelkast krijgt
@@ -443,6 +445,8 @@ export function buildActor(base, site) {
     // AP §5.5: wat dit account leuk vond (shaer-4wvb). Ook alleen voor de
     // eigenaar: wat iemand leuk vindt zegt iets over hem.
     liked: `${id}/liked`,
+    // Wat anderen deden (shaer-1jgw): likes, boosts, antwoorden, volgers, polls.
+    'shaer:notifications': `${id}/notifications`,
     // FEP-1580: de vertaaltabel van een verhuizing plus de Moves die hem
     // rechtvaardigen. Deze twee staan er ALTIJD, ook leeg, en dat is met opzet:
     // de FEP wijst er apart op dat "een verhuizing zonder objecten" en "een
@@ -5526,7 +5530,7 @@ export default {
   autoBoostCount, boostedCount, setReaction, getReaction, getReactionsFor, canonicalReactionUri, migrateReactions, upsertBoostedNote, getCirkelPosts, getCirkelNear, getCirkelMembers, recheckCirkelOnce, selfHealTimeline,
   getNotifications, getBellNotifications, listBlocks, isBlockedAny, blockTarget, unblock,
   deliverWithRetry, enqueueDelivery, processDeliveryQueue, startDeliveryWorker,
-  sendMaybe304, etagFor, onGuardian, wakeGuardian, onGuardianshipEvent, proposeGate, getReplyUris, getThread, getObject, getChain, likedPage, likedLocalNote, filterThreadToCircle, gateAttachments, stripEmojiTags, actorObject, previewObject, quoteObject, markNotificationsSeen, countUnseenNotifications, hasPlayableAudio,
+  sendMaybe304, etagFor, onGuardian, wakeGuardian, onGuardianshipEvent, proposeGate, getReplyUris, getThread, getObject, getChain, likedPage, likedLocalNote, notificationsPage, interactionRowsByIds, followerUrisByIds, pollQuestion, filterThreadToCircle, gateAttachments, stripEmojiTags, actorObject, previewObject, quoteObject, markNotificationsSeen, countUnseenNotifications, hasPlayableAudio,
   linkifyBody, bakePostContent, bakePostContentWithMentions, listFollowers, removeFollower, listConnections,
   noteVisibility, belongsInTimeline, playerUrlFor, isRejectedObject, rejectInteraction, interactionReportTarget,
   getMessages, notificationsSeenAt, markMessageThreadRead, ingestOutboxActivity, c2sVisibility, actorDisplay, buildActorRef, prefersEnriched, selfAuthor, getReplyMessages, onNews, wakeNews,

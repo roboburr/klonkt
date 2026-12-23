@@ -5,6 +5,12 @@ Versions follow [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **Your app can show what others did.** Likes and boosts of your posts, replies,
+  new followers and the results of polls (yours, and those you voted in) are now
+  one private list for apps such as Shaer, with the post attached so the app can
+  jump to it. Only you can read it.
+
 ## [2.1.1] · 2026-12-23
 
 ### Added

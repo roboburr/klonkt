@@ -57,6 +57,8 @@ const AS2 = new Set([
   'shaer:log', 'help',
   // Eigen volgverzoeken die wachten op de eigenaar van de actor.
   'shaer:followRequests', 'shaer:sentFollowRequests',
+  // Wat anderen deden, alleen voor de eigenaar (shaer-1jgw).
+  'shaer:notifications',
   // Elke OPEN hulpvraag zit in de collectie; daarom mag een app uit afwezigheid
   // concluderen dat iets niet open is (shaer-6wt).
   'shaer:openComplete',

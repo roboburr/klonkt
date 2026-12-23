@@ -102,6 +102,27 @@ export function applyPollToNote(note, postId, poll) {
   return note;
 }
 
+/**
+ * Een vreemde poll uit onze compacte vorm (ap_timeline.poll_json) terug naar de
+ * Question-velden, zodat de app een uitslag leest zoals elke AP-lezer dat doet.
+ * null als er geen leesbare poll in zit.
+ */
+export function pollQuestion(pollJson) {
+  let d; try { d = typeof pollJson === 'string' ? JSON.parse(pollJson) : pollJson; } catch { return null; }
+  if (!d || !Array.isArray(d.options) || !d.options.length) return null;
+  const einde = d.endTime && Number.isFinite(Date.parse(d.endTime)) ? new Date(d.endTime).toISOString() : undefined;
+  return {
+    type: 'Question',
+    [d.multiple ? 'anyOf' : 'oneOf']: d.options.map((o) => ({
+      type: 'Note', name: String((o && o.name) || ''),
+      replies: { type: 'Collection', totalItems: Math.max(0, Number(o && o.count) || 0) },
+    })),
+    endTime: einde,
+    closed: d.closed || (einde && Date.parse(einde) <= Date.now()) ? einde : undefined,
+    votersCount: Number(d.voters) || undefined,
+  };
+}
+
 // Record an inbound ballot on one of OUR polls. A vote arrives as a Create(Note) whose
 // `name` is the chosen option and `inReplyTo` is our poll note — the Mastodon-standard
 // vote form. Returns { handled } — handled=true means it was addressed to a poll (so the

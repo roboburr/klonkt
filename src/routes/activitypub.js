@@ -848,6 +848,79 @@ router.get('/ap/users/:slug/liked', (req, res) => {
   }, 'private, no-store');
 });
 
+// ── Wat anderen deden (shaer:notifications, shaer-1jgw) ───────────
+//
+// De Events-lade van Shaer. Alleen voor de eigenaar. Geen eigen soorten: elk item
+// is de activiteit die het was -- een Like, een Announce, een Create van een
+// antwoord, een Follow -- en een afgelopen poll is de Update van een gesloten
+// Question, zoals Mastodon hem ook stuurt. De post waar het om gaat zit erin,
+// zodat de app er meteen heen kan springen.
+router.get('/ap/users/:slug/notifications', (req, res) => {
+  const auth = OAuth.verifyBearer(req.headers.authorization, OAuth.needFor(req));
+  if (!auth || auth.site.slug !== req.params.slug) return res.status(403).end();
+  const base = baseUrl(req);
+  const slug = auth.site.slug;
+  const P = gatesFor(auth.site);
+  const me = AP.actorId(base, slug);
+  const ctx = { base, me, myHandle: ownHandle(base, slug), p: P };
+  const mine = AP.selfAuthor(base, auth.site);
+  const self = `${me}/notifications`;
+  const page = AP.notificationsPage(slug, me, { before: req.query.before, limit: req.query.limit });
+  const ids = (...poten) => page.rows.filter((r) => poten.includes(r.leg)).map((r) => r.rid);
+  const reacties = new Map(AP.interactionRowsByIds(ids('like', 'announce', 'reply')).map((r) => [r.id, r]));
+  const volgers = AP.followerUrisByIds(ids('follow'));
+  const gestemd = new Map(AP.timelineRowsByIds(slug, ids('voted')).map((r) => [r.id, r]));
+  const mijnReacties = AP.getReactionsFor(slug, ids('voted'));
+  // Tien likes op dezelfde post bouwen hem maar één keer.
+  const posts = new Map();
+  const eigenPost = (id) => {
+    if (!posts.has(id)) {
+      const n = AP.likedLocalNote(base, slug, AP.noteId(base, id));
+      posts.set(id, n ? sentItem(n, { me, mine }).object : null);
+    }
+    return posts.get(id);
+  };
+  const wie = (uri, r) => {
+    let emojis; try { emojis = r && r.actor_emoji_json ? JSON.parse(r.actor_emoji_json) : undefined; } catch { /* naam zonder plaatjes */ }
+    const info = r && (r.actor_name || r.actor_icon)
+      ? { name: r.actor_name || undefined, handle: r.actor_handle || undefined, icon: r.actor_icon || undefined, url: r.actor_url || undefined, emojis }
+      : AP.actorDisplay(slug, uri);
+    return AP.actorObject(uri, P.gateAuthor(info));
+  };
+  const items = page.rows.map((ref) => {
+    const kop = { id: `${self}#${encodeURIComponent(ref.ref)}`, published: ref.stamp };
+    if (ref.leg === 'follow') {
+      const uri = volgers.get(ref.rid);
+      return uri ? { ...kop, type: 'Follow', actor: wie(uri), object: me } : null;
+    }
+    if (ref.leg === 'poll') {
+      const object = eigenPost(ref.rid);
+      return object ? { ...kop, type: 'Update', actor: me, object } : null;
+    }
+    if (ref.leg === 'voted') {
+      const t = gestemd.get(ref.rid);
+      const uitslag = t && AP.pollQuestion(t.poll_json);
+      if (!uitslag) return null;
+      const { object } = timelineItem(t, { p: P, reactions: mijnReacties });
+      return { ...kop, type: 'Update', actor: object.attributedTo, object: { ...object, ...uitslag } };
+    }
+    const r = reacties.get(ref.rid);
+    if (!r) return null;
+    if (r.kind === 'reply') return { ...kop, type: 'Create', actor: wie(r.actor_uri, r), object: replyItem(r, ctx).object };
+    const object = eigenPost(r.post_id);
+    return object ? { ...kop, type: r.kind === 'like' ? 'Like' : 'Announce', actor: wie(r.actor_uri, r), object } : null;
+  }).filter(Boolean);
+  const size = req.query.limit ? `&limit=${encodeURIComponent(String(req.query.limit))}` : '';
+  AP.sendAP(res, {
+    '@context': AP.AP_CONTEXT,
+    id: req.query.before ? `${self}?before=${encodeURIComponent(String(req.query.before))}${size}` : self,
+    type: req.query.before ? 'OrderedCollectionPage' : 'OrderedCollection',
+    partOf: req.query.before ? self : undefined,
+    orderedItems: items,
+    next: page.more ? `${self}?before=${encodeURIComponent(page.oldest)}${size}` : undefined,
+  }, 'private, no-store');
+});
+
 router.get('/ap/users/:slug/messages', (req, res) => {
   const auth = OAuth.verifyBearer(req.headers.authorization, OAuth.needFor(req));
   if (!auth || auth.site.slug !== req.params.slug) return res.status(403).end();

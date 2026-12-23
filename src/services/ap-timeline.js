@@ -573,6 +573,72 @@ export function inboxRandomPage(slug, { limit = 60, rnd = Math.random } = {}) {
   } catch { return { rows: [], more: false, oldest: null, start: null }; }
 }
 
+// ── Wat anderen deden (shaer-1jgw) ─────────────────────────────────
+//
+// Likes, boosts en antwoorden op je posts, nieuwe volgers, en polls die afliepen:
+// die van jou en die waarin je stemde. Dezelfde vorm als de inboxpagina's: een
+// limiet over alle poten samen en een samengestelde cursor.
+//
+// Gesprekken en vermeldingen staan er NIET in: die hebben in de app hun eigen
+// plek, met een eigen teller. Een antwoord op je post wel, want dat stond
+// nergens anders dan onder die post zelf.
+//
+// Het stempel is wanneer het HIER gebeurde (created_at), niet wanneer iemand het
+// opschreef: een antwoord dat laat bezorgd wordt is voor jou nieuw.
+const POLL = (kolom, veld) => `CASE WHEN json_valid(${kolom}) THEN json_extract(${kolom}, '$.${veld}') END`;
+const NOTIFICATION_UNION = `
+  SELECT i.kind AS leg, i.id AS rid, i.kind || '-' || i.id AS ref, ${STEMPEL('i.created_at')} AS stamp
+    FROM ap_interactions i JOIN posts p ON p.id = i.post_id JOIN sites s ON s.id = p.site_id
+   WHERE s.slug = @slug AND p.status = 'published' AND i.actor_uri <> @self
+     AND ((i.kind = 'reply' AND ${papMessageVisible('i')})
+       OR (i.kind IN ('like', 'announce') AND ${papActorVisible('i.actor_uri')}))
+  UNION ALL
+  SELECT 'follow', f.id, 'follow-' || f.id, ${STEMPEL('f.created_at')}
+    FROM ap_followers f WHERE f.slug = @slug AND f.actor_uri <> @self AND ${papActorVisible('f.actor_uri')}
+  UNION ALL
+  SELECT 'poll', p.id, 'poll-' || p.id, ${STEMPEL(POLL('p.poll_json', 'endTime'))}
+    FROM posts p JOIN sites s ON s.id = p.site_id
+   WHERE s.slug = @slug AND p.status = 'published' AND ${STEMPEL(POLL('p.poll_json', 'endTime'))} <= ${NU_ISO}
+  UNION ALL
+  SELECT 'voted', t.id, 'voted-' || t.id, ${STEMPEL(POLL('t.poll_json', 'endTime'))}
+    FROM ap_timeline t
+   WHERE t.slug = @slug AND ${POLL('t.poll_json', 'voted')} IS NOT NULL
+     AND ${STEMPEL(POLL('t.poll_json', 'endTime'))} <= ${NU_ISO} AND ${papActorVisible('t.author_uri')}`;
+
+/** Alleen referenties (welke poot, welke rij, welk stempel); de route maakt er kaarten van. */
+export function notificationsPage(slug, self, { before = null, limit = 30 } = {}) {
+  try {
+    const n = Math.min(Math.max(parseInt(limit, 10) || 30, 1), 100);
+    const sep = String(before || '').indexOf('|');
+    const bStamp = before && sep > 0 ? String(before).slice(0, sep) : null;
+    const bRef = before && sep > 0 ? String(before).slice(sep + 1) : null;
+    const rows = db.prepare(`
+      SELECT leg, rid, ref, stamp FROM (${NOTIFICATION_UNION})
+       WHERE (@bStamp IS NULL OR stamp < @bStamp OR (stamp = @bStamp AND ref < @bRef))
+       ORDER BY stamp DESC, ref DESC LIMIT @n`).all({ slug, self, bStamp, bRef, n: n + 1 });
+    const more = rows.length > n;
+    const page = more ? rows.slice(0, n) : rows;
+    return { rows: page, more, oldest: cursorOf(page[page.length - 1]) };
+  } catch (e) {
+    console.warn('[AP] meldingen lezen mislukt:', e.message);
+    return { rows: [], more: false, oldest: null };
+  }
+}
+
+/** De rijen achter de poten like/announce/reply, op id. */
+export function interactionRowsByIds(ids) {
+  if (!ids.length) return [];
+  return db.prepare(`SELECT i.id, i.kind, ${REPLY_COLUMNS} FROM ap_interactions i
+                      WHERE i.id IN (${ids.map(() => '?').join(',')})`).all(...ids);
+}
+
+/** Wie er achter een volg-rij zit, op id. */
+export function followerUrisByIds(ids) {
+  if (!ids.length) return new Map();
+  return new Map(db.prepare(`SELECT id, actor_uri FROM ap_followers WHERE id IN (${ids.map(() => '?').join(',')})`)
+    .all(...ids).map((r) => [r.id, r.actor_uri]));
+}
+
 // De kolommen die een bericht tot kaart maken. Een constante, want de
 // gesprekslezing haalt dezelfde rows op: twee lijsten die uiteenlopen leveren
 // een kaart die op de ene plek een plaatje heeft en op de andere niet.

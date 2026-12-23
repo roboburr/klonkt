@@ -5,6 +5,12 @@ Versies volgen [SemVer](https://semver.org/lang/nl/) (`1.0.0-beta.N` tijdens de 
 
 ## [Unreleased]
 
+### Toegevoegd
+- **Je app kan laten zien wat anderen deden.** Likes en boosts van je berichten,
+  antwoorden, nieuwe volgers en uitslagen van polls (van jou, en die waarin je
+  stemde) zijn nu één eigen lijst voor apps zoals Shaer, met het bericht erbij
+  zodat de app erheen kan springen. Alleen jij kunt hem lezen.
+
 ## [2.1.1] · 2026-12-23
 
 ### Toegevoegd
