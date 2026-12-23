@@ -770,10 +770,6 @@ vergelijking in `parity.mjs`).
 
 ### Bewuste verschillen
 
-- **Cassettelabel.** Een mixtape in Rust toont op de cassette uitsluitend
-  de titel, artiest en tekstuele informatie. De hoes blijft beschikbaar in
-  de afspeelgegevens, maar verschijnt niet op het label. De parity-test
-  vergelijkt de rest van de HTML met die van Node.
 - **Hoofdletters in paden.** Express matcht zonder op hoofdletters te letten
   (`/.WELL-KNOWN/webfinger` werkt in Node); axum niet. Nog te beslissen of
   `normalize_path` de vaste segmenten in kleine letters zet.
@@ -1033,6 +1029,11 @@ gevallen in `parity.mjs`.
   `sw-live.js` is in Node weer weg en heeft hier niets nodig. Toets:
   `tests/live_events.rs`; parity: de revisions-gevallen en een speler-item in
   "Berichten en desktopdashboard".
+- **Een mixtape is weer een cassette (shaer-ngix, 744a80ef).** De tracklijst
+  is tekst zonder knoppen en het label toont alleen tekst, zoals Rust al
+  deed; het bewuste verschil "Cassettelabel" vervalt dus. `embed-cases.json`
+  is opnieuw gegenereerd en `tests/embed.rs` vergelijkt weer zonder
+  uitzondering.
 
 ### Volgorde van de volgende stappen
 

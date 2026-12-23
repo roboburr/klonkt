@@ -1054,16 +1054,18 @@ pub fn render_tape(t: &Tape<'_>) -> String {
         s.plus(if d.num() > 0.0 { d } else { Prim::Num(0.0) })
     });
     let total_label = if total.num() > 0.0 { fmt_dur(total.num()) } else { String::new() };
+    // De nummers als tekst, niet als knoppen. Bewust geen data-pcms-track-url:
+    // een aanklikbaar nummer is precies wat een bandje niet heeft (shaer-tmyn,
+    // shaer-ngix).
     let list: Vec<String> = tracks
         .iter()
         .enumerate()
         .map(|(i, tr)| {
             let t_title = esc_or(tr.get("title"), &format!("Track {}", i + 1));
-            let t_url = esc_or(tr.get("url"), "");
             let d = Prim::of(tr.get("duration")).num();
             let dur = if d > 0.0 { fmt_dur(d) } else { "—:—".to_owned() };
             format!(
-                r#"      <li class="tape-track" data-tape-index="{i}"><button type="button" class="tape-track-btn" data-tape-track="{i}" data-pcms-album-id="{dom_id}" data-pcms-track-url="{t_url}" aria-label="Speel {t_title}"><span class="tape-track-eq" aria-hidden="true"><i></i><i></i><i></i></span><span class="tape-track-title">{t_title}</span><span class="tape-track-dur">{dur}</span></button></li>"#
+                r#"      <li class="tape-track" data-tape-index="{i}"><span class="tape-track-eq" aria-hidden="true"><i></i><i></i><i></i></span><span class="tape-track-title">{t_title}</span><span class="tape-track-dur">{dur}</span></li>"#
             )
         })
         .collect();
