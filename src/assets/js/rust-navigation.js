@@ -73,7 +73,8 @@
 // de kolom vraagt zo'n geopend gesprek heel terug (?full=), het bijladen
 // gebruikt hetzelfde venster als de kolom (messageCount), en daarna blijft
 // staan wat je las en worden de antwoord- en bewerkknoppen zichtbaar, zoals
-// messages.js dat bij het indexeren doet.
+// messages.js dat bij het indexeren doet. Onderaan: een open chat blijft bij
+// het nieuwste bericht terwijl hij groeit.
 (function () {
   function scrollBox(el) {
     for (var node = el.parentElement; node; node = node.parentElement) {
@@ -81,6 +82,18 @@
       if ((overflow === 'auto' || overflow === 'scroll') && node.scrollHeight > node.clientHeight) return node;
     }
     return document.scrollingElement || document.documentElement;
+  }
+  // Hoe ver de onderkant van de chat onder de invoerbalk ligt, en hem daar
+  // zetten; dezelfde rekensom als messages.js (belowFold, toBottom).
+  function belowFold(thread, box) {
+    var foot = thread.querySelector('.msg-chat-foot');
+    var dock = foot ? parseFloat(getComputedStyle(foot).bottom) || 0 : 0;
+    var edge = box === (document.scrollingElement || document.documentElement) ? window.innerHeight : box.getBoundingClientRect().bottom;
+    return thread.getBoundingClientRect().bottom - (edge - dock);
+  }
+  function toBottom(thread) {
+    var box = scrollBox(thread);
+    box.scrollTop += belowFold(thread, box);
   }
   document.addEventListener('htmx:configRequest', function (evt) {
     var info = evt.detail || {};
@@ -139,17 +152,68 @@
       // Een chat die net uitklapt, opende leeg en dus 'onderaan'; het
       // nieuwste bericht hoort boven de invoerbalk, zoals messages.js het
       // bij het openen zet (toBottom). Anders blijft staan wat je las.
-      if (unfolding && thread.classList.contains('is-chat')) {
-        var chatBox = scrollBox(thread);
-        var foot = thread.querySelector('.msg-chat-foot');
-        var dock = foot ? parseFloat(getComputedStyle(foot).bottom) || 0 : 0;
-        var edge = chatBox === (document.scrollingElement || document.documentElement) ? window.innerHeight : chatBox.getBoundingClientRect().bottom;
-        chatBox.scrollTop += thread.getBoundingClientRect().bottom - (edge - dock);
-      } else {
-        box.scrollTop = box.scrollHeight - fromBottom;
-      }
+      if (unfolding && thread.classList.contains('is-chat')) toBottom(thread);
+      else box.scrollTop = box.scrollHeight - fromBottom;
     });
   });
+
+  // De chat blijft bij het nieuwste bericht. messages.js zet een geopende
+  // chat onderaan, maar afbeeldingen in berichten hebben geen vaste maat: als
+  // ze binnenkomen duwen ze het nieuwste bericht onder de invoerbalk (op dev
+  // tot 550 px). Zolang de lezer onderaan staat, zet dit de chat na elke groei
+  // terug, nog voor het tekenen; ook als het invoerveld meegroeit. Scrolt de
+  // lezer omhoog, dan blijft alles staan.
+  if (typeof ResizeObserver !== 'function') return;
+  var watched = null;
+  var stick = false;
+  var lastBox = null;
+  var lastTop = 0;
+  var observer = new ResizeObserver(function () {
+    if (!watched) return;
+    if (!watched.isConnected || !watched.classList.contains('is-chat')) stop();
+    else if (stick) toBottom(watched);
+  });
+  function stop() {
+    observer.disconnect();
+    watched = null;
+  }
+  function watch() {
+    var thread = document.querySelector('#fd-message-pane .msg-thread.is-chat');
+    if (thread === watched) return;
+    stop();
+    if (!thread) return;
+    watched = thread;
+    lastBox = scrollBox(thread);
+    lastTop = lastBox.scrollTop;
+    stick = belowFold(thread, lastBox) < 48;
+    observer.observe(thread);
+  }
+  // Na messages.js, dat in dezelfde gebeurtenis de chat opent of sluit.
+  function later() { setTimeout(watch, 0); }
+  // Alleen omhoog scrollen maakt los, en weer onderaan komen hecht weer. Ook
+  // groei geeft soms een scrollgebeurtenis, en die komt dan vóór de
+  // ResizeObserver: daarop afgaan liet de chat juist bij een afbeelding los.
+  document.addEventListener('scroll', function () {
+    if (!watched) return;
+    if (!watched.isConnected || !watched.classList.contains('is-chat')) {
+      stop();
+      return;
+    }
+    var box = scrollBox(watched);
+    var top = box.scrollTop;
+    var near = belowFold(watched, box) < 48;
+    if (box === lastBox && top < lastTop - 1) stick = near;
+    else if (near) stick = true;
+    lastBox = box;
+    lastTop = top;
+  }, { capture: true, passive: true });
+  document.addEventListener('click', function (e) {
+    if (e.target.closest && e.target.closest('#fd-message-pane')) later();
+  });
+  document.addEventListener('htmx:afterSettle', function (e) {
+    if (e.target && e.target.id === 'fd-message-pane') later();
+  });
+  document.addEventListener('pcmsNav', later);
 })();
 
 // 4. Ingeklapte gesprekken in Berichten op het dashboard.
