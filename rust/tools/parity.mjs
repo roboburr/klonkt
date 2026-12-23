@@ -317,8 +317,8 @@ function vulBerichten(db, base) {
     tags: JSON.stringify(['Los Werk', 'nummers']), cover_image_url: '/media/los.jpg', published_at: '2026-03-05 00:00:00',
   });
   post('n-lijst', { title: 'Mijn lijstje', content: '[[playlist:pl-lijst]]', excerpt: '  Een lijst  ', published_at: '2026-03-06T00:00:00Z' });
-  // Niet openbaar, en toch een uitgave in Node (in Rust bewust niet). De
-  // losse is ouder dan n-losse, zodat hij in Node t1 niet overneemt.
+  // Niet openbaar, dus geen uitgave (shaer-gbyz, sinds 429c99ed ook in Node).
+  // De losse is ouder dan n-losse, zodat hij t1 niet overneemt.
   post('n-lijst-fans', { title: 'Alleen fans', content: '<p>Geheim voor fans</p>[[playlist:pl-lijst]]', fan_only: 1, published_at: '2026-03-07 00:00:00' });
   post('n-losse-fans', { title: 'Losse fans', content: '<p>Geheim</p>[[track:t1]]', fan_only: 1, published_at: '2026-02-01 00:00:00' });
 }
@@ -492,16 +492,14 @@ function noteCases({ dev = true } = {}) {
 /** De outbox: openbaar, voor de eigenaar, en doorbladeren. */
 function outboxCases({ pap = false } = {}) {
   const kid = '/ap/users/kid/outbox';
-  // In PAP is de byline de actor zelf; daar is er geen verschil.
-  const byline = pap ? undefined : 'byline naar / in plaats van /user/kid';
   return [
     kid,
     ...['1', '2', '3', '0x2', 'abc', '1e17', '1e300'].map((n) => `${kid}?page=${n}`),
-    // Bewust anders: de byline van de hoofdsite wijst in Rust naar /, zoals de
-    // actor; Node schreef /user/kid, een pagina die er niet meer is.
-    { path: kid, headers: bearer('eigenaar'), bewust: byline },
-    { path: `${kid}?page=2`, headers: bearer('eigenaar'), bewust: byline },
-    { path: kid, headers: bearer('lezen'), bewust: byline },
+    // De byline van de hoofdsite wijst naar /, zoals de actor (shaer-o4xw,
+    // sinds 429c99ed ook in Node).
+    { path: kid, headers: bearer('eigenaar') },
+    { path: `${kid}?page=2`, headers: bearer('eigenaar') },
+    { path: kid, headers: bearer('lezen') },
     { path: kid, headers: bearer('deur') },
     { path: kid, headers: bearer('oma') },
     { path: '/ap/users/oma/outbox', headers: bearer('oma') },
@@ -547,8 +545,8 @@ function muziekCases({ dev = true } = {}) {
     { path: '/ap/users/kapot/library', statusOnly: dev },
     `${kid}/library/followers`, `${kid}/library/followers?page=1`, '/ap/users/nobody/library/followers',
     `${kid}/playlists`, `${kid}/playlists?page=1`,
-    { path: `${kid}/playlists`, headers: verrijkt, bewust: 'de stub van pl-mix leent alleen de teaser van n-paid, die van pl-lijst niet van een fans-only post' },
-    { path: `${kid}/playlists?page=1`, headers: verrijkt, bewust: 'idem' },
+    { path: `${kid}/playlists`, headers: verrijkt },
+    { path: `${kid}/playlists?page=1`, headers: verrijkt },
     { path: `${kid}/playlists`, conditional: true },
     '/ap/users/oma/playlists', '/ap/users/kapot/playlists', '/ap/users/nobody/playlists',
     // Node zette Vary: Prefer al voor de fout; de 500 van Rust heeft hem niet.
@@ -557,15 +555,15 @@ function muziekCases({ dev = true } = {}) {
     // Bewust anders: Node leende het hele lijf van de betaalde n-paid (ook
     // "Geheim", achter de betaalmuur) en de titel en tekst van de fans-only
     // n-lijst-fans. Rust leent alleen wat de post zelf openbaar laat zien.
-    { path: `${kid}/playlists/pl-mix`, bewust: 'van een betaalde post alleen de teaser' },
-    { path: `${kid}/playlists/pl-lijst`, bewust: 'niet van een fans-only post' },
+    { path: `${kid}/playlists/pl-mix` },
+    { path: `${kid}/playlists/pl-lijst` },
     { path: `${kid}/playlists/pl-album`, headers: eigen },
-    { path: `${kid}/playlists/pl-mix`, headers: eigen, bewust: 'van een betaalde post alleen de teaser' },
+    { path: `${kid}/playlists/pl-mix`, headers: eigen },
     `${kid}/playlists/pl-album?page=2`,
     '/ap/users/oma/playlists/pl-mix',
     { path: `${kid}/playlists/%E0%A4%A`, statusOnly: dev },
     ...['n-losse', 'n-audio', 'n-links', 'n-mixtape', 'n-album', 'p1', 'p2', 'nergens', 'a%20b'].map((id) => `${kid}/posts/${id}/tracks`),
-    { path: `${kid}/posts/n-losse-fans/tracks`, bewust: 'geen uitgave van een fans-only post (404)' },
+    { path: `${kid}/posts/n-losse-fans/tracks` },
     '/ap/users/oma/posts/n-losse/tracks',
     { path: `${kid}/posts/%E0%A4%A/tracks`, statusOnly: dev },
   ];
@@ -1030,7 +1028,7 @@ function owaCases() {
     // Geen token, of geen GET: gewoon door, naar de 404.
     { path: '/ap/users/kid/onbekend?owt=' },
     { method: 'HEAD', path: '/ap/users/kid/onbekend?owt=vers3' },
-    { path: '/a?owt[]=x&b=1', bewust: 'Node haalt owt[] niet weg en stuurt naar zichzelf door' },
+    { path: '/a?owt[]=x&b=1' },
     { ...stuur('/auth/login', 'username=u1&password=geheim'), bewaar: 'god' },
     { path: '/?owt=vers2', koek: 'god:eigen' },
     { path: '/?zid=bob%40elders.example', koek: 'gast:eigen' },
@@ -1267,8 +1265,6 @@ function premiumVul(db, { premium = true, agenda = true, smtp = null, links } = 
   db.prepare("INSERT INTO posts (id, site_id, author_id, slug, title, status, created_at) VALUES ('n-dl', 's1', 'u1', 'downloads', 'Downloads', 'published', '2026-03-01 09:30:00')").run();
 }
 
-const HANGT = 'Node: een fout in een async route (email geen tekst) laat het verzoek in Express 4 hangen; Rust geeft de foutpagina (shaer-hu66)';
-
 function premiumCases() {
   const json = { 'content-type': 'application/json' };
   const nb = (body, extra) => stuur('/nieuwsbrief', body, extra);
@@ -1291,8 +1287,8 @@ function premiumCases() {
     nb(''),
     nb('email=vast%40fan.example'),
     nb('email=weg%40fan.example'),
-    { ...nb('email=a%40b.nl&email=c%40d.nl'), hangt: true, bewust: HANGT },
-    { ...stuur('/nieuwsbrief', '{"email":5}', json), hangt: true, bewust: HANGT },
+    { ...nb('email=a%40b.nl&email=c%40d.nl') },
+    { ...stuur('/nieuwsbrief', '{"email":5}', json) },
     stuur('/nieuwsbrief', '{"email":0}', json),
     { ...stuur('/nieuwsbrief', '{kapot', json), statusOnly: true },
     { path: '/nieuwsbrief/bevestigen/tok-wacht' },
@@ -1364,7 +1360,7 @@ function premiumCases() {
     stuur('/shows/notify', 'email=Show%40Fan.Example'),
     stuur('/shows/notify', 'email=x'),
     stuur('/shows/notify', 'email=vast%40fan.example'),
-    { ...stuur('/shows/notify', 'email=a&email=b'), hangt: true, bewust: HANGT },
+    { ...stuur('/shows/notify', 'email=a&email=b') },
     // Ingelogd: het adres staat al in het formulier.
     { ...stuur('/auth/login', 'username=u1&password=geheim'), bewaar: 'god' },
     { path: '/nieuwsbrief', koek: 'god:eigen' },
@@ -1682,8 +1678,8 @@ const profielen = [
         VALUES ('https://m.example/n/null', 'kid', 'https://m.example/users/anna', 'Anna', '<p>Leeg</p>', '2026-12-31T00:00:00Z', '[null]', 'public')`).run();
     },
     cases: [
-      { path: '/cirkel', bewust: 'Node: een null in media_json van een remote post gaf een 500 op de hele Cirkel (shaer-bxby)' },
-      { path: '/cirkel?append=1', bewust: 'Node: een null in media_json van een remote post gaf een 500 op de hele Cirkel (shaer-bxby)' },
+      { path: '/cirkel' },
+      { path: '/cirkel?append=1' },
       { path: '/cirkel?offset=2' },
       { path: '/cirkel?offset=2&append=1' },
     ],
@@ -1719,7 +1715,7 @@ const profielen = [
     base: 'http://klonkt.test',
     extra: (db) => db.prepare('UPDATE sites SET profile_links = ? WHERE slug = ?').run(JSON.stringify([{ platform: 'Mastodon', url: 'https://m.example/@kid' }, null]), 'kid'),
     cases: [
-      { path: '/', bewust: 'Node gooit op een null in profile_links (null.platform) en geeft een 500; Rust slaat hem over' },
+      { path: '/' },
     ],
   },
   {
@@ -2001,7 +1997,7 @@ const profielen = [
       { path: '/shows' },
       stuur('/shows/notify', 'email=a%40b.nl'),
       { method: 'OPTIONS', path: '/shows' },
-      { path: '/links', bewust: 'Node: profile_links die geen lijst is, gooit bij .map (500); Rust toont geen links (shaer-5jer)' },
+      { path: '/links' },
       { path: '/links/go/0' },
       { path: '/links/go/1' },
       { path: '/pers' },
@@ -2017,13 +2013,13 @@ const profielen = [
       db.prepare("UPDATE audio_tracks SET title = ? WHERE id = 't4'").run('Vier </script><script>alert(1)</script>');
     },
     cases: [
-      { path: '/links', bewust: 'Node: een null in profile_links gooit (null.platform, 500); Rust slaat hem over (shaer-5jer)' },
+      { path: '/links' },
       { path: '/links/go/1' },
       { path: '/links/go/2' },
-      { path: '/embed', bewust: 'Node: JSON.stringify in een <script> laat een titel met </script> uitbreken (XSS); Rust schrijft < als \\u003c (shaer-ti9c)' },
+      { path: '/embed' },
       { path: '/embed?post=links' },
       { path: '/pers' },
-      { path: '/downloads', bewust: 'Node: de profielkop (on-special) gooit op een null in profile_links (500); Rust slaat hem over (shaer-5jer)' },
+      { path: '/downloads' },
     ],
   },
   {
