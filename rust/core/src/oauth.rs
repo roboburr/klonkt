@@ -424,7 +424,20 @@ pub fn verify_bearer_opts(
             return Ok(None);
         }
     }
+    mark_app_use(conn, user.value("id"));
     Ok(Some(Bearer { user, site, scope, client_id: token.str("client_id") }))
+}
+
+/// `markAppUse(userId)`: het laatste app-gebruik van het account (beheer:
+/// laatste activiteit, shaer-yomp). Hoogstens een keer per minuut geschreven,
+/// en alleen voor een verzoek dat ook doorgaat. Niet fataal, zoals in Node.
+fn mark_app_use(conn: &Connection, user_id: &rusqlite::types::Value) {
+    let _ = conn.execute(
+        "INSERT INTO account_app_use (user_id, used_at) VALUES (?, strftime('%Y-%m-%dT%H:%M:%SZ','now'))
+      ON CONFLICT(user_id) DO UPDATE SET used_at = excluded.used_at
+      WHERE used_at < strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-60 seconds')",
+        params![user_id],
+    );
 }
 
 /// `invalidBearer(res)` uit routes/activitypub.js: een token dat we niet

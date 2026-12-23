@@ -234,6 +234,11 @@ CREATE INDEX idx_messages_conv ON messages(conversation_id);
 
 CREATE INDEX idx_notifications_user ON notifications(user_id);
 
+CREATE TABLE account_app_use (
+    user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    used_at TEXT NOT NULL
+  );
+
 CREATE TABLE pap_departed (
     slug TEXT PRIMARY KEY,
     deleted_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,

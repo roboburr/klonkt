@@ -223,7 +223,7 @@ const SITE_TABLES: [(&str, &str); 15] = [
     ("subscribers", "site_id"),
 ];
 
-const USER_TABLES: [(&str, &str); 11] = [
+const USER_TABLES: [(&str, &str); 12] = [
     ("comments", "author_id"),
     ("messages", "author_id"),
     ("conversations", "user_a_id"),
@@ -235,6 +235,7 @@ const USER_TABLES: [(&str, &str); 11] = [
     ("posts", "author_id"),
     ("push_subscriptions", "user_id"),
     ("site_members", "user_id"),
+    ("account_app_use", "user_id"),
 ];
 
 fn files_of(conn: &Connection, cfg: &Config, user_id: &str, sites: &[JsRow]) -> (Vec<String>, Vec<String>) {

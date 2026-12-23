@@ -1017,6 +1017,11 @@ gevallen in `parity.mjs`.
   `?zid=` lezen pad en query tegen `https://localhost`. Onderweg viel op dat
   de wardhandle de poort twee keer kon dragen; dat is mee rechtgezet.
   Toetsen in `http/src/request.rs`; parity: "Emoji-domein".
+- **PAP: laatste activiteit telt het app-gebruik (shaer-yomp).** Nieuwe tabel
+  `account_app_use` (in `schema.rs` en `schema.sql`), hoogstens eens per
+  minuut geschreven door `verify_bearer`, alleen voor een verzoek dat
+  doorgaat; `pap_directory` neemt hem en `oauth_tokens.last_used_at` mee, en
+  vertrek wist hem. Toets: `tests/pap_app_use.rs`.
 
 ### Volgorde van de volgende stappen
 

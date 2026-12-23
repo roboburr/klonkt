@@ -412,6 +412,15 @@ pub fn initialize_database(conn: &Connection, pap: bool) -> rusqlite::Result<()>
     ensure_column(conn, "users", "pap_suspended_at", "TEXT");
     ensure_column(conn, "users", "pap_closing_at", "TEXT");
     ensure_column(conn, "users", "pap_delete_at", "TEXT");
+    // Wanneer de app (OAuth, C2S) dit account voor het laatst gebruikte
+    // (shaer-yomp). Een eigen tabel en geen kolom in users: users heeft
+    // live-triggers, en een token verdwijnt bij uitloggen.
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS account_app_use (
+    user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    used_at TEXT NOT NULL
+  )",
+    )?;
 
     conn.execute_batch(
         "CREATE TABLE IF NOT EXISTS pap_departed (
