@@ -14,6 +14,8 @@ services:
       HOST: "0.0.0.0"
       # Ook npm run reset-admin moet de PAP-database kunnen vinden.
       DATABASE_PATH: ./storage/pap/database.sqlite
+    # Only the web port. Klonkt-PAP never lets viewers share videos with each other,
+    # so there is no tracker and no STUN port to open here.
     ports:
       - "127.0.0.1:${KLONKT_PAP_HOST_PORT:-3001}:3001"
     volumes:

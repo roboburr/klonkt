@@ -15,6 +15,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import db from '../config/database.js';
+import { papEnabled } from '../config/features.js';
 import { VIDEO_ROOT } from '../config/paths.js';
 import { isWardSite } from '../middleware/ward-profile.js';
 import { openbaarSql } from './PostAccessService.js';
@@ -28,8 +29,12 @@ const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 // ── Mag het ───────────────────────────────────────────────────────
 
-export const sharingOn = () => getSetting('video_sharing', '0') === '1';
+// Klonkt-PAP deelt NOOIT (Barts besluit, 24-12): geen tracker, geen STUN-poort,
+// geen torrent, ook niet als de instelling in een overgezette database aan staat.
+export const canShare = () => !papEnabled();
+export const sharingOn = () => canShare() && getSetting('video_sharing', '0') === '1';
 export function setSharing(on) {
+  if (!canShare()) return;
   setSetting('video_sharing', on ? '1' : '0');
   verdicts.clear();
   if (on) startSharing(); else stopStun();

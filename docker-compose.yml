@@ -28,6 +28,10 @@ services:
       # proxy (Caddy/nginx) on this host, not directly from the internet.
       # Stel KLONKT_HOST_PORT in als poort 3000 bezet is.
       - "127.0.0.1:${KLONKT_HOST_PORT:-3000}:3000"
+      # Viewers passing videos on to each other (off by default) need this UDP
+      # port. Closed until KLONKT_STUN=0.0.0.0:3478 is in .env; until then it gets
+      # a random port on loopback, so it can never clash with something else.
+      - "${KLONKT_STUN:-127.0.0.1:}:${VIDEO_STUN_PORT:-3478}/udp"
     volumes:
       # All data (database, uploaded media + audio) is kept here.
       - klonkt-data:/app/storage
