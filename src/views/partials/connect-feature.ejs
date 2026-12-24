@@ -1,0 +1,6 @@
+<%# Uitgelicht aan/uit. Ook bij een volgverzoek dat nog openstaat: het vinkje werkt dan al, en hun posts staan al in de Cirkel. %>
+<form method="post" action="<%= connectAction('/news/autoboost') %>" class="tl-foll-ab"
+      title="<%= t('tl.autoboost_hint') %>" <%- connectFormAttrs %>>
+  <input type="hidden" name="actor_uri" value="<%= person.actor_uri %>">
+  <label><input type="checkbox" name="auto_boost" value="1" <% if (person.auto_boost) { %>checked<% } %> data-autosubmit> ✨ <%= t('tl.autoboost') %></label>
+</form>

@@ -90,6 +90,8 @@
               <% if (v.display !== v.handle) { %><span class="conn-sub"><%= v.handle %></span><% } %>
             </span>
             <% if (canMutate) { %>
+            <%# In het dashboard staat het vinkje bij het account zelf, in de lijst eronder. %>
+            <% if (!locals.dashboard) { %><%- include('connect-feature', { person: request }) %><% } %>
             <form method="post" action="<%= connectAction('/sent-follow-requests/retract') %>" <%- connectFormAttrs %>>
               <input type="hidden" name="actor_uri" value="<%= request.actor_uri %>">
               <input type="hidden" name="id" value="<%= request.follow_id %>">
@@ -136,6 +138,7 @@
   .tl-foll-meta { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.3; }
   .tl-foll-meta a { color: var(--ink, inherit); text-decoration: none; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .tl-foll-meta a:hover { text-decoration: underline; }
+  @media (max-width: 520px) { .tl-foll { flex-wrap: wrap; } .tl-foll-meta { flex-basis: calc(100% - 36px - .6rem); } .conn-sub { overflow-wrap: anywhere; } }
   .conn-sub { font-size: .78rem; color: var(--ink-soft, #888); display: inline-flex; flex-wrap: wrap; gap: .35rem; align-items: baseline; }
   .conn-dir { font-weight: 600; }
   .conn-dir--mutual   { color: var(--accent, #06c); }

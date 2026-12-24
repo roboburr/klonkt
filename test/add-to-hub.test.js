@@ -187,3 +187,18 @@ test('een verstuurd volgverzoek op Connect kan worden ingetrokken', async () => 
   assert.equal(response.headers.get('location'), '/connect#sent-follow-requests');
   assert.deepEqual(listSentFollowRequests(s.slug), []);
 });
+
+test('uitgelicht is ook bij een openstaand volgverzoek te zien en uit te zetten', async () => {
+  const s = site('s9', 'uitlichter');
+  assert.ok((await AP.followActor(s, ANDER)).pending);
+  db.prepare("UPDATE ap_following SET auto_boost = 1 WHERE slug = 'uitlichter'").run();
+  const server = await metApp(s.slug);
+  const vinkje = async (pad) => {
+    const page = await (await fetch(server + pad)).text();
+    return [...page.matchAll(/action="\/news\/autoboost[^"]*"[\s\S]*?name="actor_uri" value="([^"]+)"[\s\S]*?name="auto_boost" value="1" (checked)?/g)].map((m) => [m[1], !!m[2]]);
+  };
+  assert.deepEqual(await vinkje('/connect'), [[ANDER, true]]);
+  await fetch(`${server}/news/autoboost`, { method: 'POST', redirect: 'manual', body: new URLSearchParams({ actor_uri: ANDER }) });
+  assert.deepEqual(await vinkje('/connect'), [[ANDER, false]]);
+  assert.equal(listSentFollowRequests(s.slug).length, 1, 'het verzoek zelf blijft staan');
+});

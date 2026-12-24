@@ -21,6 +21,8 @@ Versies volgen [SemVer](https://semver.org/lang/nl/) (`1.0.0-beta.N` tijdens de 
 ### Opgelost
 - **Meldingen bij een video volgen de taal van de lezer.** Dat een video nog wordt
   klaargemaakt, of niet omgezet kon worden, stond er altijd in het Nederlands.
+- **Uitgelicht is ook aan en uit te zetten bij een volgverzoek dat nog openstaat.**
+  Het vinkje ontbrak daar, terwijl die berichten wel in je Cirkel stonden.
 
 ## [2.1.1] · 2026-12-23
 

@@ -2,12 +2,8 @@
      const canUnfollow = person.following && person.status !== 'pending' && (locals.dashboard || !person.unreachable);
      const canRemove = person.follower_id && (locals.dashboard || person.unreachable);
 %>
-  <% if (canUnfollow) { %>
-    <form method="post" action="<%= connectAction('/news/autoboost') %>" class="tl-foll-ab"
-          title="<%= t('tl.autoboost_hint') %>" <%- connectFormAttrs %>>
-      <input type="hidden" name="actor_uri" value="<%= person.actor_uri %>">
-      <label><input type="checkbox" name="auto_boost" value="1" <% if (person.auto_boost) { %>checked<% } %> data-autosubmit> ✨ <%= t('tl.autoboost') %></label>
-    </form>
+  <% if (person.following && (locals.dashboard || !person.unreachable)) { %>
+    <%- include('connect-feature', { person }) %>
   <% } %>
   <% if (canUnfollow || canRemove) { %>
     <div class="conn-row-actions conn-account-actions">

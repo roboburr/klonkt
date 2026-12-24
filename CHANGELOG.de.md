@@ -23,6 +23,9 @@ Versionen folgen [SemVer](https://semver.org/lang/de/) (`1.0.0-beta.N` während 
 - **Hinweise bei einem Video folgen der Sprache des Lesers.** Dass ein Video noch
   vorbereitet wird oder nicht umgewandelt werden konnte, stand dort immer auf
   Niederländisch.
+- **Hervorgehoben lässt sich auch bei einer noch ausstehenden Folgeanfrage ein- und
+  ausschalten.** Das Kästchen fehlte dort, obwohl die Beiträge in deinem Zirkel
+  standen.
 
 ## [2.1.1] · 2026-12-23
 

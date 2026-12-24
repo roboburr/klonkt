@@ -20,6 +20,8 @@ Versions follow [SemVer](https://semver.org/).
 ### Fixed
 - **Notices with a video follow the reader's language.** That a video is still
   being prepared, or could not be converted, was always said in Dutch.
+- **You can turn Featured on or off for a follow that is still pending.** The
+  checkbox was gone there, while those posts did show in your Circle.
 
 ## [2.1.1] · 2026-12-23
 
