@@ -5,6 +5,11 @@
  * return the new .webp filename. Not present or error → return the original
  * filename (graceful fallback, nothing breaks).
  *
+ * Line art stays sharp (shaer-ni1z): lossy WebP smears hard edges, and for flat
+ * drawings lossless is hardly bigger, or even smaller. So a source without loss
+ * of its own (PNG) is tried both ways. A photo would be ten times larger that
+ * way; its PNG already gives that away, so there the slow attempt is skipped.
+ *
  * GIF stays GIF (cwebp cannot produce animated WebP from a GIF); already-WebP
  * files are skipped.
  */
@@ -13,6 +18,21 @@ import fs from 'fs';
 import path from 'path';
 
 const QUALITY = '82';
+/** How much larger a lossless file may be before we take the lossy one after all. */
+export const LOSSLESS_WORTH = 2;
+const PHOTO_LIKE = 8;
+
+const size = (p) => { try { return fs.statSync(p).size; } catch { return 0; } };
+
+function keepSharp(source, lossyPath) {
+  const losslessPath = `${lossyPath}.lossless`;
+  try {
+    if (size(source) > PHOTO_LIKE * size(lossyPath)) return;
+    execFileSync('cwebp', ['-quiet', '-mt', '-lossless', source, '-o', losslessPath], { stdio: 'ignore', timeout: 20000 });
+    if (size(losslessPath) && size(losslessPath) <= LOSSLESS_WORTH * size(lossyPath)) fs.renameSync(losslessPath, lossyPath);
+  } catch { /* the lossy file is there, and it is fine */ }
+  finally { fs.rmSync(losslessPath, { force: true }); }
+}
 
 /**
  * @param {{path:string, filename:string, destination?:string}} file  multer file
@@ -27,7 +47,8 @@ export function toWebp(file) {
   const outPath = path.join(dir, outName);
   try {
     execFileSync('cwebp', ['-quiet', '-q', QUALITY, file.path, '-o', outPath], { stdio: 'ignore' });
-    if (!fs.existsSync(outPath) || fs.statSync(outPath).size === 0) throw new Error('empty output');
+    if (!size(outPath)) throw new Error('empty output');
+    if (ext === '.png') keepSharp(file.path, outPath);
     try { fs.unlinkSync(file.path); } catch { /* original gone, not critical */ }
     return outName;
   } catch (e) {

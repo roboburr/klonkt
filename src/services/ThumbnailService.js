@@ -19,6 +19,7 @@ import fs from 'fs';
 import crypto from 'crypto';
 import { promisify } from 'util';
 import { safeFetch } from './ActivityPubService.js';
+import { LOSSLESS_WORTH } from './ImageWebpService.js';
 
 const execFileP = promisify(execFile);
 
@@ -97,6 +98,55 @@ function isAnimatedSrc(filePath) {
   } catch { return false; }
 }
 
+function headOf(filePath) {
+  let fd;
+  try {
+    fd = fs.openSync(filePath, 'r');
+    const buf = Buffer.alloc(8192);
+    return buf.subarray(0, fs.readSync(fd, buf, 0, buf.length, 0));
+  } catch { return Buffer.alloc(0); }
+  finally { if (fd !== undefined) fs.closeSync(fd); }
+}
+
+/**
+ * What the first bytes say: how wide a WebP is, and whether the image was stored
+ * without loss (PNG, or WebP with a VP8L chunk).
+ */
+export function readHead(buf) {
+  if (buf.length > 8 && buf.readUInt32BE(0) === 0x89504e47) return { lossless: true, width: null };
+  if (buf.length < 30 || buf.toString('latin1', 0, 4) !== 'RIFF' || buf.toString('latin1', 8, 12) !== 'WEBP') return { lossless: false, width: null };
+  let width = null;
+  for (let at = 12; at + 18 <= buf.length;) {
+    const chunk = buf.toString('latin1', at, at + 4);
+    if (chunk === 'VP8X') width = buf.readUIntLE(at + 12, 3) + 1;
+    if (chunk === 'VP8L') return { lossless: true, width: width ?? (buf.readUInt16LE(at + 9) & 0x3fff) + 1 };
+    if (chunk === 'VP8 ') return { lossless: false, width: width ?? (buf.readUInt16LE(at + 14) & 0x3fff) };
+    const length = buf.readUInt32LE(at + 4);
+    at += 8 + length + (length % 2);
+  }
+  return { lossless: false, width };
+}
+
+/**
+ * Downscale to `width` (never upscale past the original) with lanczos; even height.
+ * A lossless source is also scaled without loss, and that one is kept unless it is
+ * much larger: a line drawing stays a line drawing, a PNG photo becomes lossy.
+ */
+async function scale(input, width, output, lossless) {
+  const sharp = `${output}.lossless`;
+  const to = (file, codec) => ['-vf', `scale='min(${width},iw)':-2:flags=lanczos`, '-frames:v', '1', '-c:v', 'libwebp', ...codec,
+    // Force the WebP muxer: the tmp filename has no .webp extension, so ffmpeg
+    // can't infer the output format from it.
+    '-f', 'webp', file];
+  try {
+    await runFfmpeg(['-hide_banner', '-loglevel', 'error', '-y', '-i', input,
+      ...to(output, ['-q:v', '82']), ...(lossless ? to(sharp, ['-lossless', '1', '-pix_fmt', 'bgra']) : [])]);
+    if (lossless && fs.statSync(sharp).size <= LOSSLESS_WORTH * fs.statSync(output).size) await fs.promises.rename(sharp, output);
+  } finally {
+    if (lossless) await fs.promises.rm(sharp, { force: true });
+  }
+}
+
 /**
  * Return the on-disk path of the cached thumbnail, generating it if needed.
  * @returns {Promise<string|null>} absolute path, or null if it can't be produced.
@@ -108,6 +158,10 @@ export async function getThumbnail(rel, width) {
   // (/media/thumb/256/avatars/) used to reach ffmpeg, fail, and log an error
   // every time it was asked.
   if (!orig || !isFile(orig)) return null;
+
+  // Already small enough: encoding it once more only makes it worse.
+  const { lossless, width: own } = readHead(headOf(orig));
+  if (own && own <= width) return orig;
 
   const root = mediaRoot();
   // Cache under <media>/.thumbs/<w>/<rel>.webp (dotted dir → never collides with media).
@@ -122,18 +176,7 @@ export async function getThumbnail(rel, width) {
   await fs.promises.mkdir(path.dirname(cached), { recursive: true });
   const tmp = `${cached}.tmp-${process.pid}-${_seq++}`;
   try {
-    await runFfmpeg([
-      '-hide_banner', '-loglevel', 'error', '-y',
-      '-i', orig,
-      // Downscale to `width` (never upscale past the original) with lanczos; even height.
-      '-vf', `scale='min(${width},iw)':-2:flags=lanczos`,
-      '-frames:v', '1',
-      '-c:v', 'libwebp', '-q:v', '82',
-      // Force the WebP muxer: the tmp filename has no .webp extension, so ffmpeg
-      // can't infer the output format from it.
-      '-f', 'webp',
-      tmp,
-    ]);
+    await scale(orig, width, tmp, lossless);
     await fs.promises.rename(tmp, cached);
     return cached;
   } catch (e) {
@@ -254,14 +297,7 @@ export async function getRemoteThumbnail(url, width) {
   const tmpOut = `${cached}.out-${process.pid}-${_seq++}`;
   try {
     await fs.promises.writeFile(tmpIn, buf);
-    await runFfmpeg([
-      '-hide_banner', '-loglevel', 'error', '-y',
-      '-i', tmpIn,
-      '-vf', `scale='min(${width},iw)':-2:flags=lanczos`,
-      '-frames:v', '1',
-      '-c:v', 'libwebp', '-q:v', '82', '-f', 'webp',
-      tmpOut,
-    ]);
+    await scale(tmpIn, width, tmpOut, readHead(buf).lossless);
     await fs.promises.rename(tmpOut, cached);
     return cached;
   } catch (e) {
