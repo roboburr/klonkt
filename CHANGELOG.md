@@ -5,6 +5,8 @@ Versions follow [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.1.3] · 2026-12-24
+
 ### Added
 - **PeerTube videos in your News.** Follow a PeerTube channel or account and its new
   videos appear there, with their picture and length, and play in Klonkt's own

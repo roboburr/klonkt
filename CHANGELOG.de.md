@@ -5,6 +5,8 @@ Versionen folgen [SemVer](https://semver.org/lang/de/) (`1.0.0-beta.N` während 
 
 ## [Unreleased]
 
+## [2.1.3] · 2026-12-24
+
 ### Hinzugefügt
 - **PeerTube-Videos in deinen News.** Folge einem Kanal oder Konto auf PeerTube und
   die neuen Videos stehen dort, mit Bild und Länge, und laufen im Player von Klonkt.

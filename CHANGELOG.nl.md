@@ -5,6 +5,8 @@ Versies volgen [SemVer](https://semver.org/lang/nl/) (`1.0.0-beta.N` tijdens de 
 
 ## [Unreleased]
 
+## [2.1.3] · 2026-12-24
+
 ### Toegevoegd
 - **PeerTube-video's in je Nieuws.** Volg een kanaal of account op PeerTube en de
   nieuwe video's staan er, met beeld en lengte, en spelen in de speler van Klonkt.
