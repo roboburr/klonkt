@@ -5,6 +5,8 @@ Versions follow [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.2.0] · 2026-12-24
+
 ### Added
 - **Your player is a room.** Open the player window in one browser and it becomes the
   place where the sound comes from. In every other browser where you are signed in, on

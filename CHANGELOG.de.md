@@ -5,6 +5,8 @@ Versionen folgen [SemVer](https://semver.org/lang/de/) (`1.0.0-beta.N` während 
 
 ## [Unreleased]
 
+## [2.2.0] · 2026-12-24
+
 ### Hinzugefügt
 - **Dein Player ist ein Raum.** Öffne das Player-Fenster in einem Browser, und von dort
   kommt der Ton. In jedem anderen Browser, in dem du angemeldet bist, auch auf dem

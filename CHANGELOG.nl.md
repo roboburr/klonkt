@@ -5,6 +5,8 @@ Versies volgen [SemVer](https://semver.org/lang/nl/) (`1.0.0-beta.N` tijdens de 
 
 ## [Unreleased]
 
+## [2.2.0] · 2026-12-24
+
 ### Toegevoegd
 - **Je speler is een kamer.** Open het spelervenster in één browser en daar komt het
   geluid vandaan. In elke andere browser waar je bent ingelogd, ook op je telefoon,
