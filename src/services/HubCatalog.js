@@ -268,6 +268,7 @@ export async function enrichTimelineImages(rows) {
     let media = [];
     try { media = JSON.parse(row.media_json || '[]'); } catch { media = []; }
     if (!Array.isArray(media)) media = [];
+    if (media.some((m) => m?.film)) continue;   // een PeerTube-video brengt zijn eigen plaatje mee
     const imgCount = media.filter((m) => m && m.url && (!m.type || /^image\//i.test(m.type))).length;
     if (imgCount <= 1) targets.push({ row, url, media });
   }

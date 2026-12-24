@@ -23,6 +23,8 @@ import path from 'path';
 import db, { NU_ISO, isoSql } from '../config/database.js';
 import { papEnabled } from '../config/features.js';
 import { videoAttachments } from './VideoStore.js';
+import { videoMedia } from './RemoteVideo.js';
+import { MarkdownService } from './MarkdownService.js';
 import { postOfVideoUri, syncVideos, wireVideoChannel } from './VideoChannel.js';
 import { papActorSuspended, papActorVisible, papFeedVisibilityChanged, papNoteSuspended, papSiteMuted, papSiteSuspended, papSiteVisible } from './PapAccounts.js';
 import ThemeService from './ThemeService.js';
@@ -381,8 +383,13 @@ export function timelineFields(o) {
     const kop = `<p><strong>${HtmlSanitizerService.escape ? HtmlSanitizerService.escape(o.name) : o.name}</strong></p>`;
     const atts = noteMedia(o);
     const pagina = pickLink(o.url, (mt) => !mt || /html/i.test(mt));
+    // PeerTube schrijft zijn beschrijving in Markdown, en zegt dat erbij. Een
+    // @naam@server leest Markdown als een mailadres; het is iemand.
+    const tekst = o.mediaType === 'text/markdown'
+      ? MarkdownService.render(o.content || '').replace(/@<a href="mailto:([\w.-]+)@([\w.-]+)">[^<]*<\/a>/g, '<a href="https://$2/@$1">@$1@$2</a>')
+      : (o.content || '');
     return {
-      html: HtmlSanitizerService.sanitize(kop + (o.content || '')),
+      html: HtmlSanitizerService.sanitize(kop + tekst),
       atts,
       url: pagina ? pagina.href : null,
     };
@@ -3757,6 +3764,7 @@ async function fetchNoteAP(url, { signers = [], reden = 'note', eigenRij = false
   return null;
 }
 function noteMedia(note) {
+  if (note.type === 'Video') return videoMedia(note);   // PeerTube: het object zelf is de film
   const atts = (Array.isArray(note.attachment) ? note.attachment : []).map((a) => {
     const m = { url: safeUrl(a && a.url), type: (a && a.mediaType) || '' };
     if (typeof a?.name === 'string') m.name = a.name.slice(0, 1500);
@@ -4082,6 +4090,34 @@ export function backfillFromOutbox(slug, actorUri, limit = 20, { since = null } 
   // Ook als dit afgaat op een binnenkomende Accept, waar niemand handelt.
   return actingAs([slug], 'backfill', () => backfillFromOutboxInner(slug, actorUri, limit, { since }));
 }
+/** Van wie is dit object? Alle uri's uit attributedTo; bij PeerTube het account en het kanaal. */
+export function makersOf(o) {
+  return [o?.attributedTo].flat().map((a) => (typeof a === 'string' ? a : a?.id)).filter((u) => typeof u === 'string');
+}
+
+/**
+ * De video van een PeerTube-kanaal dat iemand hier volgt, als diens eigen post.
+ * Alleen als de video zelf zegt van dat kanaal te zijn, en op dezelfde server
+ * staat: anders zou een kanaal andermans werk als het zijne kunnen tonen.
+ */
+export function storeOwnVideo(video, channel, info, slugs) {
+  const makers = makersOf(video);
+  let sameHost = false;
+  try { sameHost = new URL(video.id).host === new URL(channel).host; } catch { /* geen adres */ }
+  if (!sameHost || !makers.includes(channel) || !belongsInTimeline(video) || makers.some((m) => isBlockedAny(m))) return 0;
+  const { html, atts, url } = timelineFields(video);
+  let added = 0;
+  for (const slug of slugs) {
+    const r = tlStmts().ins.run(video.id, slug, channel, info.name, info.handle, info.icon, info.url, html, url, video.published || null, JSON.stringify(atts), video.sensitive ? 1 : 0, contentWarning(video), noteVisibility(video));
+    if (!r.changes) continue;
+    added++;
+    db.prepare('UPDATE ap_timeline SET also_by = ? WHERE id = ? AND slug = ?').run(makers.find((m) => m !== channel) || null, video.id, slug);
+    storeAuthorEmoji(video.id, slug, info);
+  }
+  return added;
+}
+
+const MAX_VIDEO_FETCH = 10;
 async function backfillFromOutboxInner(slug, actorUri, limit, { since }) {
   try {
     if (!slug || !actorUri) return 0;
@@ -4099,8 +4135,17 @@ async function backfillFromOutboxInner(slug, actorUri, limit, { since }) {
     }
     if (!Array.isArray(items) || !items.length) return 0;
     const ai = actorInfo(actor, actorUri);
-    let added = 0;
+    let added = 0, fetched = 0;
     for (const it of items.slice(0, limit)) {
+      // PeerTube noemt in zijn outbox alleen adressen: van het kanaal een Announce,
+      // van het account een Create. Bij een ander zegt een los adres niets.
+      if (typeof it?.object === 'string' && (it.type === 'Create' || (it.type === 'Announce' && actor.type === 'Group')) && fetched < MAX_VIDEO_FETCH) {
+        if (db.prepare('SELECT 1 FROM ap_timeline WHERE id = ? AND slug = ?').get(it.object, slug)) continue;
+        fetched++;
+        const video = await fetchNoteAP(it.object, { signers: [slug], reden: 'backfill' });
+        if (video?.type === 'Video' && (since == null || Date.parse(video.published || '') >= new Date(since).getTime())) added += storeOwnVideo(video, actorUri, ai, [slug]);
+        continue;
+      }
       // Each item is usually a Create wrapping a Note, or sometimes the Note itself.
       const o = (it && typeof it.object === 'object' && it.object) ? it.object : it;
       if (!o || !o.id) continue;
@@ -4296,7 +4341,7 @@ export async function selfHealTimeline() {
         const media = velden.atts.length ? JSON.stringify(velden.atts) : mediaFromNote(note);
         const nsfw = note.sensitive ? 1 : 0;   // re-sync NSFW/sensitive + CW onto already-cached posts
         const cw = contentWarning(note);
-        const url = note.url || null;          // re-sync the human url (catches a remote slug rename)
+        const url = velden.url;                // re-sync the human url (catches a remote slug rename)
         const emoji = extractEmojiTags(note.tag);   // FEP-9098: re-capture custom-emoji tags (v8)
         const link = extractLinkJson(note);   // FEP-e232 + FEP-044f: re-capture object-link/quote tags (v9)
         // FEP-044f: resolve the embedded quote card (v11). COALESCE-style: keep a
@@ -5508,7 +5553,7 @@ wireInbox({
   localPostExists, localSlugOf, mediaFromNote, noteVisibility,
   postIdFromNoteUrl, pushEvent, pushLang, pushPostCtx, pushPrefix,
   resolveCard, resolveExternalEmbed, resolveQuote, rid, slugFromActorUrl,
-  storeAuthorEmoji, timelineFields, wakeGuardian, refreshActorDisplay, ACTOR_TYPES,
+  storeAuthorEmoji, timelineFields, wakeGuardian, refreshActorDisplay, ACTOR_TYPES, makersOf, storeOwnVideo,
 });
 
 export default {

@@ -46,6 +46,7 @@ import { papActorSuspended } from '../services/PapAccounts.js';
 import { formText } from '../services/FormInput.js';
 import { renderVideos, waitsForVideo } from '../services/VideoStore.js';
 import { offerSharing, sharingOn } from '../services/VideoSwarm.js';
+import { sendRemoteVideo } from '../services/RemoteVideo.js';
 import { dbDate, dbTime } from '../services/DbTime.js';
 
 const POST_IMAGES_DIR = mediaDir('POST_IMAGES_PATH', 'post-images');
@@ -1522,6 +1523,16 @@ function klonktAudioEmbed(html, url) {
  * does it (routes/activitypub.js): a card the client merely hides has still
  * been delivered.
  */
+function gateFilms(site, rows) {
+  if (!rows.length || filmsAllowedFor(site)) return rows;
+  return rows.map((r) => {
+    if (!r?.media_json?.includes('"film"')) return r;
+    let list = [];
+    try { list = JSON.parse(r.media_json); } catch { return r; }
+    return Array.isArray(list) ? { ...r, media_json: JSON.stringify(list.filter((m) => !m?.film)) } : r;
+  });
+}
+
 function gateEmbeds(site, rows) {
   if (!site || !rows.length) return rows;
   if (embedsAllowedFor(site)) return rows;
@@ -1543,6 +1554,13 @@ function embedsAllowedFor(site) {
  * thing open, the light thing shut. Playback also requires the preview gate,
  * because you cannot play what you may not see.
  */
+// Een PeerTube-video speelt direct in het Nieuws (shaer-t5o8). Bij een ward gaat
+// dat door de videopoort, net als in de app; is die dicht, dan blijft over wat er
+// al was: de speler van PeerTube, achter de poort voor spelers van derden.
+function filmsAllowedFor(site) {
+  return !site || Guardianship.wardGateAllowed(site.gate_video, isWardSite(site));
+}
+
 function playbackAllowedFor(site) {
   if (!site) return true;
   if (!embedsAllowedFor(site)) return false;
@@ -1725,6 +1743,8 @@ function extractTimelineMedia(row) {
       type: m.type,
       isVideo,
       url: m.url,
+      ...(m.film ? { film: true } : {}),
+      ...(m.hls ? { hls: m.hls } : {}),
       ...(dur > 0 ? { duration: dur } : {}),
     };
   });
@@ -1752,6 +1772,7 @@ function fediMediaForRow(row, { allowed, moreBase, postUrl, t }) {
       type: tr.type || '',
       isVideo: !!tr.isVideo,
       ...(tr.duration > 0 ? { duration: tr.duration } : {}),
+      ...(tr.hls ? { hls: true } : {}),   // Safari vraagt dan &hls=1 (embed-player.js)
       url: moreBase + '/news/media?note=' + encodeURIComponent(row.id) + '&track=' + tr.index,
       postUrl,
     }));
@@ -1798,7 +1819,7 @@ function fediMediaForRow(row, { allowed, moreBase, postUrl, t }) {
 
 function pageTimeline(site, res, rawRows, { dashboard = false, usePlayer = dashboard, moreBase = '', postUrl = '' } = {}) {
   const cspOrigins = new Set();
-  const rows = gateEmbeds(site, rawRows);
+  const rows = gateFilms(site, gateEmbeds(site, rawRows));
   const hasMore = rows.length > FEED_PAGE;
   // Players (a third party's engine inside our page) ride the playback gate;
   // a Klonkt site's own audio embed is ours and stays.
@@ -2220,6 +2241,11 @@ router.get('/news/media', requireSiteManager, async (req, res) => {
   const media = extractTimelineMedia(row);
   const resolved = media.tracks.find((tr) => tr.index === trackIdx);
   if (!resolved?.url) return res.sendStatus(404);
+  if (resolved.film && !filmsAllowedFor(site)) return res.sendStatus(403);
+  if (resolved.hls) {
+    return sendRemoteVideo(req, res, resolved.hls, { asList: req.query.hls === '1',
+      self: `${res.locals.siteUrlBase || ''}/news/media?note=${encodeURIComponent(noteId)}&track=${trackIdx}` });
+  }
   return proxySafeMedia(req, res, resolved);
 });
 

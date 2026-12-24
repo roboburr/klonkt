@@ -5,6 +5,13 @@ Versies volgen [SemVer](https://semver.org/lang/nl/) (`1.0.0-beta.N` tijdens de 
 
 ## [Unreleased]
 
+### Toegevoegd
+- **PeerTube-video's in je Nieuws.** Volg een kanaal of account op PeerTube en de
+  nieuwe video's staan er, met beeld en lengte, en spelen in de speler van Klonkt.
+  De laatste komen meteen mee als je begint te volgen. Je server haalt de video op,
+  dus PeerTube ziet niet wie er kijkt. Live-uitzendingen openen nog in de speler van
+  PeerTube. Bij een ward gaat dit door de videopoort van de guardians.
+
 ## [2.1.2] · 2026-12-24
 
 ### Toegevoegd

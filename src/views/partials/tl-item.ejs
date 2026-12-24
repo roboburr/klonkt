@@ -35,6 +35,7 @@
                 nb: Object.assign({}, p, {
                   suppressAudio: !!(_fediQ || p.embedHtml || p.embedUrl),
                   suppressVideo: !!(_fediQ && _fediM?.tracks?.some(tr => tr.isVideo)),
+                  filmBelow: !!(_fediQ && _fediM?.tracks?.[0]?.film),
                   suppressEmbedCard: !!(_fediQ && _fediM?.embed),
                   embedStripUrl: _fediM?.stripUrl || null,
                 }),
@@ -108,6 +109,19 @@
               const _singleIdx = Number.isInteger(_single.index) ? _single.index : 0;
               const _singleTitle = _single.title || _fediM.title || _badge || t('tl.hub_play');
               const _singleArtist = _single.artist || _fediM.artist || p.author_name || ''; %>
+              <% if (_single.film) {
+                   /* PeerTube: de post IS de video. Titel en maker staan er al boven. */
+                   const _len = _single.duration || 0;
+                   const _clock = _len ? [Math.floor(_len / 3600), Math.floor(_len / 60) % 60, _len % 60].filter((n, i) => i || n).map((n, i) => i ? String(n).padStart(2, '0') : n).join(':') : ''; %>
+              <div<% if (p.nsfw) { %> class="nsfw-media"<% } %>>
+                <button type="button" class="tl-film" data-hub-play="<%= _singleIdx %>" aria-label="<%= t('tl.hub_play') %> <%= _singleTitle %>">
+                  <% if (_single.cover) { %><img src="<%= thumb(_single.cover, 1280) %>" alt="" loading="lazy" decoding="async"><% } %>
+                  <span class="tl-film-play" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 4l12 8-12 8z"/></svg></span>
+                  <% if (_clock) { %><span class="tl-film-time"><%= _clock %></span><% } %>
+                </button>
+                <% if (p.nsfw) { %><div class="nsfw-veil"><%- include('nsfw-veil', { cw: p.cw }) %></div><% } %>
+              </div>
+              <% } else { %>
               <div class="post-audio-track fd-hub-track">
                 <button type="button" class="pat-play" data-hub-play="<%= _singleIdx %>" aria-label="<%= t('tl.hub_play') %> <%= _singleTitle %>">
                   <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 4l12 8-12 8z"/></svg>
@@ -118,6 +132,7 @@
                 </div>
                 <% if (_badge) { %><span class="hub-media-badge"><%= _badge %></span><% } %>
               </div>
+              <% } %>
             <% } %>
           <% } else { %>
             <% if (p.embedHtml) { %><div class="tl-embed"><%- p.embedHtml %></div><% } %>

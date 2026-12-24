@@ -780,7 +780,7 @@
   function trackEmbed(t) {
     if (!t) return null;
     if (t.embed && t.embed.provider) return t.embed;
-    if (isVideoTrack(t) && t.url) return { provider: 'video', url: t.url, cover: t.cover || '' };
+    if (isVideoTrack(t) && t.url) return { provider: 'video', url: t.url, cover: t.cover || '', hls: !!t.hls };
     return null;
   }
 
@@ -823,6 +823,7 @@
         url: tapeMode ? (queue[0]?.url || t.url || '') : (t.url || ''),
         type: t.type || '',
         isVideo: !!t.isVideo,
+        ...(t.hls ? { hls: true } : {}),
         embed: t.embed || null,
         postUrl: t.postUrl || '',
         hubPlay: t.hubPlay || null,

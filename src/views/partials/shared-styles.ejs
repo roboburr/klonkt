@@ -192,6 +192,12 @@ img.emoji { height: 1.3em; width: auto; margin: 0 .05em; vertical-align: -0.2em;
 .tl-media-img:has(img.is-loading) { min-height: 220px; }
 .tl-media-video, .tl-media-audio { width: 100%; margin: .5rem 0 0; border-radius: 10px; display: block; }
 .tl-media-video { max-height: 480px; background: #000; }
+.tl-film { position: relative; display: block; width: 100%; aspect-ratio: 16 / 9; margin: .5rem 0 0; padding: 0; border: 0; border-radius: 10px; overflow: hidden; background: #000; color: #fff; cursor: pointer; }
+.tl-film img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.tl-film-play { position: absolute; inset: 0; margin: auto; width: 3.5rem; height: 3.5rem; display: grid; place-items: center; border-radius: 50%; background: rgb(0 0 0 / .6); }
+.tl-film:hover .tl-film-play, .tl-film:focus-visible .tl-film-play { background: var(--accent, #b84a1e); }
+.tl-film-play svg { width: 1.75rem; height: 1.75rem; }
+.tl-film-time { position: absolute; inset: auto .5rem .5rem auto; padding: .1rem .4rem; border-radius: 4px; background: rgb(0 0 0 / .75); font-size: .8rem; }
 
 /* In Berichten a post sits inside a notification row, so it starts tighter and
    its media stays modest: the row is a pointer to the post, not the post page. */

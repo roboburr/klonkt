@@ -35,6 +35,9 @@ function safeJson(s) {
 // MP4 (the video becomes a <video> instead).
 function coverMedia(media_json) {
   const media = safeJson(media_json).map((m) => ({ ...m, url: safeUrl(m.url) })).filter((m) => m.url);
+  // Een PeerTube-film speelt niet als tegel; daar is zijn eigen plaatje voor.
+  const film = media.find((m) => m.hls);
+  if (film) return { image: safeUrl(film.poster) ? { url: safeUrl(film.poster) } : null, video: null };
   const video = media.find((m) => /video/i.test(m.type || '')) || null;
   const image = media.find((m) => /image/i.test(m.type || ''))
     || (media[0] && !/(video|audio)/i.test(media[0].type || '') ? media[0] : null);

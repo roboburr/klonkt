@@ -49,7 +49,7 @@ import * as VideoChannel from './VideoChannel.js';
  * timelineFields -- en uitdrukkelijk NIET door vreemde soorten tot Note om te
  * vormen. Een Audio is geen Note, en die soort willen we kunnen blijven zien.
  */
-const TIJDLIJN_SOORTEN = new Set(['Note', 'Article', 'Question', 'Audio']);
+const TIJDLIJN_SOORTEN = new Set(['Note', 'Article', 'Question', 'Audio', 'Video']);
 
 /**
  * De site achter een deur-uri, of null. Dezelfde strengheid als de
@@ -69,7 +69,7 @@ let actorInfo, actorUriOf, backfillFromOutbox, backfillNewFollower,
   localPostExists, localSlugOf, mediaFromNote, noteVisibility,
   postIdFromNoteUrl, pushEvent, pushLang, pushPostCtx, pushPrefix,
   resolveCard, resolveExternalEmbed, resolveQuote, rid, slugFromActorUrl,
-  storeAuthorEmoji, timelineFields, wakeGuardian, refreshActorDisplay, ACTOR_TYPES;
+  storeAuthorEmoji, timelineFields, wakeGuardian, refreshActorDisplay, ACTOR_TYPES, makersOf, storeOwnVideo;
 export function wireInbox(deps) {
   ({ actorInfo, actorUriOf, backfillFromOutbox, backfillNewFollower,
     belongsInTimeline, contentWarning, emojiJsonOf, fetchNoteAP,
@@ -78,7 +78,7 @@ export function wireInbox(deps) {
     localMentionSlugs, localPostExists, localSlugOf, mediaFromNote,
     noteVisibility, postIdFromNoteUrl, pushEvent, pushLang, pushPostCtx,
     pushPrefix, resolveCard, resolveExternalEmbed, resolveQuote, rid,
-    slugFromActorUrl, storeAuthorEmoji, timelineFields, wakeGuardian,
+    slugFromActorUrl, storeAuthorEmoji, timelineFields, wakeGuardian, makersOf, storeOwnVideo,
     refreshActorDisplay, ACTOR_TYPES } = deps);
 }
 
@@ -1008,7 +1008,7 @@ async function handleInboxInner(req, slugParam, preVerified = null) {
             if (!qj) return;
             for (const sl of slugs) { try { db.prepare('UPDATE ap_timeline SET quote_json = ? WHERE id = ? AND slug = ?').run(qj, o.id, sl); } catch { /* ignore */ } }
           }).catch(() => { /* best-effort */ });
-        } else {
+        } else if (o.type !== 'Video') {   // de links onder een video zijn niet waar hij over gaat
           // No fediverse quote: try an EXTERNAL embed (oEmbed / known provider),
           // thumbnail-only. Also out of band, and stored for everyone; the gate
           // that decides who may SEE it is applied at serve time (§5.3-style
@@ -1185,6 +1185,19 @@ async function handleInboxInner(req, slugParam, preVerified = null) {
   // push-based edit-sync that keeps the Cirkel/timeline fresh without polling (selfHeal
   // does it on a version bump; this does it live). Scope to the SIGNING actor so B can't
   // edit A's note (the signature gate guarantees claimedActor == the verified signer).
+  // Een PeerTube-video (shaer-t5o8). Het account tekent, ook als wij hem onder het
+  // kanaal tonen (also_by). PeerTube stuurt dit bij elke paar kijkers, honderden
+  // keren per week: alleen schrijven als er iets te zien valt.
+  if (type === 'Update' && act.object?.type === 'Video' && typeof act.object.id === 'string') {
+    const o = act.object;
+    const { html, atts, url } = timelineFields(o);
+    const row = [html, JSON.stringify(atts), o.sensitive ? 1 : 0, contentWarning(o), url];
+    const changed = db.prepare(`UPDATE ap_timeline SET content = ?, media_json = ?, nsfw = ?, cw = ?, url = COALESCE(?, url)
+      WHERE id = ? AND (author_uri = ? OR also_by = ?) AND (content IS NOT ? OR media_json IS NOT ? OR COALESCE(nsfw, 0) IS NOT ? OR cw IS NOT ?)`)
+      .run(...row, o.id, claimedActor, claimedActor, ...row.slice(0, 4)).changes;
+    if (changed) console.log('[AP] timeline update', claimedActor, '→', o.id);
+    return 202;
+  }
   if (type === 'Update' && act.object && (act.object.type === 'Note' || act.object.type === 'Article' || act.object.type === 'Question')) {
     const o = act.object;
     if (o.id && claimedActor) {
@@ -1261,7 +1274,13 @@ async function handleInboxInner(req, slugParam, preVerified = null) {
       if (subs.length) {
         const volgers = subs.map((x) => x.slug);
         const bn = await fetchNoteAP(objUrl, { signers: volgers, reden: 'boost' });
-        if (bn && bn !== 404 && (bn.type === 'Note' || bn.type === 'Article') && bn.id) {
+        // Een PeerTube-KANAAL plaatst niet, het kondigt zijn eigen video aan
+        // (shaer-t5o8). Dat is geen boost: het is zijn nieuwe video.
+        if (bn && bn !== 404 && bn.type === 'Video' && makersOf(bn).includes(actorUri)) {
+          if (storeOwnVideo(bn, actorUri, actorInfo(await resolveActor(actorUri), actorUri), volgers)) console.log('[AP] timeline +', actorUri, 'x' + subs.length);
+          return 202;
+        }
+        if (bn && bn !== 404 && ['Note', 'Article', 'Video'].includes(bn.type) && bn.id) {
           const origUri = actorUriOf(bn.attributedTo);
           if (papActorSuspended(origUri)) return 202;
           // Block completeness: even if you follow the booster, drop a boost whose ORIGINAL
@@ -1272,15 +1291,16 @@ async function handleInboxInner(req, slugParam, preVerified = null) {
           const oai = actorInfo((verified && verified.id === origUri)
             ? verified
             : await actingAs(volgers, 'boost-auteur', () => fetchActor(origUri, { asSlug: volgers, reason: 'boost-auteur' })).catch(() => null), origUri);
-          const html = HtmlSanitizerService.sanitize(bn.content || '');
-          const media = mediaFromNote(bn);
+          const video = bn.type === 'Video' ? timelineFields(bn) : null;
+          const html = video ? video.html : HtmlSanitizerService.sanitize(bn.content || '');
+          const media = video ? JSON.stringify(video.atts) : mediaFromNote(bn);
           const booster = actorInfo(await resolveActor(actorUri), actorUri);
           for (const s of subs) {
             // published = now → the boost shows as fresh activity at the top (Mastodon shows
             // reblogs at reblog-time, not the original's date). INSERT OR IGNORE: if we already
             // have the note (e.g. we also follow the author), keep it and DON'T relabel it.
             let inserted = false;
-            try { const r = tlStmts().ins.run(bn.id, s.slug, origUri || '', oai.name, oai.handle, oai.icon, oai.url, html, bn.url || null, new Date().toISOString(), media, bn.sensitive ? 1 : 0, contentWarning(bn), noteVisibility(bn)); inserted = r.changes > 0; } catch { /* ignore */ }
+            try { const r = tlStmts().ins.run(bn.id, s.slug, origUri || '', oai.name, oai.handle, oai.icon, oai.url, html, video ? video.url : bn.url || null, new Date().toISOString(), media, bn.sensitive ? 1 : 0, contentWarning(bn), noteVisibility(bn)); inserted = r.changes > 0; } catch { /* ignore */ }
             if (inserted) { try { db.prepare('UPDATE ap_timeline SET reblog_name = ?, reblog_handle = ?, reblog_icon = ?, reblog_emoji_json = ? WHERE slug = ? AND id = ?').run(booster.name, booster.handle, booster.icon, (booster.emojis && Object.keys(booster.emojis).length) ? JSON.stringify(booster.emojis) : null, s.slug, bn.id); } catch { /* ignore */ } }
             storeAuthorEmoji(bn.id, s.slug, oai);   // custom-emoji display name for the byline
             // A boost carries the same renderable tags as a Create: capture the
@@ -1317,7 +1337,7 @@ async function handleInboxInner(req, slugParam, preVerified = null) {
     }
     if (oid && claimedActor) {
       try { db.prepare('DELETE FROM ap_interactions WHERE object_uri = ? AND actor_uri = ?').run(oid, claimedActor); } catch { /* ignore */ }
-      try { db.prepare('DELETE FROM ap_timeline WHERE id = ? AND author_uri = ?').run(oid, claimedActor); } catch { /* ignore */ }
+      try { db.prepare('DELETE FROM ap_timeline WHERE id = ? AND (author_uri = ? OR also_by = ?)').run(oid, claimedActor, claimedActor); } catch { /* ignore */ }
       // Een verwijderd bericht is ook uit Berichten weg (shaer-gr8l). Een
       // hulpvraag niet: wie een kind onder druk zet kan hem laten wissen, en dan
       // zou juist de guardian hem niet meer zien.

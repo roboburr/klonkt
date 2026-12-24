@@ -1078,6 +1078,9 @@ export function initializeDatabase() {
   ensureColumn('ap_following', 'earlier_follow_ids', 'TEXT');
   // A timeline post you boosted (🔁) — also shown in the Cirkel (mixed by date).
   ensureColumn('ap_timeline', 'boosted', 'INTEGER DEFAULT 0');
+  // Een PeerTube-video is van een kanaal EN van een account (shaer-t5o8). We tonen
+  // hem onder wie je volgt; bewerken en wissen doet het account.
+  ensureColumn('ap_timeline', 'also_by', 'TEXT');
   ensureColumn('ap_timeline', 'liked', 'INTEGER DEFAULT 0'); // a feed post you liked (⭐) → toggle
   ensureColumn('ap_timeline', 'nsfw', 'INTEGER DEFAULT 0');  // remote sensitive post → blur in the Cirkel
   ensureColumn('ap_timeline', 'cw', 'TEXT');                 // remote content-warning text

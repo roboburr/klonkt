@@ -19,7 +19,7 @@
   var _vids = _m.filter(function (m) { return m && m.url && m.type && /^video\//.test(m.type); });
   var _auds = _m.filter(function (m) { return m && m.url && m.type && /^audio\//.test(m.type); });
   var _hasVisual = _imgs.length || _vids.length || _auds.length;
-  var _nsfwVisual = !!nb.nsfw && _hasVisual;
+  var _nsfwVisual = !!nb.nsfw && _hasVisual && !nb.filmBelow;   // een PeerTube-video staat eronder, met zijn eigen sluier
   var _nsfwText = !!nb.nsfw && !_hasVisual;
   var _wrapImages = locals.wrapTimelineImages && _imgs.length && nb.content && !_nsfwVisual;
   // One card for both: a fediverse quote and an external link preview look

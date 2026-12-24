@@ -766,7 +766,10 @@ export function timelineAttachments(mediaJson) {
       .filter((m) => m && (m.url || m.mixtape))
       .map((m) => {
         if (m.mixtape) return m.mixtape;
-        const a = { type: 'Document', mediaType: m.type || undefined, url: m.url };
+        // Een PeerTube-stream: een speler die HLS kent krijgt de lijst zelf. Als
+        // `Video`, zodat de videopoort hem herkent.
+        const a = m.hls ? { type: 'Video', mediaType: 'application/vnd.apple.mpegurl', url: m.hls }
+          : { type: 'Document', mediaType: m.type || undefined, url: m.url };
         if (m.name) a.name = m.name;
         if (m.poster) a.icon = { type: 'Image', url: m.poster }; // the video's still (shaer-zowq)
         return a;

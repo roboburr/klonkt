@@ -50,8 +50,10 @@ and found each other again after the phone switched networks mid-video.
    alone is refused. So every site has one, `<slug>.video`, that announces a `Video`
    object with the MP4 for each public video (`VideoChannel.js`). No torrent or
    tracker links: PeerTube's player ignores them, and its viewers never saw our
-   notice about IP addresses. Not for wards, not on Klonkt-PAP. Still to do: play
-   theirs natively instead of in an iframe.
+   notice about IP addresses. Not for wards, not on Klonkt-PAP. Theirs play here
+   too: PeerTube keeps a fragmented MP4 per quality, which a plain `<video>` cannot
+   seek in, so `RemoteVideo.js` puts the length and an index in front of it and
+   passes the rest on. Safari gets the same bytes as an HLS playlist.
 5. **Mirrors.** A befriended Klonkt keeps a copy and becomes an extra web seed.
    The only sharing that helps when viewers do not overlap in time.
 

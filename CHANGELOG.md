@@ -5,6 +5,13 @@ Versions follow [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **PeerTube videos in your News.** Follow a PeerTube channel or account and its new
+  videos appear there, with their picture and length, and play in Klonkt's own
+  player. The last ones come along when you follow. Your server fetches the video, so
+  PeerTube does not see who is watching. Live broadcasts still open in PeerTube's
+  player. For a ward this goes through the guardians' video gate.
+
 ## [2.1.2] · 2026-12-24
 
 ### Added

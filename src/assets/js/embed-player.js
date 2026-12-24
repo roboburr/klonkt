@@ -678,7 +678,7 @@
     },
 
     // ---- Directe HTML5-video (o.a. PeerTube/spectra.video MP4 via /hub/audio) ----
-    async video(mountEl, { url, cover }, hooks) {
+    async video(mountEl, { url, cover, hls }, hooks) {
       if (!url) throw new Error('no video url');
       const v = document.createElement('video');
       v.controls = true;
@@ -687,7 +687,12 @@
       v.preload = 'metadata';
       if (cover) v.poster = cover;
       v.style.cssText = 'width:100%;height:100%;object-fit:contain;background:#000;display:block;';
-      v.src = url;
+      // Een PeerTube-video: Safari leest dit bestand eerst helemaal uit, maar speelt
+      // dezelfde bytes meteen als HLS. Gaat dat mis, dan alsnog het bestand.
+      if (hls && v.canPlayType('application/vnd.apple.mpegurl')) {
+        v.addEventListener('error', () => { const again = !v.paused; v.src = url; if (again) v.play().catch(() => {}); }, { once: true });
+        v.src = url + '&hls=1';
+      } else v.src = url;
       mountEl.replaceChildren(v);
 
       const notifyReady = () => {
@@ -783,7 +788,7 @@
    * Monteer een embed (YouTube/SoundCloud/Spotify of iframe-terugval) in een
    * opgegeven container voor de centrale Klonkt-speler.
    */
-  async function mount(mountEl, { provider, ref, url, cover }, hooks = {}) {
+  async function mount(mountEl, { provider, ref, url, cover, hls }, hooks = {}) {
     const p = String(provider || '').toLowerCase();
     const safeHooks = {
       onReady: hooks.onReady || (() => {}),
@@ -832,7 +837,7 @@
       return mountFallback();
     }
     try {
-      const adapter = await MOUNTERS[p](mountEl, { ref, url, cover, nativeControls: true }, safeHooks);
+      const adapter = await MOUNTERS[p](mountEl, { ref, url, cover, hls, nativeControls: true }, safeHooks);
       return {
         ...adapter,
         provider: p,

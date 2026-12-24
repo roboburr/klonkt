@@ -5,6 +5,13 @@ Versionen folgen [SemVer](https://semver.org/lang/de/) (`1.0.0-beta.N` während 
 
 ## [Unreleased]
 
+### Hinzugefügt
+- **PeerTube-Videos in deinen News.** Folge einem Kanal oder Konto auf PeerTube und
+  die neuen Videos stehen dort, mit Bild und Länge, und laufen im Player von Klonkt.
+  Die letzten kommen gleich mit, wenn du anfängst zu folgen. Dein Server holt das
+  Video, PeerTube sieht also nicht, wer zuschaut. Live-Übertragungen öffnen weiter im
+  Player von PeerTube. Bei einem Ward geht das durch das Video-Tor der Guardians.
+
 ## [2.1.2] · 2026-12-24
 
 ### Hinzugefügt
