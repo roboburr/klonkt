@@ -6,6 +6,14 @@ Versions follow [SemVer](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **Your player is a room.** Open the player window in one browser and it becomes the
+  place where the sound comes from. In every other browser where you are signed in, on
+  your phone too, the play buttons then control that player. "Listen here" moves the
+  music to where you are, at the same second. Only your own Klonkt passes the messages
+  on, and it does not keep what you play.
+- **A real queue.** Next to each track, album and mixtape is a button to add it to the
+  queue. It plays after the current track, or first if you ask. You can take tracks out
+  again, and what you added stays when you start something else.
 - **The player remembers where you were.** Close your Klonkt and open it again within
   a day: the same track is ready at the same second, and one click plays it.
 - **One player across all your windows.** With your Klonkt open in several windows or

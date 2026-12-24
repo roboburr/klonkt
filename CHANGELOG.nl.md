@@ -6,6 +6,15 @@ Versies volgen [SemVer](https://semver.org/lang/nl/) (`1.0.0-beta.N` tijdens de 
 ## [Unreleased]
 
 ### Toegevoegd
+- **Je speler is een kamer.** Open het spelervenster in één browser en daar komt het
+  geluid vandaan. In elke andere browser waar je bent ingelogd, ook op je telefoon,
+  bedienen de knoppen dan die speler. 'Hier luisteren' haalt de muziek naar waar jij
+  bent, op dezelfde seconde. Alleen je eigen Klonkt geeft de berichten door, en die
+  bewaart niet wat je speelt.
+- **Een echte wachtrij.** Naast elk nummer, album en bandje staat een knop om het in de
+  wachtrij te zetten. Het speelt na het lopende nummer, of als eerste als je dat kiest.
+  Je haalt nummers er ook weer uit, en wat je toevoegde blijft staan als je iets anders
+  start.
 - **De speler onthoudt waar je was.** Sluit je Klonkt en open hem binnen een dag weer:
   hetzelfde nummer staat klaar op dezelfde seconde, en één klik speelt verder.
 - **Eén speler over al je vensters.** Staat je Klonkt in meer vensters of tabbladen open,

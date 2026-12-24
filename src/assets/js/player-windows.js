@@ -23,6 +23,8 @@
  *   silence()         een ander venster heeft de luidspreker: stil
  *   inherit()         jij hebt de luidspreker, er is geen ander venster (meer)
  *   obey(wat, args)   een knop uit een ander venster
+ *   turn(ja|nee)      dit venster heeft de luidspreker, of is hem kwijt
+ *   told(bericht)     dit is zojuist aan de andere vensters verteld
  */
 (function () {
   if (window.pcmsPlayerWindows) return;
@@ -45,10 +47,12 @@
     let sentCur = 0;
 
     const say = (message) => { if (bus) bus.postMessage(message); };
+    const tell = (message) => { say(message); player.told(message); };
 
     function lost(held) {
       if (speaking !== held) return;
       speaking = null;
+      player.turn(false);
       player.silence();
       standInLine();
       say({ t: 'hello' });
@@ -58,6 +62,7 @@
     function hold(held) {
       speaking = held;
       claiming = false;
+      player.turn(true);
       return new Promise((done) => { held.release = done; });
     }
     const answer = () => asking.splice(0).forEach((done) => done(far));
@@ -96,13 +101,13 @@
       if (!speaking) return;
       const s = player.report();
       const now = Date.now();
-      const key = s ? [s.qid, s.index, s.playing, s.tap, s.wind].join('|') : '';
+      const key = s ? [s.qid, s.index, s.playing, s.tap, s.wind, s.own, s.place].join('|') : '';
       const jumped = !!s && Math.abs(s.cur - sentCur - (s.playing ? (now - sentAt) / 1000 : 0)) > 1.5;
       if (always || key !== sentKey) {
-        say({ t: 'state', s });
+        tell({ t: 'state', s });
       } else if (s && (jumped || (s.playing && now - sentAt > 900))) {
-        const { queue, ...place } = s;
-        say({ t: 'place', s: place });
+        const { queue, later, ...place } = s;
+        tell({ t: 'place', s: place });
       } else return;
       sentKey = key;
       sentAt = now;
@@ -147,7 +152,7 @@
     function leave() {
       if (!bus) return;
       if (queueing) { queueing.abort(); queueing = null; }
-      if (speaking) speaking.release();
+      if (speaking) { speaking.release(); player.turn(false); }
       speaking = null;
       claiming = false;
       bus.close();
@@ -160,7 +165,7 @@
     enter();
     return {
       claim, ask,
-      changed: () => changed(false),
+      changed: (always) => changed(!!always),
       send: (what, ...args) => say({ t: 'do', what, args }),
       speaking: () => !!speaking || claiming,
     };

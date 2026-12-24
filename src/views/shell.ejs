@@ -387,7 +387,7 @@ const _embedUrl = _postAudio
 <% } %>
 </head>
 
-<body class="<%= bodyClass || 'on-home' %><%= inPapManagement ? ' on-pap' : ' has-bottom-tab' %>" data-js="chrome<%= (typeof pageJs !== 'undefined' && pageJs) ? ' ' + pageJs : '' %>" data-feed-view="<%- _e(safeSite.feed_view_default === 'grid' ? 'grid' : (["timeline","auto"].indexOf(safeSite.feed_alt_view) >= 0 ? safeSite.feed_alt_view : "reader")) %>" data-feed-alt="<%- _e(["timeline","auto"].indexOf(safeSite.feed_alt_view) >= 0 ? safeSite.feed_alt_view : "reader") %>" data-reader-pages="<%- safeSite.reader_full_page ? 1 : 0 %>" data-grid-cols="3" data-site-base="<%- _e((typeof siteUrlBase !== 'undefined' && siteUrlBase) ? siteUrlBase : '') %>"<% if (locals.canManageFedi) { %> data-manages<% } %><% if (fediAssets) { %> hx-headers='{"X-Klonkt-Fediverse-CSS":"<%= locals.fediverseCssVersion %>"}'<% } %>>
+<body class="<%= bodyClass || 'on-home' %><%= inPapManagement ? ' on-pap' : ' has-bottom-tab' %>" data-js="chrome<%= (typeof pageJs !== 'undefined' && pageJs) ? ' ' + pageJs : '' %>" data-feed-view="<%- _e(safeSite.feed_view_default === 'grid' ? 'grid' : (["timeline","auto"].indexOf(safeSite.feed_alt_view) >= 0 ? safeSite.feed_alt_view : "reader")) %>" data-feed-alt="<%- _e(["timeline","auto"].indexOf(safeSite.feed_alt_view) >= 0 ? safeSite.feed_alt_view : "reader") %>" data-reader-pages="<%- safeSite.reader_full_page ? 1 : 0 %>" data-grid-cols="3" data-site-base="<%- _e((typeof siteUrlBase !== 'undefined' && siteUrlBase) ? siteUrlBase : '') %>"<% if (user) { %> data-user<% } %><% if (locals.canManageFedi) { %> data-manages<% } %><% if (fediAssets) { %> hx-headers='{"X-Klonkt-Fediverse-CSS":"<%= locals.fediverseCssVersion %>"}'<% } %>>
 
 <% if (typeof isViewer !== 'undefined' && isViewer) { %>
   <div class="viewer-banner" role="status">
@@ -453,7 +453,9 @@ const _embedUrl = _postAudio
      ?v=N — cache-buster: bump bij elke audio-player.js wijziging zodat
      Cloudflare (max-age=1y) niet de oude versie blijft serveren. -->
 <script src="<%= asset('/assets/js/player-windows.js') %>"></script>
+<% if (user) { %><script src="<%= asset('/assets/js/player-room.js') %>"></script><% } %>
 <script src="<%= asset('/assets/js/audio-player.js') %>"></script>
+<script src="<%= asset('/assets/js/player-add.js') %>" defer></script>
 <!-- Eigen custom media-embeds (YouTube/SoundCloud/Spotify) via de echte
      player-API's + gedeelde mutual-exclusion registry met de site-speler. -->
 <script src="<%= asset('/assets/js/embed-player.js') %>" defer></script>

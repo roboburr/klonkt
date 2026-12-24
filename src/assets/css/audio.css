@@ -488,6 +488,9 @@ body.audio-sheet-locked { overflow: hidden; }
 .audio-sheet-leave-btn:hover { color: var(--ink); }
 .audio-sheet-leave-btn[hidden], .audio-sheet-leave-form[hidden] { display: none; }
 .audio-sheet-leave-btn svg { width: 17px; height: 17px; }
+.audio-sheet-place { margin: 0; text-align: center; font: 500 .8rem/1.4 var(--font-ui, system-ui), sans-serif; color: var(--ink-muted, rgba(0,0,0,.55)); }
+.audio-sheet-place:not([hidden])::first-letter { text-transform: uppercase; }
+.audio-sheet-place[hidden] { display: none; }
 .audio-sheet-leave-form { display: flex; align-items: center; gap: .3rem; flex: 1 0 100%; max-width: 320px; }
 .audio-sheet-leave-form input {
   flex: 1; min-width: 0; padding: .45rem .6rem;
@@ -508,6 +511,15 @@ body.on-player .audio-sheet.is-open .audio-sheet-panel {
 }
 body.on-player .audio-sheet-panel > * { width: 100%; max-width: 480px; }
 body.on-player .audio-sheet-handle { display: none; }
+/* Nog nooit aangeklikt: de browser laat geen geluid toe, dus eerst die klik. */
+.audio-sheet.is-waiting :is(.audio-sheet-progress, .audio-sheet-controls) { display: none; }
+.audio-sheet.is-waiting .audio-sheet-leave-btn[data-player-here] {
+  min-height: 48px; padding: .6rem 1.4rem; border-radius: 999px;
+  background: var(--accent, #c2410c); color: #fff; font-size: 1rem; font-weight: 600;
+}
+.audio-sheet.is-waiting .audio-sheet-place { order: 1; max-width: 340px; margin-inline: auto; }
+.audio-sheet.is-waiting .audio-sheet-leave { order: 0; }
+.audio-sheet.is-waiting :is(.audio-sheet-queue, .audio-sheet-recent) { order: 2; }
 body.on-player .player-page-note {
   position: fixed; inset: 0; z-index: 1200; display: grid; place-content: center; gap: .8rem;
   padding: 2rem; text-align: center; background: var(--paper); color: var(--ink);
@@ -854,6 +866,37 @@ body.audio-is-playing .audio-sheet-play .icon-pause { display: block; }
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.audio-sheet-queue-item { position: relative; }
+.audio-sheet-queue-remove {
+  position: absolute; right: 0; top: 0; width: 36px; height: 100%; min-height: 44px;
+  border: 0; background: none; color: var(--ink-muted, rgba(0,0,0,.45)); font-size: 1.15rem; line-height: 1; cursor: pointer;
+}
+.audio-sheet-queue-remove:hover { color: var(--ink); }
+.audio-sheet-queue-item:has(.audio-sheet-queue-remove) .audio-sheet-queue-btn { padding-right: 40px; }
+.audio-sheet-queue-item.is-later .audio-sheet-queue-btn { cursor: default; background: none; }
+
+/* In de wachtrij zetten (player-add.js). Pas zichtbaar als er iets speelt of
+   klaarstaat: tot die tijd is de afspeelknop genoeg. */
+.queue-add {
+  display: none; flex: 0 0 auto; align-items: center; justify-content: center;
+  width: 36px; height: 36px; padding: 0; margin-left: auto;
+  border: 0; border-radius: 50%; background: none; color: var(--ink-muted, rgba(0,0,0,.55)); cursor: pointer;
+}
+body.has-audio-player .queue-add { display: inline-flex; }
+.queue-add:hover { background: color-mix(in srgb, var(--ink, #000) 8%, transparent); color: var(--ink); }
+.queue-add svg { width: 19px; height: 19px; }
+.pat-links + .queue-add, .hub-media-badge + .queue-add { margin-left: 0; }
+.queue-note {
+  position: fixed; z-index: 1150; left: 50%; bottom: calc(84px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%);
+  display: flex; align-items: center; gap: .8rem; max-width: min(92vw, 420px);
+  padding: .55rem .6rem .55rem 1rem; border-radius: 999px;
+  background: var(--ink, #222); color: var(--paper, #fff); box-shadow: 0 8px 24px rgba(0,0,0,.25);
+  font: 500 .88rem/1.3 var(--font-ui, system-ui), sans-serif;
+}
+.queue-note[hidden] { display: none; }
+.queue-note button { border: 0; border-radius: 999px; padding: .35rem .8rem; background: color-mix(in srgb, currentColor 18%, transparent); color: inherit; font: inherit; cursor: pointer; }
+@media (max-width: 767px) { body.has-bottom-tab .queue-note { bottom: calc(140px + env(safe-area-inset-bottom, 0px)); } }
+
 .audio-sheet-recent {
   flex: 0 0 auto;
   width: 100%;

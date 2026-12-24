@@ -6,6 +6,15 @@ Versionen folgen [SemVer](https://semver.org/lang/de/) (`1.0.0-beta.N` während 
 ## [Unreleased]
 
 ### Hinzugefügt
+- **Dein Player ist ein Raum.** Öffne das Player-Fenster in einem Browser, und von dort
+  kommt der Ton. In jedem anderen Browser, in dem du angemeldet bist, auch auf dem
+  Telefon, bedienen die Knöpfe dann diesen Player. „Hier hören" holt die Musik an
+  derselben Sekunde zu dir. Nur dein eigenes Klonkt gibt die Nachrichten weiter, und es
+  speichert nicht, was du hörst.
+- **Eine echte Warteschlange.** Neben jedem Titel, Album und Mixtape ist ein Knopf, um es
+  in die Warteschlange zu legen. Es läuft nach dem aktuellen Titel, oder zuerst, wenn du
+  das möchtest. Du kannst Titel wieder entfernen, und was du hinzugefügt hast, bleibt,
+  wenn du etwas anderes startest.
 - **Der Player merkt sich, wo du warst.** Schließe dein Klonkt und öffne es innerhalb
   eines Tages wieder: Derselbe Titel steht an derselben Sekunde bereit, ein Klick
   spielt weiter.

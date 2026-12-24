@@ -30,6 +30,7 @@ import { startSharing, videoTorrent, videoViewers } from './services/VideoSwarm.
 import { videoTrackerDoor } from './services/VideoTracker.js';
 import { liveSocketDoor } from './services/LiveSocket.js';
 import { socketDoors } from './services/SocketDoors.js';
+import { playerRoomDoor } from './services/PlayerRooms.js';
 import { SqliteSessionStore } from './services/SqliteSessionStore.js';
 import { ensurePrimarySite } from './services/ensurePrimarySite.js';
 import { getThumbnail, getRemoteThumbnail, verifyImg, THUMB_SIZES } from './services/ThumbnailService.js';
@@ -290,6 +291,7 @@ doors.open('/ws/views', liveSocketDoor(server, sessionMiddleware, {
   },
 }));
 if (!isPap) doors.open('/tracker', videoTrackerDoor(server));
+doors.open('/ws/player', playerRoomDoor(server, sessionMiddleware, { allowed: (userId) => !isPap || !papAccountSuspended(userId) }));
 
 if (isPap) app.use((req, res, next) => {
   if (!req.session.user || !papAccountSuspended(req.session.user.id)) return next();

@@ -31,6 +31,7 @@
     ff:    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 12L4 5v14zM22 12l-9-7v14z" fill="currentColor"/></svg>',
     // Een venster met een pijl eruit, en een huis met een noot: thuis verder.
     out:   '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 5H5v14h14v-5M14 4h6v6M20 4l-9 9" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    here:  '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 15v-3a8 8 0 0116 0v3" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round"/><rect x="2.8" y="14" width="4.4" height="6.5" rx="1.6" fill="currentColor"/><rect x="16.8" y="14" width="4.4" height="6.5" rx="1.6" fill="currentColor"/></svg>',
     home:  '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-7 9 7M5 10v10h14V10M11 17V11l4-1v6" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/><circle cx="9.6" cy="17" r="1.4" fill="currentColor"/><circle cx="13.6" cy="16" r="1.4" fill="currentColor"/></svg>',
     musicNote: '<svg class="audio-default-art" viewBox="0 0 120 120" fill="none" aria-hidden="true"><circle cx="60" cy="60" r="46" fill="currentColor" fill-opacity="0.14" stroke="currentColor" stroke-opacity="0.34" stroke-width="1.6"/><circle cx="60" cy="60" r="37" stroke="currentColor" stroke-opacity="0.22" stroke-width="1.2"/><circle cx="60" cy="60" r="29" stroke="currentColor" stroke-opacity="0.18" stroke-width="1"/><path d="M27 42 A38 38 0 0 1 78 27" stroke="currentColor" stroke-opacity="0.48" stroke-width="2.2" stroke-linecap="round"/><path d="M93 78 A38 38 0 0 1 42 93" stroke="currentColor" stroke-opacity="0.26" stroke-width="1.6" stroke-linecap="round"/><circle cx="60" cy="60" r="18" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-opacity="0.58" stroke-width="1.5"/><path d="M58 66 V51 L68 49 V62" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="55" cy="66" r="3.3" fill="currentColor"/><circle cx="65" cy="63.5" r="3.3" fill="currentColor"/></svg>',
   };
@@ -74,6 +75,7 @@
         </div>
       </div>
       <div class="audio-player-leave">
+        <button type="button" class="audio-btn" data-player-here hidden>${SVG.here}</button>
         <button type="button" class="audio-btn" data-player-home hidden>${SVG.home}</button>
         <button type="button" class="audio-btn" data-player-out hidden>${SVG.out}</button>
       </div>
@@ -168,7 +170,9 @@
           </button>
           <button type="button" class="audio-btn audio-sheet-btn" id="audio-sheet-next" aria-label="Volgende">${SVG.next}</button>
         </div>
+        <p class="audio-sheet-place" id="audio-sheet-place" role="status" hidden></p>
         <div class="audio-sheet-leave">
+          <button type="button" class="audio-sheet-leave-btn" data-player-here hidden>${SVG.here}<span></span></button>
           <button type="button" class="audio-sheet-leave-btn" data-player-out hidden>${SVG.out}<span></span></button>
           <button type="button" class="audio-sheet-leave-btn" data-player-home hidden>${SVG.home}<span></span></button>
           <form class="audio-sheet-leave-form" id="audio-home-form" hidden>
@@ -306,11 +310,21 @@
   let far = null;
   let farWinding = false;
   let link = null;                     // de band met de andere vensters
+  // De kamer (shaer-z8fl.1): een speler in een andere browser. `far.line` zegt
+  // waar de knoppen heen gaan: naar een venster hier (link) of naar de kamer.
+  let room = null;                     // de lijn naar je andere browsers, player-room.js
+  let idle = null;                     // een kamer waar nog niets speelt: { line, place }
+  let hosting = '';                    // is dit venster de kamer: '', 'first' of 'move' (verhuist hierheen)
+  let roomId = '';
+  const roomLine = { send: (what, ...args) => room.send({ t: 'do', what, args }) };
+  // Wat na de wachtrij komt en er niet in past: een bandje is een geheel, dus
+  // dat begint pas als de rij klaar is, en andersom. [{ tracks, albumName, asTape }]
+  let later = [];
   let heirTimer = 0;
   let queueId = '';                    // welke wachtrij: verandert met elke nieuwe
   let seeded = false;                  // klaargezet door de pagina, nooit gespeeld
   const newQueueId = () => Math.random().toString(36).slice(2, 10);
-  // /player: een venster met alleen de speler. Dat is altijd de luidspreker.
+  // /player: een venster met alleen de speler. Het eerste is vanzelf de kamer.
   const ownWindow = document.body.classList.contains('on-player');
   // Playback pipeline. We fetch each track's bytes ourselves (X-Audio-Player
   // gate; no plain media URL is ever exposed to the page) and feed them to the
@@ -428,7 +442,7 @@
   // the MSE engine "preloads" by appending ahead (ensureNextAppended).
   function preloadNext() {
     if (queue.length < 2) return;
-    if (tapeMode && currentIndex >= queue.length - 1) return;   // einde band
+    if ((tapeMode || later.length) && currentIndex >= queue.length - 1) return;   // einde band
     const ni = (currentIndex + 1) % queue.length;
     const t = queue[ni];
     if (!t || !t.url) return;
@@ -464,6 +478,8 @@
   }
 
   function teardownChain() {
+    aheadSeq++;
+    appendAt = null;
     chain = [];
     chainFetching = false;
     sbOps = Promise.resolve();
@@ -475,7 +491,7 @@
   // while the buffer is still updating, so everything funnels through a queue.
   function sbRun(fn) {
     const run = () => new Promise((resolve, reject) => {
-      if (!sb || !ms || ms.readyState !== 'open') return resolve();
+      if (!sb || !ms || ms.readyState === 'closed') return resolve();   // 'ended' gaat vanzelf weer open
       const ok  = () => { cleanup(); resolve(); };
       const err = (e) => { cleanup(); reject(e); };
       function cleanup() { sb.removeEventListener('updateend', ok); sb.removeEventListener('error', err); }
@@ -489,10 +505,12 @@
   }
 
   // Append one track's bytes as the next segment of the chain.
-  async function appendSegment(qIndex, bytes, mySeq) {
+  async function appendSegment(t, bytes, mySeq, ahead = aheadSeq) {
     const clean = stripId3(bytes);
+    // Is wat hierna kwam eruit gehaald, dan sluit het nieuwe stuk daar aan.
+    const add = () => { if (appendAt !== null) { sb.timestampOffset = appendAt; appendAt = null; } sb.appendBuffer(clean); };
     try {
-      await sbRun(() => sb.appendBuffer(clean));
+      await sbRun(add);
     } catch (e) {
       if (e && e.name === 'QuotaExceededError' && chain.length > 1) {
         // Evict already-played data and retry once.
@@ -501,18 +519,20 @@
           await sbRun(() => sb.remove(0, seg.start - 0.5));
           chain = chain.filter((s) => s.end > seg.start - 0.5);
         }
-        await sbRun(() => sb.appendBuffer(clean));
+        await sbRun(add);
       } else {
         throw e;
       }
     }
     if (mySeq !== loadSeq || !sb) return;
+    if (ahead !== aheadSeq) { cutAhead(); return; }   // intussen is de rij veranderd
+    const qIndex = queue.indexOf(t);
     const buffered = sb.buffered;
     const chainEnd = buffered.length ? buffered.end(buffered.length - 1) : 0;
     const start = chain.length
       ? Math.max(chain[chain.length - 1].end, buffered.length > 1 ? buffered.start(buffered.length - 1) : 0)
       : (buffered.length ? buffered.start(0) : 0);
-    chain.push({ qIndex, start, end: chainEnd });
+    chain.push({ qIndex, t, start, end: chainEnd });
     if (queue[qIndex] && !(Number(queue[qIndex].duration) > 0) && chainEnd > start) {
       queue[qIndex].duration = chainEnd - start;
     }
@@ -523,7 +543,9 @@
     // stilstaand op de laatste seconde, isPlaying() waar, en de spoelen
     // draaiend. Gemeten op dev (22-8): 125,6 van 125,7 en daar bleef hij.
     const laatsteVanDeBand = tapeMode && qIndex >= queue.length - 1;
-    if ((queue.length === 1 || laatsteVanDeBand) && ms && ms.readyState === 'open') {
+    // En als er na deze rij nog iets komt: dat laadt next(), dus `ended` moet vuren.
+    const naarLater = later.length > 0 && qIndex >= queue.length - 1;
+    if ((queue.length === 1 || laatsteVanDeBand || naarLater) && ms && ms.readyState === 'open') {
       // Single-track queue: close the stream so `ended` fires (which replays
       // it, matching the old engine's behaviour). Bij een bandje stopt `ended`
       // hem juist, want next() pauzeert daar aan het eind.
@@ -535,7 +557,7 @@
   // Keep one full track appended ahead for normal queues; in tapeMode append
   // ALL tracks sequentially so the entire mixtape forms ONE continuous seekbar.
   function ensureNextAppended() {
-    if (!useMse() || !sb || !ms || ms.readyState !== 'open' || chainFetching) return;
+    if (!useMse() || !sb || !ms || ms.readyState === 'closed' || chainFetching) return;
     if (queue.length < 2 || !chain.length) return;
     const seg = currentSegment();
     if (!tapeMode && (!seg || chain.length - 1 - chain.indexOf(seg) >= 1)) return;  // already one ahead
@@ -545,19 +567,22 @@
     // eens als een trackwissel -- de band gaat gewoon door.
     const volgendeInRij = chain[chain.length - 1].qIndex + 1;
     if (tapeMode && volgendeInRij > queue.length - 1) return;   // einde band
+    if (later.length && volgendeInRij > queue.length - 1) return;   // hierna komt iets anders
     const nextIdx = volgendeInRij % queue.length;
     const t = queue[nextIdx];
     if (!t || !t.url) return;
     chainFetching = true;
     const mySeq = loadSeq;
+    const ahead = aheadSeq;
     const bytesP = (preload && preload.url === t.url && preload.bytes)
       ? Promise.resolve(preload.bytes)
       : fetchTrackBytes(t.url, 2);
     bytesP.then((bytes) => {
-      if (mySeq !== loadSeq) return;
+      if (mySeq !== loadSeq || ahead !== aheadSeq) return;
       if (preload && preload.url === t.url) preload = null;
-      return appendSegment(nextIdx, bytes, mySeq);
+      return appendSegment(t, bytes, mySeq, ahead);
     }).catch((e) => {
+      if (ahead !== aheadSeq) return;
       console.warn('[pcms-audio] next-track append failed', e);
       // Sluit de huidige MSE-stream zodat `ended` wél vuurt aan het eind van
       // dit nummer en `next()` het volgende nummer vers kan laden.
@@ -565,11 +590,36 @@
         try { ms.endOfStream(); } catch (err) {}
       }
     }).finally(() => {
+      if (ahead !== aheadSeq) return;   // er loopt al een nieuwe
       chainFetching = false;
       if (tapeMode && mySeq === loadSeq && ms && ms.readyState === 'open' && chain.length && chain[chain.length - 1].qIndex < queue.length - 1) {
         ensureNextAppended();
       }
     });
+  }
+
+  // De rij is veranderd en wat klaarstaat is niet meer het volgende: eruit.
+  let aheadSeq = 0;
+  let appendAt = null;
+  function cutAhead() {
+    const last = chain[chain.length - 1];
+    if (!last) return;
+    appendAt = last.end;
+    sbRun(() => sb.remove(last.end, Infinity)).catch(() => {});
+  }
+  function dropAhead() {
+    aheadSeq++;
+    chainFetching = false;
+    dropPreload();
+    if (!sb || !chain.length) return;
+    chain = chain.slice(0, chain.indexOf(currentSegment()) + 1);
+    cutAhead();
+  }
+
+  // Er komt niets meer achter: dan vuurt `ended` aan het eind.
+  function closeStream() {
+    const mine = ms;
+    sbOps = sbOps.then(() => { if (mine && mine === ms && mine.readyState === 'open') try { mine.endOfStream(); } catch (e) {} });
   }
 
   // Drop played-out data so the buffer holds ~2 tracks at most (skip in tapeMode
@@ -631,7 +681,7 @@
       try {
         sb = ms.addSourceBuffer('audio/mpeg');
       } catch (e) { return bailToBlob(e); }
-      appendSegment(index, bytes, mySeq).then(() => {
+      appendSegment(queue[index], bytes, mySeq).then(() => {
         if (mySeq !== loadSeq) return;
         // Session-restore: land at the saved in-track position.
         if (pendingSeek > 0 && chain.length) {
@@ -1323,7 +1373,7 @@
         dur: dt.dur,
       },
     }));
-    if (link && !far) link.changed();
+    if (link && (!far || far.line === roomLine)) link.changed();
   }
 
   // Rapporteer daadwerkelijk afgespeelde Hub-tracks/bandjes/embeds aan de eigen
@@ -1552,16 +1602,23 @@
   function isMobileView() { return playerTier() === 'phone'; }
 
   function setQueue(tracks, startIdx, opts) {
-    if (far && far.own && !far.tap && Array.isArray(tracks) && tracks.length) {
-      link.send('setQueue', tracks, startIdx, opts);   // er is een spelervenster open
+    const there = far && far.own ? far : idle;
+    if (there && Array.isArray(tracks) && tracks.length) {
+      there.line.send('setQueue', tracks, startIdx, opts);   // daar is de kamer
       return;
     }
     far = null;
+    idle = null;
     queueId = newQueueId();
     pendingSeek = Number(opts && opts.at) || 0;
+    // Wat je zelf in de rij zette blijft staan als je iets anders start.
+    const mine = tapeMode ? [] : queue.slice(currentIndex + 1).filter((t) => t.added);
     queue = Array.isArray(tracks) ? tracks.slice() : [];
     albumName = (opts && opts.albumName) || '';
     tapeMode = !!(opts && opts.asTape);
+    if (opts && Array.isArray(opts.later)) later = opts.later;
+    if (mine.length && tapeMode) later.unshift({ tracks: mine, albumName: '', asTape: false });
+    else if (mine.length) queue.splice(Math.max(0, Math.min(Number(startIdx) || 0, queue.length - 1)) + 1, 0, ...mine);
     zetKnopStanden();
     if (!queue.length) return;
     const resolvedIdx = typeof startIdx === 'number' ? Math.max(0, Math.min(startIdx, queue.length - 1)) : 0;
@@ -1585,15 +1642,22 @@
    * Een knop, terwijl een ander venster de speler heeft. Speelt het daar, dan
    * gaat de knop daarheen (true). Staat het stil, dan speelt het hier verder:
    * het geluid komt uit het venster waar je op afspelen drukt, en alleen daar
-   * weet de browser zeker dat jij het wilde. Een spelervenster houdt het
-   * geluid altijd, tenzij de browser het daar tegenhoudt.
+   * weet de browser zeker dat jij het wilde. Is er een kamer, dan klinkt alles
+   * daar.
    */
   function elsewhere(what, ...args) {
-    if (!far) return false;
-    if (far.playing || (far.own && !far.tap)) { link.send(what, ...args); return true; }
-    pendingSeek = what === 'play' ? trackTijd().cur : 0;
-    far = null;
-    return false;
+    if (far) {
+      if (far.playing || far.own) { far.line.send(what, ...args); return true; }
+      pendingSeek = what === 'play' ? trackTijd().cur : 0;
+      far = null;
+      return false;
+    }
+    if (!idle || !queue.length) return false;
+    // De kamer is leeg en hier staat nog iets klaar: dat gaat erheen.
+    const n = queue.length;
+    const index = { next: (currentIndex + 1) % n, prev: (currentIndex + n - 1) % n, jumpTo: args[0] }[what] ?? currentIndex;
+    setQueue(queue, index, { albumName, asTape: tapeMode, later, at: what === 'play' ? trackTijd().cur : 0 });
+    return true;
   }
 
   function play() {
@@ -1627,6 +1691,7 @@
         if (err && err.name === 'NotAllowedError') {
           root.classList.add('audio-needs-tap');
           if (sheet) sheet.classList.add('audio-needs-tap');
+          leaveRoom();   // een kamer die niet mag klinken is er geen
         }
         isPlaying = false;
         root.classList.remove('is-playing');
@@ -1635,7 +1700,7 @@
     }
   }
   function pause()      {
-    if (far) { link.send('pause'); return; }
+    if (far) { far.line.send('pause'); return; }
     if (heirTimer) { clearTimeout(heirTimer); heirTimer = 0; root.classList.remove('audio-loading'); }
     stopWind();
     if (activeEmbed) { activeEmbed.pause(); return; }
@@ -1657,6 +1722,11 @@
   function next() {
     if (!queue.length || elsewhere('next')) return;
     pendingSeek = 0;
+    if (later.length && currentIndex >= queue.length - 1) {
+      const { tracks, ...how } = later[0];
+      setQueue(tracks, 0, { ...how, later: later.slice(1) });
+      return;
+    }
     // Aan het eind van een bandje: stoppen. `ended` roept deze functie aan, dus
     // zonder deze tak begint de band na het laatste nummer weer vooraan.
     if (tapeMode && currentIndex >= queue.length - 1) { pause(); return; }
@@ -1675,7 +1745,7 @@
     loadTrack(currentIndex === 0 ? queue.length - 1 : currentIndex - 1, true);
   }
   function close() {
-    if (far) { link.send('close'); return; }
+    if (far) { far.line.send('close'); return; }
     pause();
     unload();
     mediaRegistry().release(registrySelf);
@@ -1700,6 +1770,7 @@
     document.body.classList.remove('has-audio-player');
     closeSheet();
     queue = [];
+    later = [];
     albumName = '';
     tapeMode = false;
     isPlaying = false;
@@ -1710,14 +1781,28 @@
 
   if (sheetQueueList) {
     sheetQueueList.addEventListener('click', (e) => {
+      const gone = e.target.closest('[data-queue-remove]');
+      if (gone) removeFromQueue(gone.dataset.queueRemove);
+    });
+    sheetQueueList.addEventListener('click', (e) => {
       if (tapeMode) return;   // op een bandje kies je geen nummer
       const target = e.target.closest('[data-idx]');
-      if (!target) return;
+      if (!target || e.target.closest('[data-queue-remove]')) return;
       const idx = parseInt(target.dataset.idx, 10);
       if (isNaN(idx) || idx < 0 || idx >= queue.length) return;
       if (idx !== currentIndex) jumpTo(idx);
       else if (!livePlaying()) play();
     });
+  }
+
+  function removeButton(index, title) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'audio-sheet-queue-remove';
+    b.dataset.queueRemove = String(index);
+    b.textContent = '×';
+    b.setAttribute('aria-label', `${leaveText.remove}: ${title || ''}`);
+    return b;
   }
 
   function renderQueue() {
@@ -1737,9 +1822,22 @@
       btn.innerHTML = `<span class="aqi-num">${i + 1}.</span> <span class="aqi-title">${escapeHtml(clipText(t.title || 'Untitled', 72))}</span>`
                   + (t.artist ? `<span class="aqi-artist">${escapeHtml(clipText(t.artist, 48))}</span>` : '');
       li.appendChild(btn);
+      if (!tapeMode && i > currentIndex) li.appendChild(removeButton(i, t.title));
       sheetQueueList.appendChild(li);
     });
-    sheetQueue.hidden = queue.length < 2;
+    // Wat daarna komt: een bandje, of wat je tijdens een bandje toevoegde.
+    later.forEach((batch, i) => {
+      const li = document.createElement('li');
+      li.className = 'audio-sheet-queue-item is-later';
+      const what = document.createElement('div');
+      what.className = 'audio-sheet-queue-btn';
+      const title = batch.albumName || (batch.tracks[0] && batch.tracks[0].title) || '';
+      what.innerHTML = `<span class="aqi-num" aria-hidden="true">${batch.asTape ? '📼' : '↳'}</span> <span class="aqi-title">${escapeHtml(clipText(title, 72))}</span>`
+        + (batch.tracks.length > 1 ? `<span class="aqi-artist">${batch.tracks.length}×</span>` : '');
+      li.append(what, removeButton(queue.length + i, title));
+      sheetQueueList.appendChild(li);
+    });
+    sheetQueue.hidden = queue.length + later.length < 2;
     sheetQueueList.classList.toggle('is-tape', tapeMode);
   }
 
@@ -1765,7 +1863,7 @@
         }
         this._active = player;
         // Een embed in deze pagina begint: ook een ander venster zwijgt dan.
-        if (player !== registrySelf && far && far.playing) link.send('pause');
+        if (player !== registrySelf && far && far.playing) far.line.send('pause');
       },
       release(player) { if (this._active === player) this._active = null; },
     };
@@ -2002,7 +2100,7 @@
   // het lopende nummer, en speelt aan het eind door naar het volgende.
   function seekToRatio(rawRatio) {
     const ratio = Math.max(0, Math.min(1, Number(rawRatio) || 0));
-    if (far) { link.send('seekToRatio', ratio); return; }
+    if (far) { far.line.send('seekToRatio', ratio); return; }
     if (activeEmbed) {
       if (activeEmbed.seek && embedDur > 0) activeEmbed.seek(ratio * embedDur);
       return;
@@ -2558,7 +2656,7 @@
   function seekBy(seconden) {
     const d = Number(seconden) || 0;
     if (!d || !audio) return;
-    if (far) { link.send('seekBy', d); return; }
+    if (far) { far.line.send('seekBy', d); return; }
     if (useMse() && chain.length) {
       const firstSeg = chain[0];
       const lastSeg = chain[chain.length - 1];
@@ -2620,12 +2718,12 @@
   let winder = null;
 
   function stopWind(silent) {
-    if (far) { if (farWinding) { farWinding = false; link.send('stopWind'); } return; }
+    if (far) { if (farWinding) { farWinding = false; far.line.send('stopWind'); } return; }
     if (winder) { clearInterval(winder.timer); winder = null; if (silent !== true) emitUpdate(); }
   }
 
   function startWind(richting) {
-    if (far) { farWinding = true; link.send('startWind', richting); return; }
+    if (far) { farWinding = true; far.line.send('startWind', richting); return; }
     stopWind();
     const r = richting < 0 ? -1 : 1;
     let snelheid = WIND_START;
@@ -2646,6 +2744,63 @@
       vorige = nu;
     }, WIND_STAP_MS);
     winder = { timer, richting: r };
+    emitUpdate();
+  }
+
+  /**
+   * Zet nummers in de wachtrij. Ze komen na het lopende nummer, achter wat je er
+   * al eerder zelf in zette, en voor de rest van het album. Met `first` komen ze
+   * vooraan, ook als je ze net al had toegevoegd. Een bandje onderbreek je niet: dan is het hierna aan de beurt.
+   */
+  function enqueue(tracks, opts) {
+    const list = (Array.isArray(tracks) ? tracks : []).filter((t) => t && (t.url || t.embed));
+    if (!list.length) return;
+    if (far) { far.line.send('enqueue', list, opts); return; }
+    if (idle || !queue.length || seeded) { setQueue(list, 0, opts); return; }
+    const first = !!(opts && opts.first);
+    const asTape = !!(opts && opts.asTape);
+    const again = (t) => first && list.some((x) => (x.url || x.embed?.url || x.embed?.ref) === (t.url || t.embed?.url || t.embed?.ref));
+    if (first) later = later.map((b) => ({ ...b, tracks: b.tracks.filter((t) => !again(t)) })).filter((b) => b.tracks.length);
+    if (tapeMode || asTape) {
+      const batch = { tracks: list, albumName: (opts && opts.albumName) || '', asTape };
+      const beside = later[first ? 0 : later.length - 1];
+      if (!asTape && beside && !beside.asTape) beside.tracks[first ? 'unshift' : 'push'](...list);
+      else later[first ? 'unshift' : 'push'](batch);
+      changeQueue(() => {});
+      return;
+    }
+    changeQueue(() => {
+      queue = queue.filter((t, i) => i <= currentIndex || !t.added || !again(t));
+      let at = currentIndex + 1;
+      if (!first) while (queue[at] && queue[at].added) at++;
+      queue.splice(at, 0, ...list.map((t) => ({ ...t, added: true })));
+    });
+  }
+  /** Een nummer uit de rij, of (vanaf queue.length) iets wat daarna zou komen. */
+  function removeFromQueue(index) {
+    const i = Number(index);
+    if (!Number.isInteger(i) || i < 0 || i === currentIndex) return;
+    if (far) { far.line.send('removeFromQueue', i); return; }
+    if (i >= queue.length) changeQueue(() => { later.splice(i - queue.length, 1); });
+    else if (!tapeMode) changeQueue(() => { queue.splice(i, 1); });
+  }
+  /** Verander de rij terwijl het lopende nummer gewoon doorspeelt. */
+  function changeQueue(change) {
+    const now = queue[currentIndex];
+    change();
+    currentIndex = Math.max(0, queue.indexOf(now));
+    for (const s of chain) s.qIndex = queue.indexOf(s.t);
+    const ahead = chain[chain.indexOf(currentSegment()) + 1];
+    const last = currentIndex >= queue.length - 1;
+    const expected = !last ? currentIndex + 1 : (later.length ? -1 : 0);
+    if (!tapeMode && (ahead ? ahead.qIndex !== expected : chainFetching)) dropAhead();
+    if (useMse()) {
+      ensureNextAppended();
+      if (last && later.length && chain.length) closeStream();   // next() laadt wat hierna komt
+    } else if (!audio.paused) preloadNext();
+    queueId = newQueueId();
+    renderQueue();
+    savePlayerState();
     emitUpdate();
   }
 
@@ -2698,7 +2853,7 @@
 
   window.pcmsAudioPlayer = {
     setQueue, play, pause, next, prev, close, openSheet, closeSheet, seekBy, seekToRatio, tapeTijden,
-    startWind, stopWind, getState, syncStage: syncStagePosition, jumpTo,
+    startWind, stopWind, getState, syncStage: syncStagePosition, jumpTo, enqueue, removeFromQueue, listenHere,
     isTape: () => tapeMode,
     isWinding: () => !!windDir(),
     windDirection: windDir,
@@ -2730,7 +2885,7 @@
       // Gesloten is ook een stand: anders komt het nummer terug in een venster
       // dat nog een oudere sessie heeft.
       const state = JSON.stringify(!queue.length ? { savedAt: Date.now() } : {
-        queue, currentIndex, albumName, tapeMode, queueId,
+        queue, currentIndex, albumName, tapeMode, queueId, later, hosting: hosting ? roomId : '',
         // In-TRACK position (the MSE timeline spans the whole chain; a restore
         // starts a fresh chain where this track begins at 0).
         time: activeEmbed ? embedCur : trackTijd().cur || 0,
@@ -2766,7 +2921,7 @@
     const s = mine && !((last?.savedAt || 0) > (mine.savedAt || 0)) ? mine : last;
     if (!s || !Array.isArray(s.queue) || !s.queue.length) return null;
     if (s !== mine && Date.now() - (s.savedAt || 0) > RESUME_FOR) return null;
-    return { ...s, playing: !!s.playing && s === mine };
+    return { ...s, playing: !!s.playing && s === mine, hosting: s === mine ? s.hosting : '' };
   }
   function restorePlayerState() {
     const s = savedPlayerState();
@@ -2775,6 +2930,7 @@
     albumName = s.albumName || '';
     tapeMode = !!s.tapeMode;
     queueId = s.queueId || newQueueId();
+    later = Array.isArray(s.later) ? s.later : [];
     zetKnopStanden();
     pendingSeek = s.time || 0;
     const idx = Math.max(0, Math.min(s.currentIndex || 0, queue.length - 1));
@@ -2784,7 +2940,12 @@
     // Eerst vragen of er al een ander venster speelt: een gekopieerd tabblad
     // draagt deze sessie ook.
     loadTrack(idx, false, true);
-    if (resume && !ownWindow) link.ask().then(() => { if (queue.length && !livePlaying()) play(); });
+    if (!ownWindow && (resume || s.hosting)) link.ask().then((there) => {
+      // Dit venster was de kamer en laadde opnieuw: dat blijft zo, tenzij er
+      // intussen ergens anders een is.
+      if (s.hosting && !(there && there.own)) { roomId = s.hosting; hosting = 'first'; link.claim(); }
+      if (resume && queue.length && !livePlaying()) play();
+    });
     return true;
   }
 
@@ -2793,43 +2954,26 @@
   // ============================================================
   const others = {
     report() {
-      if (seeded || !queue.length) return null;
+      // Speelt het in je kamer in een andere browser, dan zijn wij hier de
+      // doorgever: de andere vensters van deze browser horen het van ons.
+      if (far && far.line === roomLine) {
+        const { line, at, ...state } = far;
+        if (!state.own) return null;   // alleen voor het spelervenster zelf, zie hearRoom
+        return { ...state, cur: farCur(far.cur, far.dur), bandCur: farCur(far.bandCur, far.bandDur) };
+      }
+      const empty = { qid: '', queue: [], index: 0, playing: false, own: true, cur: 0, dur: 0 };
+      if (idle && idle.line === roomLine) return { ...empty, place: idle.place };
+      if (seeded || !queue.length) return hosting ? empty : null;
       const track = activeEmbed ? { cur: embedCur, dur: embedDur } : trackTijd();
       const band = tapeMode ? tapeTijden() : track;
       return {
-        qid: queueId, queue, index: currentIndex, album: albumName, tape: tapeMode,
-        playing: livePlaying(), tap: root.classList.contains('audio-needs-tap'), own: ownWindow,
+        qid: queueId, queue, index: currentIndex, album: albumName, tape: tapeMode, later,
+        playing: livePlaying(), tap: root.classList.contains('audio-needs-tap'), own: !!hosting,
         cur: track.cur || 0, dur: track.dur || 0,
         bandCur: band.cur || 0, bandDur: band.dur || 0, ratio: tapeMode ? tapeRatio() : 0, wind: windDir(),
       };
     },
-    show(state) {
-      if (!state) {
-        // Daar is de speler gesloten. Toonden we hem, dan hier ook.
-        if (far) { far = null; clearPlayer(); }
-        return;
-      }
-      if (!far && (audio.src || activeEmbed)) others.silence();
-      const other = !far || far.qid !== state.qid || far.index !== state.index;
-      const alone = !far;
-      far = state;
-      if (other) {
-        queue = state.queue;
-        queueId = state.qid;
-        currentIndex = state.index;
-        albumName = state.album;
-        tapeMode = state.tape;
-        pendingSeek = 0;
-        zetKnopStanden();
-        if (queue[currentIndex]) updateTrackChrome(queue[currentIndex], { far: true });
-      }
-      if (alone) root.classList.remove('audio-loading');
-      syncLeave();
-      isPlaying = far.playing;
-      for (const el of [root, sheet]) el.classList.toggle('audio-needs-tap', !!far.tap);
-      root.classList.toggle('is-playing', far.playing);
-      emitUpdate();
-    },
+    show: (state) => showFar(state, link),
     silence() {
       clearTimeout(heirTimer);
       heirTimer = 0;
@@ -2842,9 +2986,17 @@
     },
     // Het venster met de luidspreker is dicht, en wij waren aan de beurt. Even
     // wachten: misschien laadt het alleen een andere pagina en speelt het zo
-    // zelf verder. Een spelervenster sluit je om te stoppen, en een video
-    // begint niet vanzelf in een venster waar je hem niet koos.
+    // zelf verder. Een kamer sluit je om te stoppen, en een video begint niet
+    // vanzelf in een venster waar je hem niet koos.
     inherit() {
+      const there = far || idle;
+      if (!there) return;
+      if (there.place) {   // de kamer is er nog; nu praten wij er zelf mee
+        there.line = roomLine;
+        waitForRoom(8000);
+        return;
+      }
+      idle = null;
       if (!far) return;
       const goOn = far.playing && !far.own && farAge() < FAR_SILENT && !trackEmbed(queue[currentIndex]);
       const at = trackTijd().cur;
@@ -2859,19 +3011,163 @@
       emitUpdate();
     },
     obey(what, args) {
-      const can = { play, pause, next, prev, close, jumpTo, seekBy, seekToRatio, startWind, stopWind, setQueue };
+      const can = { play, pause, next, prev, close, jumpTo, seekBy, seekToRatio, startWind, stopWind, setQueue, enqueue, removeFromQueue };
       if (Object.hasOwn(can, what)) can[what](...args);
     },
+    // Het venster met de luidspreker praat namens deze browser met de kamer.
+    turn(speaking) {
+      if (!room) return;
+      if (speaking) { room.up(); return; }
+      room.close();
+      clearTimeout(goneTimer);
+      hosting = '';
+      syncLeave();
+    },
+    told(message) { if (hosting && room) room.send(message); },
   };
+
+  /** Toon wat er ergens anders speelt. `line` is waar de knoppen heen gaan. */
+  function showFar(state, line) {
+    if (!state || !state.queue.length) {
+      idle = state && state.own ? { line, place: state.place } : null;
+      // Daar is de speler gesloten. Toonden we hem, dan hier ook.
+      if (far) { far = null; clearPlayer(); }
+      syncLeave();
+      return;
+    }
+    if (!far && (audio.src || activeEmbed)) others.silence();
+    const other = !far || far.qid !== state.qid || far.index !== state.index || far.place !== state.place;
+    const alone = !far;
+    idle = null;
+    far = { ...state, line };
+    if (other) {
+      queue = state.queue;
+      queueId = state.qid;
+      currentIndex = state.index;
+      albumName = state.album;
+      tapeMode = state.tape;
+      later = state.later || [];
+      pendingSeek = 0;
+      zetKnopStanden();
+      if (queue[currentIndex]) updateTrackChrome(queue[currentIndex], { far: true });
+    }
+    if (alone) root.classList.remove('audio-loading');
+    syncLeave();
+    isPlaying = far.playing;
+    for (const el of [root, sheet]) el.classList.toggle('audio-needs-tap', !!far.tap);
+    root.classList.toggle('is-playing', far.playing);
+    emitUpdate();
+  }
+
+  // ── De kamer ──
+  let goneTimer = 0;
+  let lineLost = false;
+  let heard = [];                      // wie wacht op antwoord van je Klonkt
+  const roomSaid = () => heard.splice(0).forEach((done) => done());
+
+  function hearRoom(m) {
+    if (m.t === 'room') {
+      clearTimeout(goneTimer);
+      goneTimer = 0;
+      if (m.you) { hosting = 'first'; link.changed(true); roomSaid(); syncLeave(); return; }
+      if (hosting && (!m.id || hosting === 'move')) { room.send({ t: 'host', id: roomId, move: hosting === 'move' }); return; }
+      if (m.id) {
+        hosting = '';
+        if (!far && (audio.src || activeEmbed)) others.silence();   // de kamer wint
+        if (!far && !idle) { idle = { line: roomLine, place: m.name }; link.changed(true); }
+      } else if (far || idle) waitForRoom(lineLost ? 8000 : 2000);   // je Klonkt startte opnieuw, of de kamer is dicht
+      lineLost = false;
+      room.send({ t: 'hello' });
+      if (!m.id) setTimeout(roomSaid, 300);   // misschien speelt er een andere browser
+      syncLeave();
+    } else if (m.t === 'hello') {
+      if (far || idle) return;
+      const s = others.report();
+      if (hosting) link.changed(true);
+      else if (s && s.playing) room.send({ t: 'state', s });
+    } else if (m.t === 'do') {
+      if (hosting) others.obey(m.what, Array.isArray(m.args) ? m.args : []);
+    } else if (m.t === 'state' || m.t === 'place') {
+      // Een andere browser speelt maar is geen kamer: dat is alleen iets voor een
+      // spelervenster dat nog moet beginnen, dat kan het overnemen.
+      if (hosting || !m.s || (!m.s.own && !ownWindow)) return;
+      if (m.t === 'place' && (!far || far.qid !== m.s.qid)) { room.send({ t: 'hello' }); return; }
+      const known = m.t === 'place' ? far : {};
+      showFar({ ...known, ...m.s, place: m.name, at: Date.now() }, roomLine);
+      roomSaid();
+    }
+  }
+  /** De kamer antwoordt niet. Komt hij niet terug, dan is dit weer een gewone speler. */
+  function waitForRoom(ms) {
+    if (goneTimer) return;
+    goneTimer = setTimeout(() => {
+      goneTimer = 0;
+      idle = null;
+      if (far && far.line === roomLine) {
+        pendingSeek = trackTijd().cur;
+        far = null;
+        isPlaying = false;
+        root.classList.remove('is-playing', 'audio-needs-tap');
+        sheet.classList.remove('audio-needs-tap');
+        if (queue[currentIndex]) updateTrackChrome(queue[currentIndex], { far: true });
+      }
+      syncLeave();
+      emitUpdate();
+      link.changed(true);
+    }, ms);
+  }
+  function leaveRoom() {
+    if (!hosting) return;
+    hosting = '';
+    if (room) room.send({ t: 'leave' });
+    syncLeave();
+  }
+
+  if (window.pcmsPlayerRoom && document.body.hasAttribute('data-user')) {
+    room = window.pcmsPlayerRoom.line({
+      hear: hearRoom,
+      down() { lineLost = true; if ((far || idle)?.line === roomLine) waitForRoom(8000); },
+    });
+  }
   link = window.pcmsPlayerWindows ? window.pcmsPlayerWindows.join(others) : null;
+  if (!link) room = null;
+
+  /**
+   * 'Hier luisteren': dit venster wordt de kamer. Speelt het nu ergens anders,
+   * dan verhuist het hierheen, op dezelfde seconde.
+   */
+  async function listenHere(given, playing) {
+    // De klik telt alleen nu. Safari onthoudt hem per audio-element.
+    if (!audio.getAttribute('src')) audio.load();
+    const goOn = !!given || (far ? far.playing : !!playing || livePlaying());
+    const away = !!(far || idle)?.place;
+    roomId = roomId || newQueueId();
+    hosting = 'move';
+    if (link) link.claim();
+    const answered = room ? new Promise((done) => { heard.push(done); setTimeout(done, 2000); room.up(); }) : null;
+    if (room) room.send({ t: 'host', id: roomId, move: true });
+    // In een andere browser moet het eerst stil zijn, anders klinkt het dubbel.
+    if (away) await answered;
+    if (far) { pendingSeek = trackTijd().cur; far = null; }
+    idle = null;
+    if (given) setQueue(given.tracks, given.index, given);
+    else if (goOn && queue.length) play();
+    else emitUpdate();
+    if (queue[currentIndex]) updateTrackChrome(queue[currentIndex], { far: true });
+    if (link) link.changed(true);
+    syncLeave();
+  }
 
   // ============================================================
   // 10c. Weg van deze pagina: een eigen venster, of je eigen Klonkt
   // ============================================================
   const LEAVE_TEXT = {
-    nl: { out: 'Open in een eigen venster', home: 'Verder op {server}', ask: 'Verder op je eigen server', hint: 'jouwnaam@jouw.server' },
-    de: { out: 'In eigenem Fenster öffnen', home: 'Weiter auf {server}', ask: 'Weiter auf dem eigenen Server', hint: 'deinname@dein.server' },
-    en: { out: 'Open in its own window', home: 'Continue on {server}', ask: 'Continue on your own server', hint: 'yourname@your.server' },
+    nl: { out: 'Open in een eigen venster', home: 'Verder op {server}', ask: 'Verder op je eigen server', hint: 'jouwnaam@jouw.server',
+      here: 'Hier luisteren', place: 'klinkt in {place}', window: 'klinkt in een ander venster', start: 'Klik één keer, dan mag deze speler geluid maken. Daarna start je de muziek vanuit elk venster waar je bent ingelogd.', remove: 'Uit de wachtrij' },
+    de: { out: 'In eigenem Fenster öffnen', home: 'Weiter auf {server}', ask: 'Weiter auf dem eigenen Server', hint: 'deinname@dein.server',
+      here: 'Hier hören', place: 'läuft in {place}', window: 'läuft in einem anderen Fenster', start: 'Klicke einmal, dann darf dieser Player Ton machen. Danach startest du Musik aus jedem Fenster, in dem du angemeldet bist.', remove: 'Aus der Warteschlange' },
+    en: { out: 'Open in its own window', home: 'Continue on {server}', ask: 'Continue on your own server', hint: 'yourname@your.server',
+      here: 'Listen here', place: 'playing in {place}', window: 'playing in another window', start: 'Click once to let this player make sound. After that you can start music from any window where you are signed in.', remove: 'Remove from queue' },
   };
   const leaveText = LEAVE_TEXT[(document.documentElement.lang || 'en').toLowerCase().slice(0, 2)] || LEAVE_TEXT.en;
   const WINDOW_SHAPE = 'popup,width=400,height=720';
@@ -2904,7 +3200,10 @@
     target.location.href = `https://${server}/authorize_interaction?${q}`;
   }
 
+  let ready = false;                   // een spelervenster weet waar het aan toe is
+  const sheetPlace = $('audio-sheet-place');
   function syncLeave() {
+    const there = far || idle;
     const t = queue[currentIndex];
     const onDesktop = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
     const server = homeServer();
@@ -2913,12 +3212,23 @@
     const homeText = server ? leaveText.home.replace('{server}', server) : leaveText.ask;
     for (const where of [root, sheet]) {
       const out = where.querySelector('[data-player-out]');
-      out.hidden = !link || !onDesktop || ownWindow || !!(far && far.own);
+      out.hidden = !link || !onDesktop || ownWindow || !!hosting || !!(there && there.own && !there.place);
       label(out, leaveText.out);
       const home = where.querySelector('[data-player-home]');
       home.hidden = !mayGoHome || (where === root && !server);
       label(home, homeText);
+      // Klinkt het niet hier, dan kan het hierheen. Een spelervenster biedt dat
+      // ook aan als het nog nooit is aangeklikt.
+      const here = where.querySelector('[data-player-here]');
+      here.hidden = !(there && there.place) && !(ownWindow && !hosting && ready);
+      label(here, leaveText.here);
     }
+    const where = there && there.place ? leaveText.place.replace('{place}', there.place) : (ownWindow && there ? leaveText.window : '');
+    sheetPlace.textContent = where || (ownWindow && !hosting && ready ? leaveText.start : '');
+    sheetPlace.hidden = !sheetPlace.textContent;
+    // Een spelervenster dat nog niet mag klinken: alleen de knop.
+    sheet.classList.toggle('is-waiting', ownWindow && !hosting && !(there && there.own));
+    if (t) artistEl.textContent = [clipText(tapeMode ? (t.title || '') : (t.artist || ''), 64), where].filter(Boolean).join(' · ');
   }
   function label(button, text) {
     const span = button.querySelector('span');
@@ -2928,6 +3238,11 @@
   for (const where of [root, sheet]) {
     where.querySelector('[data-player-out]').addEventListener('click', () => {
       window.open((document.body.dataset.siteBase || '') + '/player', 'klonkt-player', WINDOW_SHAPE);
+    });
+    where.querySelector('[data-player-here]').addEventListener('click', () => {
+      const given = waiting;
+      waiting = null;
+      listenHere(given && given.queue, given && given.playing);
     });
     where.querySelector('[data-player-home]').addEventListener('click', () => {
       const server = homeServer();
@@ -2948,24 +3263,56 @@
     continueAt(server);
   });
 
-  /** Het spelervenster gaat open: neem over wat er speelt, of wat een andere
-   *  Klonkt of de Hub meegaf (#player-handover, zie routes/posts.js). */
-  function startOwnWindow() {
+  /** Mag hier geluid klinken zonder klik? De browser zegt het alleen door het te
+   *  proberen: een twintigste seconde stilte. */
+  async function maySound() {
+    const bytes = new Uint8Array(44 + 800);
+    const view = new DataView(bytes.buffer);
+    [...'RIFF'].forEach((c, i) => { bytes[i] = c.charCodeAt(0); });
+    view.setUint32(4, 836, true);
+    [...'WAVEfmt '].forEach((c, i) => { bytes[8 + i] = c.charCodeAt(0); });
+    view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+    view.setUint32(24, 8000, true); view.setUint32(28, 16000, true); view.setUint16(32, 2, true); view.setUint16(34, 16, true);
+    [...'data'].forEach((c, i) => { bytes[36 + i] = c.charCodeAt(0); });
+    view.setUint32(40, 800, true);
+    const url = URL.createObjectURL(new Blob([bytes], { type: 'audio/wav' }));
+    try { await new Audio(url).play(); return true; } catch (e) { return false; } finally { setTimeout(() => URL.revokeObjectURL(url), 1000); }
+  }
+
+  let waiting = null;                  // wat er begint zodra je op 'Hier luisteren' klikt
+
+  /**
+   * Het spelervenster gaat open. Is er al een kamer, in dit of een ander
+   * venster, dan is dit een afstandsbediening: wie het eerst opende wint. Zo
+   * niet, dan wordt dit de kamer en neemt het over wat er speelt, of wat een
+   * andere Klonkt of de Hub meegaf (#player-handover, zie routes/posts.js).
+   */
+  async function startOwnWindow() {
     openSheet();
     const given = JSON.parse(document.getElementById('player-handover')?.textContent || 'null');
-    if (given) {
-      // Eenmalig: na een herlaad gaat het verder waar je was, niet opnieuw.
-      try { history.replaceState(null, '', location.pathname); } catch (e) {}
-      setQueue(given.tracks, given.index, given);
-      return;
+    // Eenmalig: na een herlaad gaat het verder waar je was, niet opnieuw.
+    if (given) try { history.replaceState(null, '', location.pathname); } catch (e) {}
+    const saved = savedPlayerState();
+    if (!given) restorePlayerState();
+    if (link) {
+      const there = await link.ask();
+      if (!there || !(there.own || there.playing)) {
+        // In deze browser speelt niets, dus dit venster gaat zelf aan de lijn.
+        if (far) { pendingSeek = trackTijd().cur; far = null; }
+        const answered = room ? new Promise((done) => { heard.push(done); setTimeout(done, 1500); }) : null;
+        link.claim();
+        await answered;
+      }
     }
-    const s = savedPlayerState();
-    restorePlayerState();
-    const take = (playing) => {
-      if (far) { pendingSeek = trackTijd().cur; far = null; }
-      if (playing && queue.length) play(); else takeSpeaker();
-    };
-    if (link) link.ask().then((there) => take(there ? there.playing : !!s?.playing));
+    if ((far && far.own) || idle) {
+      if (given) (far || idle).line.send('setQueue', given.tracks, given.index, given);
+    } else {
+      const playing = !far && !!(saved && saved.playing);
+      if (await maySound()) { ready = true; await listenHere(given, playing); return; }
+      waiting = { queue: given, playing };
+    }
+    ready = true;
+    syncLeave();
   }
 
   // ============================================================

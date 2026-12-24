@@ -40,7 +40,7 @@ function world(t) {
     locks,
     window(id, playing = null) {
       const on = {};
-      const w = { id, state: playing && { qid: id, index: 0, cur: 0, playing: false, ...playing }, shown: undefined, log: [] };
+      const w = { id, state: playing && { qid: id, index: 0, cur: 0, playing: false, ...playing }, shown: undefined, log: [], turns: [], told: [] };
       const window = { addEventListener: (type, fn) => { (on[type] ||= []).push(fn); } };
       const context = {
         window, navigator: { locks: { request: locks.request(id) } }, AbortController, setTimeout, clearTimeout, Date, Promise, Math,
@@ -53,6 +53,8 @@ function world(t) {
         silence: () => { w.log.push('silence'); if (w.state) w.state.playing = false; },
         inherit: () => w.log.push('inherit'),
         obey: (what, args) => w.log.push([what, ...args].join(' ')),
+        turn: (on) => w.turns.push(on),
+        told: (m) => w.told.push(m),
       });
       w.start = (qid) => { w.state = { qid, index: 0, cur: 0, playing: true, queue: [qid] }; w.link.claim(); w.link.changed(); };
       w.close = () => on.pagehide.forEach((f) => f({}));
@@ -100,6 +102,20 @@ test('knoppen gaan naar het venster met de luidspreker, en alleen daarheen', asy
   await settle();
   assert.ok(a.log.includes('seekToRatio 0.5'));
   assert.equal(b.log.includes('seekToRatio 0.5'), false);
+});
+
+test('een venster weet wanneer het namens de browser mag praten (shaer-z8fl.1)', async (t) => {
+  const { window } = world(t);
+  const a = window('a'), b = window('b');
+  await settle();
+  assert.deepEqual([a.turns, b.turns], [[true], []]);
+  b.start('lied');
+  await settle();
+  assert.deepEqual([a.turns, b.turns], [[true, false], [true]]);
+  assert.equal(b.told.at(-1).s.qid, 'lied', 'en hoort wat het de andere vensters vertelt, om door te geven');
+  b.close();
+  await settle();
+  assert.deepEqual([a.turns, b.turns], [[true, false, true], [true, false]]);
 });
 
 test('gaat het venster dicht, dan krijgt het eerste in de rij de luidspreker', async (t) => {

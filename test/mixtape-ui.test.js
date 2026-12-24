@@ -225,7 +225,7 @@ test('aan het eind van de band gaat de stream dicht', () => {
   // staan: teller stil, isPlaying() waar, spoelen draaiend. Gemeten op dev
   // (22-8): 125,6 van 125,7 en daar bleef hij staan.
   assert.match(speler, /const laatsteVanDeBand = tapeMode && qIndex >= queue\.length - 1;/);
-  assert.match(speler, /if \(\(queue\.length === 1 \|\| laatsteVanDeBand\) && ms && ms\.readyState === 'open'\)/);
+  assert.match(speler, /if \(\(queue\.length === 1 \|\| laatsteVanDeBand \|\| naarLater\) && ms && ms\.readyState === 'open'\)/);
 });
 
 test('de speler-UI schakelt mee in bandmodus (shaer-tmyn)', () => {
@@ -300,7 +300,8 @@ function speler({ tapeMode = true, mse = true, chain = [], queue, currentIndex =
   const uit = { audio, geladen: null, pendingSeek: 0, gestuurd: [] };
   const maak = new Function('uit', 'staat', `
     let { tapeMode, chain, queue, currentIndex, far } = staat;
-    const FAR_SILENT = 5, link = { send: (...wat) => uit.gestuurd.push(wat) };
+    const FAR_SILENT = 5;
+    if (far) far.line = { send: (...wat) => uit.gestuurd.push(wat) };
     const audio = uit.audio;
     let activeEmbed = null, embedDur = 0, pendingSeek = 0;
     const useMse = () => staat.mse;
@@ -379,6 +380,73 @@ test('speelt een ander venster, dan loopt de teller hier mee en gaat de klik daa
   assert.equal(speler({ queue: band, far: daar({ playing: false }) }).displayTimes().cur, 130, 'stil is stil');
   assert.equal(speler({ queue: band, far: daar({ at: Date.now() - 60000 }) }).displayTimes().cur, 130, 'van wie zwijgt weten we het niet');
   assert.ok(speler({ tapeMode: false, queue: band, far: daar({ cur: 99.5 }) }).displayTimes().cur <= 100, 'niet voorbij het eind');
+});
+
+// De wachtrij veranderen terwijl het lopende nummer doorspeelt (shaer-z8fl.1). `keten`
+// is wat er al in de buffer staat: past het volgende nummer daar niet meer bij, dan
+// moet dat eruit. Of het zonder gat klinkt meet tools/player-windows.mjs.
+function rij({ titels, tape = false, chain = [], later = [], far = null }) {
+  const uit = { gestuurd: [], eruit: 0, gestart: null };
+  const maak = new Function('uit', 'staat', `
+    let { queue, tapeMode, later, far } = staat, currentIndex = 0, chain = [], idle = null, seeded = false, queueId = '', chainFetching = false;
+    chain = staat.chain.map((i) => ({ qIndex: i, t: queue[i] }));
+    const ms = null, audio = { paused: true };
+    const useMse = () => true, currentSegment = () => chain[0], newQueueId = () => 'nieuw';
+    const ensureNextAppended = () => {}, closeStream = () => {}, renderQueue = () => {}, savePlayerState = () => {}, emitUpdate = () => {}, preloadNext = () => {};
+    const dropAhead = () => { uit.eruit++; chain = chain.slice(0, 1); };
+    const setQueue = (tracks, i, opts) => { uit.gestart = tracks.map((t) => t.title); };
+    ${['enqueue', 'removeFromQueue', 'changeQueue'].map((n) => functie(spelerBron, n)).join('\n')}
+    return { enqueue, removeFromQueue, toon: () => queue.map((t) => t.title).join(' '), daarna: () => later.map((b) => (b.asTape ? '[' : '(') + b.tracks.map((t) => t.title).join(' ') + (b.asTape ? ']' : ')')).join(' ') };
+  `);
+  if (far) far.line = { send: (...wat) => uit.gestuurd.push(wat) };
+  return Object.assign(uit, maak(uit, { queue: nummers(titels), tapeMode: tape, chain, later, far }));
+}
+const nummers = (titels) => titels.split(' ').filter(Boolean).map((title) => ({ title, url: '/' + title }));
+
+test('toevoegen: na het lopende nummer, achter wat je al toevoegde, voor de rest', () => {
+  const p = rij({ titels: 'a b c', chain: [0, 1] });
+  p.enqueue(nummers('x'));
+  p.enqueue(nummers('y'));
+  assert.equal(p.toon(), 'a x y b c');
+  assert.equal(p.eruit, 1, 'b stond al klaar in de buffer en is niet meer het volgende');
+  p.enqueue(nummers('y'), { first: true });
+  assert.equal(p.toon(), 'a y x b c', 'als eerste verplaatst, het verdubbelt niet');
+  p.enqueue(nummers('b'));
+  assert.equal(p.toon(), 'a y x b b c', 'een nummer dat al op het album staat mag gewoon nog eens');
+  p.removeFromQueue(0);
+  assert.equal(p.toon(), 'a y x b b c', 'het lopende nummer haal je er niet uit');
+  p.removeFromQueue(2);
+  assert.equal(p.toon(), 'a y b b c');
+});
+
+test('een bandje blijft heel: wat je toevoegt komt erna, en een bandje komt na de rij', () => {
+  const p = rij({ titels: 'a b c', tape: true });
+  p.enqueue(nummers('x'));
+  p.enqueue(nummers('y'));
+  p.enqueue(nummers('p q'), { albumName: 'Band', asTape: true });
+  p.enqueue(nummers('z'));
+  assert.equal(p.toon(), 'a b c');
+  assert.equal(p.daarna(), '(x y) [p q] (z)');
+  p.enqueue(nummers('z'), { first: true });
+  assert.equal(p.daarna(), '(z x y) [p q]');
+  p.removeFromQueue(4);
+  assert.equal(p.daarna(), '(z x y)');
+  const q = rij({ titels: 'a b', chain: [0, 1] });
+  q.enqueue(nummers('p q'), { asTape: true });
+  assert.deepEqual([q.toon(), q.daarna(), q.eruit], ['a b', '[p q]', 0]);
+});
+
+test('staat er niets, dan begint het; klinkt het elders, dan gaat het daarheen', () => {
+  const p = rij({ titels: '' });
+  p.enqueue(nummers('x'));
+  assert.deepEqual(p.gestart, ['x']);
+  p.enqueue([{ title: 'zonder adres' }]);
+  assert.deepEqual(p.gestart, ['x'], 'wat niet te spelen is slaan we over');
+  const q = rij({ titels: 'a b', far: {} });
+  q.enqueue(nummers('x'), { first: true });
+  q.removeFromQueue(1);
+  assert.deepEqual(q.gestuurd, [['enqueue', nummers('x'), { first: true }], ['removeFromQueue', 1]]);
+  assert.equal(q.toon(), 'a b');
 });
 
 test('bandmodus zonder bekende duren en zonder volle keten: geen verzonnen totaal', () => {
