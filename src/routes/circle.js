@@ -9,7 +9,7 @@ import express from 'express';
 import { renderPage } from '../middleware/render.js';
 import { apEnabled } from '../services/SettingsService.js';
 import ActivityPubService from '../services/ActivityPubService.js';
-import { cirkelCard, safeUrl } from '../services/cirkel-card.js';
+import { cirkelCard, isKlonkt, safeUrl } from '../services/cirkel-card.js';
 
 const router = express.Router();
 
@@ -34,7 +34,7 @@ router.get('/cirkel', (req, res, next) => {
   }
 
   const sites = ActivityPubService.getCirkelMembers(site.slug)
-    .map((s) => ({ name: s.name || 'Onbekend', url: safeUrl(s.url), avatar: safeUrl(s.icon) }));
+    .map((s) => ({ name: s.name || 'Onbekend', url: safeUrl(s.url), avatar: safeUrl(s.icon), klonkt: isKlonkt(s.actor_uri) }));
 
   renderPage(req, res, 'pages/circle-feed', {
     pageTitle: 'Cirkel', bodyClass: 'on-cirkel', posts, sites,

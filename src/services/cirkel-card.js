@@ -67,6 +67,15 @@ export function tidySnippet(text) {
     .trim();
 }
 
+/**
+ * Is dit de id van een account of post op een Klonkt? Dan kan je speler mee op
+ * bezoek (player-visit.js). Aan de vorm van het adres, want navragen zou elke
+ * pagina laten wachten; wie het mis heeft negeert alleen een # in de link.
+ */
+export function isKlonkt(id) {
+  return /^https?:\/\/[^/]+\/ap\/(?:users\/(?!\d+$)[^/]+|notes\/[^/]+)$/.test(String(id || ''));
+}
+
 /** Een rij van getCirkelPosts in de vorm die post-card en post-tile lezen. */
 export function cirkelCard(r) {
   const text = tidySnippet(htmlToText(r.content));
@@ -96,5 +105,6 @@ export function cirkelCard(r) {
     status: 'published',
     source_name: name,
     external_url: safeUrl(r.url),
+    klonkt: isKlonkt(r.id),
   };
 }

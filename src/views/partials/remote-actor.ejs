@@ -21,7 +21,7 @@
       <span class="rp-avatar rp-avatar-empty" aria-hidden="true"><%= _initial %></span>
     <% } %>
     <div class="rp-who">
-      <a class="rp-name" href="<%= actor.actor_url || actor.actor_uri %>" rel="nofollow noopener" target="_blank"><%= actor.actor_name || actor.actor_handle %></a>
+      <a class="rp-name" href="<%= actor.actor_url || actor.actor_uri %>" rel="nofollow noopener" target="_blank"<%= locals.isKlonkt?.(actor.actor_uri) ? ' data-klonkt' : '' %>><%= actor.actor_name || actor.actor_handle %></a>
       <span class="rp-handle"><%= actor.actor_handle %></span>
     </div>
   </header>
@@ -33,7 +33,7 @@
         <span><%= t('fedi.follow_btn') %></span>
       </button>
     </form>
-    <a class="rp-act rp-src" href="<%= actor.actor_url || actor.actor_uri %>" target="_blank" rel="nofollow noopener" title="<%= t('fedi.view_profile') %>">
+    <a class="rp-act rp-src" href="<%= actor.actor_url || actor.actor_uri %>"<%= locals.isKlonkt?.(actor.actor_uri) ? ' data-klonkt' : '' %> target="_blank" rel="nofollow noopener" title="<%= t('fedi.view_profile') %>">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg>
       <span class="rp-act-label"><%= t('fedi.profile_short') %></span>
     </a>

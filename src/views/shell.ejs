@@ -453,7 +453,8 @@ const _embedUrl = _postAudio
      ?v=N — cache-buster: bump bij elke audio-player.js wijziging zodat
      Cloudflare (max-age=1y) niet de oude versie blijft serveren. -->
 <script src="<%= asset('/assets/js/player-windows.js') %>"></script>
-<% if (user) { %><script src="<%= asset('/assets/js/player-room.js') %>"></script><% } %>
+<script src="<%= asset('/assets/js/player-room.js') %>"></script>
+<script src="<%= asset('/assets/js/player-visit.js') %>"></script>
 <script src="<%= asset('/assets/js/audio-player.js') %>"></script>
 <script src="<%= asset('/assets/js/player-add.js') %>" defer></script>
 <!-- Eigen custom media-embeds (YouTube/SoundCloud/Spotify) via de echte

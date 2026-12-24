@@ -41,3 +41,30 @@ Daar is geen link nodig.
   (`/ws/player`, `src/services/PlayerRooms.js`). Hij onthoudt niet wat er speelt.
 - 'Hier luisteren' verhuist de kamer. Elke kamer heeft een eigen nummer, zodat er later
   meer naast elkaar kunnen bestaan. Nu is er een per gebruiker.
+
+## Op bezoek bij een andere Klonkt
+
+Staat je kamer open en volg je vanuit de Cirkel, de Krant of 'Je volgt' een link naar een
+andere Klonkt, dan bedient de pagina daar ook je kamer.
+
+1. Bij de klik maakt je browser een kaartje, meldt dat bij je eigen Klonkt
+   (`POST /player/lend`) en zet het achter de `#` van de link. Dat deel van een adres gaat
+   nooit naar een server. Het geldt twee minuten, een keer, en alleen vanaf dat adres.
+2. De pagina daar haalt het uit de adresbalk en verbindt rechtstreeks met jouw Klonkt
+   (`/ws/player/visit`). Ze krijgt een sleutel terug, voor alle vensters van die site.
+3. Start je daar iets, dan stuurt ze het adres van de post. Jouw Klonkt haalt die op en
+   speelt de bestanden via zijn eigen server, zoals bij doorgeven hierboven. De poorten
+   van een ward gelden dus gewoon.
+
+Het is de code van een ander, dus ze mag weinig: afspelen, pauzeren, volgende, vorige,
+spoelen, sluiten, en vragen om muziek van haar eigen adres. Ze ziet dat er iets speelt en
+hoe ver het is; een titel krijgt ze alleen van wat daar is gestart. De rest van je wachtrij
+ziet ze niet.
+
+De sleutel vervalt als je de kamer sluit (na een halve minuut, want hij kan herladen) en
+anders na een dag. Verhuist de kamer naar een andere browser, dan blijft hij gelden. Met
+'Hier luisteren' gooit de pagina hem weg.
+
+Welke links een Klonkt zijn ziet je Klonkt aan het adres van het account (`isKlonkt` in
+`src/services/cirkel-card.js`). Klonkt-PAP heeft deze deur niet. De regels staan in
+`src/services/PlayerRooms.js`, de pagina in `src/assets/js/player-visit.js`.

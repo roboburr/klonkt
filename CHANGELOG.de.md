@@ -5,6 +5,18 @@ Versionen folgen [SemVer](https://semver.org/lang/de/) (`1.0.0-beta.N` während 
 
 ## [Unreleased]
 
+### Hinzugefügt
+- **Nimm deinen Player mit.** Ist dein Player offen und folgst du aus deinem Zirkel, der
+  Zeitung oder „Du folgst" einem Link zu einem anderen Klonkt, steuern die Abspiel- und
+  Warteschlangenknöpfe dort deinen eigenen Player. Das steht dann dabei, und mit „Hier
+  hören" läuft es doch dort. Die andere Seite erfährt nur den Titel von Musik, die du dort
+  gestartet hast, und ihr Server ist nicht beteiligt. Es endet, wenn du deinen Player
+  schließt.
+
+### Behoben
+- **Vom Player zum Beitrag.** Bei einem Titel auf einem Album oder Mixtape findet der
+  Player den Beitrag jetzt auch, wenn du ihn auf der Startseite gestartet hast.
+
 ## [2.2.0] · 2026-12-24
 
 ### Hinzugefügt

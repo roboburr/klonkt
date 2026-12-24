@@ -5,6 +5,17 @@ Versies volgen [SemVer](https://semver.org/lang/nl/) (`1.0.0-beta.N` tijdens de 
 
 ## [Unreleased]
 
+### Toegevoegd
+- **Neem je speler mee.** Staat je speler open en volg je vanuit je Cirkel, de Krant of
+  'Je volgt' een link naar een andere Klonkt, dan bedienen de afspeel- en wachtrijknoppen
+  daar je eigen speler. Dat staat er dan bij, en met 'Hier luisteren' speelt het toch
+  daar. De andere site hoort alleen de titel van muziek die je daar startte, en haar
+  server komt er niet aan te pas. Het stopt als je je speler sluit.
+
+### Opgelost
+- **Van de speler naar de post.** Van een nummer op een album of bandje vindt de speler nu
+  ook de post als je het op de voorpagina startte.
+
 ## [2.2.0] · 2026-12-24
 
 ### Toegevoegd

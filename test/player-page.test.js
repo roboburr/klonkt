@@ -48,6 +48,7 @@ before(async () => {
     res.locals.siteUrlBase = '';
     next();
   });
+  app.use(express.json());
   app.use(posts);
   app = app.listen(0, '127.0.0.1');
   await once(app, 'listening');
@@ -118,5 +119,34 @@ test('een ward speelt niets van buiten zonder dat het mag', async () => {
   assert.ok(/Afspelen van andere sites staat uit/.test(html));
   const r = await get('/news/media?note=' + encodeURIComponent(`${PT}/ap/notes/1`), { 'Test-Site': 'kind' });
   assert.equal(r.status, 404);
+  assert.deepEqual(asked, []);
+});
+
+// ── Op bezoek bij een andere Klonkt start je iets, en het klinkt in je kamer (shaer-z8fl.2) ──
+const from = async (body, headers = {}) => {
+  const r = await fetch(base + '/player/from', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
+  return { status: r.status, body: r.headers.get('content-type')?.includes('json') ? await r.json() : null };
+};
+
+test('de kamer vraagt wat er op die pagina is gestart: alleen de aangeklikte nummers', async () => {
+  const one = await from({ uris: [`${PT}/liedjes`], titles: ['Twee'], title: 'Twee', index: 0, at: 9 });
+  assert.equal(one.status, 200);
+  assert.deepEqual([one.body.tracks.map((t) => t.title), one.body.index, one.body.at], [['Twee'], 0, 9]);
+  assert.match(one.body.tracks[0].url, /^\/news\/media\?note=/);
+  const all = await from({ uris: [`${PT}/liedjes`], titles: ['Een </script>', 'Twee'], title: 'Twee', index: 1 });
+  assert.deepEqual([all.body.tracks.length, all.body.index], [2, 1]);
+  assert.equal((await from({ uris: [`${PT}/liedjes`], titles: ['Een </script>', 'Twee'], title: 'Twee', index: 1, add: true })).body.index, 0);
+});
+
+test('het tweede adres telt als het eerste niets oplevert, en anders komt er geen ander nummer', async () => {
+  assert.equal((await from({ uris: [`${PT}/tekst`, `${PT}/liedjes`], titles: ['Twee'] })).body.tracks[0].title, 'Twee');
+  assert.deepEqual(await from({ uris: [`${PT}/liedjes`], titles: ['Niet gedeeld'], title: 'Niet gedeeld', index: 0 }), { status: 404, body: { why: 'nothing' } });
+  for (const body of [{}, { uris: 'x' }, { uris: ['javascript:alert(1)'] }]) assert.equal((await from(body)).status, 404);
+});
+
+test('niet voor een bezoeker, en niet op een ward zonder toestemming', async () => {
+  asked = [];
+  assert.equal((await from({ uris: [`${PT}/liedjes`], titles: ['Twee'] }, { 'Test-Visitor': '1' })).body, null);
+  assert.deepEqual(await from({ uris: [`${PT}/liedjes`], titles: ['Twee'] }, { 'Test-Site': 'kind' }), { status: 403, body: { why: 'not_allowed' } });
   assert.deepEqual(asked, []);
 });

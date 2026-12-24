@@ -316,7 +316,14 @@
   let idle = null;                     // een kamer waar nog niets speelt: { line, place }
   let hosting = '';                    // is dit venster de kamer: '', 'first' of 'move' (verhuist hierheen)
   let roomId = '';
-  const roomLine = { send: (what, ...args) => room.send({ t: 'do', what, args }) };
+  const roomLine = { send: (what, ...args) => { if (room === visitLine) askHome(what, args); else room.send({ t: 'do', what, args }); } };
+  // Op bezoek (shaer-z8fl.2): de bezoeker heeft een kamer op zijn eigen Klonkt, en
+  // deze pagina bedient die. Zij is er nooit zelf de kamer. Zie player-visit.js.
+  const visit = window.pcmsPlayerVisit || null;
+  let ownLine = null;                  // de lijn van wie hier zelf is ingelogd
+  let visitLine = null;
+  // Een eigen kamer heeft een nummer; van die van een bezoeker weten we dat niet.
+  const visiting = () => !!visit && !!visit.home() && !hosting && !(far || idle)?.room;
   // Wat na de wachtrij komt en er niet in past: een bandje is een geheel, dus
   // dat begint pas als de rij klaar is, en andersom. [{ tracks, albumName, asTape }]
   let later = [];
@@ -2943,7 +2950,7 @@
     if (!ownWindow && (resume || s.hosting)) link.ask().then((there) => {
       // Dit venster was de kamer en laadde opnieuw: dat blijft zo, tenzij er
       // intussen ergens anders een is.
-      if (s.hosting && !(there && there.own)) { roomId = s.hosting; hosting = 'first'; link.claim(); }
+      if (s.hosting && !(there && there.own)) { roomId = s.hosting; hosting = 'first'; pickLine(); link.claim(); }
       if (resume && queue.length && !livePlaying()) play();
     });
     return true;
@@ -2961,14 +2968,14 @@
         if (!state.own) return null;   // alleen voor het spelervenster zelf, zie hearRoom
         return { ...state, cur: farCur(far.cur, far.dur), bandCur: farCur(far.bandCur, far.bandDur) };
       }
-      const empty = { qid: '', queue: [], index: 0, playing: false, own: true, cur: 0, dur: 0 };
-      if (idle && idle.line === roomLine) return { ...empty, place: idle.place };
+      const empty = { qid: '', queue: [], index: 0, playing: false, own: true, cur: 0, dur: 0, room: hosting ? roomId : '' };
+      if (idle && idle.line === roomLine) return { ...empty, place: idle.place, room: idle.room };
       if (seeded || !queue.length) return hosting ? empty : null;
       const track = activeEmbed ? { cur: embedCur, dur: embedDur } : trackTijd();
       const band = tapeMode ? tapeTijden() : track;
       return {
         qid: queueId, queue, index: currentIndex, album: albumName, tape: tapeMode, later,
-        playing: livePlaying(), tap: root.classList.contains('audio-needs-tap'), own: !!hosting,
+        playing: livePlaying(), tap: root.classList.contains('audio-needs-tap'), own: !!hosting, room: hosting ? roomId : '',
         cur: track.cur || 0, dur: track.dur || 0,
         bandCur: band.cur || 0, bandDur: band.dur || 0, ratio: tapeMode ? tapeRatio() : 0, wind: windDir(),
       };
@@ -3029,7 +3036,7 @@
   /** Toon wat er ergens anders speelt. `line` is waar de knoppen heen gaan. */
   function showFar(state, line) {
     if (!state || !state.queue.length) {
-      idle = state && state.own ? { line, place: state.place } : null;
+      idle = state && state.own ? { line, place: state.place, room: state.room } : null;
       // Daar is de speler gesloten. Toonden we hem, dan hier ook.
       if (far) { far = null; clearPlayer(); }
       syncLeave();
@@ -3062,6 +3069,7 @@
   // ── De kamer ──
   let goneTimer = 0;
   let lineLost = false;
+  const ROOM_KEY = 'klonkt-room';      // na een herlaad is het spelervenster dezelfde kamer
   let heard = [];                      // wie wacht op antwoord van je Klonkt
   const roomSaid = () => heard.splice(0).forEach((done) => done());
 
@@ -3069,12 +3077,21 @@
     if (m.t === 'room') {
       clearTimeout(goneTimer);
       goneTimer = 0;
-      if (m.you) { hosting = 'first'; link.changed(true); roomSaid(); syncLeave(); return; }
+      const id = room === visitLine ? '' : m.id;
+      if (m.you) {
+        hosting = 'first';
+        try { sessionStorage.setItem(ROOM_KEY, roomId); } catch (e) {}
+        link.changed(true);
+        roomSaid();
+        syncLeave();
+        return;
+      }
+      if (id) roomId = id;             // verhuist hij hierheen, dan blijft het dezelfde kamer
       if (hosting && (!m.id || hosting === 'move')) { room.send({ t: 'host', id: roomId, move: hosting === 'move' }); return; }
       if (m.id) {
         hosting = '';
         if (!far && (audio.src || activeEmbed)) others.silence();   // de kamer wint
-        if (!far && !idle) { idle = { line: roomLine, place: m.name }; link.changed(true); }
+        if (!far && !idle) { idle = { line: roomLine, place: m.name, room: id }; link.changed(true); }
       } else if (far || idle) waitForRoom(lineLost ? 8000 : 2000);   // je Klonkt startte opnieuw, of de kamer is dicht
       lineLost = false;
       room.send({ t: 'hello' });
@@ -3087,6 +3104,8 @@
       else if (s && s.playing) room.send({ t: 'state', s });
     } else if (m.t === 'do') {
       if (hosting) others.obey(m.what, Array.isArray(m.args) ? m.args : []);
+    } else if (m.t === 'from') {
+      if (hosting) playFrom(m);
     } else if (m.t === 'state' || m.t === 'place') {
       // Een andere browser speelt maar is geen kamer: dat is alleen iets voor een
       // spelervenster dat nog moet beginnen, dat kan het overnemen.
@@ -3109,7 +3128,9 @@
         isPlaying = false;
         root.classList.remove('is-playing', 'audio-needs-tap');
         sheet.classList.remove('audio-needs-tap');
-        if (queue[currentIndex]) updateTrackChrome(queue[currentIndex], { far: true });
+        const t = queue[currentIndex];
+        if (t && (t.url || t.embed)) updateTrackChrome(t, { far: true });
+        else clearPlayer();            // van een speler elders, dus hier niet te spelen
       }
       syncLeave();
       emitUpdate();
@@ -3123,12 +3144,58 @@
     syncLeave();
   }
 
-  if (window.pcmsPlayerRoom && document.body.hasAttribute('data-user')) {
-    room = window.pcmsPlayerRoom.line({
-      hear: hearRoom,
-      down() { lineLost = true; if ((far || idle)?.line === roomLine) waitForRoom(8000); },
-    });
+  /** Op de Klonkt van de kamer: een andere site vroeg om iets van haar te spelen. */
+  async function playFrom(m) {
+    const { visit: who, via, add, first, ...wanted } = m;
+    const r = await fetch((document.body.dataset.siteBase || '') + '/player/from', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...wanted, add }),
+    }).catch(() => null);
+    const got = r ? await r.json().catch(() => null) : null;
+    if (!r?.ok || !got) { room?.send({ t: 'answer', visit: who, why: got?.why || 'nothing' }); return; }
+    if (!hosting) return;
+    const tracks = got.tracks.map((t) => ({ ...t, via }));   // alleen hiervan hoort die site de titel
+    if (add) enqueue(tracks, { albumName: got.albumName, asTape: got.asTape, first });
+    else setQueue(tracks, got.index, got);
   }
+
+  /**
+   * Op bezoek: een knop voor de speler thuis. Die kan niet bij wat hier op de pagina
+   * staat, dus muziek gaat als het adres van de post; thuis wordt die opgehaald.
+   */
+  async function askHome(what, args) {
+    if (what !== 'setQueue' && what !== 'enqueue') { room.send({ t: 'do', what, args }); return; }
+    const add = what === 'enqueue';
+    const tracks = args[0];
+    const opts = (add ? args[1] : args[2]) || {};
+    const index = add ? 0 : Math.max(0, Math.min(Number(args[1]) || 0, tracks.length - 1));
+    const t = tracks[index];
+    const line = room;
+    visit.asked(tracks, index, opts, add);
+    const page = t.postUrl && t.postUrl !== '/' ? new URL(t.postUrl, location.href).href : '';
+    const uris = [page, await trackPost(t, tracks[index ? 0 : tracks.length - 1])].filter((u, i, all) => u && all.indexOf(u) === i);
+    const title = (x) => clipText(x.title || '', 80);
+    if (!uris.length || !line.send({ t: 'from', uris, title: title(t), titles: tracks.slice(0, 100).map(title), index, at: Number(opts.at) || 0, add, first: !!opts.first })) visit.refuse('nothing');
+  }
+
+  /** Welke lijn? Naar huis als je op bezoek bent, anders die van wie hier is ingelogd. */
+  function pickLine() {
+    const next = visitLine && visit.home() && !hosting ? visitLine : ownLine;
+    if (next === room && !(next && next === visitLine && visit.fresh())) return;
+    if (room) room.close();
+    room = next;
+    if ((far || idle)?.line === roomLine) waitForRoom(next ? 8000 : 0);
+    if (room && link.speaking()) room.up();
+    syncLeave();
+  }
+
+  const down = () => { lineLost = true; if ((far || idle)?.line === roomLine) waitForRoom(8000); };
+  if (window.pcmsPlayerRoom && document.body.hasAttribute('data-user')) ownLine = window.pcmsPlayerRoom.line({ hear: hearRoom, down });
+  if (visit) {
+    visitLine = visit.line({ hear: hearRoom, down, gone: pickLine });
+    visit.watch(() => { if (link) pickLine(); });
+    visit.lend(() => !!link && !!ownLine && room === ownLine && !!(hosting || (far && far.own) || idle));
+  }
+  room = visit && visit.home() ? visitLine : ownLine;
   link = window.pcmsPlayerWindows ? window.pcmsPlayerWindows.join(others) : null;
   if (!link) room = null;
 
@@ -3139,9 +3206,14 @@
   async function listenHere(given, playing) {
     // De klik telt alleen nu. Safari onthoudt hem per audio-element.
     if (!audio.getAttribute('src')) audio.load();
+    if (visiting()) {
+      await leaveHome(given);
+      given = null;
+      if (!ownWindow) return;
+    }
     const goOn = !!given || (far ? far.playing : !!playing || livePlaying());
     const away = !!(far || idle)?.place;
-    roomId = roomId || newQueueId();
+    roomId = (far || idle)?.room || roomId || newQueueId();
     hosting = 'move';
     if (link) link.claim();
     const answered = room ? new Promise((done) => { heard.push(done); setTimeout(done, 2000); room.up(); }) : null;
@@ -3158,16 +3230,33 @@
     syncLeave();
   }
 
+  /** Op bezoek en toch hier luisteren: de speler thuis stopt, en deze staat weer op zichzelf. */
+  async function leaveHome(given) {
+    const t = queue[currentIndex];
+    const at = far ? trackTijd().cur : 0;
+    const was = far;
+    if (was) was.line.send('pause');
+    for (let i = 0; i < 30 && far && far.playing; i++) await new Promise((done) => { setTimeout(done, 50); });
+    visit.forget();
+    far = null;
+    idle = null;
+    pickLine();
+    if (given) setQueue(given.tracks, given.index, given);
+    else if (was && t && t.url) setQueue([t], 0, { at });
+    else clearPlayer();
+    syncLeave();
+  }
+
   // ============================================================
   // 10c. Weg van deze pagina: een eigen venster, of je eigen Klonkt
   // ============================================================
   const LEAVE_TEXT = {
     nl: { out: 'Open in een eigen venster', home: 'Verder op {server}', ask: 'Verder op je eigen server', hint: 'jouwnaam@jouw.server',
-      here: 'Hier luisteren', place: 'klinkt in {place}', window: 'klinkt in een ander venster', start: 'Klik één keer, dan mag deze speler geluid maken. Daarna start je de muziek vanuit elk venster waar je bent ingelogd.', remove: 'Uit de wachtrij' },
+      here: 'Hier luisteren', place: 'klinkt in {place}', site: 'klinkt op {place}', window: 'klinkt in een ander venster', start: 'Klik één keer, dan mag deze speler geluid maken. Daarna start je de muziek vanuit elk venster waar je bent ingelogd.', remove: 'Uit de wachtrij' },
     de: { out: 'In eigenem Fenster öffnen', home: 'Weiter auf {server}', ask: 'Weiter auf dem eigenen Server', hint: 'deinname@dein.server',
-      here: 'Hier hören', place: 'läuft in {place}', window: 'läuft in einem anderen Fenster', start: 'Klicke einmal, dann darf dieser Player Ton machen. Danach startest du Musik aus jedem Fenster, in dem du angemeldet bist.', remove: 'Aus der Warteschlange' },
+      here: 'Hier hören', place: 'läuft in {place}', site: 'läuft auf {place}', window: 'läuft in einem anderen Fenster', start: 'Klicke einmal, dann darf dieser Player Ton machen. Danach startest du Musik aus jedem Fenster, in dem du angemeldet bist.', remove: 'Aus der Warteschlange' },
     en: { out: 'Open in its own window', home: 'Continue on {server}', ask: 'Continue on your own server', hint: 'yourname@your.server',
-      here: 'Listen here', place: 'playing in {place}', window: 'playing in another window', start: 'Click once to let this player make sound. After that you can start music from any window where you are signed in.', remove: 'Remove from queue' },
+      here: 'Listen here', place: 'playing in {place}', site: 'playing on {place}', window: 'playing in another window', start: 'Click once to let this player make sound. After that you can start music from any window where you are signed in.', remove: 'Remove from queue' },
   };
   const leaveText = LEAVE_TEXT[(document.documentElement.lang || 'en').toLowerCase().slice(0, 2)] || LEAVE_TEXT.en;
   const WINDOW_SHAPE = 'popup,width=400,height=720';
@@ -3176,9 +3265,9 @@
 
   /** De post waar een nummer in staat, als adres dat een andere server kan
    *  ophalen. Van een nummer dat op de voorpagina is gestart weet de server het. */
-  async function trackPost(t) {
+  async function trackPost(t, also) {
     const found = t.id
-      ? await fetch('/audio/track/' + encodeURIComponent(t.id) + '/post').then((x) => (x.ok ? x.json() : null)).catch(() => null)
+      ? await fetch('/audio/track/' + encodeURIComponent(t.id) + '/post' + (also && also.id && also !== t ? '?also=' + encodeURIComponent(also.id) : '')).then((x) => (x.ok ? x.json() : null)).catch(() => null)
       : null;
     const page = found?.url || t.postUrl;
     return page && page !== '/' ? new URL(page, location.href).href : '';
@@ -3207,15 +3296,16 @@
     const t = queue[currentIndex];
     const onDesktop = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
     const server = homeServer();
+    const guest = !!there && visiting();
     // Beheer je deze Klonkt, dan ben je al thuis.
     const mayGoHome = !!(t && (t.id || t.postUrl)) && !document.body.hasAttribute('data-manages');
     const homeText = server ? leaveText.home.replace('{server}', server) : leaveText.ask;
     for (const where of [root, sheet]) {
       const out = where.querySelector('[data-player-out]');
-      out.hidden = !link || !onDesktop || ownWindow || !!hosting || !!(there && there.own && !there.place);
+      out.hidden = !link || !onDesktop || ownWindow || !!hosting || !!(there && there.own && !there.place) || guest;
       label(out, leaveText.out);
       const home = where.querySelector('[data-player-home]');
-      home.hidden = !mayGoHome || (where === root && !server);
+      home.hidden = !mayGoHome || (where === root && !server) || guest;
       label(home, homeText);
       // Klinkt het niet hier, dan kan het hierheen. Een spelervenster biedt dat
       // ook aan als het nog nooit is aangeklikt.
@@ -3223,7 +3313,7 @@
       here.hidden = !(there && there.place) && !(ownWindow && !hosting && ready);
       label(here, leaveText.here);
     }
-    const where = there && there.place ? leaveText.place.replace('{place}', there.place) : (ownWindow && there ? leaveText.window : '');
+    const where = there && there.place ? leaveText[guest ? 'site' : 'place'].replace('{place}', there.place) : (ownWindow && there ? leaveText.window : '');
     sheetPlace.textContent = where || (ownWindow && !hosting && ready ? leaveText.start : '');
     sheetPlace.hidden = !sheetPlace.textContent;
     // Een spelervenster dat nog niet mag klinken: alleen de knop.
@@ -3292,6 +3382,7 @@
     const given = JSON.parse(document.getElementById('player-handover')?.textContent || 'null');
     // Eenmalig: na een herlaad gaat het verder waar je was, niet opnieuw.
     if (given) try { history.replaceState(null, '', location.pathname); } catch (e) {}
+    try { roomId = sessionStorage.getItem(ROOM_KEY) || ''; } catch (e) {}
     const saved = savedPlayerState();
     if (!given) restorePlayerState();
     if (link) {

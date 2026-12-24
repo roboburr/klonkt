@@ -1,6 +1,6 @@
 // Een speler over alle vensters, in een echte Firefox met meer tabbladen (shaer-fz0t).
 //
-//   node tools/player-windows.mjs            alles (of: windows ownWindow handOver strict queued roomed strictRoom)
+//   node tools/player-windows.mjs            alles (of: windows ownWindow handOver strict queued roomed strictRoom visited)
 //   SHOTS=/pad node tools/player-windows.mjs en schermafbeeldingen van het spelervenster
 //
 // Draai dit als player-windows.js of het bewaren in audio-player.js verandert. Hoort niet
@@ -50,7 +50,7 @@ async function klonkt(name, host, port, allow) {
   return site;
 }
 
-async function song(site, title, hertz) {
+async function song(site, title, hertz, open = true) {
   const file = path.join(dir, `${title}.mp3`);
   const r = spawnSync(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', `sine=frequency=${hertz}:d=90`, file]);
   if (r.status) throw new Error(String(r.stderr));
@@ -61,7 +61,7 @@ async function song(site, title, hertz) {
   const j = await (await site.ask('/admin/audio/upload', { method: 'POST', headers: { accept: 'application/json' }, body })).json();
   const id = j.trackId || j.id || j.track?.id;
   if (!id) throw new Error('upload: ' + JSON.stringify(j));
-  await site.form(`/admin/audio/${id}/fedi-open`, { fedi_open: '1' });
+  if (open) await site.form(`/admin/audio/${id}/fedi-open`, { fedi_open: '1' });
   return id;
 }
 
@@ -87,6 +87,7 @@ async function firefox(prefs = {}) {
       go: (url) => send('browsingContext.navigate', { context, url, wait: 'complete' }),
       reload: () => send('browsingContext.reload', { context, wait: 'complete' }),
       close: () => send('browsingContext.close', { context }),
+      front: () => send('browsingContext.activate', { context }),
       size: (width, height) => send('browsingContext.setViewport', { context, viewport: { width, height } }),
       shot: async (file) => fs.writeFileSync(file, Buffer.from((await send('browsingContext.captureScreenshot', { context })).data, 'base64')),
       /** Wat dit venster toont, en of het geluid hier vandaan komt. */
@@ -121,18 +122,21 @@ try {
     console.log(mine.log.split('\n').slice(-8).join('\n'));
   }
   if ((await fetch(post)).status !== 200) throw new Error('geen post: ' + made.status + ' ' + made.headers.get('location'));
-  {
-    const db = new Database(path.join(dir, 'maker', 'db.sqlite'));
-    const { id, ...user } = db.prepare("SELECT * FROM users WHERE username = 'maker'").get();
-    const row = { ...user, id: 'ander', username: 'ander', email: 'ander@example.test' };
-    db.prepare(`INSERT INTO users (${Object.keys(row)}) VALUES (${Object.keys(row).map((k) => '@' + k)})`).run(row);
+  // Niet voor de fediverse: dat kan een andere Klonkt dus niet ophalen.
+  await here.form('/posts/create', { title: 'Alleen hier', status: 'published', type: 'music', language: 'nl', content: `<p>[[track:${await song(here, 'Vier', 660, false)}]]</p>` });
+  for (const [owner, other] of [['maker', 'ander'], ['luisteraar', 'gast']]) {
+    const db = new Database(path.join(dir, owner, 'db.sqlite'));
+    const add = (table, row) => db.prepare(`INSERT INTO ${table} (${Object.keys(row)}) VALUES (${Object.keys(row).map((k) => '@' + k)})`).run(row);
+    add('users', { ...db.prepare('SELECT * FROM users WHERE username = ?').get(owner), id: other, username: other, email: `${other}@example.test` });
+    // De luisteraar heeft de maker in de Cirkel.
+    if (owner === 'luisteraar') add('ap_following', { slug: db.prepare('SELECT slug FROM sites').get().slug, actor_uri: `${here.base}/ap/users/maker`, name: 'Maker', url: here.base, status: 'accepted', auto_boost: 1 });
     db.close();
   }
   const queue = `[...document.querySelectorAll('[data-pcms-track]')].map((e) => JSON.parse(e.dataset.pcmsTrack)).filter((t, i, all) => all.findIndex((x) => x.id === t.id) === i)`;
 
   // Elk deel heeft een eigen Firefox, of meer: dat getal staat erachter. Naast elkaar,
   // maar nooit meer dan vier browsers tegelijk, anders meet je vooral een drukke computer.
-  const parts = [[roomed, 3], [windows, 1], [queued, 1], [strictRoom, 2], [ownWindow, 1], [handOver, 1], [strict, 1]];
+  const parts = [[roomed, 3], [windows, 1], [queued, 1], [strictRoom, 2], [ownWindow, 1], [handOver, 1], [strict, 1], [visited, 1]];
   const only = process.argv.slice(2);
   const todo = parts.filter(([part]) => !only.length || only.includes(part.name));
   let slots = 4;
@@ -318,7 +322,7 @@ try {
   await ff.first.run(CLICK(0));
   check(await see(ff.first, (y) => y.sounds), 'streng: een klik speelt', await ff.first.look());
   const quiet = await ff.open(here.base + '/');
-  await see(quiet, (y) => y.playing);
+  await see(quiet, (y) => y.playing && y.cur > 1);
   await ff.first.close();
   await wait(2500);
   const x = await quiet.look();
@@ -383,11 +387,11 @@ try {
 
   /** Een Firefox die is ingelogd: elke is een eigen browser, met eigen opslag. Een kamer
    *  hoort bij een gebruiker, dus delen die naast elkaar lopen hebben elk een eigen. */
-  async function signedIn(who, prefs) {
+  async function signedIn(who, prefs, at = here.base) {
     const ff = await firefox(prefs);
-    await ff.first.go(here.base + '/');
+    await ff.first.go(at + '/');
     await ff.first.run(`fetch('/auth/login', { method: 'POST', body: new URLSearchParams({ username: '${who}', email: '${who}@example.test', password: 'example-password' }) }).then((r) => r.status)`);
-    await ff.first.go(post);
+    await ff.first.go(at === here.base ? post : at + '/');
     return ff;
   }
   function place(t) { return t.run(`document.getElementById('audio-sheet-place').textContent`, false); }
@@ -473,8 +477,93 @@ try {
   await guest.first.go(post);
   await wait(500);
   x = await guest.first.look();
-  check(!x.bar && !await guest.first.run(`!!window.pcmsPlayerRoom`, false), 'wie niet is ingelogd merkt er niets van', x);
+  check(!x.bar, 'wie niet is ingelogd merkt er niets van', x);
   for (const f of [living, desk, guest]) f.quit();
+  }
+
+  // Op bezoek: van je eigen Klonkt via de Cirkel naar een andere, en daar je speler bedienen.
+  async function visited() {
+  const ff = await signedIn('gast', {}, mine.base);
+  const home = ff.first;
+  const kept = (t) => t.run(`localStorage.getItem('klonkt-player-visit')`, false);
+  const note = (t) => t.run(`document.querySelector('.queue-note').hidden ? '' : document.querySelector('.queue-note span').textContent`, false);
+  const visit = async () => { const before = await ff.tabs(); await home.go(mine.base + '/cirkel'); await home.run(`document.querySelector('.cirkel-member').click()`); return until(async () => (await ff.tabs()).length > before.length && ff.find(here.base + '/')); };
+  let there = await visit();
+  check(there && !await kept(there), 'zonder kamer gaat er niets mee');
+  await there.close();
+
+  let room = await ff.open(mine.base + '/player');
+  await see(room, () => true);
+  await wait(800);
+  there = await visit();
+  check(there && await until(async () => JSON.parse(await kept(there) || '{}').key), 'met een kamer wel, en het adres blijft schoon', { tabs: await ff.tabs(), kept: there && await kept(there) });
+  check(await until(() => home.run(`document.querySelector('.cirkel-member').getAttribute('href') === '${here.base}'`, false)), 'de link zelf is niet veranderd');
+  await there.go(post);
+  await wait(800);
+  await there.run(CLICK(1));
+  let x = await see(room, (y) => y.sounds && y.title === 'Twee');
+  check(x && x.of === 1, 'een nummer daar klinkt in je eigen speler', await room.look());
+  check(await see(there, (y) => y.bar && y.playing && !y.sounds && y.title === 'Twee' && y.dur > 80), 'en die pagina toont het, zonder geluid', await there.look());
+  check(/127\.0\.0\.1/.test(await place(there)), 'met waar het klinkt', await place(there));
+  if (process.env.SHOTS) { await there.size(1280, 800); await there.front(); await there.run(CLICK(1)); await wait(700); await there.shot(path.join(process.env.SHOTS, 'visit.png')); await see(room, (y) => y.sounds); }
+  await there.run(`document.querySelectorAll('.post-audio-track .queue-add')[2].click()`);
+  check(await see(room, (y) => y.of === 2 && y.title === 'Twee'), 'in de wachtrij zetten', await room.look());
+  await there.run(`${P}.seekToRatio(0.5)`);
+  check(await see(room, (y) => y.cur > 44) && await see(there, (y) => y.cur > 44), 'spoelen');
+  await there.run(`${P}.next()`);
+  check(await see(room, (y) => y.title === 'Drie') && await see(there, (y) => y.title === 'Drie'), 'volgende', await there.look());
+  await there.run(`${P}.pause()`);
+  check(await see(room, (y) => !y.playing) && await see(there, (y) => !y.playing), 'pauze');
+  await there.run(`${P}.setQueue(${queue}, 1)`);
+  check(await see(room, (y) => y.sounds && y.of === 3 && y.index === 1), 'een heel album, vanaf het gekozen nummer', await room.look());
+
+  const second = await ff.open(here.base + '/');
+  check(await see(second, (y) => y.playing && !y.sounds && y.title === 'Twee'), 'een tweede venster van die site weet het ook', await second.look());
+  await second.run(`${P}.next()`);
+  check(await see(room, (y) => y.title === 'Drie'), 'en kan bedienen', await room.look());
+  await second.close();
+
+  // Wat je thuis speelt gaat die site niet aan.
+  await room.run(`(() => { const t = ${P}.getState().queue[0]; ${P}.setQueue([{ ...t, via: undefined, title: 'Geheim', artist: 'Niemand' }], 0); })()`);
+  await see(room, (y) => y.sounds && y.title === 'Geheim');
+  x = await see(there, (y) => y.playing && y.title !== 'Drie');
+  check(x && x.title === 'Je eigen speler' && !/Geheim|Niemand/.test(await there.run(`document.documentElement.outerHTML + JSON.stringify(${P}.getState())`, false)), 'wat je thuis start heeft daar geen naam', await there.look());
+
+  await room.reload();
+  check(await see(room, (y) => y.sounds, 9000), 'het spelervenster herladen');
+  check(await until(async () => { await there.run(CLICK(0)); await wait(700); return (await room.look()).title === 'Een'; }, 9000), 'en het blijft dezelfde kamer', { room: await room.look(), kept: await kept(there) });
+  await mine.restart();
+  check(await until(async () => { await there.run(`${P}.pause()`); await wait(400); return !(await room.look()).playing; }, 15000), 'ook na een herstart van je Klonkt', await room.look());
+  await there.reload();
+  check(await see(there, (y) => y.bar && y.title === 'Een'), 'en na een herlaad van die pagina', await there.look());
+
+  // Wat die site niet deelt kan thuis niet spelen. Dan hier.
+  await there.go(here.base + '/alleen-hier');
+  await wait(600);
+  await room.run(`${P}.play()`);
+  await see(room, (y) => y.sounds);
+  await there.front();    // een melding komt alleen in een venster dat je ziet
+  await there.run(CLICK(0));
+  check(await until(async () => /kan dit niet afspelen/.test(await note(there))), 'kan het niet, dan staat dat er', await note(there));
+  if (process.env.SHOTS) await there.shot(path.join(process.env.SHOTS, 'refused.png'));
+  await there.run(`document.querySelector('.queue-note button').click()`);
+  check(await see(there, (y) => y.sounds && y.title === 'Vier') && !(await room.look()).playing, "'hier luisteren': het klinkt hier, en thuis is het stil", { there: await there.look(), room: await room.look() });
+  check(!await kept(there) && !await place(there), 'en deze pagina staat weer op zichzelf');
+  await there.close();
+
+  // De kamer sluiten is het einde.
+  there = await visit();
+  await until(async () => JSON.parse(await kept(there) || '{}').key);
+  await there.go(post);
+  await wait(500);
+  await there.run(CLICK(2));
+  await see(room, (y) => y.sounds && y.title === 'Drie');
+  await room.close();
+  check(await see(there, (y) => !y.playing, 9000) && await until(async () => !await place(there), 9000), 'de kamer sluiten stopt de muziek', await there.look());
+  await there.run(`${P}.play()`);
+  check(await see(there, (y) => y.sounds && y.title === 'Drie'), 'daarna speelt die pagina weer zelf', await there.look());
+  check(await until(async () => !await kept(there), 45000), 'en de sleutel is weg');
+  ff.quit();
   }
 
   // Een browser die geluid zonder klik tegenhoudt: dan pas een kamer na de klik.

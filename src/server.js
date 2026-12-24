@@ -30,7 +30,7 @@ import { startSharing, videoTorrent, videoViewers } from './services/VideoSwarm.
 import { videoTrackerDoor } from './services/VideoTracker.js';
 import { liveSocketDoor } from './services/LiveSocket.js';
 import { socketDoors } from './services/SocketDoors.js';
-import { playerRoomDoor } from './services/PlayerRooms.js';
+import { playerRooms } from './services/PlayerRooms.js';
 import { SqliteSessionStore } from './services/SqliteSessionStore.js';
 import { ensurePrimarySite } from './services/ensurePrimarySite.js';
 import { getThumbnail, getRemoteThumbnail, verifyImg, THUMB_SIZES } from './services/ThumbnailService.js';
@@ -291,7 +291,10 @@ doors.open('/ws/views', liveSocketDoor(server, sessionMiddleware, {
   },
 }));
 if (!isPap) doors.open('/tracker', videoTrackerDoor(server));
-doors.open('/ws/player', playerRoomDoor(server, sessionMiddleware, { allowed: (userId) => !isPap || !papAccountSuspended(userId) }));
+const rooms = playerRooms(server, sessionMiddleware, { allowed: (userId) => !isPap || !papAccountSuspended(userId) });
+doors.open('/ws/player', rooms.door);
+// Je speler bedienen vanaf een andere Klonkt (shaer-z8fl.2). Klonkt-PAP heeft geen Cirkel.
+if (!isPap) doors.open('/ws/player/visit', rooms.guestDoor);
 
 if (isPap) app.use((req, res, next) => {
   if (!req.session.user || !papAccountSuspended(req.session.user.id)) return next();
@@ -503,6 +506,12 @@ app.use((req, res, next) => {
     });
   }
   next();
+});
+
+// Een kaartje voor de Klonkt waar je nu heen gaat, zie services/PlayerRooms.js.
+if (!isPap) app.post('/player/lend', (req, res) => {
+  const user = req.session?.user;
+  res.sendStatus(user && rooms.lend(user.id, req.body?.site, req.body?.ticket) ? 204 : 409);
 });
 
 // De wardmodus (30-9): heeft deze Klonkt guardians, dan ziet een bezoeker alleen

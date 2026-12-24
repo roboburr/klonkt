@@ -110,5 +110,5 @@ export async function herkeurCirkel(slug, deps, { max = 200, tegelijk = 4 } = {}
 }
 
 export function getCirkelMembers(slug) {
-  try { if (!_cirkelMembers) _cirkelMembers = db.prepare('SELECT name, url, icon FROM ap_following WHERE slug = ? AND auto_boost = 1 ORDER BY name'); return _cirkelMembers.all(slug); } catch { return []; }
+  try { if (!_cirkelMembers) _cirkelMembers = db.prepare('SELECT name, url, icon, actor_uri FROM ap_following WHERE slug = ? AND auto_boost = 1 ORDER BY name'); return _cirkelMembers.all(slug); } catch { return []; }
 }

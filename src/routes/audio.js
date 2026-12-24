@@ -31,6 +31,7 @@ import db from '../config/database.js';
 import { recordPlay } from '../services/StatsService.js';
 import AP from '../services/ActivityPubService.js';
 import { nietDirectSql } from '../services/PostAccessService.js';
+import { postsEmbeddingTrack } from '../services/music/index.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // Audio files live OUTSIDE storage/media — the public /media static handler
@@ -188,19 +189,29 @@ router.get('/stream/:filename', async (req, res) => {
 });
 
 // Which post contains this track? (for the mini-player → "jump to the post +
-// scroll to the track".) Fetches the newest published post with [[track:<id>]].
+// scroll to the track", and for playing on elsewhere.) The newest published post with
+// [[track:<id>]], or else one with an album or playlist it is on.
 router.get('/track/:id/post', (req, res) => {
   const id = String(req.params.id || '');
   if (!/^[A-Za-z0-9_-]+$/.test(id)) return res.status(400).json({ error: 'bad id' });
-  const row = db.prepare(`
-    SELECT p.slug, s.slug AS site_slug
-    FROM posts p JOIN sites s ON s.id = p.site_id
-    WHERE p.status = 'published' AND p.content LIKE ? AND ${nietDirectSql('p.')}
-    ORDER BY p.published_at DESC LIMIT 1
-  `).get('%[[track:' + id + ']]%');
+  const newest = db.prepare(`
+    SELECT p.slug FROM posts p
+    WHERE p.id IN (SELECT value FROM json_each(?)) AND p.status = 'published' AND ${nietDirectSql('p.')}
+    ORDER BY p.content LIKE ? DESC, p.published_at DESC LIMIT 1
+  `);
+  const posts = postsWithTrack(id);
+  // Speelt er een album of bandje, dan liever de post waar het geheel in staat.
+  const also = new Set(req.query.also ? postsWithTrack(String(req.query.also)) : []);
+  const find = (ids) => ids.length && newest.get(JSON.stringify(ids), '%[[track:' + id + ']]%');
+  const row = find(posts.filter((p) => also.has(p))) || find(posts);
   if (!row) return res.status(404).json({ error: 'not found' });
-  const url = `/${row.slug}`;
-  res.json({ url });
+  res.json({ url: `/${row.slug}` });
 });
+
+/** Elke post waar dit nummer in staat: los, op een album, of op een bandje. */
+function postsWithTrack(id) {
+  const track = db.prepare('SELECT site_id FROM audio_tracks WHERE id = ?').get(id);
+  return track ? postsEmbeddingTrack(track.site_id, id) : [];
+}
 
 export default router;

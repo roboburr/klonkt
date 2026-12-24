@@ -5,6 +5,17 @@ Versions follow [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **Take your player with you.** With your player open, follow a link to another Klonkt
+  from your Circle, News or Following. The play and queue buttons there then control
+  your own player. The page says so, and "Listen here" plays it there instead. The other
+  site only learns the title of music you started there, and its server is not involved.
+  It ends when you close your player.
+
+### Fixed
+- **From the player to the post.** For a track on an album or mixtape, the player now
+  finds its post too when you started it on the front page.
+
 ## [2.2.0] · 2026-12-24
 
 ### Added

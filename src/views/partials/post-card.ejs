@@ -75,7 +75,7 @@ if (post.tags) {
 
   <% if (_hasCover) { %>
     <a class="post-list-cover<%= post.nsfw ? ' nsfw-media' : '' %>" href="<%= _href %>"
-       <% if (_ext) { %>target="_blank" rel="noopener"<% } else { %>hx-get="<%= _href %>?partial=1" hx-target="#pcms-main" hx-swap="innerHTML" hx-push-url="<%= _href %>" hx-indicator="#pcms-loading"<% } %>
+       <% if (_ext) { %>target="_blank" rel="noopener"<%= post.klonkt ? ' data-klonkt' : '' %><% } else { %>hx-get="<%= _href %>?partial=1" hx-target="#pcms-main" hx-swap="innerHTML" hx-push-url="<%= _href %>" hx-indicator="#pcms-loading"<% } %>
        aria-label="<%= _title %>" tabindex="-1">
       <% if (post.cover_image_url) { %><img src="<%= thumb(post.cover_image_url, 480) %>"
            srcset="<%= thumb(post.cover_image_url, 320) %> 320w, <%= thumb(post.cover_image_url, 640) %> 640w, <%= thumb(post.cover_image_url, 1280) %> 1280w"
@@ -86,7 +86,7 @@ if (post.tags) {
     </a>
   <% } else if (post.nsfw) { %>
     <a class="post-list-cover nsfw-media" href="<%= _href %>"
-       <% if (_ext) { %>target="_blank" rel="noopener"<% } else { %>hx-get="<%= _href %>?partial=1" hx-target="#pcms-main" hx-swap="innerHTML" hx-push-url="<%= _href %>" hx-indicator="#pcms-loading"<% } %>
+       <% if (_ext) { %>target="_blank" rel="noopener"<%= post.klonkt ? ' data-klonkt' : '' %><% } else { %>hx-get="<%= _href %>?partial=1" hx-target="#pcms-main" hx-swap="innerHTML" hx-push-url="<%= _href %>" hx-indicator="#pcms-loading"<% } %>
        aria-label="<%= _title %>" tabindex="-1">
       <span class="nsfw-veil"><%- include('nsfw-veil', { cw: post.content_warning }) %></span>
     </a>
@@ -107,7 +107,7 @@ if (post.tags) {
 
     <h3 class="post-list-title">
       <a href="<%= _href %>"
-         <% if (_ext) { %>target="_blank" rel="noopener"<% } else { %>hx-get="<%= _href %>?partial=1" hx-target="#pcms-main" hx-swap="innerHTML" hx-push-url="<%= _href %>" hx-indicator="#pcms-loading"<% } %>>
+         <% if (_ext) { %>target="_blank" rel="noopener"<%= post.klonkt ? ' data-klonkt' : '' %><% } else { %>hx-get="<%= _href %>?partial=1" hx-target="#pcms-main" hx-swap="innerHTML" hx-push-url="<%= _href %>" hx-indicator="#pcms-loading"<% } %>>
         <%= _title %>
       </a>
     </h3>

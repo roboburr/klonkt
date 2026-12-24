@@ -61,12 +61,21 @@
   const words = document.createElement('span');
   const first = document.createElement('button');
   first.type = 'button';
-  first.textContent = text.first;
   note.append(words, first);
   document.body.append(note);
-  let last = null;
+  let run = null;
   let timer = 0;
-  const hide = () => { note.hidden = true; last = null; };
+  const hide = () => { note.hidden = true; run = null; };
+  function say(message, button, then) {
+    words.textContent = message;
+    first.textContent = button;
+    run = then;
+    note.hidden = false;
+    clearTimeout(timer);
+    timer = setTimeout(hide, 5000);
+  }
+  // Ook voor de speler zelf, als die iets te melden heeft (player-visit.js).
+  window.addEventListener('pcms:player-note', (e) => say(e.detail.text, e.detail.button, e.detail.run));
 
   document.addEventListener('click', (e) => {
     const button = e.target.closest?.('.queue-add');
@@ -77,15 +86,12 @@
     const what = at(button.parentElement);
     if (!what || !what.tracks.length) return;
     player.enqueue(what.tracks, what);
-    last = what;
-    words.textContent = text.added;
-    note.hidden = false;
-    clearTimeout(timer);
-    timer = setTimeout(hide, 5000);
+    say(text.added, text.first, () => window.pcmsAudioPlayer?.enqueue(what.tracks, { ...what, first: true }));
   }, true);
   first.addEventListener('click', () => {
-    if (last) window.pcmsAudioPlayer?.enqueue(last.tracks, { ...last, first: true });
+    const then = run;
     hide();
+    if (then) then();
   });
 
   place(document);

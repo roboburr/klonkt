@@ -47,7 +47,7 @@
       <span class="rp-avatar rp-avatar-empty" aria-hidden="true"><%= _initial %></span>
     <% } %>
     <div class="rp-who">
-      <a class="rp-name" href="<%= target.actor_url || target.actor_uri %>" rel="nofollow noopener" target="_blank"><%= target.actor_name || target.actor_handle %></a>
+      <a class="rp-name" href="<%= target.actor_url || target.actor_uri %>" rel="nofollow noopener" target="_blank"<%= locals.isKlonkt?.(target.actor_uri) ? ' data-klonkt' : '' %>><%= target.actor_name || target.actor_handle %></a>
       <span class="rp-handle"><%= target.actor_handle %></span>
     </div>
   </header>
@@ -119,7 +119,7 @@
         <span class="rp-act-label"><%= _boosted ? t('tl.unboost') : t('fedi.boost_short') %></span>
       </button>
     </form>
-    <a class="rp-act rp-src" href="<%= _src %>" target="_blank" rel="nofollow noopener" title="<%= t('fedi.remote_view_original') %>">
+    <a class="rp-act rp-src" href="<%= _src %>"<%= locals.isKlonkt?.(target.object_uri) ? ' data-klonkt' : '' %> target="_blank" rel="nofollow noopener" title="<%= t('fedi.remote_view_original') %>">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg>
       <span class="rp-act-label"><%= t('fedi.src_short') %></span>
     </a>

@@ -982,29 +982,55 @@ router.get('/player', askManager, async (req, res) => {
   let handover = null;
   let note = '';
   if (uri) {
-    const row = playbackAllowedFor(site) ? await handedOver(site, uri) : null;
-    const { fediQueueJson } = fediMediaForRow(row, {
-      allowed: true,
-      moreBase: res.locals.siteUrlBase || '',
-      postUrl: (res.locals.siteUrlBase || '') + '/authorize_interaction?uri=' + encodeURIComponent(uri),
-      t: res.locals.t,
-    });
-    if (fediQueueJson) {
-      const queue = JSON.parse(fediQueueJson);
-      // De titel wijst het nummer aan: niet elk nummer van een post gaat de
-      // fediverse op, dus het hoeveelste kan hier een ander zijn.
-      const title = clipMediaText(String(req.query.title || ''), 80);
-      const named = title ? queue.tracks.findIndex((tr) => tr.title === title) : -1;
-      const nth = queue.tracks.findIndex((tr) => tr.index === Number(req.query.play));
-      const index = Math.max(0, named >= 0 ? named : nth);
-      const at = Math.min(Math.max(0, Number(req.query.at) || 0), 24 * 3600);
-      handover = { ...queue, index, at };
-    } else note = playbackAllowedFor(site) ? 'player.nothing' : 'player.not_allowed';
+    const queue = await handedQueue(site, uri, res);
+    if (queue) handover = { ...queue, index: whichTrack(queue.tracks, req.query.title, req.query.play), at: secondsIn(req.query.at) };
+    else note = playbackAllowedFor(site) ? 'player.nothing' : 'player.not_allowed';
   }
   renderPage(req, res, 'pages/player', {
     pageTitleKey: 'player.title', bodyClass: 'on-special on-player', privatePage: !!uri, handover, note, uri,
   });
 });
+
+// Je bent op bezoek bij een andere Klonkt en start daar muziek (shaer-z8fl.2). De kamer
+// vraagt hier wat dat is. Wie het verzoek deed staat al vast: services/PlayerRooms.js laat
+// alleen adressen van die site zelf door.
+router.post('/player/from', requireSiteManager, async (req, res) => {
+  const site = res.locals.site;
+  if (!playbackAllowedFor(site)) return res.status(403).json({ why: 'not_allowed' });
+  const { uris, titles, title, index, at, add } = req.body || {};
+  for (const uri of (Array.isArray(uris) ? uris : []).slice(0, 2)) {
+    const queue = await handedQueue(site, String(uri).slice(0, 2048), res);
+    if (!queue) continue;
+    // Een post kan meer nummers hebben dan waar op geklikt is. Een bandje is een geheel.
+    const wanted = new Set((Array.isArray(titles) ? titles : []).map((x) => clipMediaText(x, 80)));
+    const tracks = queue.asTape ? queue.tracks : queue.tracks.filter((tr) => wanted.has(tr.title));
+    // Een speler van elders (YouTube) heet hier anders dan daar.
+    if (!tracks.length && (wanted.size > 1 || queue.tracks[0].embed)) tracks.push(...queue.tracks);
+    if (!tracks.length) continue;      // staat niet in de fediverse-versie: dan niets, en geen ander nummer
+    return res.json({ ...queue, tracks, index: add ? 0 : whichTrack(tracks, title, index), at: secondsIn(at) });
+  }
+  res.status(404).json({ why: 'nothing' });
+});
+
+const secondsIn = (at) => Math.min(Math.max(0, Number(at) || 0), 24 * 3600);
+
+// De titel wijst het nummer aan: niet elk nummer van een post gaat de fediverse op, dus het
+// hoeveelste kan hier een ander zijn.
+function whichTrack(tracks, title, nth) {
+  const name = clipMediaText(title, 80);
+  const named = name ? tracks.findIndex((tr) => tr.title === name) : -1;
+  return Math.max(0, named >= 0 ? named : tracks.findIndex((tr) => tr.index === Number(nth)));
+}
+
+/** De nummers van een post van elders, klaar voor de speler; null als er niets (toegestaan) is. */
+async function handedQueue(site, uri, res) {
+  const row = playbackAllowedFor(site) ? await handedOver(site, uri) : null;
+  const base = res.locals.siteUrlBase || '';
+  const { fediQueueJson } = fediMediaForRow(row, {
+    allowed: true, moreBase: base, postUrl: base + '/authorize_interaction?uri=' + encodeURIComponent(uri), t: res.locals.t,
+  });
+  return fediQueueJson ? JSON.parse(fediQueueJson) : null;
+}
 
 // Posts die van elders zijn doorgegeven staan niet in de tijdlijn. Even onthouden,
 // want het venster vraagt daarna elk nummer apart op (/news/media).

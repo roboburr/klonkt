@@ -24,6 +24,7 @@ import { isViewer } from './auth.js';
 import { getSetting, apEnabled } from '../services/SettingsService.js';
 import { isPremium as isPremiumInstance, premiumEnabled, premiumUnlocked } from '../services/PatreonService.js';
 import { emojiHtml, noteContentHtml, emojiName, parseQuote } from '../services/NoteRender.js';
+import { isKlonkt } from '../services/cirkel-card.js';
 import ActivityPubService, { hasUnreadDirectMessages } from '../services/ActivityPubService.js';
 import ThemeService from '../services/ThemeService.js';
 import { imgProxyUrl } from '../services/ThumbnailService.js';
@@ -282,6 +283,7 @@ export async function renderPage(req, res, viewName, data = {}) {
     // apps: FEP-9098 custom emojis in content/names, and the FEP-044f quote.
     emojiHtml,   // (html, emoji_json) → HTML with :shortcode: as <img>
     noteContentHtml, // emojiHtml + single-line bare-URL formatting for note bodies
+    isKlonkt,    // (id van een post of account) → de link krijgt data-klonkt, zie player-visit.js
     emojiName,   // (text, emoji_json) → escaped name with :shortcode: as <img>
     noteQuote: parseQuote,   // (quote_json) → the resolved quoted-post object or null
     // Rewrite a local /media/<file> cover to its on-demand downscaled thumbnail
