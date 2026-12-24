@@ -5,6 +5,8 @@ Versions follow [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.1.2] · 2026-12-24
+
 ### Added
 - **Viewers can pass public videos on to each other.** When several people watch
   the same video, their browsers share pieces of it and your server has less to

@@ -5,6 +5,8 @@ Versies volgen [SemVer](https://semver.org/lang/nl/) (`1.0.0-beta.N` tijdens de 
 
 ## [Unreleased]
 
+## [2.1.2] · 2026-12-24
+
 ### Toegevoegd
 - **Kijkers kunnen openbare video's aan elkaar doorgeven.** Kijken er meer mensen
   naar dezelfde video, dan delen hun browsers stukjes en hoeft je server minder te

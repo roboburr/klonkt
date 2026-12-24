@@ -5,6 +5,8 @@ Versionen folgen [SemVer](https://semver.org/lang/de/) (`1.0.0-beta.N` während 
 
 ## [Unreleased]
 
+## [2.1.2] · 2026-12-24
+
 ### Hinzugefügt
 - **Zuschauer können öffentliche Videos aneinander weitergeben.** Schauen mehrere
   Leute dasselbe Video, teilen ihre Browser Stücke davon und dein Server muss
