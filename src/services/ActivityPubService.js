@@ -105,11 +105,11 @@ export {
 // wireFollowing krijgt onderaan zijn zes werktuigen.
 import {
   fwStmts, wireFollowing,
-  webfingerResolve, listFollowing, listSentFollowRequests, retractFollowRequest, resendFollowRequest, setAutoBoost,
+  webfingerResolve, listFollowing, listSentFollowRequests, retractFollowRequest, resendFollowRequest, followDelivery, setAutoBoost,
   followActor, resolveRemoteActor, unfollowActor,
 } from './ap-following.js';
 export {
-  webfingerResolve, listFollowing, listSentFollowRequests, retractFollowRequest, resendFollowRequest, setAutoBoost,
+  webfingerResolve, listFollowing, listSentFollowRequests, retractFollowRequest, resendFollowRequest, followDelivery, setAutoBoost,
   followActor, resolveRemoteActor, unfollowActor,
 };
 // Stap 8 (shaer-drc): de peilingen wonen in ap-polls.js. parsePoll,
@@ -5525,7 +5525,7 @@ wireC2S({
   postIdFromNoteUrl, sendInteraction, setReaction, gateOutgoingFollow,
   followActor, unfollowActor, blockTarget, unblock, deliverDelete,
   deliverOutboxDelete, bakePostContent, bakePostContentWithMentions,
-  deliverCreate, decideOwnerFollowRequest, answerFollowRequest, retractFollowRequest, reportPost,
+  deliverCreate, decideOwnerFollowRequest, answerFollowRequest, retractFollowRequest, resendFollowRequest, reportPost,
   deliverUpdate, deliverOutboxUpdate, mentionedPeople,
 });
 // En de tijdlijn-leeskant zijn ene werktuig (stap 5): liked/boosted komen

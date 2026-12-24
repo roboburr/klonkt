@@ -77,6 +77,9 @@ export function listSentFollowRequests(slug) {
   return _sentFw.all(slug).map((row) => ({ ...row, sent_at: followSentAt(row) || row.created_at }));
 }
 
+/** Hoe het met een verstuurd verzoek staat: aangekomen, nog onderweg, of na vijf dagen opgegeven. */
+export function followDelivery(row) { return row.follow_failed_at ? 'failed' : row.waiting ? 'waiting' : 'sent'; }
+
 // Wanneer dit verzoek voor het laatst de deur uit ging: dat staat in zijn id
 // (#follow-<ms>-<staart>), ook na opnieuw versturen.
 function followSentAt(row) { return Number(/#follow-(\d{13})-/.exec(row?.follow_id || '')?.[1]) || null; }
@@ -264,7 +267,7 @@ const EARLIER_IDS_MAX = 20;
  * over. Andere antwoorden juist met het eerste id dat ze kenden; daarom blijven
  * de oude ids bij de rij staan.
  *
- * Geeft { status: 202, delivery: 'sent' | 'queued' }, of { held } bij een ward.
+ * Geeft { status: 202, id, delivery: 'sent' | 'queued' }, of { held } bij een ward.
  */
 export async function resendFollowRequest(site, actorUri) {
   const moved = movedRefusal(site, 'follow'); if (moved) return { status: 409, ...moved };
@@ -273,10 +276,10 @@ export async function resendFollowRequest(site, actorUri) {
   const row = fwStmts().one.get(site.slug, actorUri);
   if (!row?.follow_id || row.status !== 'pending') return { status: 404, error: 'sent_follow_request_not_found' };
   // Een dubbele klik is geen tweede verzoek.
-  if (!row.follow_failed_at && Date.now() - (followSentAt(row) || 0) < RESEND_WAIT_MS) return { status: 202, delivery: 'sent' };
+  if (!row.follow_failed_at && Date.now() - (followSentAt(row) || 0) < RESEND_WAIT_MS) return { status: 202, id: row.follow_id, delivery: 'sent' };
   // Dezelfde poort als bij volgen: is dit intussen een ward, dan beslissen de guardians.
   const held = await gateOutgoingFollow(site, actorUri);
-  if (held) return { status: 202, held: true, decision: held.status || 'pending' };
+  if (held) return { status: 202, id: held.id, held: true, decision: held.status || 'pending' };
 
   // Hun inbox kan verhuisd zijn sinds de eerste keer; onbereikbaar is geen
   // bezwaar, dan zorgt de wachtrij voor de rest.
@@ -296,7 +299,7 @@ export async function resendFollowRequest(site, actorUri) {
   const follow = { '@context': AP_CONTEXT, id: next, type: 'Follow', actor: me, object: actorUri };
   const delivery = await deliverNowOrQueue(site.slug, inbox, follow, `${me}#main-key`, getOrCreateKeys(site.slug).private_pem);
   console.log('[AP] follow again', site.slug, '→', actorUri, `(${delivery})`);
-  return { status: 202, delivery };
+  return { status: 202, id: next, delivery };
 }
 
 /**

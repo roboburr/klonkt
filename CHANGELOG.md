@@ -5,6 +5,11 @@ Versions follow [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **Your app can send a follow request again.** Apps such as Shaer see when each sent
+  request went out and whether it arrived, and can send it once more, like the
+  button on Connect.
+
 ## [2.1.3] · 2026-12-24
 
 ### Added

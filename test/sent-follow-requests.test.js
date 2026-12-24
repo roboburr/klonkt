@@ -12,7 +12,7 @@ process.env.PUBLIC_BASE_URL = BASE;
 
 const { default: db, initializeDatabase } = await import('../src/config/database.js');
 initializeDatabase();
-const { default: AP, listSentFollowRequests, resendFollowRequest, retractFollowRequest } = await import('../src/services/ActivityPubService.js');
+const { default: AP, followDelivery, listSentFollowRequests, resendFollowRequest, retractFollowRequest } = await import('../src/services/ActivityPubService.js');
 
 // IP-literals: safeFetch slaat dan de DNS-lookup over en de stub vangt de rest.
 const ZIJ = 'https://203.0.113.10/users/zij';
@@ -92,8 +92,9 @@ test('op de gedeelde inbox telt het alleen als er maar één kandidaat is', asyn
 test('opnieuw versturen: nieuw id, zelfde rij, Uitgelicht blijft', async () => {
   const s = site(); const oud = await volg(s);
   db.prepare('UPDATE ap_following SET auto_boost = 1 WHERE slug = ?').run(s.slug);
-  assert.deepEqual(await resendFollowRequest(s, ZIJ), { status: 202, delivery: 'sent' });
+  const uitkomst = await resendFollowRequest(s, ZIJ);
   const r = rij(s);
+  assert.deepEqual(uitkomst, { status: 202, id: r.follow_id, delivery: 'sent' });
   assert.notEqual(r.follow_id, oud);
   assert.deepEqual([r.status, r.auto_boost], ['pending', 1]);
   assert.deepEqual(bezorgd.map((a) => [a.type, a.id, a.object]), [['Follow', r.follow_id, ZIJ]]);
@@ -157,7 +158,7 @@ test('na vijf dagen opgeven staat dat erbij, en opnieuw versturen wist het', asy
   assert.ok(rij(s).follow_failed_at);
   assert.equal(db.prepare('SELECT COUNT(*) c FROM ap_delivery').get().c, 0);
 
-  assert.deepEqual(await resendFollowRequest(s, ZIJ), { status: 202, delivery: 'queued' });
+  assert.equal((await resendFollowRequest(s, ZIJ)).delivery, 'queued');
   assert.equal(rij(s).follow_failed_at, null);
   const eerste = rij(s).follow_id;
   const wachtrij = () => db.prepare('SELECT body FROM ap_delivery').all().map((r) => JSON.parse(r.body).id);
@@ -188,6 +189,31 @@ test('wat niet openstaat, is niet opnieuw te versturen', async () => {
   db.prepare("UPDATE ap_following SET status = 'accepted'").run();
   assert.equal((await resendFollowRequest(s, ZIJ)).status, 404);
   assert.equal(bezorgd.length, 0);
+});
+
+test('de app kan het ook: opnieuw versturen, en zien hoe het ermee staat', async () => {
+  const s = site(); const oud = await volg(s);
+  const eigenaar = db.prepare("SELECT * FROM users WHERE id = 'u1'").get();
+  const stuur = (user = eigenaar) => AP.ingestOutboxActivity(s, user, { type: 'Follow', 'shaer:resendFollowRequest': true, object: ZIJ });
+  assert.equal((await stuur({ ...eigenaar, id: 'u2' })).error, 'follow_request_owner_required');
+  assert.equal(rij(s).follow_id, oud);
+  const r = await stuur();
+  assert.deepEqual([r.status, r.state, r.id], [202, 'awaiting_recipient', rij(s).follow_id]);
+  assert.notEqual(r.id, oud);
+  assert.deepEqual(bezorgd.map((a) => a.type), ['Follow']);
+  // Zonder de vlag blijft een Follow op een openstaand verzoek stil, zoals altijd.
+  bezorgd = [];
+  assert.equal((await AP.ingestOutboxActivity(s, eigenaar, { type: 'Follow', object: ZIJ })).state, 'awaiting_recipient');
+  assert.deepEqual(bezorgd, []);
+
+  const stand = () => followDelivery(listSentFollowRequests(s.slug)[0]);
+  assert.equal(stand(), 'sent');
+  db.prepare('INSERT INTO ap_delivery (slug, inbox, body) VALUES (?,?,?)').run(s.slug, `${ZIJ}/inbox`, JSON.stringify({ id: rij(s).follow_id, type: 'Follow' }));
+  assert.equal(stand(), 'waiting');
+  db.prepare('UPDATE ap_following SET follow_failed_at = CURRENT_TIMESTAMP').run();
+  assert.equal(stand(), 'failed');
+  db.prepare("UPDATE ap_following SET status = 'accepted'").run();
+  assert.deepEqual([(await stuur()).status, (await stuur()).error], [404, 'sent_follow_request_not_found']);
 });
 
 test('Connect toont de stand en de knop, en meldt het in de taal van de lezer', async () => {

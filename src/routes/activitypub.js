@@ -14,7 +14,7 @@
 import express from 'express';
 import { readFileSync } from 'fs';
 import db, { isoSql } from '../config/database.js';
-import AP, { listOwnerFollowRequests, listSentFollowRequests } from '../services/ActivityPubService.js';
+import AP, { followDelivery, listOwnerFollowRequests, listSentFollowRequests } from '../services/ActivityPubService.js';
 import { apReadLimiter, apInboxLimiter } from '../middleware/rate-limit.js';
 import { apEnabled } from '../services/SettingsService.js';
 import OAuth from '../services/OAuthService.js';
@@ -1036,6 +1036,10 @@ router.get('/ap/users/:slug/sent-follow-requests', (req, res) => {
     'shaer:targetName': request.name || undefined,
     'shaer:targetHandle': request.handle || undefined,
     'shaer:targetIcon': request.icon || undefined,
+    // Wanneer het ging en of het aankwam (shaer-d8aa). Staat dit er, dan kan de app
+    // het ook opnieuw versturen; een oudere Klonkt noemt het niet.
+    published: AP.isoStamp(typeof request.sent_at === 'number' ? new Date(request.sent_at).toISOString() : request.sent_at),
+    'shaer:delivery': followDelivery(request),
   }));
   AP.sendAP(res, AP.pagedCollection(`${actor}/sent-follow-requests`, items, { page: paginaNr(req) }), 'private, no-store');
 });

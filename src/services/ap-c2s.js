@@ -35,14 +35,14 @@ let proposeGate, deriveHandle, resolveRemoteNote, deliverReply, markRead,
   postIdFromNoteUrl, sendInteraction, setReaction, gateOutgoingFollow,
   followActor, unfollowActor, blockTarget, unblock, deliverDelete,
   deliverOutboxDelete, bakePostContent, bakePostContentWithMentions,
-  deliverCreate, decideOwnerFollowRequest, answerFollowRequest, retractFollowRequest, reportPost,
+  deliverCreate, decideOwnerFollowRequest, answerFollowRequest, retractFollowRequest, resendFollowRequest, reportPost,
   deliverUpdate, deliverOutboxUpdate, mentionedPeople;
 export function wireC2S(deps) {
   ({ proposeGate, deriveHandle, resolveRemoteNote, deliverReply, markRead,
     postIdFromNoteUrl, sendInteraction, setReaction, gateOutgoingFollow,
     followActor, unfollowActor, blockTarget, unblock, deliverDelete,
     deliverOutboxDelete, bakePostContent, bakePostContentWithMentions,
-    deliverCreate, decideOwnerFollowRequest, answerFollowRequest, retractFollowRequest, reportPost,
+    deliverCreate, decideOwnerFollowRequest, answerFollowRequest, retractFollowRequest, resendFollowRequest, reportPost,
     deliverUpdate, deliverOutboxUpdate, mentionedPeople } = deps);
 }
 
@@ -363,6 +363,15 @@ export async function ingestOutboxActivity(site, user, activity) {
       case 'Follow': {
         const actorUri = c2sIdOf(object);
         if (!actorUri) return { status: 400, error: 'missing_object' };
+        // Een verzoek dat al openstaat nog eens versturen (shaer-d8aa). Een
+        // gewone Follow doet dat niet: die zegt alleen dat het er al is.
+        if (activity['shaer:resendFollowRequest'] === true) {
+          if (site.owner_id !== user?.id) return { status: 403, error: 'follow_request_owner_required' };
+          const r = await resendFollowRequest(site, actorUri);
+          if (r.error) return r;
+          return { status: 202, url: actorUri, id: r.id,
+            state: !r.held ? 'awaiting_recipient' : r.decision === 'denied' ? 'refused_by_guardian' : 'awaiting_guardian' };
+        }
         // FEP-633c §5.3 outbound (shaer-p729): a ward asks its guardians first.
         // A held request is a THIRD outcome — not sent, not failed — and it
         // travels to the app as one, so Shaer can show "waiting" instead of a

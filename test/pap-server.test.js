@@ -343,6 +343,9 @@ test('PAP serves public Notes and media while the website is management-only', {
   assert.deepEqual((await sentItems()).map(({ id, actor, object }) => ({ id, actor, object })), [
     { id: sentId, actor: actor.id, object: adminGrant.actor },
   ]);
+  const [sentItem] = await sentItems();
+  assert.equal(sentItem['shaer:delivery'], 'sent');
+  assert.ok(Math.abs(Date.now() - Date.parse(sentItem.published)) < 60_000, sentItem.published);
   assert.ok((await recipientItems()).some(({ id }) => id === sentId));
   assert.ok(!(await ownRequests()).some(({ id }) => id === sentId));
   const requesterPage = await (await request('/account', { headers: alice })).text();

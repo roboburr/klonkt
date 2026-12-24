@@ -5,6 +5,11 @@ Versies volgen [SemVer](https://semver.org/lang/nl/) (`1.0.0-beta.N` tijdens de 
 
 ## [Unreleased]
 
+### Toegevoegd
+- **Je app kan een volgverzoek opnieuw versturen.** Apps zoals Shaer zien wanneer elk
+  verzoek ging en of het aankwam, en kunnen het nog eens versturen, net als de knop
+  op Connect.
+
 ## [2.1.3] · 2026-12-24
 
 ### Toegevoegd
