@@ -204,7 +204,14 @@
       <ul class="ax-oauth-list">
         <% for (const request of sentFollowRequests) { %>
           <li class="ax-oauth-item">
-            <strong><%= request.handle || request.name || request.actor_uri %></strong>
+            <div class="ax-oauth-info">
+              <strong><%= request.handle || request.name || request.actor_uri %></strong>
+              <span class="ax-oauth-meta"><%- include('../partials/sent-request-state', { request }) %></span>
+            </div>
+            <form method="post" action="/account/sent-follow-requests/resend">
+              <input type="hidden" name="actor_uri" value="<%= request.actor_uri %>">
+              <button type="submit" class="ax-btn"><%= t('tl.folreq_resend') %></button>
+            </form>
             <form method="post" action="/account/sent-follow-requests/retract">
               <input type="hidden" name="actor_uri" value="<%= request.actor_uri %>">
               <input type="hidden" name="id" value="<%= request.follow_id %>">

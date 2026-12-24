@@ -1052,6 +1052,12 @@ export function initializeDatabase() {
   // following.csv. Niet te verwarren met `featured` op de ACTOR: dat is de
   // collectie vastgezette POSTS (toot:featured), iets heel anders.
   ensureColumn('ap_following', 'auto_boost', 'INTEGER DEFAULT 0');
+  // Een volgverzoek dat na vijf dagen niet bezorgd was (shaer-jyon): dan wacht
+  // er niemand op een antwoord, en dat hoort er te staan.
+  ensureColumn('ap_following', 'follow_failed_at', 'DATETIME');
+  // Eerdere follow-ids van hetzelfde verzoek (JSON), na opnieuw versturen: een
+  // server die het eerste al had, mag daar nog steeds op antwoorden.
+  ensureColumn('ap_following', 'earlier_follow_ids', 'TEXT');
   // A timeline post you boosted (🔁) — also shown in the Cirkel (mixed by date).
   ensureColumn('ap_timeline', 'boosted', 'INTEGER DEFAULT 0');
   ensureColumn('ap_timeline', 'liked', 'INTEGER DEFAULT 0'); // a feed post you liked (⭐) → toggle

@@ -347,7 +347,9 @@ test('PAP serves public Notes and media while the website is management-only', {
   assert.ok(!(await ownRequests()).some(({ id }) => id === sentId));
   const requesterPage = await (await request('/account', { headers: alice })).text();
   const sentSection = requesterPage.match(/<section[^>]*id="sent-follow-requests"[^>]*>([\s\S]*?)<\/section>/)?.[1];
-  assert.match(sentSection, /\/account\/sent-follow-requests\/retract/);
+  assert.match(sentSection, /\/account\/sent-follow-requests\/resend[\s\S]*\/account\/sent-follow-requests\/retract/);
+  assert.equal((await form('/account/sent-follow-requests/resend', { actor_uri: adminGrant.actor }, admin)).status, 404);
+  assert.equal((await form('/account/sent-follow-requests/resend', { actor_uri: adminGrant.actor }, alice)).status, 303);
   assert.ok(sentSection.includes(sentId));
   assert.doesNotMatch(sentSection, /value="(?:approve|reject)"/);
   assert.equal((await send(adminOutbox, retract(sentId), adminAuth)).status, 404);

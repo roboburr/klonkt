@@ -1,0 +1,4 @@
+<%# Hoe het met een verstuurd volgverzoek staat: wanneer het ging, en of het aankwam (shaer-jyon). %>
+<% if (request.follow_failed_at) { %><span class="conn-sub conn-err"><%= t('tl.folreq_undelivered') %></span>
+<% } else if (request.waiting) { %><span class="conn-sub"><%= t('tl.folreq_waiting') %></span>
+<% } else { %><span class="conn-sub"><%= t('tl.folreq_sent_on', { date: formatDate(request.sent_at) }) %></span><% } %>

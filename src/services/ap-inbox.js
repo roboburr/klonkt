@@ -33,7 +33,7 @@ import { noteOwners, signerInAudience, MAX_SIGNERS } from './ap-signers.js';
 import { papEnabled } from '../config/features.js';
 import { tlStmts, extractEmojiTags, extractLinkJson, quoteHrefOf } from './ap-timeline.js';
 import { parsePoll, recordPollBallot } from './ap-polls.js';
-import { fwStmts } from './ap-following.js';
+import { fwStmts, acceptByDelivery, earlierFollowIds } from './ap-following.js';
 import * as HubInvite from './hub-invite.js';
 import * as ConversationKey from './conversation-key.js';
 import * as Door from './door.js';
@@ -476,6 +476,14 @@ function refreshCardAfterEdit(o, author, html, tables) {
   }).catch(() => { /* best-effort: de tekst is al bijgewerkt */ });
 }
 
+// Noemt deze post iemand van ons: als geadresseerde, in een vermelding of met een
+// citaat? Dan kan hij daarom bezorgd zijn, en niet omdat wij de schrijver volgen.
+function namesUs(act, o, base) {
+  const ids = [act.to, act.cc, o.to, o.cc, o.tag].flat()
+    .flatMap((x) => (x && typeof x === 'object' ? [x.id, x.href] : [x]));
+  return [...ids, quoteHrefOf(o)].some((u) => typeof u === 'string' && (u === base || u.startsWith(`${base}/`)));
+}
+
 // De eigen inbox van een gebruiker: om hem gaat het (shaer-94pb, deel B). De
 // gedeelde inbox heeft niemand; daar zet elke afleiding zijn eigen grant.
 export function handleInbox(req, slugParam, preVerified = null) {
@@ -721,6 +729,7 @@ async function handleInboxInner(req, slugParam, preVerified = null) {
     // Free actors / normal sites have no guardians → fall through, unchanged.
     const wardGuardians = Guardianship.listGuardians(slug).map((g) => g.other_uri);
     if (wardGuardians.length && !wardGuardians.includes(who)) {
+      if (act.id && Guardianship.follows.repeatPending(slug, who, act)) { console.log('[AP] Follow', who, '→ ward', slug, '(again, already with the guardians)'); return 202; }
       const followId = (typeof act.id === 'string' && act.id) || `${who}#follow-${Date.now()}-${rid()}`;
       Guardianship.follows.recordPending(slug, {
         id: followId, follower: who, inbox: remote.inbox, sharedInbox,
@@ -782,6 +791,7 @@ async function handleInboxInner(req, slugParam, preVerified = null) {
     const alGoedgekeurd = !!(verified && verified.id === who && HubInvite.isInvited(slug, who));
     if (alGoedgekeurd) console.log('[AP] Follow', who, '→', slug, '(pre-approved via Add to HUB)');
     if (ownerGate && ownerGate.approve_followers && !alGoedgekeurd) {
+      if (act.id && Guardianship.follows.repeatPending(slug, who, act, { owner: true })) { console.log('[AP] Follow', who, '→', slug, '(again, already awaiting owner approval)'); return 202; }
       const followId = (typeof act.id === 'string' && act.id) || `${who}#follow-${Date.now()}-${rid()}`;
       Guardianship.follows.recordPending(slug, {
         id: followId, follower: who, inbox: remote.inbox, sharedInbox,
@@ -938,7 +948,15 @@ async function handleInboxInner(req, slugParam, preVerified = null) {
     }
     // Home timeline (client): a top-level post from an account we follow.
     if (!tgt && actorUri && !isLocalActor && belongsInTimeline(o)) {
-      let subs = []; try { subs = db.prepare(`SELECT slug, auto_boost FROM ap_following f WHERE actor_uri = ? AND ${papSiteVisible('f.slug')}`).all(actorUri); } catch { /* table may not exist yet */ }
+      let subs = []; try { subs = db.prepare(`SELECT slug, auto_boost, status FROM ap_following f WHERE actor_uri = ? AND ${papSiteVisible('f.slug')}`).all(actorUri); } catch { /* table may not exist yet */ }
+      // Staat ons verzoek bij hem nog open, dan zegt deze bezorging dat het is
+      // aangenomen (shaer-jyon). Alleen als het niet anders kan: door hemzelf
+      // bezorgd, zonder ons te noemen, en zeker voor wie van ons. Op de gedeelde
+      // inbox kan een buurman die hem wel volgt de reden zijn.
+      if (verified?.id === actorUri && !namesUs(act, o, base)) {
+        const wie = slugParam ? subs.find((s) => s.slug === slugParam) : (subs.length === 1 ? subs[0] : null);
+        if (wie?.status === 'pending') acceptByDelivery(wie.slug, actorUri);
+      }
       if (subs.length) {
         const ai = actorInfo(await resolveActor(actorUri), actorUri);
         const { html, atts: _atts, url: _url } = timelineFields(o);
@@ -1299,6 +1317,7 @@ async function handleInboxInner(req, slugParam, preVerified = null) {
     const fid = typeof act.object === 'string' ? act.object : (act.object && act.object.id);
     let raak = 0;
     if (fid) { try { raak = fwStmts().acc.run(fid).changes; } catch { /* ignore */ } }
+    if (!raak && typeof fid === 'string' && actorUri) { try { raak = fwStmts().accEarlier.run({ fid, actor: actorUri }).changes; } catch { /* ignore */ } }
     // TERUGVAL, en die is nodig gebleken tegen Funkwhale. Een Accept hoort de
     // Follow terug te geven die hij beantwoordt, maar Funkwhale verzint er een
     // EIGEN id voor, in ONZE namespace:
@@ -1342,7 +1361,7 @@ async function handleInboxInner(req, slugParam, preVerified = null) {
     const slug = slugParam || (originalActor && slugFromActorUrl(originalActor));
     if (actorUri && slug) {
       const current = fwStmts().one.get(slug, actorUri);
-      if (current && (!fid || !fid.startsWith(`${actorId(base, slug)}#follow-`) || current.follow_id === fid)) {
+      if (current && (!fid || !fid.startsWith(`${actorId(base, slug)}#follow-`) || current.follow_id === fid || earlierFollowIds(current).includes(fid))) {
         fwStmts().del.run(slug, actorUri);
       }
     }

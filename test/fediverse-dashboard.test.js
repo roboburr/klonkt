@@ -577,6 +577,7 @@ test('Connect beheert vervolgacties in het paneel en bewaart de geselecteerde ac
   const wachtend = page.slice(page.indexOf('data-fd-connect-key="https://peer.example/pending"')).split('</details>')[0];
   assert.match(wachtend, /in afwachting[\s\S]*name="auto_boost"/, 'uitgelicht kan ook bij een openstaand verzoek');
   assert.doesNotMatch(wachtend, /news\/unfollow/);
+  assert.equal(wachtend.includes('/sent-follow-requests/'), false, 'versturen en intrekken staan in de eigen lijst');
   assert.equal(page.split(/actor_uri" value="https:\/\/peer\.example\/pending">\s*<label>/).length, 2, 'één vinkje per account');
 
   const change = (account, on) => fetch(base + '/connect/approve-followers?dashboard=1', {

@@ -102,11 +102,11 @@ export {
 // wireFollowing krijgt onderaan zijn zes werktuigen.
 import {
   fwStmts, wireFollowing,
-  webfingerResolve, listFollowing, listSentFollowRequests, retractFollowRequest, setAutoBoost,
+  webfingerResolve, listFollowing, listSentFollowRequests, retractFollowRequest, resendFollowRequest, setAutoBoost,
   followActor, resolveRemoteActor, unfollowActor,
 } from './ap-following.js';
 export {
-  webfingerResolve, listFollowing, listSentFollowRequests, retractFollowRequest, setAutoBoost,
+  webfingerResolve, listFollowing, listSentFollowRequests, retractFollowRequest, resendFollowRequest, setAutoBoost,
   followActor, resolveRemoteActor, unfollowActor,
 };
 // Stap 8 (shaer-drc): de peilingen wonen in ap-polls.js. parsePoll,

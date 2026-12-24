@@ -435,6 +435,15 @@ export async function deliverNowOrQueue(slug, inbox, activity, keyId, privPem) {
   return 'queued';
 }
 // Deliver now; queue for retry if it fails.
+// Een volgverzoek dat we opgeven (shaer-jyon). Zonder dit bleef de rij op
+// 'pending' staan alsof er nog iemand over nadacht.
+function markFollowUndelivered(slug, body) {
+  try {
+    const activity = JSON.parse(body);
+    if (activity?.type !== 'Follow' || !activity.id) return;
+    db.prepare("UPDATE ap_following SET follow_failed_at = CURRENT_TIMESTAMP WHERE slug = ? AND follow_id = ? AND status = 'pending'").run(slug, activity.id);
+  } catch { /* de melding is niet dragend voor de wachtrij */ }
+}
 export async function deliverWithRetry(slug, inbox, activity, keyId, privPem) {
   await deliverNowOrQueue(slug, inbox, activity, keyId, privPem);
 }
@@ -486,6 +495,7 @@ export async function processDeliveryQueue() {
     for (const { row, host } of failed) {
       if (deliveryExpired(row.created_at)) {
         markFollowerDelivery(row.slug, row.inbox, false);
+        markFollowUndelivered(row.slug, row.body);
         deliveryStmts().del.run(row.id);
         console.warn('[AP] delivery gave up after', row.attempts + 1, 'tries over 5 days →', row.inbox);
         continue;

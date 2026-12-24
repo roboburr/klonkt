@@ -18,6 +18,10 @@ Versionen folgen [SemVer](https://semver.org/lang/de/) (`1.0.0-beta.N` während 
   denen, bei denen du abgestimmt hast) sind jetzt eine private Liste für Apps
   wie Shaer, mit dem Beitrag dabei, damit die App dorthin springen kann. Nur du
   kannst sie lesen.
+- **Eine Folgeanfrage erneut senden.** Bei jeder gesendeten Anfrage unter Connect
+  steht, wann sie gesendet wurde, mit einem Knopf, um sie noch einmal zu senden;
+  Hervorgehoben bleibt, wie es war. Hat der andere Server sie fünf Tage lang nicht
+  angenommen, steht das dabei.
 
 ### Behoben
 - **Hinweise bei einem Video folgen der Sprache des Lesers.** Dass ein Video noch
@@ -26,6 +30,9 @@ Versionen folgen [SemVer](https://semver.org/lang/de/) (`1.0.0-beta.N` während 
 - **Hervorgehoben lässt sich auch bei einer noch ausstehenden Folgeanfrage ein- und
   ausschalten.** Das Kästchen fehlte dort, obwohl die Beiträge in deinem Zirkel
   standen.
+- **Eine Folgeanfrage bleibt nicht mehr offen, nachdem sie angenommen wurde.** Hat
+  Klonkt die Antwort verpasst, zählt der nächste Beitrag, den sie dir zustellen,
+  als Antwort.
 
 ## [2.1.1] · 2026-12-23
 

@@ -88,15 +88,22 @@
             <span class="tl-foll-meta">
               <a href="<%= v.profileUrl %>" target="_blank" rel="nofollow noopener"><%= v.display %></a>
               <% if (v.display !== v.handle) { %><span class="conn-sub"><%= v.handle %></span><% } %>
+              <%- include('sent-request-state', { request }) %>
             </span>
             <% if (canMutate) { %>
             <%# In het dashboard staat het vinkje bij het account zelf, in de lijst eronder. %>
             <% if (!locals.dashboard) { %><%- include('connect-feature', { person: request }) %><% } %>
+            <div class="conn-row-actions">
+            <form method="post" action="<%= connectAction('/sent-follow-requests/resend') %>" <%- connectFormAttrs %>>
+              <input type="hidden" name="actor_uri" value="<%= request.actor_uri %>">
+              <button type="submit" class="tl-unfollow"><%= t('tl.folreq_resend') %></button>
+            </form>
             <form method="post" action="<%= connectAction('/sent-follow-requests/retract') %>" <%- connectFormAttrs %>>
               <input type="hidden" name="actor_uri" value="<%= request.actor_uri %>">
               <input type="hidden" name="id" value="<%= request.follow_id %>">
               <button type="submit" class="tl-unfollow"><%= t('tl.folreq_retract') %></button>
             </form>
+            </div>
             <% } %>
           </li>
         <% }); %>
@@ -138,8 +145,9 @@
   .tl-foll-meta { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.3; }
   .tl-foll-meta a { color: var(--ink, inherit); text-decoration: none; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .tl-foll-meta a:hover { text-decoration: underline; }
-  @media (max-width: 520px) { .tl-foll { flex-wrap: wrap; } .tl-foll-meta { flex-basis: calc(100% - 36px - .6rem); } .conn-sub { overflow-wrap: anywhere; } }
-  .conn-sub { font-size: .78rem; color: var(--ink-soft, #888); display: inline-flex; flex-wrap: wrap; gap: .35rem; align-items: baseline; }
+  @media (max-width: 520px) { .tl-foll { flex-wrap: wrap; } .tl-foll-meta { flex-basis: calc(100% - 36px - .6rem); } }
+  .conn-sub { font-size: .78rem; color: var(--ink-soft, #888); display: inline-flex; flex-wrap: wrap; gap: .35rem; align-items: baseline; overflow-wrap: anywhere; }
+  section#sent-follow-requests { margin-block-end: 1rem; }
   .conn-dir { font-weight: 600; }
   .conn-dir--mutual   { color: var(--accent, #06c); }
   .conn-dir--following { color: color-mix(in srgb, var(--ink, #000) 62%, transparent); }

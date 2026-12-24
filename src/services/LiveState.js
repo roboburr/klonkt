@@ -45,6 +45,8 @@ export function installLiveState(db) {
   // Beheeracties wijzigen ook velden die eerder niet in de korte contactenlijst stonden.
   watchTable(db, 'dashboard_connect_cirkel', 'ap_following', r => dashboard('contacts', r + '.slug'), undefined,
     'auto_boost, url', ['UPDATE']);
+  watchTable(db, 'dashboard_connect_sent', 'ap_following', r => dashboard('contacts', r + '.slug'), undefined,
+    'follow_id, follow_failed_at', ['UPDATE']);
   watchTable(db, 'dashboard_connect_delivery', 'ap_followers', r => dashboard('contacts', r + '.slug'), undefined,
     'last_delivery_at, last_error_at', ['UPDATE']);
   watchTable(db, 'dashboard_connect_requests', 'ap_pending_follows', r => dashboard('contacts', r + '.ward_slug'));

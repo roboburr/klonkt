@@ -14,9 +14,9 @@
  */
 import db from '../config/database.js';
 import * as Guardianship from './guardianship/index.js';
-import { papActorVisible } from './PapAccounts.js';
+import { papActorVisible, papSiteMuted } from './PapAccounts.js';
 import { safeUrl, actorId, AP_CONTEXT } from './ap-core.js';
-import { safeFetch, signedGetJson, fetchActor, getOrCreateKeys, deliverWithRetry } from './ap-transport.js';
+import { safeFetch, signedGetJson, fetchActor, getOrCreateKeys, deliverWithRetry, deliverNowOrQueue } from './ap-transport.js';
 
 // De werktuigen uit de dienstlaag; ActivityPubService vult ze onderaan.
 let movedRefusal, gateOutgoingFollow, actorInfo, rid, backfillFromOutbox,
@@ -43,7 +43,7 @@ export async function webfingerResolve(handle) {
   } catch { return null; }
 }
 
-let _insFw, _delFw, _listFw, _accFw, _accFwByActor, _oneFw, _setAB, _sentFw, _deleteSentFw;
+let _insFw, _delFw, _listFw, _accFw, _accFwByActor, _oneFw, _setAB, _sentFw, _deleteSentFw, _accFwEarlier, _resendFw;
 export function fwStmts() {
   if (!_insFw) {
     _insFw = db.prepare('INSERT OR REPLACE INTO ap_following (slug, actor_uri, handle, name, icon, url, inbox, follow_id, status, auto_boost, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP)');
@@ -56,14 +56,35 @@ export function fwStmts() {
     _accFwByActor = db.prepare("UPDATE ap_following SET status = 'accepted' WHERE slug = ? AND actor_uri = ? AND status = 'pending'");
     _oneFw = db.prepare('SELECT * FROM ap_following WHERE slug = ? AND actor_uri = ?');
     _setAB = db.prepare('UPDATE ap_following SET auto_boost = ? WHERE slug = ? AND actor_uri = ?');
-    _sentFw = db.prepare(`SELECT * FROM ap_following f WHERE slug = ? AND status = 'pending' AND follow_id IS NOT NULL
+    // `waiting`: het verzoek staat nog in de bezorgrij, dus het is er nog niet.
+    _sentFw = db.prepare(`SELECT f.*, EXISTS (SELECT 1 FROM ap_delivery d WHERE d.inbox = f.inbox AND d.slug = f.slug
+        AND json_extract(d.body, '$.id') = f.follow_id) AS waiting FROM ap_following f WHERE slug = ? AND status = 'pending' AND follow_id IS NOT NULL
       AND ${papActorVisible('f.actor_uri')} ORDER BY created_at DESC`);
     _deleteSentFw = db.prepare("DELETE FROM ap_following WHERE slug = ? AND actor_uri = ? AND follow_id = ? AND status = 'pending'");
+    // Na opnieuw versturen: een Accept op een eerder id van hetzelfde verzoek
+    // telt ook, en dan is dat het id dat de ander kent (nodig voor een Undo).
+    _accFwEarlier = db.prepare(`UPDATE ap_following SET status = 'accepted', follow_id = @fid
+      WHERE actor_uri = @actor AND status = 'pending'
+      AND EXISTS (SELECT 1 FROM json_each(earlier_follow_ids) WHERE value = @fid)`);
+    _resendFw = db.prepare(`UPDATE ap_following SET follow_id = @next, earlier_follow_ids = @earlier, inbox = @inbox, follow_failed_at = NULL
+      WHERE slug = @slug AND actor_uri = @actor AND follow_id = @old AND status = 'pending'`);
   }
-  return { ins: _insFw, del: _delFw, list: _listFw, acc: _accFw, accByActor: _accFwByActor, one: _oneFw, setAB: _setAB };
+  return { ins: _insFw, del: _delFw, list: _listFw, acc: _accFw, accByActor: _accFwByActor, accEarlier: _accFwEarlier, one: _oneFw, setAB: _setAB };
 }
 export function listFollowing(slug) { return fwStmts().list.all(slug); }
-export function listSentFollowRequests(slug) { fwStmts(); return _sentFw.all(slug); }
+export function listSentFollowRequests(slug) {
+  fwStmts();
+  return _sentFw.all(slug).map((row) => ({ ...row, sent_at: followSentAt(row) || row.created_at }));
+}
+
+// Wanneer dit verzoek voor het laatst de deur uit ging: dat staat in zijn id
+// (#follow-<ms>-<staart>), ook na opnieuw versturen.
+function followSentAt(row) { return Number(/#follow-(\d{13})-/.exec(row?.follow_id || '')?.[1]) || null; }
+
+/** De eerdere follow-ids van dit verzoek; leeg als het nooit opnieuw is verstuurd. */
+export function earlierFollowIds(row) {
+  try { const ids = JSON.parse(row?.earlier_follow_ids || '[]'); return Array.isArray(ids) ? ids : []; } catch { return []; }
+}
 
 // Toggle auto-boost ("feature") on an account we already follow.
 export function setAutoBoost(slug, actorUri, on) {
@@ -229,6 +250,65 @@ export async function retractFollowRequest(site, actorUri, followId) {
   }
   if (row.inbox) await deliverFollowUndo(site, row);
   return { status: 202, url: actorUri };
+}
+
+const RESEND_WAIT_MS = 60 * 1000;
+const EARLIER_IDS_MAX = 20;
+
+/**
+ * Hetzelfde verzoek nog eens, met behoud van de rij en dus van Uitgelicht
+ * (shaer-jyon). Voor een verzoek dat nooit aankwam, en voor een Accept die wij
+ * misten: wie ons al als volger heeft, antwoordt op een herhaalde Follow opnieuw.
+ *
+ * Met een NIEUW id, want sommige servers slaan een activiteit die ze al zagen
+ * over. Andere antwoorden juist met het eerste id dat ze kenden; daarom blijven
+ * de oude ids bij de rij staan.
+ *
+ * Geeft { status: 202, delivery: 'sent' | 'queued' }, of { held } bij een ward.
+ */
+export async function resendFollowRequest(site, actorUri) {
+  const moved = movedRefusal(site, 'follow'); if (moved) return { status: 409, ...moved };
+  if (typeof actorUri !== 'string' || !actorUri) return { status: 400, error: 'invalid_follow_resend' };
+  if (papSiteMuted(site.slug)) return { status: 403, error: 'not_federating' };
+  const row = fwStmts().one.get(site.slug, actorUri);
+  if (!row?.follow_id || row.status !== 'pending') return { status: 404, error: 'sent_follow_request_not_found' };
+  // Een dubbele klik is geen tweede verzoek.
+  if (!row.follow_failed_at && Date.now() - (followSentAt(row) || 0) < RESEND_WAIT_MS) return { status: 202, delivery: 'sent' };
+  // Dezelfde poort als bij volgen: is dit intussen een ward, dan beslissen de guardians.
+  const held = await gateOutgoingFollow(site, actorUri);
+  if (held) return { status: 202, held: true, decision: held.status || 'pending' };
+
+  // Hun inbox kan verhuisd zijn sinds de eerste keer; onbereikbaar is geen
+  // bezwaar, dan zorgt de wachtrij voor de rest.
+  const actor = await signedGetJson(site.slug, actorUri).catch(() => null);
+  const inbox = (actor?.id === actorUri && safeUrl(actor.inbox)) || row.inbox;
+  if (!inbox) return { status: 502, error: 'unreachable' };
+
+  const me = actorId((process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, ''), site.slug);
+  const next = `${me}#follow-${Date.now()}-${rid()}`;
+  const earlier = JSON.stringify([...earlierFollowIds(row), row.follow_id].slice(-EARLIER_IDS_MAX));
+  // Tijdens het ophalen kan het verzoek zijn beantwoord of ingetrokken.
+  if (!_resendFw.run({ slug: site.slug, actor: actorUri, old: row.follow_id, next, earlier, inbox }).changes) {
+    return { status: 404, error: 'sent_follow_request_not_found' };
+  }
+  // Wacht het vorige nog in de rij, dan neemt dit zijn plaats in.
+  db.prepare("DELETE FROM ap_delivery WHERE slug = ? AND inbox = ? AND json_extract(body, '$.id') = ?").run(site.slug, row.inbox, row.follow_id);
+  const follow = { '@context': AP_CONTEXT, id: next, type: 'Follow', actor: me, object: actorUri };
+  const delivery = await deliverNowOrQueue(site.slug, inbox, follow, `${me}#main-key`, getOrCreateKeys(site.slug).private_pem);
+  console.log('[AP] follow again', site.slug, '→', actorUri, `(${delivery})`);
+  return { status: 202, delivery };
+}
+
+/**
+ * Een bezorgde post zegt meer dan een gemiste Accept (shaer-jyon): wie zijn
+ * berichten naar zijn volgers stuurt en ze bij ons aflevert, heeft het verzoek
+ * aangenomen. De aanroeper zorgt dat de post echt als volger bezorgd is.
+ */
+export function acceptByDelivery(slug, actorUri) {
+  if (!fwStmts().accByActor.run(slug, actorUri).changes) return false;
+  console.log('[AP] follow accepted by delivery', actorUri, '→', slug);
+  backfillFromOutbox(slug, actorUri).catch(() => { /* best-effort, als bij een Accept */ });
+  return true;
 }
 
 export async function unfollowActor(site, actorUri) {

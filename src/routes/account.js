@@ -30,7 +30,7 @@ import { toWebp } from '../services/ImageWebpService.js';
 import { SUPPORTED } from '../services/i18n.js';
 import { mediaDir } from '../config/paths.js';
 import { papEnabled } from '../config/features.js';
-import { decideOwnerFollowRequest, deliverActorUpdate, listOwnerFollowRequests, listSentFollowRequests, retractFollowRequest } from '../services/ActivityPubService.js';
+import { decideOwnerFollowRequest, deliverActorUpdate, listOwnerFollowRequests, listSentFollowRequests, resendFollowRequest, retractFollowRequest } from '../services/ActivityPubService.js';
 import { canFederate, papAccountSuspended } from '../services/PapAccounts.js';
 import { recordPapMediaOwner } from '../services/PapStorage.js';
 import papActorRoutes, { actorSettings } from './pap-actor.js';
@@ -125,6 +125,18 @@ if (papEnabled()) router.post('/sent-follow-requests/retract', requireAuth, asyn
   if (site?.owner_id !== req.session.user.id) return res.sendStatus(403);
   try {
     const result = await retractFollowRequest(site, req.body.actor_uri, req.body.id);
+    if (result.error) return res.sendStatus(result.status);
+    res.redirect(303, '/account#sent-follow-requests');
+  } catch (error) {
+    next(error);
+  }
+});
+
+if (papEnabled()) router.post('/sent-follow-requests/resend', requireAuth, async (req, res, next) => {
+  const site = ownedSite(req.session.user);
+  if (site?.owner_id !== req.session.user.id) return res.sendStatus(403);
+  try {
+    const result = await resendFollowRequest(site, req.body.actor_uri);
     if (result.error) return res.sendStatus(result.status);
     res.redirect(303, '/account#sent-follow-requests');
   } catch (error) {

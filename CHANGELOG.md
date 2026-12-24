@@ -16,12 +16,17 @@ Versions follow [SemVer](https://semver.org/).
   new followers and the results of polls (yours, and those you voted in) are now
   one private list for apps such as Shaer, with the post attached so the app can
   jump to it. Only you can read it.
+- **Send a follow request again.** Each sent request on Connect shows when it was
+  sent and has a button to send it once more; Featured stays as it was. If their
+  server did not accept it for five days, it says so.
 
 ### Fixed
 - **Notices with a video follow the reader's language.** That a video is still
   being prepared, or could not be converted, was always said in Dutch.
 - **You can turn Featured on or off for a follow that is still pending.** The
   checkbox was gone there, while those posts did show in your Circle.
+- **A follow no longer stays pending after the account accepted it.** If Klonkt
+  missed the answer, the next post they deliver to you counts as the answer.
 
 ## [2.1.1] · 2026-12-23
 

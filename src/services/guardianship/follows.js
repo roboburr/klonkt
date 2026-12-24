@@ -24,7 +24,10 @@ function stmts() {
       approve: db.prepare('INSERT OR IGNORE INTO ap_pending_follow_approvals (follow_id, guardian_uri, decision, created_at) VALUES (?,?,?,CURRENT_TIMESTAMP)'),
       setStatus: db.prepare('UPDATE ap_pending_follows SET status = ? WHERE id = ?'),
       del: db.prepare('DELETE FROM ap_pending_follows WHERE id = ?'),
-      withdraw: db.prepare("DELETE FROM ap_pending_follows WHERE id = ? AND ward_slug = ? AND follower_uri = ? AND status = 'pending'"),
+      repeat: db.prepare("UPDATE ap_pending_follows SET activity_json = ? WHERE ward_slug = ? AND follower_uri = ? AND status = 'pending' AND (quorum = 'owner') = ?"),
+      // Op beide ids: dat van de eerste keer, en dat van de laatste herhaling.
+      withdrawable: db.prepare(`SELECT id FROM ap_pending_follows WHERE ward_slug = @slug AND follower_uri = @follower AND status = 'pending'
+        AND (id = @id OR json_extract(activity_json, '$.id') = @id)`),
     };
   }
   return _s;
@@ -38,6 +41,15 @@ export function recordPending(wardSlug, f) {
     JSON.stringify(f.activity || null), f.quorum || 'any',
   );
   return stmts().get.get(f.id);
+}
+
+/**
+ * Dezelfde volger vraagt het nog eens, met een nieuw Follow-id (shaer-jyon).
+ * Het verzoek dat er al ligt blijft staan, met de stemmen die het al heeft;
+ * alleen het antwoord gaat straks naar het nieuwste id. False als er niets ligt.
+ */
+export function repeatPending(wardSlug, follower, activity, { owner = false } = {}) {
+  return stmts().repeat.run(JSON.stringify(activity), wardSlug, follower, owner ? 1 : 0).changes > 0;
 }
 
 export function getPending(id) { return stmts().get.get(id); }
@@ -110,8 +122,10 @@ export function tally(id, me) {
 export function remove(id) { stmts().del.run(id); }
 
 export const withdrawPendingFollow = db.transaction((id, slug, follower) => {
-  if (!stmts().withdraw.run(id, slug, follower).changes) return false;
-  db.prepare('DELETE FROM ap_pending_follow_approvals WHERE follow_id = ?').run(id);
+  const row = stmts().withdrawable.get({ id, slug, follower });
+  if (!row) return false;
+  stmts().del.run(row.id);
+  db.prepare('DELETE FROM ap_pending_follow_approvals WHERE follow_id = ?').run(row.id);
   return true;
 });
 
@@ -191,7 +205,7 @@ export function listReviews(guardianSlug) { return rstmts().bySlug.all(guardianS
 export function removeReview(guardianSlug, id) { rstmts().del.run(guardianSlug, id); }
 
 export default {
-  recordPending, getPending, listForWard, decide, tally, remove, withdrawPendingFollow,
+  recordPending, repeatPending, getPending, listForWard, decide, tally, remove, withdrawPendingFollow,
   recordReview, getReview, listReviews, removeReview,
   listReviewsByDirection, reviewQueueItem,
 };

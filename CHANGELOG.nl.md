@@ -17,12 +17,19 @@ Versies volgen [SemVer](https://semver.org/lang/nl/) (`1.0.0-beta.N` tijdens de 
   antwoorden, nieuwe volgers en uitslagen van polls (van jou, en die waarin je
   stemde) zijn nu één eigen lijst voor apps zoals Shaer, met het bericht erbij
   zodat de app erheen kan springen. Alleen jij kunt hem lezen.
+- **Een volgverzoek opnieuw versturen.** Bij elk verstuurd verzoek op Connect
+  staat wanneer het ging, met een knop om het nog eens te versturen; Uitgelicht
+  blijft zoals het was. Nam hun server het vijf dagen lang niet aan, dan staat dat
+  erbij.
 
 ### Opgelost
 - **Meldingen bij een video volgen de taal van de lezer.** Dat een video nog wordt
   klaargemaakt, of niet omgezet kon worden, stond er altijd in het Nederlands.
 - **Uitgelicht is ook aan en uit te zetten bij een volgverzoek dat nog openstaat.**
   Het vinkje ontbrak daar, terwijl die berichten wel in je Cirkel stonden.
+- **Een volgverzoek blijft niet meer openstaan nadat het is aangenomen.** Miste
+  Klonkt het antwoord, dan telt de eerstvolgende post die ze bij je bezorgen als
+  antwoord.
 
 ## [2.1.1] · 2026-12-23
 

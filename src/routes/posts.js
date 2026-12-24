@@ -13,6 +13,7 @@ import { createHash } from 'node:crypto';
 import { dashboardRevision, dashboardRevisions, dashboardFeedTopic, liveEvents, liveEventSeq } from '../services/LiveState.js';
 import { apEnabled, getSetting } from '../services/SettingsService.js';
 import { pageLang, renderPage } from '../middleware/render.js';
+import { t as i18nT } from '../services/i18n.js';
 import { recordPageview, recordPostView } from '../services/StatsService.js';
 import PermissionsService from '../services/PermissionsService.js';
 import MarkdownService from '../services/MarkdownService.js';
@@ -24,7 +25,7 @@ import { audioUrl } from '../services/AudioStreamService.js';
 import { toWebp } from '../services/ImageWebpService.js';
 import { stripUpload, STRIP_FAILED } from '../services/MediaPrivacy.js';
 import VideoCoverService from '../services/VideoCoverService.js';
-import ActivityPubService, { decideOwnerFollowRequest, listSentFollowRequests, retractFollowRequest, threadKey } from '../services/ActivityPubService.js';
+import ActivityPubService, { decideOwnerFollowRequest, listSentFollowRequests, resendFollowRequest, retractFollowRequest, threadKey } from '../services/ActivityPubService.js';
 import ActivityLogService from '../services/ActivityLogService.js';
 import { deletePost } from '../services/PostDeletion.js';
 import { normalizeAccountHandle, safeUrl } from '../services/ap-core.js';
@@ -2647,6 +2648,22 @@ router.post('/sent-follow-requests/retract', requireSiteManager, async (req, res
     }
     const feedback = req.query.dashboard === '1' ? 'success=' + encodeURIComponent('Verzoek ingetrokken') : '';
     return connectResult(req, res, feedback, '#sent-follow-requests', 303);
+  } catch (error) {
+    next(error);
+  }
+});
+
+// Opnieuw versturen (shaer-jyon). De melding zegt of het ook aankwam: "verstuurd"
+// bij een server die niet opneemt is precies het gokken dat dit moet beëindigen.
+router.post('/sent-follow-requests/resend', requireSiteManager, async (req, res, next) => {
+  const site = res.locals.site;
+  if (!site) return res.sendStatus(404);
+  try {
+    const result = await resendFollowRequest(site, req.body.actor_uri);
+    const [kind, key] = result.error ? ['error', 'tl.folreq_resend_failed']
+      : result.held ? ['success', result.decision === 'denied' ? 'tl.folreq_resend_denied' : 'tl.folreq_resend_held']
+        : ['success', result.delivery === 'sent' ? 'tl.folreq_resent' : 'tl.folreq_resent_queued'];
+    return connectResult(req, res, `${kind}=${encodeURIComponent(i18nT(pageLang(req), key))}`, '', 303);
   } catch (error) {
     next(error);
   }
