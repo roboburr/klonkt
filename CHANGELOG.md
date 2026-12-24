@@ -19,6 +19,12 @@ Versions follow [SemVer](https://semver.org/).
 - **Send a follow request again.** Each sent request on Connect shows when it was
   sent and has a button to send it once more; Featured stays as it was. If their
   server did not accept it for five days, it says so.
+- **People on PeerTube can watch and follow your videos.** Every site has a video
+  channel there, `@yourname.video@yourdomain`; the address is under Admin, Media,
+  Videos. New public videos arrive by themselves, and likes and comments made on
+  PeerTube appear under your post. Pasting the link of a post in PeerTube's search
+  works too. Paid posts, posts for fans or friends, unlisted posts and ward sites
+  are never in it.
 
 ### Fixed
 - **Notices with a video follow the reader's language.** That a video is still
@@ -27,6 +33,10 @@ Versions follow [SemVer](https://semver.org/).
   checkbox was gone there, while those posts did show in your Circle.
 - **A follow no longer stays pending after the account accepted it.** If Klonkt
   missed the answer, the next post they deliver to you counts as the answer.
+- **Line drawings stay sharp.** A PNG with hard lines, such as a logo or a drawing,
+  was compressed twice and turned blurry. It now keeps every line, also when made
+  smaller; photos stay as small as they were. Images uploaded earlier need to be
+  uploaded once more.
 
 ## [2.1.1] · 2026-12-23
 

@@ -13,7 +13,7 @@ import db from '../config/database.js';
 // Waar een actor-uri in staat, en dan is de hele rij van of over hem.
 const BY_ACTOR = [
   ['ap_timeline', 'author_uri'], ['poll_votes', 'actor_uri'],
-  ['ap_followers', 'actor_uri'], ['ap_following', 'actor_uri'], ['ap_library_followers', 'actor_uri'],
+  ['ap_followers', 'actor_uri'], ['ap_following', 'actor_uri'], ['ap_library_followers', 'actor_uri'], ['ap_video_followers', 'actor_uri'],
   ['ap_pending_follows', 'follower_uri'], ['ap_pending_outgoing_follows', 'target_uri'],
   ['ap_follow_reviews', 'follower_uri'], ['ap_follow_reviews', 'ward_uri'], ['ap_follow_reviews', 'target_uri'],
   ['ap_door_follows', 'friend_uri'], ['ap_door_subscribers', 'actor_uri'],

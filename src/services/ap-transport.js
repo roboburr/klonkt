@@ -22,7 +22,7 @@ import db from '../config/database.js';
 import { papEnabled } from '../config/features.js';
 import { papActorDeparted, papActorMuted, papActorSuspended, papSiteMaySend, papSiteMuted, papSiteSuspended, papSiteVisible } from './PapAccounts.js';
 import { getCachedActorKey, rememberActorKey, mayRefetchActorKey } from './ap-key-cache.js';
-import { actorId, canonicalLocalNoteId } from './ap-core.js';
+import { actorId, canonicalLocalNoteId, videoChannelId } from './ap-core.js';
 import { keyFetchSigners, MAX_SIGNERS } from './ap-signers.js';
 import { actingAs, mayActAs } from './acting-user.js';
 import { hostOf } from './SiteHost.js';
@@ -471,7 +471,9 @@ export async function processDeliveryQueue() {
         const activity = JSON.parse(row.body);
         if (withdrawnPost(row.slug, activity)) { deliveryStmts().del.run(row.id); continue; }
         const keys = getOrCreateKeys(row.slug);
-        const st = await deliver(row.inbox, activity, `${actorId(base, row.slug)}#main-key`, keys.private_pem);
+        // Wat het videokanaal zegt, tekent het kanaal; al het andere de site zelf.
+        const signer = activity.actor === videoChannelId(base, row.slug) ? activity.actor : actorId(base, row.slug);
+        const st = await deliver(row.inbox, activity, `${signer}#main-key`, keys.private_pem);
         answered = true;
         ok = st >= 200 && st < 300;
       } catch (e) { network = isNetworkError(e); }

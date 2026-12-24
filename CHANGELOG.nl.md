@@ -21,6 +21,12 @@ Versies volgen [SemVer](https://semver.org/lang/nl/) (`1.0.0-beta.N` tijdens de 
   staat wanneer het ging, met een knop om het nog eens te versturen; Uitgelicht
   blijft zoals het was. Nam hun server het vijf dagen lang niet aan, dan staat dat
   erbij.
+- **Mensen op PeerTube kunnen je video's bekijken en volgen.** Elke site heeft daar
+  een videokanaal, `@jouwnaam.video@jouwdomein`; het adres staat onder Beheer, Media,
+  Video's. Nieuwe openbare video's komen daar vanzelf aan, en likes en reacties van
+  PeerTube staan onder je post. De link van een post in het zoekveld van PeerTube
+  plakken werkt ook. Betaalde berichten, berichten voor fans of vrienden, stille
+  berichten en de site van een ward staan er nooit in.
 
 ### Opgelost
 - **Meldingen bij een video volgen de taal van de lezer.** Dat een video nog wordt
@@ -30,6 +36,10 @@ Versies volgen [SemVer](https://semver.org/lang/nl/) (`1.0.0-beta.N` tijdens de 
 - **Een volgverzoek blijft niet meer openstaan nadat het is aangenomen.** Miste
   Klonkt het antwoord, dan telt de eerstvolgende post die ze bij je bezorgen als
   antwoord.
+- **Lijntekeningen blijven scherp.** Een PNG met strakke lijnen, zoals een logo of
+  tekening, werd twee keer gecomprimeerd en daardoor wazig. Nu blijft elke lijn
+  staan, ook verkleind; foto's blijven even klein. Eerder geüploade beelden moet je
+  daarvoor opnieuw uploaden.
 
 ## [2.1.1] · 2026-12-23
 

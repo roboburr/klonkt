@@ -28,6 +28,14 @@
   </form>
   <% } %>
 
+  <% if (channel) { %>
+  <section class="ax-card">
+    <h2><%= t('admin.peertube_title') %></h2>
+    <p class="ax-tagline"><%= t('admin.peertube_text') %></p>
+    <p><strong style="overflow-wrap:anywhere;"><%= channel.handle %></strong><% if (channel.followers) { %> &middot; <%= t('admin.peertube_followers', { n: channel.followers }) %><% } %></p>
+  </section>
+  <% } %>
+
   <% if (!items.length) { %>
     <div class="ax-empty">
       <div class="ax-empty-icon">&#127916;</div>

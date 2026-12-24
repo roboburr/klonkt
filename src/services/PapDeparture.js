@@ -105,7 +105,7 @@ export const ACCOUNT_TABLES = {
     ['ap_gated_offers', 'slug'], ['ap_gated_reviews', 'guardian_slug'], ['ap_gated_sent', 'guardian_slug'],
     ['ap_gated_votes', 'slug'], ['ap_guardian_attention', 'ward_slug'], ['ap_guardian_events', 'slug'],
     ['ap_guardian_offer_accepts', 'slug'], ['ap_guardian_offers', 'slug'], ['ap_guardianships', 'slug'],
-    ['ap_lapses', 'ward_slug'], ['ap_library_followers', 'slug'], ['ap_mentions', 'slug'],
+    ['ap_lapses', 'ward_slug'], ['ap_library_followers', 'slug'], ['ap_video_followers', 'slug'], ['ap_video_announced', 'slug'], ['ap_mentions', 'slug'],
     ['ap_migration', 'slug'], ['ap_moves', 'slug'], ['ap_my_reactions', 'site_slug'], ['ap_sent_reactions', 'site_slug'], ['ap_outbox', 'site_slug'],
     ['ap_pending_follows', 'ward_slug'], ['ap_pending_outgoing_follows', 'ward_slug'],
     ['ap_read_markers', 'slug'], ['ap_reports', 'slug'], ['ap_thread_read_markers', 'slug'], ['ap_timeline', 'slug'],

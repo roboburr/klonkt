@@ -22,6 +22,13 @@ Versionen folgen [SemVer](https://semver.org/lang/de/) (`1.0.0-beta.N` während 
   steht, wann sie gesendet wurde, mit einem Knopf, um sie noch einmal zu senden;
   Hervorgehoben bleibt, wie es war. Hat der andere Server sie fünf Tage lang nicht
   angenommen, steht das dabei.
+- **Leute auf PeerTube können deine Videos ansehen und ihnen folgen.** Jede Seite hat
+  dort einen Videokanal, `@deinname.video@deinedomain`; die Adresse steht unter
+  Verwaltung, Medien, Videos. Neue öffentliche Videos kommen dort von selbst an, und
+  Likes und Kommentare von PeerTube erscheinen unter deinem Beitrag. Den Link eines
+  Beitrags in die Suche von PeerTube einzufügen geht auch. Bezahlte Beiträge,
+  Beiträge für Fans oder Freunde, stille Beiträge und die Seite eines Wards sind nie
+  dabei.
 
 ### Behoben
 - **Hinweise bei einem Video folgen der Sprache des Lesers.** Dass ein Video noch
@@ -33,6 +40,10 @@ Versionen folgen [SemVer](https://semver.org/lang/de/) (`1.0.0-beta.N` während 
 - **Eine Folgeanfrage bleibt nicht mehr offen, nachdem sie angenommen wurde.** Hat
   Klonkt die Antwort verpasst, zählt der nächste Beitrag, den sie dir zustellen,
   als Antwort.
+- **Strichzeichnungen bleiben scharf.** Ein PNG mit harten Linien, etwa ein Logo oder
+  eine Zeichnung, wurde zweimal komprimiert und dadurch unscharf. Jetzt bleibt jede
+  Linie erhalten, auch verkleinert; Fotos bleiben so klein wie bisher. Früher
+  hochgeladene Bilder musst du dafür noch einmal hochladen.
 
 ## [2.1.1] · 2026-12-23
 

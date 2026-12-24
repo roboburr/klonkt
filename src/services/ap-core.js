@@ -148,6 +148,8 @@ export const AP_CONTEXT = [
 export const safeUrl = (u) => { const s = String(u == null ? '' : u).trim(); return /^https?:\/\//i.test(s) ? s : ''; };
 
 export function actorId(base, slug) { return `${base}/ap/users/${encodeURIComponent(slug)}`; }
+/** Het videokanaal van een site, een eigen actor naast de site zelf (VideoChannel.js). */
+export function videoChannelId(base, slug) { return `${actorId(base, slug)}/videos`; }
 export function noteId(base, postId) { return `${base}/ap/notes/${encodeURIComponent(postId)}`; }
 
 export function canonicalLocalNoteId(base, uri) {

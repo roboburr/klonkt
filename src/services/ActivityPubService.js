@@ -23,6 +23,7 @@ import path from 'path';
 import db, { NU_ISO, isoSql } from '../config/database.js';
 import { papEnabled } from '../config/features.js';
 import { videoAttachments } from './VideoStore.js';
+import { postOfVideoUri, syncVideos, wireVideoChannel } from './VideoChannel.js';
 import { papActorSuspended, papActorVisible, papFeedVisibilityChanged, papNoteSuspended, papSiteMuted, papSiteSuspended, papSiteVisible } from './PapAccounts.js';
 import ThemeService from './ThemeService.js';
 import HtmlSanitizerService from './HtmlSanitizerService.js';
@@ -1930,7 +1931,8 @@ function postIdFromNoteUrl(url, base) {
   // byte comparison read our own note as a stranger's.
   if (base) { const a = asciiOrigin(s); if (!a || a !== asciiOrigin(base)) return null; }
   const m = s.match(/\/ap\/notes\/([^/?#]+)/);
-  return m ? decodeURIComponent(m[1]) : null;
+  // Een like of reactie op een video van ons (PeerTube) hoort bij de post.
+  return m ? decodeURIComponent(m[1]) : postOfVideoUri(s);
 }
 
 function suspendedNoteUri(uri) {
@@ -1999,7 +2001,7 @@ function actorNameEmojis(doc) {
 function findThreadTarget(inReplyTo, base) {
   if (!inReplyTo) return null;
   const seg = postIdFromNoteUrl(inReplyTo, base); // our /ap/notes/<id> segment (if ours)
-  if (seg && localPostExists(seg)) return { post_id: seg, parent_uri: inReplyTo };
+  if (seg && localPostExists(seg)) return { post_id: seg, parent_uri: postOfVideoUri(inReplyTo) ? noteId(base, seg) : inReplyTo };
   if (seg) {
     try {
       const o = db.prepare(`SELECT post_id FROM ap_outbox o WHERE id = ? AND ${papSiteVisible('o.site_slug')}`).get(seg);
@@ -2402,6 +2404,7 @@ function helePost(post) {
 export async function deliverCreate(site, post) {
   post = helePost(post);
   if (movedLock(site).locked) { console.warn('[AP] Create niet bezorgd, account verhuisd:', site && site.slug); return; }
+  if (site && post) syncVideos(site.slug, post.id);
   if (isDirectPost(post)) return;
   const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
   if (!base || !site || !site.slug) return;
@@ -2526,6 +2529,7 @@ export async function deliverObjectDelete(site, objectId) {
 export async function deliverDelete(site, post) {
   const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
   if (!base || !post || !post.id) return;
+  if (site) syncVideos(site.slug, post.id, { gone: true });
   return deliverObjectDelete(site, noteId(base, post.id));
 }
 
@@ -2545,6 +2549,7 @@ export async function deliverUpdate(site, post) {
   post = helePost(post);
   const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
   if (!base || !site || !site.slug || !post || !post.id) return;
+  if (!movedLock(site).locked) syncVideos(site.slug, post.id, { edited: true });
   if (isDirectPost(post)) return;
   const mres = await resolveMentionsInText(base, post.content || ''); // link mentions + collect inboxes
   const post2 = mres.inboxes.length ? { ...post, content: mres.html } : post;
@@ -5487,6 +5492,8 @@ wireReactions({ movedLock });
 // De volgwinkel zijn zes werktuigen (stap 7): de verhuisweigering, de
 // §5.3-poortwachter, de actorlezer, de id-staart en de twee bezorgers.
 wireFollowing({ movedRefusal, gateOutgoingFollow, actorInfo, rid, backfillFromOutbox, deliverToActor });
+// Het videokanaal bouwt zijn Video op uit de Note van dezelfde post.
+wireVideoChannel({ buildNote, channelUrls });
 // De peilingen hun vier werktuigen (stap 8): de Update-bezorging voor de
 // telling, de id-staart, de verhuisweigering en de attributedTo-lezer.
 wirePolls({ deliverUpdate, rid, movedRefusal, actorUriOf });

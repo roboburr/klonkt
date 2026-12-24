@@ -300,6 +300,7 @@ const ELSEWHERE = {
   'pap_departed.slug': 'houdt de naam bezet',
   'ap_outbox.post_id': 'gaat weg op site_slug',
   'pap_moderation_actions.post_id': 'gaat weg op slug',
+  'ap_video_announced.post_id': 'gaat weg op slug',
 };
 
 test('elke tabel waar een account in staat, staat ook in de opruimlijst', () => {

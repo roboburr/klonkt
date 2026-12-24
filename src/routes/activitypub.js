@@ -36,6 +36,8 @@ import { starterFeed, starterCursor } from '../services/PapStarterFeed.js';
 import { recordPapMediaOwner } from '../services/PapStorage.js';
 import { stripUpload, STRIP_FAILED } from '../services/MediaPrivacy.js';
 import { hostOf as siteHost } from '../services/SiteHost.js';
+import { videoChannelId } from '../services/ap-core.js';
+import * as VideoChannel from '../services/VideoChannel.js';
 
 const router = express.Router();
 
@@ -251,6 +253,18 @@ router.get('/.well-known/webfinger', (req, res) => {
   }
   const user = webfingerGebruiker(req.query.resource);
   if (!user) return res.status(400).type('text/plain').send('bad resource');
+  // Het videokanaal van een site: <slug>.video (VideoChannel.js). Zo zoekt PeerTube.
+  const videoSite = VideoChannel.siteOfHandle(user);
+  if (videoSite) {
+    const channel = videoChannelId(baseUrl(req), videoSite.slug);
+    res.type('application/jrd+json; charset=utf-8');
+    res.set('Cache-Control', 'public, max-age=300');
+    return res.send(JSON.stringify({
+      subject: `acct:${videoSite.slug}.video@${hostOf(req)}`,
+      aliases: [channel],
+      links: [{ rel: 'self', type: 'application/activity+json', href: channel }],
+    }));
+  }
   let site = addressOf(user);
   // `acct:<host>@<host>` asks for this server's primary actor — the convention
   // Shaer's Handle relies on so a Ward is reachable without knowing anyone's
@@ -1921,6 +1935,8 @@ router.get('/ap/notes/:id', async (req, res) => {
     }
     return AP.sendAP(res, { '@context': AP.AP_CONTEXT, ...note });
   }
+  const forPeerTube = VideoChannel.videoForPeerTube(req, post);
+  if (forPeerTube) return res.redirect(302, forPeerTube);
   const site = db.prepare('SELECT * FROM sites WHERE id = ?').get(post.site_id);
   if (!site || papSiteSuspended(site.slug)) return res.status(404).end();
   const note = AP.buildNote(baseUrl(req), site, post);
@@ -1930,6 +1946,36 @@ router.get('/ap/notes/:id', async (req, res) => {
     return res.redirect(302, note.url || (baseUrl(req) + '/'));
   }
   AP.sendAP(res, { '@context': AP.AP_CONTEXT, ...note });
+});
+
+// ── Het videokanaal ── zie VideoChannel.js (shaer-3y5a.4).
+const channelSite = (slug) => { const site = publicSite(slug); return VideoChannel.hasChannel(site) ? site : null; };
+router.get('/ap/users/:slug/videos', (req, res) => {
+  const site = channelSite(req.params.slug);
+  if (!site) return res.status(404).end();
+  const channel = VideoChannel.buildChannel(baseUrl(req), site);
+  if (!AP.apWants(req)) return res.redirect(302, channel.url[0].href);
+  AP.sendAP(res, channel);
+});
+router.get('/ap/users/:slug/videos/outbox', (req, res) => {
+  const site = channelSite(req.params.slug);
+  if (!site) return res.status(404).end();
+  const base = baseUrl(req);
+  const items = VideoChannel.channelVideos(site).map((v) => VideoChannel.buildAnnounce(base, v));
+  AP.sendAP(res, AP.pagedCollection(`${videoChannelId(base, site.slug)}/outbox`, items, { page: paginaNr(req) }));
+});
+// Alleen hoeveel, niet wie.
+router.get('/ap/users/:slug/videos/followers', (req, res) => {
+  const site = channelSite(req.params.slug);
+  if (!site) return res.status(404).end();
+  AP.sendAP(res, AP.pagedCollection(`${videoChannelId(baseUrl(req), site.slug)}/followers`, [], { totalItems: VideoChannel.followerCount(site.slug), page: paginaNr(req) }));
+});
+router.get('/ap/videos/:id', (req, res) => {
+  const found = VideoChannel.publicVideo(req.params.id);
+  if (!found) return res.status(404).end();
+  const video = VideoChannel.buildVideo(baseUrl(req), found);
+  if (!AP.apWants(req)) return res.redirect(302, video.url[0].href);
+  AP.sendAP(res, video);
 });
 
 // ── Replies collection ── lets remote servers fetch a post's whole thread.

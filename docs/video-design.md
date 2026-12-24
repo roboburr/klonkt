@@ -14,7 +14,8 @@ and found each other again after the phone switched networks mid-video.
 3. **Nobody connects until a second viewer is there.** Watching alone exposes
    your address to no one but the site.
 4. **Only what everyone may read is ever shared.** The rule is `openbaarSql` in
-   PostAccessService, not a new one. Never for wards, never on a ward's site.
+   PostAccessService, not a new one. Never for wards, never on a ward's site, and
+   never on Klonkt-PAP: no tracker, no STUN port, no switch.
 
 ## Fixed by the prototype
 
@@ -45,9 +46,12 @@ and found each other again after the phone switched networks mid-video.
    part merged into `/sw.js`, CORS on public media, a notice and an off switch, a
    limit on what a visitor's browser keeps, and cleaning that up. Off until the
    owner turns it on (Admin, Media, Videos).
-4. **Speaking PeerTube.** A `Video` object with MP4, torrent, magnet and tracker
-   links. PeerTube 9 accepts one without HLS. To test: does it accept a Person as
-   the maker, or does it want a channel (Group)? And play theirs natively.
+4. **Speaking PeerTube.** PeerTube wants a channel (Group) as the maker; a Person
+   alone is refused. So every site has one, `<slug>.video`, that announces a `Video`
+   object with the MP4 for each public video (`VideoChannel.js`). No torrent or
+   tracker links: PeerTube's player ignores them, and its viewers never saw our
+   notice about IP addresses. Not for wards, not on Klonkt-PAP. Still to do: play
+   theirs natively instead of in an iframe.
 5. **Mirrors.** A befriended Klonkt keeps a copy and becomes an extra web seed.
    The only sharing that helps when viewers do not overlap in time.
 

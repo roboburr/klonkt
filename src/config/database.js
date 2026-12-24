@@ -97,6 +97,24 @@ export function initializeDatabase() {
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
   )`);
+  // Wie het videokanaal volgt (VideoChannel.js). Apart van ap_followers, zodat een
+  // PeerTube-kijker nooit de gewone posts krijgt.
+  db.exec(`CREATE TABLE IF NOT EXISTS ap_video_followers (
+    slug TEXT NOT NULL,
+    actor_uri TEXT NOT NULL,
+    inbox TEXT NOT NULL,
+    shared_inbox TEXT,
+    handle TEXT,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (slug, actor_uri)
+  )`);
+  // Welke video's dat kanaal heeft aangekondigd, en met welke post.
+  db.exec(`CREATE TABLE IF NOT EXISTS ap_video_announced (
+    video_id TEXT PRIMARY KEY,
+    slug TEXT NOT NULL,
+    post_id TEXT NOT NULL
+  )`);
+  db.exec('CREATE INDEX IF NOT EXISTS idx_ap_video_announced_post ON ap_video_announced(post_id)');
   // Wie hier woonde. De naam blijft bezet, anders neemt een ander het
   // fediverse-adres over; `files` is wat er nog van schijf moet. `held`: een andere
   // server bewaart nog een privégesprek met hem (zie farewell in PapDeparture.js).

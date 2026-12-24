@@ -15,7 +15,8 @@ import { requireGod } from '../middleware/auth.js';
 import { audioEnabled } from '../config/features.js';
 import { mediaDir } from '../config/paths.js';
 import { getVideo, posterUrl, postsWith, removeVideo, siteVideoBytes, usedVideoBytes, videoUrl } from '../services/VideoStore.js';
-import { setSharing, sharingOn } from '../services/VideoSwarm.js';
+import { canShare, setSharing, sharingOn } from '../services/VideoSwarm.js';
+import * as VideoChannel from '../services/VideoChannel.js';
 import { isWardSite } from '../middleware/ward-profile.js';
 
 const POST_IMAGES_DIR = mediaDir('POST_IMAGES_PATH', 'post-images');
@@ -145,7 +146,8 @@ router.get('/videos', requireGod, (req, res) => {
     usedBytes: usedVideoBytes(site.id),
     maxBytes: siteVideoBytes(),
     // Op de site van een ward bestaat delen niet, dus staat de keuze er ook niet.
-    sharing: isWardSite(site) ? null : sharingOn(),
+    sharing: isWardSite(site) || !canShare() ? null : sharingOn(),
+    channel: VideoChannel.hasChannel(site) ? { handle: VideoChannel.channelHandle(site.slug), followers: VideoChannel.followerCount(site.slug) } : null,
     audioOn: audioEnabled(),
     success: req.query.success || null,
   });
@@ -154,7 +156,7 @@ router.get('/videos', requireGod, (req, res) => {
 // Kijkers openbare video's aan elkaar laten doorgeven (shaer-3y5a.3): aan of uit.
 router.post('/videos/sharing', requireGod, (req, res) => {
   const site = res.locals.site;
-  if (!site || isWardSite(site)) return res.sendStatus(404);
+  if (!site || isWardSite(site) || !canShare()) return res.sendStatus(404);
   setSharing(req.body?.on === '1');
   res.redirect(303, '/admin/media/videos');
 });

@@ -20,7 +20,7 @@ import db, { NU_ISO } from '../config/database.js';
 import HtmlSanitizerService from './HtmlSanitizerService.js';
 import * as Guardianship from './guardianship/index.js';
 import { t as i18nT } from './i18n.js';
-import { safeUrl, actorId, AP_CONTEXT } from './ap-core.js';
+import { safeUrl, actorId, videoChannelId, AP_CONTEXT } from './ap-core.js';
 import { papActorMuted, papActorSuspended, papSiteSuspended, papSiteVisible } from './PapAccounts.js';
 import { dropBoosts, forgetActor } from './ap-forget.js';
 import {
@@ -39,6 +39,7 @@ import * as ConversationKey from './conversation-key.js';
 import * as Door from './door.js';
 import * as DoorWatch from './door-watch.js';
 import { luisteraars } from './music/index.js';
+import * as VideoChannel from './VideoChannel.js';
 
 /**
  * Welke objectsoorten deze inbox in de tijdlijn opneemt.
@@ -687,6 +688,22 @@ async function handleInboxInner(req, slugParam, preVerified = null) {
       console.log('[AP] door subscription from', who, '->', doorSlug, welkom ? '(in the sky)' : '(refused: not in the sky)');
       return 202;
     }
+    // Het videokanaal (shaer-3y5a.4): PeerTube volgt daar, en krijgt video's en
+    // geen gewone posts. Alles erin is openbaar, dus er valt niets goed te keuren.
+    // Een dicht kanaal (een ward) geeft 404 en valt NIET door: dan zou dit een
+    // volgverzoek aan de site zelf worden.
+    const videoSite = VideoChannel.siteOfChannel(typeof act.object === 'string' ? act.object : (act.object && act.object.id));
+    if (who && videoSite) {
+      if (!VideoChannel.hasChannel(videoSite)) return 404;
+      const remote = await fetchActor(who);
+      if (!remote || !remote.inbox) return 202;
+      VideoChannel.follow(videoSite.slug, { actorUri: who, inbox: remote.inbox, sharedInbox: remote.endpoints?.sharedInbox, handle: actorInfo(remote, who).handle });
+      const channel = videoChannelId(base, videoSite.slug);
+      VideoChannel.send(videoSite.slug, remote.inbox, { '@context': AP_CONTEXT, id: `${channel}#accept-${Date.now()}-${rid()}`, type: 'Accept', actor: channel, object: act })
+        .catch((e) => console.warn('[AP] video channel Accept failed:', e.message));
+      console.log('[AP] video channel follow from', who, '->', videoSite.slug);
+      return 202;
+    }
     const libSlug = libraryOwnerSlug(typeof act.object === 'string' ? act.object : (act.object && act.object.id));
     if (who && libSlug) {
       const remote = await fetchActor(who);
@@ -837,6 +854,11 @@ async function handleInboxInner(req, slugParam, preVerified = null) {
     const deurSlug = doorOwnerSlug(doel);
     if (deurSlug && wie) {
       if (Door.unsubscribe(deurSlug, wie)) console.log('[AP] door unsubscribe from', wie, '->', deurSlug);
+      return 202;
+    }
+    const videoSite = VideoChannel.siteOfChannel(doel);
+    if (videoSite && wie) {
+      if (VideoChannel.unfollow(videoSite.slug, wie)) console.log('[AP] video channel unfollow from', wie, '->', videoSite.slug);
       return 202;
     }
     if (libSlug && wie && luisteraars.verwijder(libSlug, wie)) {

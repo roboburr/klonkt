@@ -44,10 +44,12 @@ function purgeBlocked(kind, target) {
       purge('ap_interactions', 'actor_uri');
       purge('ap_timeline', 'author_uri');
       purge('ap_followers', 'actor_uri');
+      purge('ap_video_followers', 'actor_uri');
     } else {
       db.prepare('DELETE FROM ap_interactions WHERE actor_uri = ?').run(target);
       db.prepare('DELETE FROM ap_timeline WHERE author_uri = ?').run(target);
       db.prepare('DELETE FROM ap_followers WHERE actor_uri = ?').run(target);
+      db.prepare('DELETE FROM ap_video_followers WHERE actor_uri = ?').run(target);
     }
   } catch { /* best-effort */ }
 }
