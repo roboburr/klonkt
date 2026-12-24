@@ -41,7 +41,7 @@ if (typeof post !== 'undefined' && post && post.noindex) _shouldIndex = false;
 if (currentPath) {
   // /auth/admin kreeg noindex toen currentPath nog relatief was (/admin); de
   // inlog van de beheerder hoort ook nu niet in een zoekmachine.
-  if (currentPath === '/auth/admin' || /^\/(?:search|tag|type|archive|users|account|admin|boosts)(?:$|\/)/.test(currentPath)) {
+  if (currentPath === '/auth/admin' || /^\/(?:search|tag|type|archive|users|account|admin|boosts|player)(?:$|\/)/.test(currentPath)) {
     _shouldIndex = false;
   }
 }
@@ -387,7 +387,7 @@ const _embedUrl = _postAudio
 <% } %>
 </head>
 
-<body class="<%= bodyClass || 'on-home' %><%= inPapManagement ? ' on-pap' : ' has-bottom-tab' %>" data-js="chrome<%= (typeof pageJs !== 'undefined' && pageJs) ? ' ' + pageJs : '' %>" data-feed-view="<%- _e(safeSite.feed_view_default === 'grid' ? 'grid' : (["timeline","auto"].indexOf(safeSite.feed_alt_view) >= 0 ? safeSite.feed_alt_view : "reader")) %>" data-feed-alt="<%- _e(["timeline","auto"].indexOf(safeSite.feed_alt_view) >= 0 ? safeSite.feed_alt_view : "reader") %>" data-reader-pages="<%- safeSite.reader_full_page ? 1 : 0 %>" data-grid-cols="3" data-site-base="<%- _e((typeof siteUrlBase !== 'undefined' && siteUrlBase) ? siteUrlBase : '') %>"<% if (fediAssets) { %> hx-headers='{"X-Klonkt-Fediverse-CSS":"<%= locals.fediverseCssVersion %>"}'<% } %>>
+<body class="<%= bodyClass || 'on-home' %><%= inPapManagement ? ' on-pap' : ' has-bottom-tab' %>" data-js="chrome<%= (typeof pageJs !== 'undefined' && pageJs) ? ' ' + pageJs : '' %>" data-feed-view="<%- _e(safeSite.feed_view_default === 'grid' ? 'grid' : (["timeline","auto"].indexOf(safeSite.feed_alt_view) >= 0 ? safeSite.feed_alt_view : "reader")) %>" data-feed-alt="<%- _e(["timeline","auto"].indexOf(safeSite.feed_alt_view) >= 0 ? safeSite.feed_alt_view : "reader") %>" data-reader-pages="<%- safeSite.reader_full_page ? 1 : 0 %>" data-grid-cols="3" data-site-base="<%- _e((typeof siteUrlBase !== 'undefined' && siteUrlBase) ? siteUrlBase : '') %>"<% if (locals.canManageFedi) { %> data-manages<% } %><% if (fediAssets) { %> hx-headers='{"X-Klonkt-Fediverse-CSS":"<%= locals.fediverseCssVersion %>"}'<% } %>>
 
 <% if (typeof isViewer !== 'undefined' && isViewer) { %>
   <div class="viewer-banner" role="status">
@@ -452,6 +452,7 @@ const _embedUrl = _postAudio
 
      ?v=N — cache-buster: bump bij elke audio-player.js wijziging zodat
      Cloudflare (max-age=1y) niet de oude versie blijft serveren. -->
+<script src="<%= asset('/assets/js/player-windows.js') %>"></script>
 <script src="<%= asset('/assets/js/audio-player.js') %>"></script>
 <!-- Eigen custom media-embeds (YouTube/SoundCloud/Spotify) via de echte
      player-API's + gedeelde mutual-exclusion registry met de site-speler. -->
@@ -485,7 +486,7 @@ const _embedUrl = _postAudio
   // staat wordt bij een htmx-navigatie stilletjes weggefilterd.
   var PAGE_CLASSES = ['on-home','on-post','on-special','on-fedi-desktop','on-archive','on-search','on-admin','on-auth',
     'on-shows','on-downloads','on-download','on-epk','on-linkbio','on-newsletter',
-    'on-tag','on-type','on-user','on-cirkel','on-hub','on-klonkt-hub','on-chat'];
+    'on-tag','on-type','on-user','on-cirkel','on-hub','on-klonkt-hub','on-chat','on-player'];
 
   document.body.addEventListener('pcmsNav', function(ev) {
     var d = ev.detail || {};

@@ -173,7 +173,7 @@ test('een bandje gaat als EEN object de speler in', () => {
   // De opgeslagen tijd is de positie BINNEN het nummer, ook in bandmodus: bij
   // herstellen begint de keten opnieuw. Slaat hij de bandteller op, dan springt
   // een hersteld bandje naar een plek die in dat nummer niet bestaat.
-  assert.match(speler, /time: trackTijd\(\)\.cur \|\| 0,/);
+  assert.match(speler, /time: activeEmbed \? embedCur : trackTijd\(\)\.cur \|\| 0,/);
 });
 
 test('spoelen gaat in seconden, niet per nummer', () => {
@@ -290,16 +290,17 @@ function functie(bron, naam) {
 
 const spelerBron = fs.readFileSync('src/assets/js/audio-player.js', 'utf8');
 const bandFuncties = ['trackTijd', 'bandDuur', 'bandOffset', 'tapeTijden', 'totalTapeDuration', 'displayTimes', 'tapeRatio',
-  'bandPositie', 'naarBandPlek', 'seekTape', 'seekToRatio']
+  'bandPositie', 'naarBandPlek', 'seekTape', 'seekToRatio', 'farAge', 'farCur']
   .map((n) => functie(spelerBron, n)).join('\n');
 
 // Een speler met precies de staat die deze functies lezen. `geladen` zegt of
 // er een nummer opnieuw geladen werd, en met welke sprong erin.
-function speler({ tapeMode = true, mse = true, chain = [], queue, currentIndex = 0, currentTime = 0, duration, paused = false }) {
+function speler({ tapeMode = true, mse = true, chain = [], queue, currentIndex = 0, currentTime = 0, duration, paused = false, far = null }) {
   const audio = { currentTime, duration, paused };
-  const uit = { audio, geladen: null, pendingSeek: 0 };
+  const uit = { audio, geladen: null, pendingSeek: 0, gestuurd: [] };
   const maak = new Function('uit', 'staat', `
-    let { tapeMode, chain, queue, currentIndex } = staat;
+    let { tapeMode, chain, queue, currentIndex, far } = staat;
+    const FAR_SILENT = 5, link = { send: (...wat) => uit.gestuurd.push(wat) };
     const audio = uit.audio;
     let activeEmbed = null, embedDur = 0, pendingSeek = 0;
     const useMse = () => staat.mse;
@@ -309,7 +310,7 @@ function speler({ tapeMode = true, mse = true, chain = [], queue, currentIndex =
     ${bandFuncties}
     return { seekToRatio, displayTimes, tapeTijden, tapeRatio };
   `);
-  return Object.assign(uit, maak(uit, { tapeMode, mse, chain, queue, currentIndex }));
+  return Object.assign(uit, maak(uit, { tapeMode, mse, chain, queue, currentIndex, far }));
 }
 
 const band = [{ duration: 100 }, { duration: 100 }, { duration: 100 }];
@@ -365,6 +366,19 @@ test('een gewone wachtrij merkt er niets van: de balk is het lopende nummer', ()
   const kaal = speler({ tapeMode: false, mse: false, queue: band, duration: 80 });
   kaal.seekToRatio(0.5);
   assert.equal(kaal.audio.currentTime, 40, 'zonder keten: gewoon het audio-element');
+});
+
+test('speelt een ander venster, dan loopt de teller hier mee en gaat de klik daarheen (shaer-fz0t)', () => {
+  const daar = (extra) => ({ playing: true, at: Date.now() - 2000, cur: 30, dur: 100, bandCur: 130, bandDur: 300, ratio: 130 / 300, ...extra });
+  const p = speler({ queue: band, currentIndex: 1, far: daar() });
+  assert.ok(Math.abs(p.displayTimes().cur - 132) < 0.2, 'twee seconden na het laatste bericht');
+  assert.equal(p.displayTimes().dur, 300);
+  p.seekToRatio(0.5);
+  assert.deepEqual(p.gestuurd, [['seekToRatio', 0.5]]);
+  assert.equal(p.geladen, null, 'hier wordt niets geladen');
+  assert.equal(speler({ queue: band, far: daar({ playing: false }) }).displayTimes().cur, 130, 'stil is stil');
+  assert.equal(speler({ queue: band, far: daar({ at: Date.now() - 60000 }) }).displayTimes().cur, 130, 'van wie zwijgt weten we het niet');
+  assert.ok(speler({ tapeMode: false, queue: band, far: daar({ cur: 99.5 }) }).displayTimes().cur <= 100, 'niet voorbij het eind');
 });
 
 test('bandmodus zonder bekende duren en zonder volle keten: geen verzonnen totaal', () => {

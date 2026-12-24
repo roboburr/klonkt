@@ -5,6 +5,23 @@ Versies volgen [SemVer](https://semver.org/lang/nl/) (`1.0.0-beta.N` tijdens de 
 
 ## [Unreleased]
 
+### Toegevoegd
+- **De speler onthoudt waar je was.** Sluit je Klonkt en open hem binnen een dag weer:
+  hetzelfde nummer staat klaar op dezelfde seconde, en één klik speelt verder.
+- **Eén speler over al je vensters.** Staat je Klonkt in meer vensters of tabbladen open,
+  dan toont elk wat er speelt en kun je overal pauzeren, overslaan en spoelen. Er
+  klinkt er maar één. Sluit je die, dan speelt een ander venster verder.
+- **De speler in een eigen venster.** De knop naast het volume opent een klein venster met
+  alleen de speler. Wat je op een pagina start speelt dan daar. Sluit je het, dan
+  stopt de muziek.
+- **Verder luisteren op je eigen Klonkt.** Luister je op de Klonkt van een ander, dan ga je
+  op dezelfde seconde verder in je eigen speler. Andere sites kunnen dat ook aanbieden
+  met een link, zie `docs/player-handover.md`.
+
+### Opgelost
+- **Volgende begon halverwege.** Hield de browser de muziek tegen na het laden van een
+  pagina en drukte je op volgende, dan begon dat nummer waar het vorige was gebleven.
+
 ## [2.1.4] · 2026-12-24
 
 ### Toegevoegd

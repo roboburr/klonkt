@@ -1,0 +1,11 @@
+<%# /player: een venster met alleen de speler (shaer-fz0t). De speler zelf zit in
+    de schil (audio-player.js) en staat hier altijd open; deze pagina geeft hem
+    alleen mee wat een andere Klonkt of de Hub liet verdergaan. %>
+<% if (handover) { %>
+  <script type="application/json" id="player-handover"><%- jsonScript(handover) %></script>
+<% } else if (note) { %>
+  <div class="player-page-note" role="status">
+    <p><%= t(note) %></p>
+    <p><a href="/authorize_interaction?uri=<%= encodeURIComponent(uri) %>"><%= t('player.show_post') %></a></p>
+  </div>
+<% } %>

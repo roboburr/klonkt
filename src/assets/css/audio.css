@@ -189,7 +189,7 @@ body.on-auth .audio-player {
 }
 .audio-player-inner {
   display: grid;
-  grid-template-columns: minmax(0, 1.6fr) auto minmax(180px, 2fr) auto;
+  grid-template-columns: minmax(0, 1.6fr) auto minmax(180px, 2fr) auto auto;
   gap: .75rem;
   align-items: center;
   padding: .42rem .9rem;
@@ -391,8 +391,12 @@ body.on-auth .audio-player {
   .audio-player-progress { display: none; }
   .audio-player-cover { width: 40px; height: 40px; }
   .audio-btn-play { width: 34px; height: 34px; }
-  .audio-player-volume { display: none; }
+  .audio-player-volume, .audio-player-leave { display: none; }
 }
+.audio-player-leave { align-items: center; }
+@media (min-width: 720.02px) { .audio-player-leave { display: flex; } }
+.audio-player-leave .audio-btn { width: 34px; height: 34px; padding: 0; }
+.audio-player-leave .audio-btn[hidden] { display: none; }
 
 /* When the main page would be obscured by the player, give it bottom padding */
 body.has-audio-player main {
@@ -469,6 +473,44 @@ body.audio-sheet-locked { overflow: hidden; }
   .audio-sheet.is-open .audio-sheet-panel {
     transform: translateY(var(--pcms-drag-y, 0px));
   }
+}
+
+/* Weg van deze pagina: een eigen venster, of verder op je eigen server. */
+.audio-sheet-leave { display: flex; flex-wrap: wrap; justify-content: center; gap: .35rem 1rem; }
+.audio-sheet-leave-btn {
+  display: inline-flex; align-items: center; gap: .4rem;
+  min-height: 36px; padding: .3rem .5rem;
+  background: none; border: 0; border-radius: 8px;
+  color: var(--ink-muted, rgba(0,0,0,.55));
+  font: 500 .8rem/1.3 var(--font-ui, system-ui), sans-serif;
+  cursor: pointer;
+}
+.audio-sheet-leave-btn:hover { color: var(--ink); }
+.audio-sheet-leave-btn[hidden], .audio-sheet-leave-form[hidden] { display: none; }
+.audio-sheet-leave-btn svg { width: 17px; height: 17px; }
+.audio-sheet-leave-form { display: flex; align-items: center; gap: .3rem; flex: 1 0 100%; max-width: 320px; }
+.audio-sheet-leave-form input {
+  flex: 1; min-width: 0; padding: .45rem .6rem;
+  border: 1px solid var(--rule); border-radius: 8px;
+  background: var(--paper); color: var(--ink); font: inherit; font-size: 1rem;
+}
+
+/* /player: een venster met alleen de speler. De pagina eromheen is dezelfde
+   als altijd, maar uit beeld. */
+body.on-player { overflow: hidden; }
+body.on-player > :not(.audio-sheet, .audio-embed-stage, main) { display: none; }
+body.on-player .audio-sheet { opacity: 1; pointer-events: auto; transition: none; }
+body.on-player .audio-sheet-panel,
+body.on-player .audio-sheet.is-open .audio-sheet-panel {
+  inset: 0; width: auto; max-width: none; max-height: none;
+  border-radius: 0; box-shadow: none; transform: none; transition: none;
+  align-items: center;
+}
+body.on-player .audio-sheet-panel > * { width: 100%; max-width: 480px; }
+body.on-player .audio-sheet-handle { display: none; }
+body.on-player .player-page-note {
+  position: fixed; inset: 0; z-index: 1200; display: grid; place-content: center; gap: .8rem;
+  padding: 2rem; text-align: center; background: var(--paper); color: var(--ink);
 }
 
 /* (De grote tablet/auto-variant staat onderaan deze sectie — NÁ de basis cover/

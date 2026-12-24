@@ -5,6 +5,23 @@ Versions follow [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **The player remembers where you were.** Close your Klonkt and open it again within
+  a day: the same track is ready at the same second, and one click plays it.
+- **One player across all your windows.** With your Klonkt open in several windows or
+  tabs, each shows what is playing and can pause, skip and seek. Only one makes
+  sound. Close that one and the music goes on in another.
+- **The player in its own window.** The button next to the volume opens a small window
+  with just the player. Whatever you start on a page plays there. Closing it stops
+  the music.
+- **Continue on your own Klonkt.** Listening on someone else's Klonkt, you can carry on
+  in your own player at the same second. Other sites can offer the same with a link,
+  see `docs/player-handover.md`.
+
+### Fixed
+- **Next started halfway.** If the browser held back the music after a page load and you
+  pressed next, the next track began where the previous one had been.
+
 ## [2.1.4] · 2026-12-24
 
 ### Added

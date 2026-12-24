@@ -181,6 +181,8 @@ const RESERVED_SLUGS = new Set([
   // De meeslepende leesweergave. Gereserveerd
   // omdat een bericht met deze slug de route anders zou overschaduwen.
   'read',
+  // Het venster met alleen de speler.
+  'player',
 ]);
 
 /**
@@ -923,6 +925,12 @@ function postNeighbors(site, post) {
 router.get('/authorize_interaction', requireSiteManager, async (req, res) => {
   const site = res.locals.site;
   const uri = (req.query.uri || '').toString();
+  // Een andere Klonkt of de Hub geeft een nummer door om hier verder te spelen.
+  // Dit adres kent elke fediverse-server; wie play= niet kent toont de post.
+  if (uri && req.query.play !== undefined) {
+    const { play, title = '', at = '' } = req.query;
+    return res.redirect((res.locals.siteUrlBase || '') + '/player?' + new URLSearchParams({ uri, play, title, at }));
+  }
   const replyOnly = req.query.dialog === '1' && req.get('HX-Request') === 'true';
   const sent = !!req.query.sent;
   const followed = !!req.query.followed;
@@ -961,6 +969,59 @@ router.get('/authorize_interaction', requireSiteManager, async (req, res) => {
     reportOpen: !!req.query.report,
   });
 });
+
+// ==================== DE SPELER IN EEN EIGEN VENSTER (shaer-fz0t) ====================
+// Zonder uri neemt het venster over wat er in de andere vensters speelt; dat
+// regelen de vensters zelf (player-windows.js) en mag elke bezoeker. Met een uri
+// haalt de Klonkt van de beheerder een post van elders op en speelt hier verder:
+//   /authorize_interaction?uri=<post>&play=<hoeveelste nummer>&title=<titel>&at=<seconde>
+const askManager = (req, res, next) => (req.query.uri ? requireSiteManager(req, res, next) : next());
+router.get('/player', askManager, async (req, res) => {
+  const site = res.locals.site;
+  const uri = String(req.query.uri || '').slice(0, 2048);
+  let handover = null;
+  let note = '';
+  if (uri) {
+    const row = playbackAllowedFor(site) ? await handedOver(site, uri) : null;
+    const { fediQueueJson } = fediMediaForRow(row, {
+      allowed: true,
+      moreBase: res.locals.siteUrlBase || '',
+      postUrl: (res.locals.siteUrlBase || '') + '/authorize_interaction?uri=' + encodeURIComponent(uri),
+      t: res.locals.t,
+    });
+    if (fediQueueJson) {
+      const queue = JSON.parse(fediQueueJson);
+      // De titel wijst het nummer aan: niet elk nummer van een post gaat de
+      // fediverse op, dus het hoeveelste kan hier een ander zijn.
+      const title = clipMediaText(String(req.query.title || ''), 80);
+      const named = title ? queue.tracks.findIndex((tr) => tr.title === title) : -1;
+      const nth = queue.tracks.findIndex((tr) => tr.index === Number(req.query.play));
+      const index = Math.max(0, named >= 0 ? named : nth);
+      const at = Math.min(Math.max(0, Number(req.query.at) || 0), 24 * 3600);
+      handover = { ...queue, index, at };
+    } else note = playbackAllowedFor(site) ? 'player.nothing' : 'player.not_allowed';
+  }
+  renderPage(req, res, 'pages/player', {
+    pageTitleKey: 'player.title', bodyClass: 'on-special on-player', privatePage: !!uri, handover, note, uri,
+  });
+});
+
+// Posts die van elders zijn doorgegeven staan niet in de tijdlijn. Even onthouden,
+// want het venster vraagt daarna elk nummer apart op (/news/media).
+const handed = new Map();
+async function handedOver(site, uri) {
+  if (!site || !/^https?:\/\//i.test(uri)) return null;
+  const key = site.slug + ' ' + uri;
+  const known = handed.get(key);
+  if (known && Date.now() - known.at < 60 * 60 * 1000) return known.row;
+  const post = await ActivityPubService.resolveRemoteNote(uri, { asSlug: site.slug }).catch(() => null);
+  if (!post) return null;
+  const row = { id: post.object_uri, url: post.url, content: post.content, author_name: post.actor_name, media_json: post.media };
+  if (handed.size >= 100) handed.delete(handed.keys().next().value);
+  // Onder beide adressen: dat van de pagina en dat van de post zelf.
+  for (const id of new Set([uri, row.id])) handed.set(site.slug + ' ' + id, { row, at: Date.now() });
+  return row;
+}
 
 // 📊 Vote on a remote fediverse poll from the interact page (any poll by URL, not just
 // followed ones). Casts the Mastodon-standard ballot straight to the poll's author.
@@ -2233,7 +2294,8 @@ router.get('/news/media', requireSiteManager, async (req, res) => {
   if (!site || !noteId || !Number.isSafeInteger(trackIdx) || trackIdx < 0 || trackIdx >= 100) return res.sendStatus(400);
   let row = null;
   try {
-    row = lookupTimelineMediaRow(site.slug, noteId);
+    row = lookupTimelineMediaRow(site.slug, noteId)
+      || (playbackAllowedFor(site) ? await handedOver(site, noteId) : null);
   } catch {
     return res.sendStatus(500);
   }

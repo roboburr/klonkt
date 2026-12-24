@@ -29,6 +29,9 @@
     // Dubbele driehoeken: het teken voor spoelen, niet voor overslaan.
     rew:   '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 12l9-7v14zM2 12l9-7v14z" fill="currentColor"/></svg>',
     ff:    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 12L4 5v14zM22 12l-9-7v14z" fill="currentColor"/></svg>',
+    // Een venster met een pijl eruit, en een huis met een noot: thuis verder.
+    out:   '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 5H5v14h14v-5M14 4h6v6M20 4l-9 9" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    home:  '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-7 9 7M5 10v10h14V10M11 17V11l4-1v6" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/><circle cx="9.6" cy="17" r="1.4" fill="currentColor"/><circle cx="13.6" cy="16" r="1.4" fill="currentColor"/></svg>',
     musicNote: '<svg class="audio-default-art" viewBox="0 0 120 120" fill="none" aria-hidden="true"><circle cx="60" cy="60" r="46" fill="currentColor" fill-opacity="0.14" stroke="currentColor" stroke-opacity="0.34" stroke-width="1.6"/><circle cx="60" cy="60" r="37" stroke="currentColor" stroke-opacity="0.22" stroke-width="1.2"/><circle cx="60" cy="60" r="29" stroke="currentColor" stroke-opacity="0.18" stroke-width="1"/><path d="M27 42 A38 38 0 0 1 78 27" stroke="currentColor" stroke-opacity="0.48" stroke-width="2.2" stroke-linecap="round"/><path d="M93 78 A38 38 0 0 1 42 93" stroke="currentColor" stroke-opacity="0.26" stroke-width="1.6" stroke-linecap="round"/><circle cx="60" cy="60" r="18" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-opacity="0.58" stroke-width="1.5"/><path d="M58 66 V51 L68 49 V62" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="55" cy="66" r="3.3" fill="currentColor"/><circle cx="65" cy="63.5" r="3.3" fill="currentColor"/></svg>',
   };
 
@@ -69,6 +72,10 @@
         <div class="audio-volume-popup">
           <input type="range" id="audio-volume" min="0" max="100" value="80" aria-label="Volume">
         </div>
+      </div>
+      <div class="audio-player-leave">
+        <button type="button" class="audio-btn" data-player-home hidden>${SVG.home}</button>
+        <button type="button" class="audio-btn" data-player-out hidden>${SVG.out}</button>
       </div>
     </div>
     <audio id="audio-element" preload="none" playsinline webkit-playsinline controlsList="nodownload"></audio>
@@ -160,6 +167,14 @@
             <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1.5"/></svg>
           </button>
           <button type="button" class="audio-btn audio-sheet-btn" id="audio-sheet-next" aria-label="Volgende">${SVG.next}</button>
+        </div>
+        <div class="audio-sheet-leave">
+          <button type="button" class="audio-sheet-leave-btn" data-player-out hidden>${SVG.out}<span></span></button>
+          <button type="button" class="audio-sheet-leave-btn" data-player-home hidden>${SVG.home}<span></span></button>
+          <form class="audio-sheet-leave-form" id="audio-home-form" hidden>
+            <input type="text" id="audio-home-server" autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="url">
+            <button type="submit" class="audio-btn" aria-label="OK">&rarr;</button>
+          </form>
         </div>
         <div class="audio-sheet-queue" id="audio-sheet-queue" hidden>
           <div class="audio-sheet-queue-label">Queue</div>
@@ -285,6 +300,18 @@
   // bediend: je ziet de titel van het bandje, de teller loopt over het geheel,
   // en spoelen gaat in seconden in plaats van per nummer.
   let tapeMode = false;
+  // Speelt een ander venster van deze Klonkt, dan staat hier wat (shaer-fz0t).
+  // Deze speler toont dat dan alleen: queue, currentIndex, albumName en
+  // tapeMode zijn die van daar, en de knoppen gaan erheen. Zie player-windows.js.
+  let far = null;
+  let farWinding = false;
+  let link = null;                     // de band met de andere vensters
+  let heirTimer = 0;
+  let queueId = '';                    // welke wachtrij: verandert met elke nieuwe
+  let seeded = false;                  // klaargezet door de pagina, nooit gespeeld
+  const newQueueId = () => Math.random().toString(36).slice(2, 10);
+  // /player: een venster met alleen de speler. Dat is altijd de luidspreker.
+  const ownWindow = document.body.classList.contains('on-player');
   // Playback pipeline. We fetch each track's bytes ourselves (X-Audio-Player
   // gate; no plain media URL is ever exposed to the page) and feed them to the
   // <audio> element through one of two engines:
@@ -625,6 +652,7 @@
   // sessie heeft juist de trackpositie nodig: bij het herstellen begint de
   // keten opnieuw en start dit nummer weer op nul.
   function trackTijd() {
+    if (far) return { cur: farCur(far.cur, far.dur), dur: far.dur };
     if (useMse() && chain.length) {
       const seg = currentSegment();
       if (seg) return { cur: Math.max(0, (audio.currentTime || 0) - seg.start), dur: seg.end - seg.start };
@@ -636,6 +664,15 @@
       ? rawCur
       : ((pendingSeek > 0 && pendingSeek < Number.MAX_SAFE_INTEGER) ? (dur > 0 ? Math.min(pendingSeek, dur) : pendingSeek) : 0);
     return { cur, dur };
+  }
+
+  // Een ander venster meldt zich hooguit een keer per seconde; ertussen tellen
+  // we zelf door, maar niet eindeloos: wie zwijgt speelt misschien niet meer.
+  const FAR_SILENT = 5;
+  function farAge() { return (Date.now() - far.at) / 1000; }
+  function farCur(cur, dur) {
+    const now = (Number(cur) || 0) + (far.playing && farAge() < FAR_SILENT ? farAge() : 0);
+    return dur > 0 ? Math.min(now, dur) : now;
   }
 
   // De lengte van de hele band, uit de bekende trackduren. Null zodra er van
@@ -662,6 +699,7 @@
   /** Totale bandpositie en -duur (over alle nummers van de mixtape heen),
    *  gebruikt voor de twee rollende bandjes en het cassette-label. */
   function tapeTijden() {
+    if (far) return { cur: farCur(far.bandCur, far.bandDur), dur: far.bandDur };
     if (tapeMode) {
       if (useMse() && chain.length && chain[0].qIndex === 0 && chain[chain.length - 1].qIndex === queue.length - 1) {
         return { cur: audio.currentTime || 0, dur: chain[chain.length - 1].end };
@@ -675,6 +713,7 @@
 
   function totalTapeDuration() {
     if (!tapeMode) return 0;
+    if (far) return far.bandDur || 0;
     if (useMse() && chain.length && chain[0].qIndex === 0 && chain[chain.length - 1].qIndex === queue.length - 1) {
       return chain[chain.length - 1].end || 0;
     }
@@ -700,6 +739,7 @@
    */
   function tapeRatio() {
     if (!queue.length) return 0;
+    if (far) return far.ratio || 0;
     const fullChain = useMse() && chain.length
       && chain[0].qIndex === 0
       && chain[chain.length - 1].qIndex === queue.length - 1;
@@ -979,11 +1019,13 @@
     root.classList.toggle('has-jump', !!(t && (t.postUrl || t.id)));
     root.classList.remove('audio-player-hidden');
     document.body.classList.add('has-audio-player');
-    recordLocalRecentPlay(t, opts);
+    if (!opts?.far) recordLocalRecentPlay(t, opts);
     renderQueue();
     renderSheetRecent(t);
     markPlaying(t.id);
-    updateMediaMetadata(t);
+    if (!opts?.far) updateMediaMetadata(t);
+    if (ownWindow) document.title = [hoofd, onder].filter(Boolean).join(' · ');
+    syncLeave();
   }
 
   function isVisualEmbed(provider, adapter) {
@@ -1147,6 +1189,8 @@
   }
 
   function currentEmbedMeta() {
+    // Een video die in een ander venster speelt is hier een titel met knoppen.
+    if (far) return { provider: '', isEmbed: false, isVideo: false, isVisual: false };
     const cur = queue[currentIndex] || null;
     const em = trackEmbed(cur);
     const provider = String((activeEmbed && activeEmbed.provider) || pendingEmbedProvider || (em && em.provider) || '').toLowerCase();
@@ -1199,17 +1243,18 @@
     if (sheetControls) sheetControls.hidden = isIframeOnly && queue.length <= 1;
     const playingNow = livePlaying();
     if (sheetStop) sheetStop.hidden = !showTape;
+    const wind = windDir();
     if (sheet) {
       sheet.classList.toggle('is-tape-mode', showTape);
       sheet.classList.toggle('is-playing', showTape && playingNow);
-      sheet.classList.toggle('is-winding', showTape && !!winder);
-      sheet.classList.toggle('is-winding-back', showTape && !!(winder && winder.richting < 0));
+      sheet.classList.toggle('is-winding', showTape && !!wind);
+      sheet.classList.toggle('is-winding-back', showTape && wind < 0);
     }
     if (sheetTape) {
       sheetTape.hidden = !showTape;
       sheetTape.classList.toggle('is-playing', showTape && playingNow);
-      sheetTape.classList.toggle('is-winding', showTape && !!winder);
-      sheetTape.classList.toggle('is-winding-back', showTape && !!(winder && winder.richting < 0));
+      sheetTape.classList.toggle('is-winding', showTape && !!wind);
+      sheetTape.classList.toggle('is-winding-back', showTape && wind < 0);
       if (showTape) {
         const curT = queue[currentIndex] || {};
         const tapeTotal = totalTapeDuration();
@@ -1243,7 +1288,10 @@
     sheetTotal.textContent = formatTime(dur);
   }
 
+  const windDir = () => (far ? far.wind || 0 : (winder ? winder.richting : 0));
+
   function livePlaying() {
+    if (far) return !!far.playing;
     return activeEmbed ? !!isPlaying : (!!isPlaying && !audio.paused && !audio.ended);
   }
 
@@ -1266,7 +1314,7 @@
         tapeMode,
         tapeRatio: tapeMode ? tapeRatio() : 0,
         tapeDur: totalTapeDuration(),
-        windDir: winder ? winder.richting : 0,
+        windDir: windDir(),
         isEmbed: em.isEmbed,
         isVideo: em.isVideo,
         isVisualEmbed: em.isVisual,
@@ -1275,6 +1323,7 @@
         dur: dt.dur,
       },
     }));
+    if (link && !far) link.changed();
   }
 
   // Rapporteer daadwerkelijk afgespeelde Hub-tracks/bandjes/embeds aan de eigen
@@ -1361,6 +1410,8 @@
           isPlaying = true;
           root.classList.add('is-playing');
           root.classList.remove('audio-loading', 'audio-needs-tap');
+          if (pendingSeek > 0 && activeEmbed && activeEmbed.seek) activeEmbed.seek(pendingSeek);
+          pendingSeek = 0;
           mediaRegistry().setActive(registrySelf);
           if ('mediaSession' in navigator) { try { navigator.mediaSession.playbackState = 'playing'; } catch (e) {} }
           reportHubPlay(t);
@@ -1424,6 +1475,7 @@
     currentIndex = index;
     const t = queue[index];
     if (!metaOnly) {
+      if (autoplay) takeSpeaker();
       stopWind(true);
       teardownChain();
       isPlaying = false;
@@ -1496,11 +1548,17 @@
     if (window.matchMedia('(min-width: 768px)').matches) return 'tablet';
     return 'phone';
   }
-  function hasFullPlayer() { return playerTier() !== 'desktop'; }
+  function hasFullPlayer() { return ownWindow || playerTier() !== 'desktop'; }
   function isMobileView() { return playerTier() === 'phone'; }
 
   function setQueue(tracks, startIdx, opts) {
-    pendingSeek = 0;
+    if (far && far.own && !far.tap && Array.isArray(tracks) && tracks.length) {
+      link.send('setQueue', tracks, startIdx, opts);   // er is een spelervenster open
+      return;
+    }
+    far = null;
+    queueId = newQueueId();
+    pendingSeek = Number(opts && opts.at) || 0;
     queue = Array.isArray(tracks) ? tracks.slice() : [];
     albumName = (opts && opts.albumName) || '';
     tapeMode = !!(opts && opts.asTape);
@@ -1515,7 +1573,32 @@
     loadTrack(resolvedIdx, true);
   }
 
+  /** Dit venster gaat klinken: de luidspreker is nu van ons. */
+  function takeSpeaker() {
+    clearTimeout(heirTimer);
+    heirTimer = 0;
+    seeded = false;
+    if (link) link.claim();
+  }
+
+  /**
+   * Een knop, terwijl een ander venster de speler heeft. Speelt het daar, dan
+   * gaat de knop daarheen (true). Staat het stil, dan speelt het hier verder:
+   * het geluid komt uit het venster waar je op afspelen drukt, en alleen daar
+   * weet de browser zeker dat jij het wilde. Een spelervenster houdt het
+   * geluid altijd, tenzij de browser het daar tegenhoudt.
+   */
+  function elsewhere(what, ...args) {
+    if (!far) return false;
+    if (far.playing || (far.own && !far.tap)) { link.send(what, ...args); return true; }
+    pendingSeek = what === 'play' ? trackTijd().cur : 0;
+    far = null;
+    return false;
+  }
+
   function play() {
+    if (elsewhere('play')) return;
+    takeSpeaker();
     const t = queue[currentIndex];
     const em = trackEmbed(t);
     if (em && em.provider) {
@@ -1552,6 +1635,8 @@
     }
   }
   function pause()      {
+    if (far) { link.send('pause'); return; }
+    if (heirTimer) { clearTimeout(heirTimer); heirTimer = 0; root.classList.remove('audio-loading'); }
     stopWind();
     if (activeEmbed) { activeEmbed.pause(); return; }
     audio.pause();
@@ -1561,6 +1646,7 @@
     emitUpdate();
   }
   function togglePlay() {
+    if (far) { far.playing ? pause() : play(); return; }
     const t = queue[currentIndex];
     if (activeEmbed || trackEmbed(t)) {
       isPlaying ? pause() : play();
@@ -1569,14 +1655,17 @@
     audio.paused ? play() : pause();
   }
   function next() {
-    if (!queue.length) return;
+    if (!queue.length || elsewhere('next')) return;
+    pendingSeek = 0;
     // Aan het eind van een bandje: stoppen. `ended` roept deze functie aan, dus
     // zonder deze tak begint de band na het laatste nummer weer vooraan.
     if (tapeMode && currentIndex >= queue.length - 1) { pause(); return; }
     loadTrack((currentIndex + 1) % queue.length, true);
   }
   function prev() {
-    if (!queue.length) return;
+    if (!queue.length || elsewhere('prev')) return;
+    // seekBy zet hem op 'het eind' als je over het begin heen terugspoelt.
+    if (pendingSeek !== Number.MAX_SAFE_INTEGER) pendingSeek = 0;
     // En aan het begin ook niet omlopen. Terugspoelen voorbij het begin levert
     // de kop van de band op, niet het laatste nummer.
     if (tapeMode && currentIndex === 0) {
@@ -1586,9 +1675,27 @@
     loadTrack(currentIndex === 0 ? queue.length - 1 : currentIndex - 1, true);
   }
   function close() {
+    if (far) { link.send('close'); return; }
     pause();
-    destroyActiveEmbed();
+    unload();
     mediaRegistry().release(registrySelf);
+    clearPlayer();
+    savePlayerState();
+  }
+  /** Alles wat klinkt of laadt weg; wat er op de speler staat blijft staan. */
+  function unload() {
+    destroyActiveEmbed();
+    isPlaying = false;
+    root.classList.remove('is-playing');
+    loadSeq++;  // cancel any in-flight load
+    dropPreload();
+    teardownChain();
+    if (currentObjectUrl) { try { URL.revokeObjectURL(currentObjectUrl); } catch (e) {} }
+    currentObjectUrl = null;
+    try { audio.pause(); audio.removeAttribute('src'); audio.load(); } catch (e) {}
+  }
+  /** Een lege speler, uit beeld. */
+  function clearPlayer() {
     root.classList.add('audio-player-hidden');
     document.body.classList.remove('has-audio-player');
     closeSheet();
@@ -1598,12 +1705,6 @@
     isPlaying = false;
     root.classList.remove('is-playing');
     zetKnopStanden();
-    loadSeq++;  // cancel any in-flight load
-    dropPreload();
-    teardownChain();
-    if (currentObjectUrl) { try { URL.revokeObjectURL(currentObjectUrl); } catch (e) {} }
-    currentObjectUrl = null;
-    try { audio.removeAttribute('src'); audio.load(); } catch (e) {}
     emitUpdate();
   }
 
@@ -1663,6 +1764,8 @@
           try { this._active.pause(); } catch (e) {}
         }
         this._active = player;
+        // Een embed in deze pagina begint: ook een ander venster zwijgt dan.
+        if (player !== registrySelf && far && far.playing) link.send('pause');
       },
       release(player) { if (this._active === player) this._active = null; },
     };
@@ -1673,6 +1776,7 @@
     if (activeEmbed) { try { activeEmbed.pause(); } catch (e) {} }
     try { audio.pause(); } catch (e) {}
   } };
+  mediaRegistry();   // hier maken, zodat embed-player.js deze gebruikt
 
   // ============================================================
   // 5. Audio element events → UI sync
@@ -1898,6 +2002,7 @@
   // het lopende nummer, en speelt aan het eind door naar het volgende.
   function seekToRatio(rawRatio) {
     const ratio = Math.max(0, Math.min(1, Number(rawRatio) || 0));
+    if (far) { link.send('seekToRatio', ratio); return; }
     if (activeEmbed) {
       if (activeEmbed.seek && embedDur > 0) activeEmbed.seek(ratio * embedDur);
       return;
@@ -2030,12 +2135,12 @@
     document.body.classList.add('audio-sheet-locked');
     syncSheetVisuals(displayTimes(), currentEmbedMeta());
     // Phone + tablet: push a history entry so the back button closes the sheet first.
-    try { history.pushState({ pcmsSheet: true }, ''); sheetHistoryPushed = true; } catch (e) {}
+    if (!ownWindow) try { history.pushState({ pcmsSheet: true }, ''); sheetHistoryPushed = true; } catch (e) {}
     syncStagePosition();
     trackSheetStage(450);
   }
   function closeSheet(fromPopstate) {
-    if (!sheet.classList.contains('is-open')) return;
+    if (ownWindow || !sheet.classList.contains('is-open')) return;
     if (sheetCloseTimer) { clearTimeout(sheetCloseTimer); sheetCloseTimer = 0; }
     const provider = String((activeEmbed && activeEmbed.provider) || pendingEmbedProvider || '').toLowerCase();
     const shouldTrackClose = hasFullPlayer() && !!(activeEmbed || pendingEmbedProvider) && isVisualEmbed(provider, activeEmbed) && !stageDismissed;
@@ -2453,6 +2558,7 @@
   function seekBy(seconden) {
     const d = Number(seconden) || 0;
     if (!d || !audio) return;
+    if (far) { link.send('seekBy', d); return; }
     if (useMse() && chain.length) {
       const firstSeg = chain[0];
       const lastSeg = chain[chain.length - 1];
@@ -2514,10 +2620,12 @@
   let winder = null;
 
   function stopWind(silent) {
+    if (far) { if (farWinding) { farWinding = false; link.send('stopWind'); } return; }
     if (winder) { clearInterval(winder.timer); winder = null; if (silent !== true) emitUpdate(); }
   }
 
   function startWind(richting) {
+    if (far) { farWinding = true; link.send('startWind', richting); return; }
     stopWind();
     const r = richting < 0 ? -1 : 1;
     let snelheid = WIND_START;
@@ -2544,6 +2652,7 @@
   function jumpTo(idx) {
     const i = Number(idx);
     if (!Number.isInteger(i) || i < 0 || i >= queue.length) return;
+    if (elsewhere('jumpTo', i)) return;
     if (tapeMode && useMse() && chain.length) {
       const seg = chain.find((s) => s.qIndex === i);
       if (seg) {
@@ -2577,7 +2686,7 @@
       tapeMode,
       tapeRatio: tapeMode ? tapeRatio() : 0,
       tapeDur: totalTapeDuration(),
-      windDir: winder ? winder.richting : 0,
+      windDir: windDir(),
       isEmbed: em.isEmbed,
       isVideo: em.isVideo,
       isVisualEmbed: em.isVisual,
@@ -2591,8 +2700,8 @@
     setQueue, play, pause, next, prev, close, openSheet, closeSheet, seekBy, seekToRatio, tapeTijden,
     startWind, stopWind, getState, syncStage: syncStagePosition, jumpTo,
     isTape: () => tapeMode,
-    isWinding: () => !!winder,
-    windDirection: () => (winder ? winder.richting : 0),
+    isWinding: () => !!windDir(),
+    windDirection: windDir,
     isPlaying: () => livePlaying(),
     currentTrack: () => queue[currentIndex] || null,
   };
@@ -2602,22 +2711,34 @@
   // ============================================================
   // An <audio> element doesn't survive a full page load (and cross-context
   // navigation — e.g. to the headerless hub overview — is intentionally a
-  // full-nav). We save the session to sessionStorage and restore + resume it
-  // on the next page: the player comes back with the same track at the same
-  // position. In Chrome (high media engagement) it resumes immediately;
-  // if the browser blocks autoplay it waits at that position (one tap = play).
+  // full-nav). We save the session and restore + resume it on the next page:
+  // the player comes back with the same track at the same position. In Chrome
+  // (high media engagement) it resumes immediately; if the browser blocks
+  // autoplay it waits at that position (one tap = play).
+  //
+  // Twee plekken (shaer-fz0t): sessionStorage is van dit venster en speelt na
+  // een herlaad vanzelf door. localStorage blijft als het laatste venster
+  // dichtgaat: open je Klonkt weer, dan staat de speler stil op dezelfde
+  // seconde. De nieuwste van de twee telt; na een dag is het voorbij.
   const PLAYER_STATE_KEY = 'pcms-player-state';
+  const RESUME_FOR = 24 * 60 * 60 * 1000;
   let pendingSeek = 0;
   function savePlayerState() {
+    // Alleen wie de luidspreker heeft weet hoe het ervoor staat.
+    if (far || seeded || (link && !link.speaking())) return;
     try {
-      if (!queue.length) { sessionStorage.removeItem(PLAYER_STATE_KEY); return; }
-      sessionStorage.setItem(PLAYER_STATE_KEY, JSON.stringify({
-        queue, currentIndex, albumName, tapeMode,
+      // Gesloten is ook een stand: anders komt het nummer terug in een venster
+      // dat nog een oudere sessie heeft.
+      const state = JSON.stringify(!queue.length ? { savedAt: Date.now() } : {
+        queue, currentIndex, albumName, tapeMode, queueId,
         // In-TRACK position (the MSE timeline spans the whole chain; a restore
         // starts a fresh chain where this track begins at 0).
-        time: trackTijd().cur || 0,
+        time: activeEmbed ? embedCur : trackTijd().cur || 0,
         playing: !!audio.src && !audio.paused,
-      }));
+        savedAt: Date.now(),
+      });
+      sessionStorage.setItem(PLAYER_STATE_KEY, state);
+      localStorage.setItem(PLAYER_STATE_KEY, state);
     } catch (e) {}
   }
   window.addEventListener('pagehide', savePlayerState);
@@ -2625,7 +2746,7 @@
   audio.addEventListener('play',  savePlayerState);
   audio.addEventListener('pause', savePlayerState);
   audio.addEventListener('ended', savePlayerState);
-  setInterval(() => { if (audio.src && !audio.paused) savePlayerState(); }, 5000);
+  setInterval(() => { if (livePlaying()) savePlayerState(); }, 5000);
   // Apply the restored position once track metadata is available, and record
   // discovered track duration for Blob playback (iOS Safari has no MSE).
   audio.addEventListener('loadedmetadata', () => {
@@ -2638,20 +2759,213 @@
     }
     emitUpdate();
   });
+  function savedPlayerState() {
+    const read = (store) => { try { return JSON.parse(store.getItem(PLAYER_STATE_KEY) || 'null'); } catch (e) { return null; } };
+    const mine = read(sessionStorage);
+    const last = read(localStorage);
+    const s = mine && !((last?.savedAt || 0) > (mine.savedAt || 0)) ? mine : last;
+    if (!s || !Array.isArray(s.queue) || !s.queue.length) return null;
+    if (s !== mine && Date.now() - (s.savedAt || 0) > RESUME_FOR) return null;
+    return { ...s, playing: !!s.playing && s === mine };
+  }
   function restorePlayerState() {
-    let s = null;
-    try { s = JSON.parse(sessionStorage.getItem(PLAYER_STATE_KEY) || 'null'); } catch (e) { return false; }
-    if (!s || !Array.isArray(s.queue) || !s.queue.length) return false;
+    const s = savedPlayerState();
+    if (!s) return false;
     queue = s.queue;
     albumName = s.albumName || '';
     tapeMode = !!s.tapeMode;
+    queueId = s.queueId || newQueueId();
     zetKnopStanden();
     pendingSeek = s.time || 0;
     const idx = Math.max(0, Math.min(s.currentIndex || 0, queue.length - 1));
     // Embeds hervatten bij een harde paginalaad in meta-only stand (bij HTMX-navigatie blijft de stage zelf leven).
     const resume = !!s.playing && !(queue[idx] && queue[idx].embed);
-    loadTrack(idx, resume, !resume);
+    if (!link) { loadTrack(idx, resume, !resume); return true; }
+    // Eerst vragen of er al een ander venster speelt: een gekopieerd tabblad
+    // draagt deze sessie ook.
+    loadTrack(idx, false, true);
+    if (resume && !ownWindow) link.ask().then(() => { if (queue.length && !livePlaying()) play(); });
     return true;
+  }
+
+  // ============================================================
+  // 10b. Eén speler over alle vensters (player-windows.js)
+  // ============================================================
+  const others = {
+    report() {
+      if (seeded || !queue.length) return null;
+      const track = activeEmbed ? { cur: embedCur, dur: embedDur } : trackTijd();
+      const band = tapeMode ? tapeTijden() : track;
+      return {
+        qid: queueId, queue, index: currentIndex, album: albumName, tape: tapeMode,
+        playing: livePlaying(), tap: root.classList.contains('audio-needs-tap'), own: ownWindow,
+        cur: track.cur || 0, dur: track.dur || 0,
+        bandCur: band.cur || 0, bandDur: band.dur || 0, ratio: tapeMode ? tapeRatio() : 0, wind: windDir(),
+      };
+    },
+    show(state) {
+      if (!state) {
+        // Daar is de speler gesloten. Toonden we hem, dan hier ook.
+        if (far) { far = null; clearPlayer(); }
+        return;
+      }
+      if (!far && (audio.src || activeEmbed)) others.silence();
+      const other = !far || far.qid !== state.qid || far.index !== state.index;
+      const alone = !far;
+      far = state;
+      if (other) {
+        queue = state.queue;
+        queueId = state.qid;
+        currentIndex = state.index;
+        albumName = state.album;
+        tapeMode = state.tape;
+        pendingSeek = 0;
+        zetKnopStanden();
+        if (queue[currentIndex]) updateTrackChrome(queue[currentIndex], { far: true });
+      }
+      if (alone) root.classList.remove('audio-loading');
+      syncLeave();
+      isPlaying = far.playing;
+      for (const el of [root, sheet]) el.classList.toggle('audio-needs-tap', !!far.tap);
+      root.classList.toggle('is-playing', far.playing);
+      emitUpdate();
+    },
+    silence() {
+      clearTimeout(heirTimer);
+      heirTimer = 0;
+      const at = activeEmbed ? embedCur : trackTijd().cur;
+      stopWind(true);
+      unload();
+      pendingSeek = at || 0;
+      root.classList.remove('audio-loading');
+      emitUpdate();
+    },
+    // Het venster met de luidspreker is dicht, en wij waren aan de beurt. Even
+    // wachten: misschien laadt het alleen een andere pagina en speelt het zo
+    // zelf verder. Een spelervenster sluit je om te stoppen, en een video
+    // begint niet vanzelf in een venster waar je hem niet koos.
+    inherit() {
+      if (!far) return;
+      const goOn = far.playing && !far.own && farAge() < FAR_SILENT && !trackEmbed(queue[currentIndex]);
+      const at = trackTijd().cur;
+      far = null;
+      isPlaying = false;
+      root.classList.remove('is-playing');
+      pendingSeek = at;
+      if (goOn) {
+        root.classList.add('audio-loading');
+        heirTimer = setTimeout(() => { heirTimer = 0; root.classList.remove('audio-loading'); play(); }, 1000);
+      }
+      emitUpdate();
+    },
+    obey(what, args) {
+      const can = { play, pause, next, prev, close, jumpTo, seekBy, seekToRatio, startWind, stopWind, setQueue };
+      if (Object.hasOwn(can, what)) can[what](...args);
+    },
+  };
+  link = window.pcmsPlayerWindows ? window.pcmsPlayerWindows.join(others) : null;
+
+  // ============================================================
+  // 10c. Weg van deze pagina: een eigen venster, of je eigen Klonkt
+  // ============================================================
+  const LEAVE_TEXT = {
+    nl: { out: 'Open in een eigen venster', home: 'Verder op {server}', ask: 'Verder op je eigen server', hint: 'jouwnaam@jouw.server' },
+    de: { out: 'In eigenem Fenster öffnen', home: 'Weiter auf {server}', ask: 'Weiter auf dem eigenen Server', hint: 'deinname@dein.server' },
+    en: { out: 'Open in its own window', home: 'Continue on {server}', ask: 'Continue on your own server', hint: 'yourname@your.server' },
+  };
+  const leaveText = LEAVE_TEXT[(document.documentElement.lang || 'en').toLowerCase().slice(0, 2)] || LEAVE_TEXT.en;
+  const WINDOW_SHAPE = 'popup,width=400,height=720';
+  const homeForm = $('audio-home-form');
+  const homeServer = () => { try { return localStorage.getItem('pcmsFediServer') || ''; } catch (e) { return ''; } };
+
+  /** De post waar een nummer in staat, als adres dat een andere server kan
+   *  ophalen. Van een nummer dat op de voorpagina is gestart weet de server het. */
+  async function trackPost(t) {
+    const found = t.id
+      ? await fetch('/audio/track/' + encodeURIComponent(t.id) + '/post').then((x) => (x.ok ? x.json() : null)).catch(() => null)
+      : null;
+    const page = found?.url || t.postUrl;
+    return page && page !== '/' ? new URL(page, location.href).href : '';
+  }
+
+  // /authorize_interaction is het adres waarop elke fediverse-server een post
+  // van elders opent. Een Klonkt ziet play= en speelt verder; een andere
+  // server toont gewoon de post.
+  async function continueAt(server) {
+    const t = queue[currentIndex];
+    const at = Math.floor(trackTijd().cur || 0);
+    // Het venster openen zolang de klik nog telt, het adres volgt.
+    const touch = window.matchMedia('(pointer: coarse)').matches;
+    const target = ownWindow ? window : window.open('', touch ? '_blank' : 'klonkt-player', touch ? '' : WINDOW_SHAPE);
+    const uri = target && await trackPost(t);
+    if (!uri) { if (target && !ownWindow) target.close(); return; }
+    pause();
+    const q = new URLSearchParams({ uri, play: currentIndex, title: t.title || '', at });
+    target.location.href = `https://${server}/authorize_interaction?${q}`;
+  }
+
+  function syncLeave() {
+    const t = queue[currentIndex];
+    const onDesktop = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+    const server = homeServer();
+    // Beheer je deze Klonkt, dan ben je al thuis.
+    const mayGoHome = !!(t && (t.id || t.postUrl)) && !document.body.hasAttribute('data-manages');
+    const homeText = server ? leaveText.home.replace('{server}', server) : leaveText.ask;
+    for (const where of [root, sheet]) {
+      const out = where.querySelector('[data-player-out]');
+      out.hidden = !link || !onDesktop || ownWindow || !!(far && far.own);
+      label(out, leaveText.out);
+      const home = where.querySelector('[data-player-home]');
+      home.hidden = !mayGoHome || (where === root && !server);
+      label(home, homeText);
+    }
+  }
+  function label(button, text) {
+    const span = button.querySelector('span');
+    if (span) span.textContent = text;
+    else { button.title = text; button.setAttribute('aria-label', text); }
+  }
+  for (const where of [root, sheet]) {
+    where.querySelector('[data-player-out]').addEventListener('click', () => {
+      window.open((document.body.dataset.siteBase || '') + '/player', 'klonkt-player', WINDOW_SHAPE);
+    });
+    where.querySelector('[data-player-home]').addEventListener('click', () => {
+      const server = homeServer();
+      if (server && where === root) { continueAt(server); return; }
+      homeForm.hidden = !homeForm.hidden;
+      const field = $('audio-home-server');
+      field.placeholder = leaveText.hint;
+      field.value = server;
+      if (!homeForm.hidden) field.focus();
+    });
+  }
+  homeForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const server = $('audio-home-server').value.trim().replace(/^@?[^@\s]*@/, '').replace(/^https?:\/\//i, '').replace(/\/.*$/, '').trim();
+    if (!/^[^\s/?#@]+$/.test(server)) return;
+    try { localStorage.setItem('pcmsFediServer', server); } catch (e2) {}
+    homeForm.hidden = true;
+    continueAt(server);
+  });
+
+  /** Het spelervenster gaat open: neem over wat er speelt, of wat een andere
+   *  Klonkt of de Hub meegaf (#player-handover, zie routes/posts.js). */
+  function startOwnWindow() {
+    openSheet();
+    const given = JSON.parse(document.getElementById('player-handover')?.textContent || 'null');
+    if (given) {
+      // Eenmalig: na een herlaad gaat het verder waar je was, niet opnieuw.
+      try { history.replaceState(null, '', location.pathname); } catch (e) {}
+      setQueue(given.tracks, given.index, given);
+      return;
+    }
+    const s = savedPlayerState();
+    restorePlayerState();
+    const take = (playing) => {
+      if (far) { pendingSeek = trackTijd().cur; far = null; }
+      if (playing && queue.length) play(); else takeSpeaker();
+    };
+    if (link) link.ask().then((there) => take(there ? there.playing : !!s?.playing));
   }
 
   // ============================================================
@@ -2659,7 +2973,8 @@
   // ============================================================
   // An active session (restore) wins over the page seed, so music that is
   // already playing continues instead of being replaced by the new page's tracks.
-  if (!restorePlayerState()) {
+  if (ownWindow) startOwnWindow();
+  else if (!restorePlayerState()) {
     if (Array.isArray(window.PCMS_SITE_TRACKS) && window.PCMS_SITE_TRACKS.length) {
       queue = window.PCMS_SITE_TRACKS.map(t => ({
         id:     t.id || null,
@@ -2668,6 +2983,8 @@
         artist: t.artist || '',
         cover:  t.cover_url || t.cover || '',
       }));
+      queueId = newQueueId();
+      seeded = true;
       // Only prime the queue — the player bar appears only on the first audio click
       // (.post-audio-track or the mini-player play button calls setQueue/loadTrack,
       // which shows the bar). No more pre-seed bar on page load.

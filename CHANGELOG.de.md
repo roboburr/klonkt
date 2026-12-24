@@ -5,6 +5,25 @@ Versionen folgen [SemVer](https://semver.org/lang/de/) (`1.0.0-beta.N` während 
 
 ## [Unreleased]
 
+### Hinzugefügt
+- **Der Player merkt sich, wo du warst.** Schließe dein Klonkt und öffne es innerhalb
+  eines Tages wieder: Derselbe Titel steht an derselben Sekunde bereit, ein Klick
+  spielt weiter.
+- **Ein Player für alle Fenster.** Ist dein Klonkt in mehreren Fenstern oder Tabs offen,
+  zeigt jedes, was läuft, und du kannst überall pausieren, überspringen und spulen.
+  Nur eines macht Ton. Schließt du es, spielt ein anderes weiter.
+- **Der Player im eigenen Fenster.** Der Knopf neben der Lautstärke öffnet ein kleines
+  Fenster nur mit dem Player. Was du auf einer Seite startest, läuft dann dort.
+  Schließt du es, stoppt die Musik.
+- **Auf deinem eigenen Klonkt weiterhören.** Hörst du auf dem Klonkt von jemand anderem,
+  geht es an derselben Sekunde in deinem eigenen Player weiter. Andere Seiten können
+  das mit einem Link ebenfalls anbieten, siehe `docs/player-handover.md`.
+
+### Behoben
+- **Weiter begann mittendrin.** Hielt der Browser die Musik nach dem Laden einer Seite
+  zurück und du drücktest auf Weiter, begann der nächste Titel dort, wo der vorige
+  gewesen war.
+
 ## [2.1.4] · 2026-12-24
 
 ### Hinzugefügt
