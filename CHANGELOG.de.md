@@ -5,6 +5,8 @@ Versionen folgen [SemVer](https://semver.org/lang/de/) (`1.0.0-beta.N` während 
 
 ## [Unreleased]
 
+## [2.1.4] · 2026-12-24
+
 ### Hinzugefügt
 - **Deine App kann eine Folgeanfrage erneut senden.** Apps wie Shaer sehen, wann jede
   Anfrage rausging und ob sie ankam, und können sie noch einmal senden, wie der Knopf
