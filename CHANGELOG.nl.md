@@ -9,7 +9,7 @@ Versies volgen [SemVer](https://semver.org/lang/nl/) (`1.0.0-beta.N` tijdens de 
 - **Kijkers kunnen openbare video's aan elkaar doorgeven.** Kijken er meer mensen
   naar dezelfde video, dan delen hun browsers stukjes en hoeft je server minder te
   versturen. Staat standaard uit: zet het aan onder Beheer, Media, Video's. De
-  pagina zegt kijkers dat anderen hun IP-adres kunnen zien, met een knop om niet
+  pagina zegt kijkers dat anderen hun IP-adres kunnen vinden, met een knop om niet
   mee te doen. Betaalde berichten, berichten voor fans of vrienden en de site van
   een ward doen nooit mee. Zet voor kijkers op verschillende netwerken UDP-poort
   3478 open (zie `.env.example`).

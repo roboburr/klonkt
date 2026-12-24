@@ -9,7 +9,7 @@ Versions follow [SemVer](https://semver.org/).
 - **Viewers can pass public videos on to each other.** When several people watch
   the same video, their browsers share pieces of it and your server has less to
   send. Off by default: turn it on under Admin, Media, Videos. The page tells
-  viewers that others can see their IP address, with a button to stop taking
+  viewers that others can find their IP address, with a button to stop taking
   part. Paid posts, posts for fans or friends and ward sites never take part. For
   viewers on different networks, open UDP port 3478 (see `.env.example`).
 - **Your app can show what others did.** Likes and boosts of your posts, replies,
