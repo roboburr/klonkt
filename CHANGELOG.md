@@ -17,6 +17,10 @@ Versions follow [SemVer](https://semver.org/).
   one private list for apps such as Shaer, with the post attached so the app can
   jump to it. Only you can read it.
 
+### Fixed
+- **Notices with a video follow the reader's language.** That a video is still
+  being prepared, or could not be converted, was always said in Dutch.
+
 ## [2.1.1] · 2026-12-23
 
 ### Added

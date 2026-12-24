@@ -12,7 +12,7 @@ import { dashboardTimeline } from '../services/ap-timeline.js';
 import { createHash } from 'node:crypto';
 import { dashboardRevision, dashboardRevisions, dashboardFeedTopic, liveEvents, liveEventSeq } from '../services/LiveState.js';
 import { apEnabled, getSetting } from '../services/SettingsService.js';
-import { renderPage } from '../middleware/render.js';
+import { pageLang, renderPage } from '../middleware/render.js';
 import { recordPageview, recordPostView } from '../services/StatsService.js';
 import PermissionsService from '../services/PermissionsService.js';
 import MarkdownService from '../services/MarkdownService.js';
@@ -858,7 +858,7 @@ export function renderPostBodyHtml(site, post, req) {
     html = AudioEmbedService.embedExternalLinkShortcodes(html);
     html = html.replace(/\[\[(track|album|playlist):[^\]]+\]\]/gi, '');
   }
-  const lang = req?.res?.locals?.lang;
+  const lang = pageLang(req);
   return offerSharing(renderVideos(html, lang, post.status === 'scheduled'), lang);
 }
 

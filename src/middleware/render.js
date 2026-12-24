@@ -42,6 +42,15 @@ import { PLATFORMS as PLATFORMS_CATALOG } from '../services/PlatformIcons.js';
 import { t as i18nT, resolveLang, SUPPORTED as LANGS, LANG_NAMES } from '../services/i18n.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+/** De taal van de lezer, voor HTML die een route al maakt voordat de pagina gerenderd wordt. */
+export function pageLang(req) {
+  const id = req?.session?.user?.id;
+  return resolveLang(req, {
+    userLang: id && db.prepare('SELECT lang FROM users WHERE id = ?').get(id)?.lang,
+    defaultLang: getSetting('default_lang'),
+  });
+}
 const VIEWS_DIR = path.join(__dirname, '..', 'views');
 
 /**

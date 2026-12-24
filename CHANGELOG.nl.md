@@ -18,6 +18,10 @@ Versies volgen [SemVer](https://semver.org/lang/nl/) (`1.0.0-beta.N` tijdens de 
   stemde) zijn nu één eigen lijst voor apps zoals Shaer, met het bericht erbij
   zodat de app erheen kan springen. Alleen jij kunt hem lezen.
 
+### Opgelost
+- **Meldingen bij een video volgen de taal van de lezer.** Dat een video nog wordt
+  klaargemaakt, of niet omgezet kon worden, stond er altijd in het Nederlands.
+
 ## [2.1.1] · 2026-12-23
 
 ### Toegevoegd

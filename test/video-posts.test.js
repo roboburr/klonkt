@@ -12,6 +12,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import Database from 'better-sqlite3';
 import ffmpeg from 'ffmpeg-static';
+import { t as tekst } from '../src/services/i18n.js';
 
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'klonkt-video-'));
@@ -196,6 +197,11 @@ test('een video uit de webeditor', { timeout: 180000 }, async (t) => {
     assert.equal((await klaar(v.id)).status, 'failed');
     assert.notEqual(post('nep').status, 'scheduled');
     assert.match(await (await vraag('/nep')).text(), /class="video-wait"/);
+    // In de taal van de lezer, niet altijd in het Nederlands.
+    for (const taal of ['en', 'de', 'nl']) {
+      await vraag(`/lang/${taal}?r=%2F`);
+      assert.equal(/class="video-wait"[^>]*>([^<]+)/.exec(await (await vraag('/nep')).text())?.[1], tekst(taal, 'video.failed'));
+    }
     assert.deepEqual(fs.readdirSync(in_('video')).filter((f) => f.startsWith(v.id)), []);
   });
 

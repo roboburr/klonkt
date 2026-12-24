@@ -19,6 +19,11 @@ Versionen folgen [SemVer](https://semver.org/lang/de/) (`1.0.0-beta.N` während 
   wie Shaer, mit dem Beitrag dabei, damit die App dorthin springen kann. Nur du
   kannst sie lesen.
 
+### Behoben
+- **Hinweise bei einem Video folgen der Sprache des Lesers.** Dass ein Video noch
+  vorbereitet wird oder nicht umgewandelt werden konnte, stand dort immer auf
+  Niederländisch.
+
 ## [2.1.1] · 2026-12-23
 
 ### Hinzugefügt
