@@ -5,6 +5,8 @@ Versions follow [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.2.1] · 2026-12-24
+
 ### Added
 - **Take your player with you.** With your player open, follow a link to another Klonkt
   from your Circle, News or Following. The play and queue buttons there then control

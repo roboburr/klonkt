@@ -5,6 +5,8 @@ Versies volgen [SemVer](https://semver.org/lang/nl/) (`1.0.0-beta.N` tijdens de 
 
 ## [Unreleased]
 
+## [2.2.1] · 2026-12-24
+
 ### Toegevoegd
 - **Neem je speler mee.** Staat je speler open en volg je vanuit je Cirkel, de Krant of
   'Je volgt' een link naar een andere Klonkt, dan bedienen de afspeel- en wachtrijknoppen

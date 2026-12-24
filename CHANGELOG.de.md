@@ -5,6 +5,8 @@ Versionen folgen [SemVer](https://semver.org/lang/de/) (`1.0.0-beta.N` während 
 
 ## [Unreleased]
 
+## [2.2.1] · 2026-12-24
+
 ### Hinzugefügt
 - **Nimm deinen Player mit.** Ist dein Player offen und folgst du aus deinem Zirkel, der
   Zeitung oder „Du folgst" einem Link zu einem anderen Klonkt, steuern die Abspiel- und
